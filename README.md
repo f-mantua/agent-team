@@ -1,113 +1,112 @@
 # Agent Team
 
-Protocollo e strumenti per far lavorare come un team reale agenti AI che girano in CLI diverse
-(GitHub Copilot CLI, Claude Code, …): tech lead, dev, tester, più team. Ogni sessione resta una
-normale sessione interattiva; i messaggi passano da un server locale.
+A protocol and tooling that let AI agents running in different CLIs (GitHub Copilot CLI, Claude
+Code, …) work like a real team: tech lead, devs, testers, multiple teams. Each session stays a
+normal interactive session; messages go through a local server.
 
-- **Server** (`team serve`): REST API + server MCP, un database SQLite unico per istanza con più
-  progetti isolati (`~/.agent-team/team.db`).
-- **CLI** `team`: per l'umano e per gli agenti (soprattutto `team wait` in background per
-  risvegliarsi all'arrivo di un messaggio).
-- **MCP**: 24 tool nativi per gli agenti (`join`, `send_message`, `read_inbox`, `claim_task`, …).
+- **Server** (`team serve`): REST API + MCP server, a single SQLite database per instance holding
+  multiple isolated projects (`~/.agent-team/team.db`).
+- **CLI** `team`: for the human and for agents (above all `team wait` in the background, to wake up
+  when a message arrives).
+- **MCP**: 24 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`, …).
 
-Specifica del protocollo: [`docs/protocol/v1.md`](docs/protocol/v1.md). Spec, piano e contratti:
+Protocol specification: [`docs/protocol/v1.md`](docs/protocol/v1.md). Spec, plan and contracts:
 [`specs/001-team-messaging/`](specs/001-team-messaging/). Roadmap: [`ROADMAP.md`](ROADMAP.md).
 
-## Installazione
+## Installation
 
-Serve .NET SDK 10 (Linux, macOS o WSL). Se non c'è, si installa senza privilegi di root in
-`~/.dotnet`:
+Requires the .NET 10 SDK (Linux, macOS or WSL). If it is missing, install it without root
+privileges into `~/.dotnet`:
 
 ```bash
 curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0
 export DOTNET_ROOT=$HOME/.dotnet
-export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"   # aggiungilo anche a ~/.bashrc
+export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"   # add this to ~/.bashrc too
 ```
 
-Poi clona e installa la CLI `team` come dotnet tool globale:
+Then clone the repo and install the `team` CLI as a global dotnet tool:
 
 ```bash
 git clone https://github.com/f-mantua/agent-team.git
 cd agent-team
-./scripts/check.sh                # opzionale: build + tutti i test
+./scripts/check.sh                # optional: build + all tests
 ./scripts/install-cli.sh          # dotnet pack + dotnet tool update -g AgentTeam.Cli
 team --help
 ```
 
-### Se a installare è un agente
+### If an agent is doing the installation
 
-Puoi dare a un agente (es. Copilot CLI) il link al repo e chiedergli di seguire questa sezione.
-Ricorda che:
+You can give an agent (e.g. Copilot CLI) the repo link and ask it to follow this section.
+Keep in mind:
 
-- **`team serve` non deve mai girare dentro la sessione di un agente.** Il server serve a tutti gli
-  agenti e deve sopravvivere a ognuno di loro: se lo avvia un agente (anche "in background" con i
-  tool della sua CLI), muore quando quella sessione si chiude o viene interrotta, e tutto il team
-  perde la connessione. L'agente deve fermarsi dopo l'installazione e chiedere all'umano di
-  lanciare `team serve` in un terminale dedicato; poi può verificare con `team status`;
-- le CLI leggono `.mcp.json` **all'avvio**: dopo `team init` in un progetto, chiudi e riapri gli
-  agenti in quella cartella per avere i tool MCP. Nel frattempo funziona tutto anche con la sola
-  CLI `team`.
+- **`team serve` must never run inside an agent's session.** The server serves every agent and
+  must outlive each of them: if an agent starts it (even "in the background" with its CLI's
+  tools), it dies when that session closes or is interrupted, and the whole team loses its
+  connection. The agent must stop after installing and ask the human to run `team serve` in a
+  dedicated terminal; then it can verify with `team status`;
+- CLIs read `.mcp.json` **at startup**: after `team init` in a project, close and reopen the
+  agents in that folder to get the MCP tools. In the meantime everything also works with the
+  `team` CLI alone.
 
-## Uso in 2 minuti
+## Usage in 2 minutes
 
 ```bash
-team serve                                  # in un terminale dedicato, MAI dentro un agente (porta 5199)
+team serve                                  # in a dedicated terminal, NEVER inside an agent (port 5199)
 
-cd ~/progetti/shop
-team init --name shop                       # crea .team/config.json, .mcp.json, TEAM.md
-team watch                                  # in un altro terminale: vedi tutto il traffico
+cd ~/projects/shop
+team init --name shop                       # creates .team/config.json, .mcp.json, TEAM.md
+team watch                                  # in another terminal: see all the traffic
 ```
 
-Apri gli agenti nella cartella del progetto, ognuno nel suo terminale, e di' a ciascuno:
-*"Leggi TEAM.md. Sei dev-1, ruolo dev."* oppure *"… sei tester, ruolo tester."*
+Open the agents in the project folder, each in its own terminal, and tell each one:
+*"Read TEAM.md. You are dev-1, role dev."* or *"… you are tester, role tester."*
 
-### Prima apertura: approva il server MCP
+### First launch: approve the MCP server
 
-`team init` scrive `.mcp.json` con il server `agent-team`. Le CLI caricano i server MCP di un
-progetto solo dopo un'approvazione una tantum:
+`team init` writes `.mcp.json` with the `agent-team` server. CLIs load a project's MCP servers
+only after a one-time approval:
 
-- **Claude Code**: all'avvio nella cartella chiede di approvare `agent-team` (oppure
-  `claude mcp list` lo mostra come *Pending approval*).
-- **Copilot CLI**: la cartella deve essere fidata: approvala all'avvio oppure aggiungila a
+- **Claude Code**: when started in the folder it asks you to approve `agent-team` (or
+  `claude mcp list` shows it as *Pending approval*).
+- **Copilot CLI**: the folder must be trusted: approve it at startup or add it to
   `trustedFolders` in `~/.copilot/config.json`.
 
-Senza MCP gli agenti possono comunque usare solo la CLI `team` (tutte le operazioni esistono in
-entrambe le forme).
+Without MCP, agents can still use the `team` CLI alone (every operation exists in both forms).
 
-### Comandi principali
+### Main commands
 
 ```bash
-team join dev-1 --role dev --cli copilot             # l'agente entra nel team
-team --as dev-1 send tester "Login pronto" --type handoff --ref branch:feat/login:pushed
-team --as tester wait --timeout 600                  # in background: esce all'arrivo di messaggi nuovi
-team --as tester inbox --ack                         # legge e conferma
-team send dev-1 "prima il logout" --type directive   # tu (human): ordine prioritario
-team send @all "release alle 18" --type directive    # broadcast: solo human e lead
+team join dev-1 --role dev --cli copilot             # the agent joins the team
+team --as dev-1 send tester "Login ready" --type handoff --ref branch:feat/login:pushed
+team --as tester wait --timeout 600                  # in the background: exits when new messages arrive
+team --as tester inbox --ack                         # read and acknowledge
+team send dev-1 "logout first" --type directive      # you (human): priority order
+team send @all "release at 6pm" --type directive     # broadcast: human and leads only
 team task add "Login" --assign dev-1 ; team board    # task board
-team contract publish auth-lib api.md                # firme condivise, gli iscritti vengono avvisati
-team reserve "src/auth/**"                           # prenotazione advisory dei file
+team contract publish auth-lib api.md                # shared signatures, subscribers get notified
+team reserve "src/auth/**"                           # advisory file reservation
 ```
 
-Elenco completo: [`contracts/cli.md`](specs/001-team-messaging/contracts/cli.md).
+Full list: [`contracts/cli.md`](specs/001-team-messaging/contracts/cli.md).
 
-## Regole del protocollo in breve
+## Protocol rules in brief
 
-- Messaggi immutabili, consegna *at-least-once*: un messaggio resta in `inbox` finché non lo
-  confermi (`ack`). `wait` si risveglia solo per messaggi nuovi.
-- Le `directive` dell'umano vengono prima di tutto.
-- Ogni agente può scrivere a singoli agenti, al proprio lead, a `human` e al proprio team;
-  `@all` e gli altri team sono riservati a `human` e ai lead.
-- I progetti sono isolati: agenti con lo stesso nome in progetti diversi non si vedono mai.
+- Immutable messages, *at-least-once* delivery: a message stays in the `inbox` until you
+  acknowledge it (`ack`). `wait` wakes up only for new messages.
+- The human's `directive` messages come before everything else.
+- Every agent can write to individual agents, to its own lead, to `human` and to its own team;
+  `@all` and other teams are reserved for `human` and leads.
+- Projects are isolated: agents with the same name in different projects never see each other.
 
-## Sviluppo
+## Development
 
 ```bash
-./scripts/check.sh      # build -warnaserror + tutti i test (unit, contract, parità, end-to-end)
+./scripts/check.sh      # build -warnaserror + all tests (unit, contract, parity, end-to-end)
 ```
 
-Il progetto segue lo sviluppo guidato da spec (Spec Kit) e il TDD stretto: vedi
+The project follows spec-driven development (Spec Kit) and strict TDD: see
 [`.specify/memory/constitution.md`](.specify/memory/constitution.md).
 
-## Licenza
+## License
 
-MIT, vedi [`LICENSE`](LICENSE).
+MIT, see [`LICENSE`](LICENSE).

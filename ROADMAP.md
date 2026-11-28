@@ -1,27 +1,27 @@
 # Agent Team — Roadmap
 
-## v1 — Locale (in corso: `specs/001-team-messaging`)
-- Un server per macchina, un database unico per istanza, più progetti isolati.
-- Messaggi, attesa/risveglio, task board `local`, contratti, prenotazione file, più team.
-- Superfici: REST API locale, MCP server, CLI `team`.
-- CLI agenti supportate: GitHub Copilot CLI, Claude Code.
+## v1 — Local (in progress: `specs/001-team-messaging`)
+- One server per machine, a single database per instance, multiple isolated projects.
+- Messages, wait/wake-up, `local` task board, contracts, file reservations, multiple teams.
+- Surfaces: local REST API, MCP server, `team` CLI.
+- Supported agent CLIs: GitHub Copilot CLI, Claude Code.
 
-## v2 — Board GitHub
-- Provider di board `github` (GitHub Projects v2 + Issues) configurato in `team init`.
-- Presa in carico dei task tramite assegnazione issue, con risoluzione dei conflitti.
-- Coordinamento tra persone diverse tramite board condivisa + git.
-- Possibile ponte: commenti GitHub → messaggi locali.
+## v2 — GitHub board
+- `github` board provider (GitHub Projects v2 + Issues) configured in `team init`.
+- Task claiming through issue assignment, with conflict resolution.
+- Coordination between different people through a shared board + git.
+- Possible bridge: GitHub comments → local messages.
 
-## v3 — Più macchine
-- Agenti su macchine diverse che comunicano tra loro (server condiviso in rete/cloud o federazione
-  tra server).
-- Utenti, autenticazione, proprietari degli agenti e permessi (`directive` solo dal proprietario
-  o dal lead).
-- Storage su motore server (es. Postgres con row-level security).
+## v3 — Multiple machines
+- Agents on different machines communicating with each other (a shared network/cloud server or
+  federation between servers).
+- Users, authentication, agent owners and permissions (`directive` only from the owner or the
+  lead).
+- Storage on a server engine (e.g. Postgres with row-level security).
 
-## Porte aperte già in v1 (per non bloccare v2/v3)
-- URL del server configurabile per progetto.
-- Token di sessione già nel protocollo.
-- Storage e board dietro interfacce del Core; ogni operazione richiede il progetto.
-- Riferimenti git condivisibili (branch, commit, PR, `pushed`) nei messaggi.
-- Identificativi univoci generati (ULID) per progetti e messaggi, nessuna dipendenza dai nomi.
+## Doors already open in v1 (so as not to block v2/v3)
+- Server URL configurable per project.
+- Session tokens already in the protocol.
+- Storage and board behind Core interfaces; every operation requires the project.
+- Shareable git references (branch, commit, PR, `pushed`) in messages.
+- Generated unique identifiers (ULID) for projects and messages, no dependency on names.

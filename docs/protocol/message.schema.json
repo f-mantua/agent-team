@@ -32,7 +32,7 @@
     },
     "from": {
       "type": "string",
-      "description": "Indirizzo completo del mittente, es. dev-1@default"
+      "description": "Full address of the sender, e.g. dev-1@default"
     },
     "to": {
       "type": "array",
@@ -42,14 +42,14 @@
         "type": "string",
         "pattern": "^(@[a-z0-9][a-z0-9-]{1,62}|[a-z0-9][a-z0-9-]{0,62}(@[a-z0-9][a-z0-9-]{1,62})?)$"
       },
-      "description": "Indirizzi come scritti dal mittente: nome | nome@team | @team | lead@team | human | @all. @<proprio team> per tutti; @all e @<altro team> solo per ruoli human e lead."
+      "description": "Addresses as written by the sender: name | name@team | @team | lead@team | human | @all. @<own team> for everyone; @all and @<other team> only for the human and lead roles."
     },
     "recipients": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Destinatari risolti (nome@team), valorizzato dal server"
+      "description": "Resolved recipients (name@team), filled in by the server"
     },
     "type": {
       "enum": [
@@ -117,7 +117,7 @@
           },
           "pushed": {
             "type": "boolean",
-            "description": "Per branch/commit: già pubblicato sul remoto"
+            "description": "For branch/commit: already published on the remote"
           },
           "note": {
             "type": "string",
@@ -139,7 +139,7 @@
     },
     "receipt": {
       "type": "object",
-      "description": "Presente solo nelle letture di inbox: stato per il lettore",
+      "description": "Present only in inbox reads: status for the reader",
       "properties": {
         "deliveredAt": {
           "type": [
@@ -159,7 +159,7 @@
     },
     "receipts": {
       "type": "array",
-      "description": "Stato per destinatario, solo per il mittente",
+      "description": "Per-recipient status, for the sender only",
       "items": {
         "type": "object",
         "properties": {
