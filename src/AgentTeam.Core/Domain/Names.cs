@@ -46,7 +46,7 @@ public static partial class Names
             throw TeamException.Validation(
                 $"Invalid team name: '{name}'. Use 2-63 lowercase letters, digits or '-'.", ("field", "team"));
         }
-        ThrowIfReserved(name!, "team");
+        ThrowIfReserved(name!, "a team");
     }
 
     public static void ValidateAgent(string name)
@@ -56,7 +56,7 @@ public static partial class Names
             throw TeamException.Validation(
                 $"Invalid agent name: '{name}'. Use 1-63 lowercase letters, digits or '-'.", ("field", "name"));
         }
-        ThrowIfReserved(name!, "agent");
+        ThrowIfReserved(name!, "an agent");
     }
 
     public static void ValidateRole(string role)
@@ -86,7 +86,7 @@ public static partial class Names
         if (IsReserved(name))
         {
             throw TeamException.Of(ErrorCodes.ReservedName,
-                $"'{name}' is a reserved name and cannot be used for a {what}.", ("name", name));
+                $"'{name}' is a reserved name and cannot be used as {what} name.", ("name", name));
         }
     }
 }
