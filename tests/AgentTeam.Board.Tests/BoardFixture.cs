@@ -44,9 +44,17 @@ public sealed class BoardFixture : IAsyncLifetime
     public int Port { get; }
     public string ServerUrl => $"http://127.0.0.1:{Port}";
 
+    /// <summary>The server's clock: real time plus an offset tests can only move forward (event ids stay ordered).</summary>
+    public ShiftedTime Time { get; } = new();
+
     public async ValueTask InitializeAsync()
     {
-        _app = ServerHost.Build(new ServerOptions { Port = Port, DataDir = Directory.CreateDirectory(Path.Combine(Root, "data")).FullName });
+        _app = ServerHost.Build(new ServerOptions
+        {
+            Port = Port,
+            DataDir = Directory.CreateDirectory(Path.Combine(Root, "data")).FullName,
+            Time = Time,
+        });
         await _app.StartAsync();
         await LaunchBrowserAsync();
     }
@@ -161,4 +169,18 @@ public sealed class BoardFixture : IAsyncLifetime
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
+}
+
+/// <summary>System time plus a forward-only offset, so tests can make agents look inactive (offline).</summary>
+public sealed class ShiftedTime : TimeProvider
+{
+    private long _offsetTicks;
+
+    public void Advance(TimeSpan by)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(by, TimeSpan.Zero);
+        Interlocked.Add(ref _offsetTicks, by.Ticks);
+    }
+
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref _offsetTicks));
 }

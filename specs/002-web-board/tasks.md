@@ -88,8 +88,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T029 [P] [US2] Test (red): view agents (human excluded) with `currentTasks` (assigned tasks in doing), active `reservations`, `unackedCount`, `needsAttention`/`attentionReason` = offline | unread_not_waiting (data-model.md BoardAgentDto.*); reading the view does not change any receipt (FR-027), in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
 - [x] T030 [US2] Implement the agents part of `GetViewAsync` (unacked counts per agent via repository query) in src/AgentTeam.Core/Services/BoardService.cs, src/AgentTeam.Core/Abstractions/IStore.cs, Sqlite repositories, InMemoryTeamStore
 - [x] T031 [P] [US2] Storage test (red): unacked count per agent query on SQLite matches in-memory store, in tests/AgentTeam.Storage.Sqlite.Tests/MessageQueryTests.cs
-- [ ] T032 [P] [US2] Browser test (red): `agent-{name}` rows with `agent-status`, current task, reservations, `agent-unread`; agent with unread and not waiting gets `attention`; status changes (wait start, claim, reservation) appear within 3 s (5 s refresh for waiting/offline), in tests/AgentTeam.Board.Tests/TeamPanelTests.cs
-- [ ] T033 [US2] Implement team panel and throttled view refresh in src/AgentTeam.Server/Board/wwwroot/team.js, board.js, board.css
+- [x] T032 [P] [US2] Browser test (red): `agent-{name}` rows with `agent-status`, current task, reservations, `agent-unread`; agent with unread and not waiting gets `attention`; status changes (wait start, claim, reservation) appear within 3 s (5 s refresh for waiting/offline), in tests/AgentTeam.Board.Tests/TeamPanelTests.cs
+- [x] T033 [US2] Implement team panel and throttled view refresh in src/AgentTeam.Server/Board/wwwroot/team.js, board.js, board.css
 
 **Checkpoint**: the trial's failure mode (an agent not listening) is visible at a glance.
 

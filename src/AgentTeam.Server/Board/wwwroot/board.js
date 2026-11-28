@@ -8,6 +8,7 @@
 import { UnauthorizedError, createApi } from './api.js';
 import { createKanban } from './kanban.js';
 import { openStream } from './sse.js';
+import { createTeam } from './team.js';
 
 const UNAUTHORIZED_TEXT =
   'This board link is not valid any more. Run `team board --web` in the project folder to get a new one.';
@@ -84,12 +85,15 @@ async function start() {
     },
   );
 
+  const team = createTeam(document.querySelector('[data-testid="team"]'));
+
   let view;
   function showView(next) {
     view = next;
     projectName.textContent = view.project.name;
     document.title = `${view.project.name} · Agent Team board`;
     kanban.setView(view);
+    team.setView(view);
   }
 
   /** Runs a call; 401/403 switch the whole page to `unauthorized`. Other errors are returned as null. */

@@ -45,12 +45,6 @@ public sealed class ProjectSeed(BoardFixture board, BoardProject project)
         await EnsureAsync(res);
     }
 
-    public async Task LeaveAsync(string token)
-    {
-        using var http = board.Http(token);
-        await EnsureAsync(await http.PostAsync(P(Routes.MeLeave), null));
-    }
-
     public async Task<TaskDto> CreateTaskAsync(string title, string? assignee = null, string? team = null,
         IReadOnlyList<string>? dependsOn = null, string? description = null, string? token = null)
     {

@@ -46,14 +46,15 @@ public sealed class TeamPanelTests(BoardFixture board) : IClassFixture<BoardFixt
     {
         var project = await board.SeedProjectAsync("team-attention");
         var seed = new ProjectSeed(board, project);
+        await seed.JoinAsync("dev-3");
+        // dev-3 then stays silent for longer than the offline threshold (10 min); the others are active afterwards.
+        board.Time.Advance(TimeSpan.FromMinutes(11));
         var lead = await seed.JoinAsync("tech-lead", Roles.Lead);
         await seed.JoinAsync("dev-2");
-        var gone = await seed.JoinAsync("dev-3");
         for (var i = 0; i < 3; i++)
         {
             await seed.SendAsync(lead, ["dev-2"], MessageType.Info, $"ping {i}");
         }
-        await seed.LeaveAsync(gone);
 
         var page = await board.OpenBoardAsync(project);
 
