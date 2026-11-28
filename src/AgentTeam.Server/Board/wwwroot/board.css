@@ -97,7 +97,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 .tasks { grid-area: tasks; min-width: 0; }
-.team { grid-area: team; min-width: 0; }
+.team {
+  grid-area: team;
+  min-width: 0;
+  align-self: start;
+  max-height: calc(100vh - 5rem);
+  overflow-y: auto;
+}
 .feed { grid-area: feed; min-width: 0; }
 
 @media (max-width: 1100px) {
@@ -347,7 +353,7 @@ button.more, .button {
 
 button.more:hover, .button:hover { border-color: var(--accent); }
 
-.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; margin-top: 0; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); margin-top: 0; }
 .button:disabled { opacity: 0.6; cursor: progress; }
 
 /* ---------- task detail drawer ---------- */
