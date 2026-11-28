@@ -76,8 +76,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T031 [API] 🟢 `src/AgentTeam.Server/Auth/BearerAuth.cs`
 - [x] T032 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/ProjectsEndpointsTests.cs`: `POST /projects` → 201 con `humanToken`; `GET /projects`, `GET /projects/{pid}`
 - [x] T033 [API] 🟢 `src/AgentTeam.Server/Rest/ProjectsEndpoints.cs`
-- [ ] T034 [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/MigrationsTests.cs`: al primo avvio crea `team.db` in data-dir, WAL attivo, `schema_migrations` = 1, tutte le tabelle di data-model.md con `project_id`; secondo avvio idempotente
-- [ ] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (schema completo di data-model.md), `SqliteProjectRepository.cs`; eseguire la suite T020 per i progetti contro SQLite
+- [x] T034 [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/MigrationsTests.cs`: al primo avvio crea `team.db` in data-dir, WAL attivo, `schema_migrations` = 1, tutte le tabelle di data-model.md con `project_id`; secondo avvio idempotente
+- [x] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (schema completo di data-model.md), `SqliteProjectRepository.cs`; eseguire la suite T020 per i progetti contro SQLite
 - [ ] T036 [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ConfigTests.cs`: ricerca di `.team/config.json` risalendo le cartelle; `credentials.json` scritto con permessi 600 e letto per `(projectId, agente)`; `--as`/`TEAM_AGENT`/default `human`; `team --version`
 - [ ] T037 [CLI] 🟢 `src/AgentTeam.Cli/Program.cs`, `Config/ProjectConfig.cs`, `Config/CredentialStore.cs`, `Client/TeamApiClient.cs` (base), `Output/Printer.cs` (umano e `--json`)
 - [x] T038 [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpConnectionTests.cs` (client `ModelContextProtocol`): connessione a `/mcp/{projectId}` in sessione stateful; projectId inesistente → errore `project_not_found`
@@ -105,8 +105,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T049 [US1] [CORE] 🟢 `MessagingService.GetThread`
 
 ### Track 🅰 Storage + REST
-- [ ] T050 [P] [US1] [API] 🔴 Eseguire la suite T020 (team, agenti, messaggi, receipt, eventi) contro SQLite in `tests/AgentTeam.Storage.Sqlite.Tests/` → rossa
-- [ ] T051 [US1] [API] 🟢 `src/AgentTeam.Storage.Sqlite/` `SqliteTeamRepository`, `SqliteAgentRepository`, `SqliteMessageRepository` (receipt incluse), `SqliteEventRepository`, `SqliteUnitOfWork` (writer serializzato, research.md R6)
+- [x] T050 [P] [US1] [API] 🔴 Eseguire la suite T020 (team, agenti, messaggi, receipt, eventi) contro SQLite in `tests/AgentTeam.Storage.Sqlite.Tests/` → rossa
+- [x] T051 [US1] [API] 🟢 `src/AgentTeam.Storage.Sqlite/` `SqliteTeamRepository`, `SqliteAgentRepository`, `SqliteMessageRepository` (receipt incluse), `SqliteEventRepository`, `SqliteUnitOfWork` (writer serializzato, research.md R6)
 - [x] T052 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/AgentsEndpointsTests.cs`: join (resumed), agents, me, status, leave
 - [x] T053 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/AgentsEndpoints.cs`
 - [x] T054 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/MessagesEndpointsTests.cs`: send 201/200 idempotente, inbox, ack, get message, thread; `wait` → 200 entro 2 s dall'invio, 204 al timeout, `timeoutSeconds` fuori 1–120 → `validation_error`
@@ -186,8 +186,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T086 [US8] [CORE] 🟢 `ProjectService` (naming, UpdateBoard), `src/AgentTeam.Core/Boards/TaskBoardResolver.cs` (data-model.md Project.name, Project.board_provider, Project.board_settings)
 
 ### Track 🅰
-- [ ] T087 [P] [US8] [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/IsolationTests.cs`: la stessa suite di T083 su SQLite (SC-009)
-- [ ] T088 [US8] [API] 🟢 Correzioni nei repository SQLite
+- [x] T087 [P] [US8] [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/IsolationTests.cs`: la stessa suite di T083 su SQLite (SC-009)
+- [x] T088 [US8] [API] 🟢 Correzioni nei repository SQLite
 - [x] T089 [P] [US8] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/ProjectBoardEndpointsTests.cs`: `409` con suggerimento; `PATCH board`; token di A su route di B → `forbidden_project`
 - [x] T090 [US8] [API] 🟢 `ProjectsEndpoints.cs` (board, conflitti)
 
@@ -215,8 +215,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T100 [US4] [CORE] 🟢 Claim atomico nei repository in-memory e nel servizio
 
 ### Track 🅰
-- [ ] T101 [P] [US4] [API] 🔴 Suite T020 (task, dipendenze, storico) + T099 contro SQLite
-- [ ] T102 [US4] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteTaskRepository.cs` (`UPDATE ... WHERE assignee IS NULL AND version = ?`)
+- [x] T101 [P] [US4] [API] 🔴 Suite T020 (task, dipendenze, storico) + T099 contro SQLite
+- [x] T102 [US4] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteTaskRepository.cs` (`UPDATE ... WHERE assignee IS NULL AND version = ?`)
 - [x] T103 [P] [US4] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TasksEndpointsTests.cs`: create, list con filtri, get per id e `T-n`, claim 409, assign, status
 - [x] T104 [US4] [API] 🟢 `src/AgentTeam.Server/Rest/TasksEndpoints.cs`
 
@@ -239,8 +239,8 @@ testano con i repository in-memory e un `FakeClock`.
 
 - [x] T111 [US5] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ContractServiceTests.cs`: prima pubblicazione v1, poi v2; versioni vecchie leggibili e immutabili; > 256 KB → `message_too_large`; iscrizione/disiscrizione; a ogni versione messaggio `contract` agli iscritti (non all'autore) con `refs` `contract:nome@n`; `contract_not_found`
 - [x] T112 [US5] [CORE] 🟢 `src/AgentTeam.Core/Services/ContractService.cs` (data-model.md Contract, contract_versions.content, contract_subscriptions)
-- [ ] T113 [P] [US5] [API] 🔴 Suite T020 (contratti) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ContractsEndpointsTests.cs`
-- [ ] T114 [US5] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteContractRepository.cs`, `src/AgentTeam.Server/Rest/ContractsEndpoints.cs`
+- [x] T113 [P] [US5] [API] 🔴 Suite T020 (contratti) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ContractsEndpointsTests.cs`
+- [x] T114 [US5] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteContractRepository.cs`, `src/AgentTeam.Server/Rest/ContractsEndpoints.cs`
 - [ ] T115 [P] [US5] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ContractToolsTests.cs`
 - [ ] T116 [US5] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ContractTools.cs`
 - [ ] T117 [P] [US5] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ContractCommandsTests.cs`: `contract publish <nome> <file>`, `show --version`, `list`, `subscribe`
@@ -255,8 +255,8 @@ testano con i repository in-memory e un `FakeClock`.
 
 - [x] T119 [US6] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ReservationServiceTests.cs`: algoritmo di sovrapposizione di research.md R10 (casi: `src/auth/**` vs `src/auth/login.cs`, `src/a/**` vs `src/b/**`, pattern identici); scadenza default 120 min; rilascio solo proprietario o `human`; conflitto con `agent, patterns, expiresAt`; eventi
 - [x] T120 [US6] [CORE] 🟢 `src/AgentTeam.Core/Services/ReservationService.cs`, `Domain/PatternOverlap.cs` (data-model.md FileReservation.patterns, FileReservation.expires_at, FileReservation.released_at)
-- [ ] T121 [P] [US6] [API] 🔴 Suite T020 (prenotazioni) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ReservationsEndpointsTests.cs`
-- [ ] T122 [US6] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteReservationRepository.cs`, `src/AgentTeam.Server/Rest/ReservationsEndpoints.cs`
+- [x] T121 [P] [US6] [API] 🔴 Suite T020 (prenotazioni) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ReservationsEndpointsTests.cs`
+- [x] T122 [US6] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteReservationRepository.cs`, `src/AgentTeam.Server/Rest/ReservationsEndpoints.cs`
 - [ ] T123 [P] [US6] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ReservationToolsTests.cs`
 - [ ] T124 [US6] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ReservationTools.cs`
 - [ ] T125 [P] [US6] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ReservationCommandsTests.cs`: `reserve`, `release`, `reservations`
