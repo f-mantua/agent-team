@@ -10,7 +10,27 @@ public static class TeamCommands
     {
         var team = new Command("team", "Gestione dei team del progetto");
         team.Add(Create(f));
+        team.Add(Lead(f));
         return team;
+    }
+
+    private static Command Lead(CommandFactory f)
+    {
+        var name = new Argument<string>("team") { Description = "Nome del team" };
+        var agent = new Argument<string>("agente") { Description = "Nuovo lead del team" };
+        var command = f.Create("lead", "Imposta il lead di un team (solo human o un lead)", async (ctx, ct) =>
+        {
+            var (api, project) = await ctx.AuthenticatedAsync(ct);
+            using (api)
+            {
+                var updated = await api.SetTeamLeadAsync(project.Id, ctx.Parse.GetValue(name)!, ctx.Parse.GetValue(agent), ct);
+                ctx.Printer.Result(updated, () => ctx.Printer.Line($"Il lead del team {updated.Name} ora è {updated.Lead ?? "—"}."));
+            }
+            return 0;
+        });
+        command.Add(name);
+        command.Add(agent);
+        return command;
     }
 
     private static Command Create(CommandFactory f)

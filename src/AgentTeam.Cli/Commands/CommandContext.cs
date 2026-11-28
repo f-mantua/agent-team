@@ -85,12 +85,12 @@ public sealed class CommandContext
     }
 
     /// <summary>Client autenticato con il token dell'agente corrente (--as) per il progetto.</summary>
-    public async Task<(TeamApiClient Api, ProjectRef Project)> AuthenticatedAsync(CancellationToken ct)
+    public async Task<(TeamApiClient Api, ProjectRef Project)> AuthenticatedAsync(CancellationToken ct, bool streaming = false)
     {
         var project = await ResolveProjectAsync(ct);
         var token = Credentials.Get(project.Id, Agent) ?? throw new CliException(ErrorCodes.Unauthorized,
             $"Nessun token per l'agente '{Agent}' nel progetto '{project.Name}'. " +
             $"Esegui `team join {Agent} --role <ruolo>` oppure usa --as <agente>.");
-        return (TeamApiClient.Create(Env, ServerUrl, token), project);
+        return (TeamApiClient.Create(Env, ServerUrl, token, streaming), project);
     }
 }
