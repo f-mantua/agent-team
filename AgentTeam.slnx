@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentTeam.Cli/AgentTeam.Cli.csproj" />
+    <Project Path="src/AgentTeam.Contracts/AgentTeam.Contracts.csproj" />
+    <Project Path="src/AgentTeam.Core/AgentTeam.Core.csproj" />
+    <Project Path="src/AgentTeam.Server/AgentTeam.Server.csproj" />
+    <Project Path="src/AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AgentTeam.Cli.Tests/AgentTeam.Cli.Tests.csproj" />
+    <Project Path="tests/AgentTeam.Core.Tests/AgentTeam.Core.Tests.csproj" />
+    <Project Path="tests/AgentTeam.E2E.Tests/AgentTeam.E2E.Tests.csproj" />
+    <Project Path="tests/AgentTeam.Server.Tests/AgentTeam.Server.Tests.csproj" />
+    <Project Path="tests/AgentTeam.Storage.Sqlite.Tests/AgentTeam.Storage.Sqlite.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -28,12 +28,12 @@ testano con i repository in-memory e un `FakeClock`.
 
 ## Phase 1: Setup (infrastruttura condivisa)
 
-- [ ] T001 Creare `AgentTeam.slnx` con i progetti `src/AgentTeam.Contracts`, `src/AgentTeam.Core`, `src/AgentTeam.Storage.Sqlite`, `src/AgentTeam.Server`, `src/AgentTeam.Cli` e i test `tests/AgentTeam.{Core,Storage.Sqlite,Server,Cli,E2E}.Tests` con i riferimenti del plan.md
-- [ ] T002 [P] `Directory.Build.props`: net10.0, `Nullable` enable, `TreatWarningsAsErrors`, `LangVersion` latest, `ImplicitUsings`
-- [ ] T003 [P] `Directory.Packages.props` con le versioni di research.md R1 (gestione centralizzata dei pacchetti)
-- [ ] T004 [P] `.editorconfig` + verifica `dotnet format --verify-no-changes`
-- [ ] T005 [P] `scripts/check.sh`: `dotnet build -warnaserror && dotnet test` (gate di ogni merge)
-- [ ] T006 [P] `docs/protocol/v1.md`: spec normativa del protocollo (envelope, indirizzi, tipi, regole broadcast, consegna, errori) derivata da `contracts/`; copiare `contracts/message.schema.json` in `docs/protocol/message.schema.json`
+- [x] T001 Creare `AgentTeam.slnx` con i progetti `src/AgentTeam.Contracts`, `src/AgentTeam.Core`, `src/AgentTeam.Storage.Sqlite`, `src/AgentTeam.Server`, `src/AgentTeam.Cli` e i test `tests/AgentTeam.{Core,Storage.Sqlite,Server,Cli,E2E}.Tests` con i riferimenti del plan.md
+- [x] T002 [P] `Directory.Build.props`: net10.0, `Nullable` enable, `TreatWarningsAsErrors`, `LangVersion` latest, `ImplicitUsings`
+- [x] T003 [P] `Directory.Packages.props` con le versioni di research.md R1 (gestione centralizzata dei pacchetti)
+- [x] T004 [P] `.editorconfig` + verifica `dotnet format --verify-no-changes`
+- [x] T005 [P] `scripts/check.sh`: `dotnet build -warnaserror && dotnet test` (gate di ogni merge)
+- [x] T006 [P] `docs/protocol/v1.md`: spec normativa del protocollo (envelope, indirizzi, tipi, regole broadcast, consegna, errori) derivata da `contracts/`; copiare `contracts/message.schema.json` in `docs/protocol/message.schema.json`
 
 ---
 

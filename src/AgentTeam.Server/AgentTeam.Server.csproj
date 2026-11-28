@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../AgentTeam.Core/AgentTeam.Core.csproj" />
+    <ProjectReference Include="../AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
+  </ItemGroup>
+</Project>

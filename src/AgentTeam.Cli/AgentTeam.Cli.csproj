@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>team</AssemblyName>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>team</ToolCommandName>
+    <PackageId>AgentTeam.Cli</PackageId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../AgentTeam.Server/AgentTeam.Server.csproj" />
+    <PackageReference Include="System.CommandLine" />
+    <EmbeddedResource Include="Templates/*" />
+  </ItemGroup>
+</Project>
