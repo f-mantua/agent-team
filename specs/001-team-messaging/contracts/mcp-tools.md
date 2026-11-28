@@ -34,4 +34,4 @@ richiedono identità. Ogni tool chiama lo stesso servizio del Core dell'endpoint
 
 Le *server instructions* MCP (inviate all'inizializzazione) riassumono le regole di `TEAM.md`:
 join → lavora → `send_message` a fine passo → `read_inbox` tra un passo e l'altro → direttive
-prima di tutto → se l'umano ti parla direttamente rispondi, poi riprendi il ruolo.
+prima di tutto → mai chiudere il turno senza `team --as <nome> wait` in background → se l'umano ti parla direttamente rispondi, poi riprendi il ruolo.

@@ -3,7 +3,10 @@
 Installazione: `dotnet tool install -g AgentTeam.Cli` (comando `team`). Opzioni globali:
 `--as <agente>` (oppure env `TEAM_AGENT`; default `human`), `--project <id|nome>` (default:
 rilevato risalendo fino a `.team/config.json`), `--json` (output strutturato), `--server <url>`
-(default da config). Errori ed exit code: `errors.md`. Ogni comando chiama l'endpoint REST
+(default da config). Errori ed exit code: `errors.md`.
+Se manca il token di `--as <agente>` ma l'agente è già nel progetto (es. entrato con il tool MCP
+`join`), la CLI legge ruolo e team con il token di `human` e fa la ripresa della sessione
+(re-join con gli stessi dati), salvando il nuovo token. Ogni comando chiama l'endpoint REST
 indicato.
 
 ## Server e progetto

@@ -88,9 +88,34 @@ public sealed class CommandContext
     public async Task<(TeamApiClient Api, ProjectRef Project)> AuthenticatedAsync(CancellationToken ct, bool streaming = false)
     {
         var project = await ResolveProjectAsync(ct);
-        var token = Credentials.Get(project.Id, Agent) ?? throw new CliException(ErrorCodes.Unauthorized,
-            $"Nessun token per l'agente '{Agent}' nel progetto '{project.Name}'. " +
-            $"Esegui `team join {Agent} --role <ruolo>` oppure usa --as <agente>.");
+        var token = Credentials.Get(project.Id, Agent)
+            ?? await ResumeExistingAgentAsync(project, ct)
+            ?? throw new CliException(ErrorCodes.Unauthorized,
+                $"Nessun token per l'agente '{Agent}' nel progetto '{project.Name}'. " +
+                $"Esegui `team join {Agent} --role <ruolo>` oppure usa --as <agente>.");
         return (TeamApiClient.Create(Env, ServerUrl, token, streaming), project);
+    }
+
+    /// <summary>
+    /// L'agente è già nel progetto (es. entrato con il tool MCP `join`) ma la CLI non ha il suo token:
+    /// legge ruolo e team con il token di human e fa la ripresa (re-join con gli stessi dati, che
+    /// apre una sessione in più senza toccare l'inbox né le altre sessioni). Null se non è possibile.
+    /// </summary>
+    private async Task<string?> ResumeExistingAgentAsync(ProjectRef project, CancellationToken ct)
+    {
+        if (Agent == Identity.Human || Credentials.Get(project.Id, Identity.Human) is not { } humanToken)
+        {
+            return null;
+        }
+        using var api = TeamApiClient.Create(Env, ServerUrl, humanToken);
+        var agent = (await api.ListAgentsAsync(project.Id, null, ct)).FirstOrDefault(a => a.Name == Agent);
+        if (agent is null)
+        {
+            return null;
+        }
+        var res = await api.JoinAsync(project.Id,
+            new JoinRequest { Name = agent.Name, Role = agent.Role, Team = agent.Team, CliKind = agent.CliKind }, ct);
+        Credentials.Save(project.Id, res.Agent.Name, res.Token);
+        return res.Token;
     }
 }

@@ -107,7 +107,8 @@ public class ToolCatalogTests
         Assert.Contains("@all", send, StringComparison.Ordinal);
         Assert.Contains("lead", send, StringComparison.Ordinal);
         var wait = tools[McpToolNames.WaitForMessages].Description;
-        Assert.Contains("team wait", wait, StringComparison.Ordinal);
+        Assert.Contains("team --as <nome> wait", wait, StringComparison.Ordinal);
+        Assert.Contains("background", wait, StringComparison.Ordinal);
         Assert.Contains("blocca", wait, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("join", tools[McpToolNames.Join].Description, StringComparison.OrdinalIgnoreCase);
     }
@@ -155,7 +156,7 @@ public class ToolCatalogTests
 
         var text = client.ServerInstructions;
         Assert.NotNull(text);
-        foreach (var expected in new[] { "join", "send_message", "read_inbox", "directive", "team wait", "wait_for_messages", "push", "branch", "@all", "lead", "umano" })
+        foreach (var expected in new[] { "join", "send_message", "read_inbox", "directive", "team --as <nome> wait --timeout 600", "background", "non chiudere", "wait_for_messages", "push", "branch", "@all", "lead", "umano" })
         {
             Assert.Contains(expected, text, StringComparison.OrdinalIgnoreCase);
         }

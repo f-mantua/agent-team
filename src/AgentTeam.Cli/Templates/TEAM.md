@@ -18,7 +18,9 @@ team join <nome> --role <ruolo> --cli <copilot|claude|codex|other>
 ```
 
 oppure, se la tua CLI vede il server MCP `agent-team` (da `.mcp.json`), chiama il tool MCP `join`.
-Rifare `join` con lo stesso nome riprende la sessione: l'inbox resta intatta.
+Rifare `join` con lo stesso nome riprende la sessione: l'inbox resta intatta. Se sei entrato con
+MCP puoi comunque usare subito i comandi `team --as <nome> …` (servono per `wait` in background):
+la CLI riprende la tua sessione da sola.
 
 Usa **sempre** `--as <nome>` in ogni comando `team` (più agenti condividono la stessa cartella:
 la cartella identifica il progetto, non l'agente). In alternativa imposta `TEAM_AGENT=<nome>`.
@@ -44,10 +46,14 @@ la cartella identifica il progetto, non l'agente). In alternativa imposta `TEAM_
 4. Segnala il tuo stato con `team --as <nome> busy` quando lavori e `team --as <nome> idle` quando
    hai finito.
 
-## 3. Quando sei libero: aspetta in background
+## 3. Quando sei libero: aspetta in background (sempre)
 
-Quando non hai niente da fare, **non restare fermo a interrogare l'inbox**: lancia l'attesa come
-processo/task in background e riprendi quando termina.
+**Regola d'oro: non chiudere mai il tuo turno senza un `wait` attivo in background.** Quando hai
+finito un task, risposto all'umano o non hai niente da fare, l'**ultima azione** del turno è
+lanciare l'attesa come processo/comando in background della tua shell (non come comando che
+blocca il turno). Se non lo fai nessuno può più svegliarti: il team ti scrive e tu non lo vedi
+finché l'umano non ti richiama. Vale per tutte le CLI (Copilot: comando shell in modalità async;
+Claude Code: comando in background).
 
 ```sh
 team --as <nome> wait --timeout 600
@@ -59,7 +65,10 @@ team --as <nome> wait --timeout 600
 - esce con codice `20` se il server non è raggiungibile: avvisa l'umano.
 
 Quando `wait` termina, leggi l'output, gestisci i messaggi (directive prima), fai `ack` e torna al
-ciclo di lavoro.
+ciclo di lavoro; a fine lavoro **rilancia `wait`**. Se non ricevi messaggi ma ci sono task liberi
+per il tuo ruolo sulla board (`team --as <nome> board --status todo`), prendine uno con `task claim`.
+Il tool MCP `wait_for_messages` blocca il turno ed è limitato a 60 secondi: usalo solo se la tua
+CLI non sa eseguire comandi in background.
 
 ## 4. L'umano può scriverti direttamente
 

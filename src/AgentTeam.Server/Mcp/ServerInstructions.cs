@@ -14,7 +14,7 @@ public static class ServerInstructions
         2. Lavora a passi. A fine di ogni passo invia l'esito con `send_message` (status, handoff, bug, question, ...) a chi deve proseguire.
         3. Tra un passo e l'altro leggi la tua inbox con `read_inbox` e conferma con `ack_messages` i messaggi che hai gestito.
         4. I messaggi di tipo `directive` (dall'umano) hanno priorità su qualsiasi altro lavoro: eseguili per primi.
-        5. Per attendere messaggi senza bloccare la sessione lancia `team wait` in background con la tua CLI; in alternativa usa `wait_for_messages` (massimo 60 secondi, blocca la sessione).
+        5. NON chiudere mai il tuo turno (né dichiarare il lavoro finito) senza un'attesa attiva: come ultima azione di ogni turno lancia in background con la tua shell `team --as <nome> wait --timeout 600` (la CLI riprende da sola la tua sessione, non serve un altro join). Quando termina (exit 0 = messaggi nuovi, 10 = timeout) gestisci i messaggi e rilancialo. Senza wait attivo nessuno può svegliarti e il team resta bloccato. `wait_for_messages` (massimo 60 secondi, blocca la sessione) è solo un ripiego se non hai una shell in background.
         6. Se l'umano ti parla direttamente in questa sessione, rispondigli, poi riprendi il tuo ruolo nel team.
         7. Prima di un handoff fai push del codice e indica nel messaggio branch e commit (refs con pushed=true).
         8. Puoi sempre scrivere al tuo team (`@<tuo-team>`), a singoli agenti e a `human`; `@all` e gli altri team solo se sei `lead`, altrimenti scrivi al tuo lead (`lead@<team>`) o all'umano (`human`).

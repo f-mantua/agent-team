@@ -75,9 +75,10 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
         });
 
     [McpServerTool(Name = McpToolNames.WaitForMessages, ReadOnly = true)]
-    [Description("Attendi nuovi messaggi: ritorna appena hai almeno un messaggio non confermato, oppure una lista " +
-        "vuota allo scadere del timeout. Blocca la sessione per tutta l'attesa: quando possibile preferisci lanciare " +
-        "'team wait' in background con la tua CLI. Non conferma i messaggi.")]
+    [Description("Attendi nuovi messaggi (mai consegnati prima): ritorna appena ne arriva almeno uno, oppure una lista " +
+        "vuota allo scadere del timeout. Blocca la sessione per tutta l'attesa ed è limitato a 60 secondi: per restare " +
+        "in ascolto tra un turno e l'altro lancia invece 'team --as <nome> wait --timeout 600' in background con la tua " +
+        "shell, come ultima azione di ogni turno. Non conferma i messaggi.")]
     public Task<CallToolResult> WaitForMessages(
         McpServer server,
         [Description("Secondi di attesa massima, da 1 a 60 (default 50).")] int timeoutSeconds = DefaultWaitSeconds,
