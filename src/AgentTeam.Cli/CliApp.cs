@@ -26,21 +26,37 @@ public static class CliApp
             return context.Printer.Error(new CliException(ErrorCodes.ValidationError,
                 string.Join(" ", parse.Errors.Select(e => e.Message)) + " Vedi `team --help`."));
         }
+        if (parse.Action is SynchronousCommandLineAction)
+        {
+            // Help e versione: testo statico, mostrato con il nome del programma al posto di RootName.
+            using var buffer = new StringWriter();
+            var exit = await parse.InvokeAsync(new InvocationConfiguration { Output = buffer, Error = env.Error }, ct);
+            await env.Out.WriteAsync(buffer.ToString().Replace(RootName, ProgramName, StringComparison.Ordinal));
+            return exit;
+        }
         var config = new InvocationConfiguration { Output = env.Out, Error = env.Error, EnableDefaultExceptionHandler = false };
         return await parse.InvokeAsync(config, ct);
     }
 
+    /// <summary>
+    /// Nome interno del comando radice. Non è "team" (né il nome dell'eseguibile, come farebbe RootCommand):
+    /// il tool installato si chiama `team` e ha un sottocomando `team`, e System.CommandLine non ammette
+    /// un figlio con lo stesso nome del padre. Nell'help viene mostrato come <see cref="ProgramName"/>.
+    /// </summary>
+    public const string RootName = "agent-team-cli";
+
+    public const string ProgramName = "team";
+
     public static Command BuildRoot(CliEnvironment env) => BuildRoot(env, new GlobalOptions());
 
-    private static RootCommand BuildRoot(CliEnvironment env, GlobalOptions globals)
+    private static Command BuildRoot(CliEnvironment env, GlobalOptions globals)
     {
-        var root = new RootCommand("team: collaborazione tra agenti AI di CLI diverse (Agent Team).");
+        var root = new Command(RootName, "team: collaborazione tra agenti AI di CLI diverse (Agent Team).");
+        var help = new HelpAction();
+        root.Add(new HelpOption { Action = help, Recursive = true });
+        root.Add(new VersionOption { Action = new PrintVersionAction() });
         globals.AddTo(root);
-        foreach (var option in root.Options.OfType<VersionOption>())
-        {
-            option.Action = new PrintVersionAction();
-        }
-        root.SetAction(parse => new HelpAction().Invoke(parse));
+        root.SetAction(help.Invoke);
 
         var factory = new CommandFactory(env, globals);
         Command[] commands =

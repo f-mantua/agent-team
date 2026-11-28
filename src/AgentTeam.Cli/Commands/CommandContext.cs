@@ -15,7 +15,7 @@ public sealed class GlobalOptions
     public Option<bool> Json { get; } = new("--json") { Description = "Output JSON per agenti e script", Recursive = true };
     public Option<string?> Server { get; } = new("--server") { Description = "URL del server (default: da .team/config.json)", Recursive = true };
 
-    public void AddTo(RootCommand root)
+    public void AddTo(Command root)
     {
         root.Add(As);
         root.Add(Project);
