@@ -1,0 +1,204 @@
+// Task detail drawer (contracts/board-ui.md "Task detail"): description, assignee, dependencies, status history,
+// related messages (GET messages?task=), comments and a form to comment as the human. Kept up to date from events
+// while open. Text only via textContent (R8).
+
+import { ApiError, UnauthorizedError } from './api.js';
+import { el, replaceChildren, shortTime } from './dom.js';
+import { messageRow, nameOf } from './feed.js';
+
+/**
+ * root: the drawer element (hidden when closed). api: the board api. guarded(call): runs a call, handling 401/403.
+ * onUnauthorized(): the page lost its authorization. taskNumber(id): the T-n of a task id (dependencies are ids).
+ */
+export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = (id) => id }) {
+  const title = el('h2', { className: 'detail-title', testid: 'detail-title' });
+  const close = el('button', { className: 'close', testid: 'detail-close', text: '×', attrs: { type: 'button', 'aria-label': 'Close' } });
+  const status = el('span', { className: 'badge', testid: 'detail-status' });
+  const assignee = el('dd', { testid: 'detail-assignee' });
+  const team = el('dd', { testid: 'detail-team' });
+  const deps = el('dd', { testid: 'detail-deps' });
+  const description = el('p', { className: 'detail-description', testid: 'detail-description' });
+  const history = el('ol', { className: 'history', testid: 'task-history' });
+  const messages = el('ol', { className: 'messages', testid: 'task-messages' });
+  const comments = el('ol', { className: 'comments', testid: 'task-comments' });
+  const input = el('textarea', {
+    testid: 'comment-input',
+    attrs: { rows: '3', name: 'body', placeholder: 'Write a comment for the people on this task…', 'aria-label': 'Comment' },
+  });
+  const send = el('button', { className: 'button primary', testid: 'comment-send', text: 'Comment', attrs: { type: 'submit' } });
+  const error = el('p', { className: 'error', testid: 'comment-error', hidden: true, attrs: { role: 'alert' } });
+  const form = el('form', { className: 'comment-form' }, input, el('div', { className: 'form-row' }, error, send));
+
+  const backdrop = el('div', { className: 'backdrop', hidden: true });
+  root.before(backdrop);
+  replaceChildren(
+    root,
+    el('header', {}, el('div', {}, title, status), close),
+    el(
+      'div',
+      { className: 'detail-body' },
+      el('dl', { className: 'facts' }, el('dt', { text: 'Assignee' }), assignee, el('dt', { text: 'Team' }), team,
+        el('dt', { text: 'Depends on' }), deps),
+      description,
+      el('h3', { className: 'section-title', text: 'History' }),
+      history,
+      el('h3', { className: 'section-title', text: 'Comments' }),
+      comments,
+      form,
+      el('h3', { className: 'section-title', text: 'Related messages' }),
+      messages,
+    ),
+  );
+
+  let task = null; // the open task (TaskDto with history)
+  let number = null;
+
+  const path = () => `/tasks/${encodeURIComponent(number)}`;
+
+  function showTask(t) {
+    task = t;
+    title.textContent = `${t.number} · ${t.title}`;
+    status.textContent = t.status;
+    status.className = `badge status-${t.status}`;
+    assignee.textContent = t.assignee ?? 'unassigned';
+    team.textContent = t.team ?? 'default';
+    deps.textContent = t.dependsOn?.length ? t.dependsOn.map(taskNumber).join(', ') : '—';
+    description.textContent = t.description || 'No description.';
+    description.classList.toggle('none', !t.description);
+    replaceChildren(
+      history,
+      (t.history ?? []).map((h) =>
+        el(
+          'li',
+          { testid: 'history-entry' },
+          el('span', { className: `badge status-${h.toStatus}`, testid: 'history-status', text: h.toStatus }),
+          h.fromStatus ? el('span', { className: 'muted', text: `from ${h.fromStatus}` }) : el('span', { className: 'muted', text: 'created' }),
+          el('span', { testid: 'history-by', text: `by ${nameOf(h.actor)}` }),
+          el('time', { className: 'muted', testid: 'history-at', text: shortTime(h.at), title: new Date(h.at).toLocaleString(), attrs: { datetime: h.at } }),
+          h.reason ? el('p', { className: 'history-reason', testid: 'history-reason', text: h.reason }) : null,
+        ),
+      ),
+    );
+  }
+
+  function showComments(list) {
+    replaceChildren(
+      comments,
+      list.length === 0
+        ? [el('li', { className: 'empty', text: 'No comments yet.' })]
+        : list.map((c) =>
+            el(
+              'li',
+              { className: 'comment', testid: 'comment', dataset: { id: c.id } },
+              el(
+                'div',
+                { className: 'msg-head' },
+                el('span', { className: 'msg-from', testid: 'comment-author', text: nameOf(c.author) }),
+                el('time', { text: shortTime(c.createdAt), title: new Date(c.createdAt).toLocaleString(), attrs: { datetime: c.createdAt } }),
+              ),
+              el('p', { className: 'msg-body', testid: 'comment-body', text: c.body }),
+            ),
+          ),
+    );
+  }
+
+  function showMessages(list) {
+    // Comment messages are already listed as comments.
+    const related = list.filter((m) => m.type !== 'comment');
+    replaceChildren(messages, related.length === 0 ? [el('li', { className: 'empty', text: 'No related messages.' })] : related.map(messageRow));
+  }
+
+  async function loadTask() {
+    const mine = number;
+    const t = await guarded(() => api.get(path()));
+    if (t && mine === number) showTask(t);
+  }
+
+  async function loadComments() {
+    const mine = number;
+    const list = await guarded(() => api.get(`${path()}/comments`));
+    if (list && mine === number) showComments(list);
+  }
+
+  async function loadMessages() {
+    const mine = number;
+    const list = await guarded(() => api.get(`/messages?task=${encodeURIComponent(mine)}&limit=200`));
+    if (list && mine === number) showMessages(list);
+  }
+
+  function showError(text) {
+    error.textContent = text;
+    error.hidden = !text;
+  }
+
+  function hide() {
+    number = null;
+    task = null;
+    root.hidden = true;
+    backdrop.hidden = true;
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!number || send.disabled) return;
+    const body = input.value;
+    if (!body.trim()) {
+      showError('Write some text first.');
+      return;
+    }
+    send.disabled = true;
+    showError('');
+    try {
+      await api.post(`${path()}/comments`, { body });
+      input.value = '';
+      await loadComments();
+    } catch (e) {
+      if (e instanceof UnauthorizedError) onUnauthorized();
+      else showError(e instanceof ApiError ? e.message : 'The comment could not be sent. Try again.');
+    } finally {
+      send.disabled = false;
+    }
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) form.requestSubmit();
+  });
+  close.addEventListener('click', hide);
+  backdrop.addEventListener('click', hide);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !root.hidden) hide();
+  });
+
+  document.addEventListener('board:event', ({ detail: event }) => {
+    if (!number) return;
+    const data = event.data ?? {};
+    if (event.kind === 'task.updated' && (event.subjectId === task?.id || data.number === number)) loadTask();
+    if (event.kind === 'task.commented' && (data.number === number || data.taskId === task?.id)) loadComments();
+    if (event.kind === 'message.sent' && event.message) {
+      const m = event.message;
+      const related =
+        m.thread === `task-${number}` ||
+        (m.refs ?? []).some((r) => r.kind === 'task' && (r.value === number || r.value === task?.id));
+      if (related) loadMessages();
+    }
+  });
+
+  return {
+    /** Opens the drawer on task `taskNumber` (e.g. "T-3"). */
+    open(taskNumber) {
+      number = taskNumber;
+      task = null;
+      title.textContent = taskNumber;
+      showError('');
+      replaceChildren(history);
+      replaceChildren(comments);
+      replaceChildren(messages);
+      root.hidden = false;
+      backdrop.hidden = false;
+      loadTask();
+      loadComments();
+      loadMessages();
+      input.focus();
+    },
+    close: hide,
+  };
+}

@@ -6,6 +6,7 @@
 // All data is rendered with textContent (CSP, research.md R8).
 
 import { UnauthorizedError, createApi } from './api.js';
+import { createDetail } from './detail.js';
 import { createFeed } from './feed.js';
 import { createKanban } from './kanban.js';
 import { openStream } from './sse.js';
@@ -87,6 +88,11 @@ async function start() {
     }
   }
 
+  let view;
+  const detail = createDetail(document.querySelector('[data-testid="task-detail"]'), api, guarded, {
+    onUnauthorized: () => setConnection('unauthorized'),
+    taskNumber: (id) => view?.tasks.find((t) => t.id === id)?.number ?? id,
+  });
   const kanban = createKanban(
     document.querySelector('[data-testid="kanban"]'),
     {
@@ -94,12 +100,12 @@ async function start() {
       assignee: document.querySelector('[data-testid="filter-assignee"]'),
       hideDone: document.querySelector('[data-testid="filter-hide-done"]'),
     },
+    { onOpen: (number) => detail.open(number) },
   );
 
   const team = createTeam(document.querySelector('[data-testid="team"]'));
   const feed = createFeed(document.querySelector('[data-testid="feed"]'), api, guarded);
 
-  let view;
   function showView(next) {
     view = next;
     projectName.textContent = view.project.name;

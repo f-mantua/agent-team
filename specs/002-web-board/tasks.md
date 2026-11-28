@@ -134,8 +134,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Goal**: drawer with description, dependencies, history, related messages, comments and comment form. **Independent test**: a task taken through several statuses with comments and a referencing handoff shows everything ordered.
 
-- [ ] T053 [P] [US5] Browser test (red): clicking `card-{T-n}` opens `task-detail` with `task-history` (status/by/at/reason), `task-messages` (via `GET messages?task=`), `task-comments`; sending `comment-input` adds the comment and delivers it (agent inbox via REST); server error shown in `comment-error`; new comments arrive live, in tests/AgentTeam.Board.Tests/TaskDetailTests.cs
-- [ ] T054 [US5] Implement src/AgentTeam.Server/Board/wwwroot/detail.js (+ board.css)
+- [x] T053 [P] [US5] Browser test (red): clicking `card-{T-n}` opens `task-detail` with `task-history` (status/by/at/reason), `task-messages` (via `GET messages?task=`), `task-comments`; sending `comment-input` adds the comment and delivers it (agent inbox via REST); server error shown in `comment-error`; new comments arrive live, in tests/AgentTeam.Board.Tests/TaskDetailTests.cs
+- [x] T054 [US5] Implement src/AgentTeam.Server/Board/wwwroot/detail.js (+ board.css)
 
 ---
 
