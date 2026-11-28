@@ -34,7 +34,14 @@ public static class CliApp
             await env.Out.WriteAsync(buffer.ToString().Replace(RootName, ProgramName, StringComparison.Ordinal));
             return exit;
         }
-        var config = new InvocationConfiguration { Output = env.Out, Error = env.Error, EnableDefaultExceptionHandler = false };
+        var config = new InvocationConfiguration
+        {
+            Output = env.Out,
+            Error = env.Error,
+            EnableDefaultExceptionHandler = false,
+            // Ctrl+C annulla il token dei comandi; serve ha bisogno di qualche secondo per chiudere.
+            ProcessTerminationTimeout = ServeCommand.ShutdownGrace + TimeSpan.FromSeconds(3),
+        };
         return await parse.InvokeAsync(config, ct);
     }
 

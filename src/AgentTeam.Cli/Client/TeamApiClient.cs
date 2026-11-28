@@ -115,12 +115,20 @@ public sealed class TeamApiClient : IDisposable
         (await SendAsync(req, ct)).Dispose();
     }
 
-    private static async Task<T> ReadAsync<T>(HttpResponseMessage res, CancellationToken ct)
+    private async Task<T> ReadAsync<T>(HttpResponseMessage res, CancellationToken ct)
     {
         using (res)
         {
-            return await res.Content.ReadFromJsonAsync<T>(TeamJson.Options, ct)
-                ?? throw new CliException(ErrorCodes.InternalError, "Risposta vuota dal server.");
+            try
+            {
+                return await res.Content.ReadFromJsonAsync<T>(TeamJson.Options, ct)
+                    ?? throw new CliException(ErrorCodes.InternalError, "Risposta vuota dal server.");
+            }
+            catch (IOException ex)
+            {
+                // Connessione chiusa a metà risposta (es. server fermato).
+                throw Unreachable(ex.Message);
+            }
         }
     }
 
