@@ -76,6 +76,9 @@ public static class CliApp
             WaitCommand.Build(factory),
             .. QuestionCommands.Build(factory),
             WatchCommand.Build(factory),
+            .. TaskCommands.Build(factory),
+            ContractCommands.Build(factory),
+            .. ReservationCommands.Build(factory),
             TeamCommands.Build(factory),
         ];
         foreach (var command in commands)

@@ -21,7 +21,8 @@ public class TaskCommandsTests
         Assert.Equal("T-1", first.Number);
         Assert.Equal("form + API", first.Description);
         Assert.Equal("dev-1", first.Assignee);
-        Assert.Equal(["T-1"], second.DependsOn);
+        Assert.Equal([first.Id], second.DependsOn);
+        Assert.Contains("dipende da T-1", board.Out);
         Assert.Equal(0, board.ExitCode);
         Assert.Contains("T-1", board.Out);
         Assert.Contains("Implementa login", board.Out);
