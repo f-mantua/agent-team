@@ -20,56 +20,74 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     public async Task<SendResult> SendAsync(Agent caller, SendMessageRequest request, CancellationToken ct = default)
     {
         Validate(request);
-        var thread = string.IsNullOrWhiteSpace(request.Thread) ? null : request.Thread.Trim();
         var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
-        var addresses = request.To.Select(Address.Parse).ToList();
 
         var outcome = await store.WriteAsync(async s =>
         {
             if (key is not null && await s.Messages.FindByIdempotencyKeyAsync(caller.ProjectId, caller.Address, key) is { } existing)
             {
-                return (Message: existing, Agents: await AgentsByNameAsync(s, caller.ProjectId), Created: false, Event: (TeamEvent?)null);
+                return (Dto: ToDto(existing, await AgentsByNameAsync(s, caller.ProjectId)), Sent: (Sent?)null);
             }
-
-            var agents = await AgentsByNameAsync(s, caller.ProjectId);
-            var recipients = await ResolveAsync(s, caller, addresses, agents);
-
-            if (request.ReplyTo is not null)
-            {
-                var original = await s.Messages.GetAsync(caller.ProjectId, request.ReplyTo)
-                    ?? throw TeamException.NotFound(ErrorCodes.MessageNotFound,
-                        $"Message '{request.ReplyTo}' given in replyTo does not exist.", ("replyTo", request.ReplyTo));
-                if (request.Type == MessageType.Answer && original.Type != MessageType.Question)
-                {
-                    throw TeamException.Validation("An 'answer' must reply (replyTo) to a message of type 'question'.",
-                        ("field", "replyTo"));
-                }
-            }
-            else if (request.Type == MessageType.Answer)
-            {
-                throw TeamException.Validation("An 'answer' requires replyTo with the question's id.", ("field", "replyTo"));
-            }
-
-            var id = ids.NewId();
-            var message = new Message(id, caller.ProjectId, caller.Address,
-                [.. request.To.Select(t => t.Trim().ToLowerInvariant())], recipients, request.Type,
-                thread ?? id, request.ReplyTo, request.Priority ?? Priority.Normal, request.Body,
-                [.. (request.Refs ?? []).Select(r => r.ToDomain())], key, time.GetUtcNow());
-            await s.Messages.InsertAsync(message);
-            var dto = ToDto(message, agents);
-            var e = await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageSent, id, dto);
-            return (Message: message, Agents: agents, Created: true, Event: (TeamEvent?)e);
+            var sent = await InsertAsync(s, caller, request);
+            return (sent.Dto, Sent: (Sent?)sent);
         }, ct);
 
-        if (outcome.Created)
+        if (outcome.Sent is { } created)
         {
-            events.Publish([outcome.Event!]);
-            foreach (var r in outcome.Message.Recipients)
+            Publish(created);
+        }
+        return new SendResult(outcome.Dto, outcome.Sent is not null);
+    }
+
+    /// <summary>A message inserted inside a write, to be published with <see cref="Publish"/> after the commit.</summary>
+    internal sealed record Sent(Message Message, MessageDto Dto, TeamEvent Event);
+
+    /// <summary>
+    /// The send path inside the caller's write (resolution, replyTo rules, insert, message.sent event): other services
+    /// use it to send a message atomically with their own changes. The request must already be validated.
+    /// </summary>
+    internal async Task<Sent> InsertAsync(IStoreSession s, Agent caller, SendMessageRequest request)
+    {
+        var thread = string.IsNullOrWhiteSpace(request.Thread) ? null : request.Thread.Trim();
+        var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+        var agents = await AgentsByNameAsync(s, caller.ProjectId);
+        var recipients = await ResolveAsync(s, caller, [.. request.To.Select(Address.Parse)], agents);
+
+        if (request.ReplyTo is not null)
+        {
+            var original = await s.Messages.GetAsync(caller.ProjectId, request.ReplyTo)
+                ?? throw TeamException.NotFound(ErrorCodes.MessageNotFound,
+                    $"Message '{request.ReplyTo}' given in replyTo does not exist.", ("replyTo", request.ReplyTo));
+            if (request.Type == MessageType.Answer && original.Type != MessageType.Question)
             {
-                notifier.Signal(caller.ProjectId, r);
+                throw TeamException.Validation("An 'answer' must reply (replyTo) to a message of type 'question'.",
+                    ("field", "replyTo"));
             }
         }
-        return new SendResult(ToDto(outcome.Message, outcome.Agents), outcome.Created);
+        else if (request.Type == MessageType.Answer)
+        {
+            throw TeamException.Validation("An 'answer' requires replyTo with the question's id.", ("field", "replyTo"));
+        }
+
+        var id = ids.NewId();
+        var message = new Message(id, caller.ProjectId, caller.Address,
+            [.. request.To.Select(t => t.Trim().ToLowerInvariant())], recipients, request.Type,
+            thread ?? id, request.ReplyTo, request.Priority ?? Priority.Normal, request.Body,
+            [.. (request.Refs ?? []).Select(r => r.ToDomain())], key, time.GetUtcNow());
+        await s.Messages.InsertAsync(message);
+        var dto = ToDto(message, agents);
+        var e = await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageSent, id, dto);
+        return new Sent(message, dto, e);
+    }
+
+    /// <summary>After the commit: publishes the message.sent event and wakes up the recipients' waits.</summary>
+    internal void Publish(Sent sent)
+    {
+        events.Publish([sent.Event]);
+        foreach (var r in sent.Message.Recipients)
+        {
+            notifier.Signal(sent.Message.ProjectId, r);
+        }
     }
 
     /// <param name="ack">If true, also acknowledges the returned messages (read + ack in one step).</param>

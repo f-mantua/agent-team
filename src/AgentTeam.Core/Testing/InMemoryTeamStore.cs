@@ -47,6 +47,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string, string), DateTimeOffset> Subscriptions { get; init; } = [];
         public Dictionary<(string, string), FileReservation> Reservations { get; init; } = [];
         public List<TeamEvent> Events { get; init; } = [];
+        public Dictionary<(string, string), TaskComment> Comments { get; init; } = [];
 
         public State Clone() => new()
         {
@@ -63,6 +64,7 @@ public sealed class InMemoryTeamStore : ITeamStore
             Subscriptions = new(Subscriptions),
             Reservations = new(Reservations),
             Events = [.. Events],
+            Comments = new(Comments),
         };
     }
 
@@ -70,8 +72,11 @@ public sealed class InMemoryTeamStore : ITeamStore
         IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository
     {
         public ICommentRepository Comments => this;
-        Task ICommentRepository.InsertAsync(TaskComment comment) => throw new NotImplementedException();
-        Task<IReadOnlyList<TaskComment>> ICommentRepository.ListAsync(string projectId, string taskId) => throw new NotImplementedException();
+        Task ICommentRepository.InsertAsync(TaskComment comment) { s.Comments.Add((comment.ProjectId, comment.Id), comment); return Done; }
+        Task<IReadOnlyList<TaskComment>> ICommentRepository.ListAsync(string projectId, string taskId) =>
+            R<IReadOnlyList<TaskComment>>([.. s.Comments.Values
+                .Where(c => c.ProjectId == projectId && c.TaskId == taskId)
+                .OrderBy(c => c.Id, StringComparer.Ordinal)]);
 
         public IProjectRepository Projects => this;
         public ITeamRepository Teams => this;

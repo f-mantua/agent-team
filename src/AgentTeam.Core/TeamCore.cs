@@ -30,7 +30,7 @@ public sealed class TeamCore
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
         Board = new BoardService(store, Time, Tokens, Agents);
-        Comments = new CommentService();
+        Comments = new CommentService(store, Time, Ids, Boards, Messaging, Events);
     }
 
     public ITeamStore Store { get; }
