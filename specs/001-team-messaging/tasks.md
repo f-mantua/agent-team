@@ -80,8 +80,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [ ] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (schema completo di data-model.md), `SqliteProjectRepository.cs`; eseguire la suite T020 per i progetti contro SQLite
 - [ ] T036 [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ConfigTests.cs`: ricerca di `.team/config.json` risalendo le cartelle; `credentials.json` scritto con permessi 600 e letto per `(projectId, agente)`; `--as`/`TEAM_AGENT`/default `human`; `team --version`
 - [ ] T037 [CLI] 🟢 `src/AgentTeam.Cli/Program.cs`, `Config/ProjectConfig.cs`, `Config/CredentialStore.cs`, `Client/TeamApiClient.cs` (base), `Output/Printer.cs` (umano e `--json`)
-- [ ] T038 [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpConnectionTests.cs` (client `ModelContextProtocol`): connessione a `/mcp/{projectId}` in sessione stateful; projectId inesistente → errore `project_not_found`
-- [ ] T039 [MCP] 🟢 `src/AgentTeam.Server/Mcp/McpSetup.cs` (`AddMcpServer().WithHttpTransport(Stateful)`, `MapMcp("/mcp/{projectId}")`, risoluzione del progetto dalla route) e `Mcp/McpSession.cs` (legame sessione → agente)
+- [x] T038 [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpConnectionTests.cs` (client `ModelContextProtocol`): connessione a `/mcp/{projectId}` in sessione stateful; projectId inesistente → errore `project_not_found`
+- [x] T039 [MCP] 🟢 `src/AgentTeam.Server/Mcp/McpSetup.cs` (`AddMcpServer().WithHttpTransport(Stateful)`, `MapMcp("/mcp/{projectId}")`, risoluzione del progetto dalla route) e `Mcp/McpSession.cs` (legame sessione → agente)
 
 **Checkpoint (gate del plan)**: Contracts e interfacce del Core congelati, commit + tag `contracts-v1`.
 
@@ -113,8 +113,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T055 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/MessagesEndpoints.cs`
 
 ### Track 🅱 MCP
-- [ ] T056 [P] [US1] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/MessagingToolsTests.cs`: `join` lega la sessione; tool senza join → `not_joined`; `whoami`, `list_members`, `set_status`, `send_message`, `read_inbox`, `ack_messages`, `get_thread`; `wait_for_messages` (max 60 s)
-- [ ] T057 [US1] [MCP] 🟢 `src/AgentTeam.Server/Mcp/AgentTools.cs`, `Mcp/MessagingTools.cs`
+- [x] T056 [P] [US1] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/MessagingToolsTests.cs`: `join` lega la sessione; tool senza join → `not_joined`; `whoami`, `list_members`, `set_status`, `send_message`, `read_inbox`, `ack_messages`, `get_thread`; `wait_for_messages` (max 60 s)
+- [x] T057 [US1] [MCP] 🟢 `src/AgentTeam.Server/Mcp/AgentTools.cs`, `Mcp/MessagingTools.cs`
 
 ### Track 🅲 CLI
 - [ ] T058 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/MessagingCommandsTests.cs` (contro ServerHost di test): `join` salva il token; `send` con `--type`, `--thread`, `--reply-to`, `--priority`, `--ref kind:value[:pushed]`, `--key`; `inbox` in formato umano (contracts/cli.md) e `--json`; `ack <id>`/`--all`; `thread`; `members`, `busy`, `idle`, `leave`
@@ -192,8 +192,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [ ] T090 [US8] [API] 🟢 `ProjectsEndpoints.cs` (board, conflitti)
 
 ### Track 🅱
-- [ ] T091 [P] [US8] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpIsolationTests.cs`: una sessione su `/mcp/A` non vede dati di B; join con token di B su `/mcp/A` rifiutato
-- [ ] T092 [US8] [MCP] 🟢 Correzioni in `McpSetup.cs`/`McpSession.cs`
+- [x] T091 [P] [US8] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpIsolationTests.cs`: una sessione su `/mcp/A` non vede dati di B; join con token di B su `/mcp/A` rifiutato
+- [x] T092 [US8] [MCP] 🟢 Correzioni in `McpSetup.cs`/`McpSession.cs`
 
 ### Track 🅲
 - [ ] T093 [P] [US8] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ProjectCommandsTests.cs`: `init --name --board local`; conflitto mostra il suggerimento; `projects`; `status`; `--project` override; fuori da un progetto → `project_not_found`; da sottocartella usa il progetto giusto
@@ -273,8 +273,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T128 [US7] [CORE] 🟢 `src/AgentTeam.Core/Services/TeamService.cs`, regole broadcast in `MessagingService` (data-model.md Team.lead_agent, Message.to_raw)
 - [x] T129 [P] [US7] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TeamsEndpointsTests.cs` + `broadcast_forbidden` su `POST messages`
 - [x] T130 [US7] [API] 🟢 `src/AgentTeam.Server/Rest/TeamsEndpoints.cs`
-- [ ] T131 [P] [US7] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/BroadcastToolsTests.cs`: `send_message` a `@all` da dev → `broadcast_forbidden`
-- [ ] T132 [US7] [MCP] 🟢 Mappatura errore e descrizione del tool
+- [x] T131 [P] [US7] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/BroadcastToolsTests.cs`: `send_message` a `@all` da dev → `broadcast_forbidden`
+- [x] T132 [US7] [MCP] 🟢 Mappatura errore e descrizione del tool
 - [ ] T133 [P] [US7] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TeamCommandsTests.cs`: `team create --lead`, `join --team`, `send @all` da human
 - [ ] T134 [US7] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TeamCommands.cs`
 - [ ] T135 [US7] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiTeamScenarioTests.cs` (scenario di quickstart.md §6)
