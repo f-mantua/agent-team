@@ -74,8 +74,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T024 [US1] Implement `GET board/view` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
 - [x] T025 [P] [US1] CLI test (red): `team board --web` as human calls board/access, prints the url, invokes the injected browser opener; `--no-open` does not open; `--revoke` calls DELETE; as an agent exits 3 `human_only`; opener failure still prints the link, in tests/AgentTeam.Cli.Tests/BoardWebCommandTests.cs
 - [x] T026 [US1] Implement `--web/--no-open/--revoke` on `team board` in src/AgentTeam.Cli/Commands/BoardWebCommand.cs (+ TaskCommands registration), browser opener (xdg-open / wslview / cmd.exe start / open / start) in src/AgentTeam.Cli/CliEnvironment.cs and src/AgentTeam.Cli/Client/TeamApiClient.cs
-- [ ] T027 [P] [US1] Browser test (red): five columns (`column-{status}`), cards with number/title/assignee/`card-age`/`card-blocked`/`card-deps` per [contracts/board-ui.md](contracts/board-ui.md); claiming a task via REST moves its card to doing within 3 s; filters team/assignee and "hide done" work, in tests/AgentTeam.Board.Tests/KanbanTests.cs
-- [ ] T028 [US1] Implement kanban rendering, live task updates and filters in src/AgentTeam.Server/Board/wwwroot/kanban.js, board.js, board.css (textContent only)
+- [x] T027 [P] [US1] Browser test (red): five columns (`column-{status}`), cards with number/title/assignee/`card-age`/`card-blocked`/`card-deps` per [contracts/board-ui.md](contracts/board-ui.md); claiming a task via REST moves its card to doing within 3 s; filters team/assignee and "hide done" work, in tests/AgentTeam.Board.Tests/KanbanTests.cs
+- [x] T028 [US1] Implement kanban rendering, live task updates and filters in src/AgentTeam.Server/Board/wwwroot/kanban.js, board.js, board.css (textContent only)
 
 **Checkpoint**: MVP — the human opens a live kanban with one command.
 
@@ -88,8 +88,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T029 [P] [US2] Test (red): view agents (human excluded) with `currentTasks` (assigned tasks in doing), active `reservations`, `unackedCount`, `needsAttention`/`attentionReason` = offline | unread_not_waiting (data-model.md BoardAgentDto.*); reading the view does not change any receipt (FR-027), in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
 - [x] T030 [US2] Implement the agents part of `GetViewAsync` (unacked counts per agent via repository query) in src/AgentTeam.Core/Services/BoardService.cs, src/AgentTeam.Core/Abstractions/IStore.cs, Sqlite repositories, InMemoryTeamStore
 - [x] T031 [P] [US2] Storage test (red): unacked count per agent query on SQLite matches in-memory store, in tests/AgentTeam.Storage.Sqlite.Tests/MessageQueryTests.cs
-- [ ] T032 [P] [US2] Browser test (red): `agent-{name}` rows with `agent-status`, current task, reservations, `agent-unread`; agent with unread and not waiting gets `attention`; status changes (wait start, claim, reservation) appear within 3 s (5 s refresh for waiting/offline), in tests/AgentTeam.Board.Tests/TeamPanelTests.cs
-- [ ] T033 [US2] Implement team panel and throttled view refresh in src/AgentTeam.Server/Board/wwwroot/team.js, board.js, board.css
+- [x] T032 [P] [US2] Browser test (red): `agent-{name}` rows with `agent-status`, current task, reservations, `agent-unread`; agent with unread and not waiting gets `attention`; status changes (wait start, claim, reservation) appear within 3 s (5 s refresh for waiting/offline), in tests/AgentTeam.Board.Tests/TeamPanelTests.cs
+- [x] T033 [US2] Implement team panel and throttled view refresh in src/AgentTeam.Server/Board/wwwroot/team.js, board.js, board.css
 
 **Checkpoint**: the trial's failure mode (an agent not listening) is visible at a glance.
 
@@ -125,8 +125,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T048 [P] [US4] Storage test (red): query filters and paging on SQLite equal in-memory results; 10,000 messages page in < 200 ms, in tests/AgentTeam.Storage.Sqlite.Tests/MessageQueryTests.cs
 - [x] T049 [P] [US4] Contract test (red): `GET messages` filters, paging, limit validation, 403 for agents, in tests/AgentTeam.Server.Tests/Rest/MessagesFeedEndpointTests.cs
 - [x] T050 [US4] Implement `GET messages` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
-- [ ] T051 [P] [US4] Browser test (red): feed rows `msg-{id}` newest first with sender/recipients/type/thread/text; new message appears within 3 s; filters by agent/thread/type apply to later messages; `feed-more` loads older; no duplicates after reconnect; hostile body `<img src=x onerror=…>` shown literally and not executed (SC-008), in tests/AgentTeam.Board.Tests/FeedTests.cs
-- [ ] T052 [US4] Implement src/AgentTeam.Server/Board/wwwroot/feed.js (+ board.css), dedup by message id
+- [x] T051 [P] [US4] Browser test (red): feed rows `msg-{id}` newest first with sender/recipients/type/thread/text; new message appears within 3 s; filters by agent/thread/type apply to later messages; `feed-more` loads older; no duplicates after reconnect; hostile body `<img src=x onerror=…>` shown literally and not executed (SC-008), in tests/AgentTeam.Board.Tests/FeedTests.cs
+- [x] T052 [US4] Implement src/AgentTeam.Server/Board/wwwroot/feed.js (+ board.css), dedup by message id
 
 ---
 
@@ -134,15 +134,15 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Goal**: drawer with description, dependencies, history, related messages, comments and comment form. **Independent test**: a task taken through several statuses with comments and a referencing handoff shows everything ordered.
 
-- [ ] T053 [P] [US5] Browser test (red): clicking `card-{T-n}` opens `task-detail` with `task-history` (status/by/at/reason), `task-messages` (via `GET messages?task=`), `task-comments`; sending `comment-input` adds the comment and delivers it (agent inbox via REST); server error shown in `comment-error`; new comments arrive live, in tests/AgentTeam.Board.Tests/TaskDetailTests.cs
-- [ ] T054 [US5] Implement src/AgentTeam.Server/Board/wwwroot/detail.js (+ board.css)
+- [x] T053 [P] [US5] Browser test (red): clicking `card-{T-n}` opens `task-detail` with `task-history` (status/by/at/reason), `task-messages` (via `GET messages?task=`), `task-comments`; sending `comment-input` adds the comment and delivers it (agent inbox via REST); server error shown in `comment-error`; new comments arrive live, in tests/AgentTeam.Board.Tests/TaskDetailTests.cs
+- [x] T054 [US5] Implement src/AgentTeam.Server/Board/wwwroot/detail.js (+ board.css)
 
 ---
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T055 [P] Browser test (red): server restart while the page is open → `conn = reconnecting`, then `live` within 10 s with no missing/duplicated items; revoked link → `conn = unauthorized` with the CLI hint (FR-025, SC-006, board-ui.md Behaviour), in tests/AgentTeam.Board.Tests/ResilienceTests.cs
-- [ ] T056 Make T055 green in sse.js / api.js / board.js
+- [x] T055 [P] Browser test (red): server restart while the page is open → `conn = reconnecting`, then `live` within 10 s with no missing/duplicated items; revoked link → `conn = unauthorized` with the CLI hint (FR-025, SC-006, board-ui.md Behaviour), in tests/AgentTeam.Board.Tests/ResilienceTests.cs
+- [x] T056 Make T055 green in sse.js / api.js / board.js
 - [ ] T057 [P] Load test: 500 tasks, 20 agents, 10,000 messages → board view < 1 s server side and page ready < 3 s (SC-007), in tests/AgentTeam.Board.Tests/LoadTests.cs and tests/AgentTeam.E2E.Tests/BoardLoadTests.cs
 - [ ] T058 [P] Parity test additions for comments (REST ↔ MCP ↔ CLI) in tests/AgentTeam.E2E.Tests/ParityTests.cs
 - [ ] T059 [P] Docs: README (board section, `team board --web`, comments), ROADMAP (002 done; next: web write actions, self-contained binaries), specs/001-team-messaging/contracts/{rest-api,cli,mcp-tools}.md cross-links to 002 contracts

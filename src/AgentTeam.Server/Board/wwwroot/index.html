@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Agent Team board</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/board/assets/board.css">
@@ -14,6 +15,18 @@
     <span class="conn" data-testid="conn" data-state="connecting">connecting</span>
   </header>
   <p class="banner" data-testid="conn-message" hidden></p>
-  <main class="board" data-testid="board"></main>
+  <main class="board" data-testid="board">
+    <section class="tasks" aria-label="Tasks">
+      <form class="filters" data-testid="filters">
+        <label>Team <select data-testid="filter-team" name="team"></select></label>
+        <label>Assignee <select data-testid="filter-assignee" name="assignee"></select></label>
+        <label class="check"><input type="checkbox" data-testid="filter-hide-done" name="hideDone"> Hide done</label>
+      </form>
+      <div class="kanban" data-testid="kanban"></div>
+    </section>
+    <aside class="team panel" data-testid="team" aria-label="Team"></aside>
+    <section class="feed panel" data-testid="feed" aria-label="Messages"></section>
+  </main>
+  <aside class="drawer" data-testid="task-detail" aria-label="Task detail" hidden></aside>
 </body>
 </html>

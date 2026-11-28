@@ -44,11 +44,38 @@ public sealed class BoardFixture : IAsyncLifetime
     public int Port { get; }
     public string ServerUrl => $"http://127.0.0.1:{Port}";
 
+    /// <summary>The server's clock: real time plus an offset tests can only move forward (event ids stay ordered).</summary>
+    public ShiftedTime Time { get; } = new();
+
     public async ValueTask InitializeAsync()
     {
-        _app = ServerHost.Build(new ServerOptions { Port = Port, DataDir = Directory.CreateDirectory(Path.Combine(Root, "data")).FullName });
-        await _app.StartAsync();
+        await StartServerAsync();
         await LaunchBrowserAsync();
+    }
+
+    /// <summary>Starts the server (again) on the same port and data folder.</summary>
+    public async Task StartServerAsync()
+    {
+        _app = ServerHost.Build(new ServerOptions
+        {
+            Port = Port,
+            DataDir = Directory.CreateDirectory(Path.Combine(Root, "data")).FullName,
+            Time = Time,
+        });
+        await _app.StartAsync();
+    }
+
+    /// <summary>Stops the server; open pages lose their connection. Restart with <see cref="StartServerAsync"/>.</summary>
+    public async Task StopServerAsync()
+    {
+        if (_app is null)
+        {
+            return;
+        }
+        await _app.StopAsync();
+        await _app.DisposeAsync();
+        _app = null;
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     }
 
     private async Task LaunchBrowserAsync()
@@ -138,12 +165,7 @@ public sealed class BoardFixture : IAsyncLifetime
             await _browser.CloseAsync();
         }
         _playwright?.Dispose();
-        if (_app is not null)
-        {
-            await _app.StopAsync();
-            await _app.DisposeAsync();
-        }
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        await StopServerAsync();
         try
         {
             Directory.Delete(Root, recursive: true);
@@ -161,4 +183,18 @@ public sealed class BoardFixture : IAsyncLifetime
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
+}
+
+/// <summary>System time plus a forward-only offset, so tests can make agents look inactive (offline).</summary>
+public sealed class ShiftedTime : TimeProvider
+{
+    private long _offsetTicks;
+
+    public void Advance(TimeSpan by)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(by, TimeSpan.Zero);
+        Interlocked.Add(ref _offsetTicks, by.Ticks);
+    }
+
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref _offsetTicks));
 }
