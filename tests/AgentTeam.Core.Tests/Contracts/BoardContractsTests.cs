@@ -73,10 +73,8 @@ public class BoardContractsTests
         var json = Json(comment);
         Assert.Equal("T-3", (string?)json["taskNumber"]);
         Assert.Equal("dev-1@default", (string?)json["recipients"]![0]);
-        Assert.Equal(comment, JsonSerializer.Deserialize<TaskCommentDto>(json.ToJsonString(), TeamJson.Options) with
-        {
-            Recipients = comment.Recipients,
-        });
+        var back = JsonSerializer.Deserialize<TaskCommentDto>(json.ToJsonString(), TeamJson.Options)!;
+        Assert.Equal(comment, back with { Recipients = comment.Recipients });
 
         Assert.Equal("hi", JsonSerializer.Deserialize<AddCommentRequest>("""{"body":"hi"}""", TeamJson.Options)!.Body);
         var access = Json(new BoardAccessDto("tok", "http://127.0.0.1:5199/board/p#token=tok"));

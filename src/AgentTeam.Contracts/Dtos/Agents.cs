@@ -22,7 +22,8 @@ public sealed record JoinRequest
     public string? Team { get; init; }
 }
 
-public sealed record AgentDto
+/// <summary>A project member. Not sealed: <see cref="BoardAgentDto"/> extends it for the web board.</summary>
+public record AgentDto
 {
     public required string Name { get; init; }
     public required string Team { get; init; }

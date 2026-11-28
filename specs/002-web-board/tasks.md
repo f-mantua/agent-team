@@ -39,8 +39,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Shared contracts (before parallel work)**
 
-- [ ] T007 Add DTOs per [contracts/rest-api.md](contracts/rest-api.md) and [data-model.md](data-model.md): `AddCommentRequest`, `TaskCommentDto`, `BoardAccessDto`, `BoardViewDto`, `BoardAgentDto`, `BoardTaskDto` (TaskDto + openDependencies), `MessageQuery` in src/AgentTeam.Contracts/Dtos/Board.cs and Dtos/Comments.cs; add `StatusChangedAt`, `BlockedReason` to `TaskDto` (data-model.md Task.statusChangedAt, Task.blockedReason) in Dtos/Tasks.cs
-- [ ] T008 [P] Add routes `TaskComments`, `BoardAccess`, `BoardView`, `MessagesFeed`, `BoardPage`, `BoardAssets` and MCP names `add_comment`, `list_comments` in src/AgentTeam.Contracts/Routes.cs; event kind `task.commented` with the other event kinds
+- [x] T007 Add DTOs per [contracts/rest-api.md](contracts/rest-api.md) and [data-model.md](data-model.md): `AddCommentRequest`, `TaskCommentDto`, `BoardAccessDto`, `BoardViewDto`, `BoardAgentDto`, `BoardTaskDto` (TaskDto + openDependencies), `MessageQuery` in src/AgentTeam.Contracts/Dtos/Board.cs and Dtos/Comments.cs; add `StatusChangedAt`, `BlockedReason` to `TaskDto` (data-model.md Task.statusChangedAt, Task.blockedReason) in Dtos/Tasks.cs
+- [x] T008 [P] Add routes `TaskComments`, `BoardAccess`, `BoardView`, `MessagesFeed`, `BoardPage`, `BoardAssets` and MCP names `add_comment`, `list_comments` in src/AgentTeam.Contracts/Routes.cs; event kind `task.commented` with the other event kinds
 
 **Storage**
 

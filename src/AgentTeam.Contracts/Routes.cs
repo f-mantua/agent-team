@@ -28,6 +28,7 @@ public static class Routes
     public const string TaskClaim = Task + "/claim";
     public const string TaskAssign = Task + "/assign";
     public const string TaskStatus = Task + "/status";
+    public const string TaskComments = Task + "/comments";
     public const string Contracts = Project + "/contracts";
     public const string Contract = Contracts + "/{name}";
     public const string ContractVersions = Contract + "/versions";
@@ -36,6 +37,16 @@ public static class Routes
     public const string Reservation = Reservations + "/{reservationId}";
     public const string Events = Project + "/events";
     public const string EventsStream = Events + "/stream";
+
+    // Web board (specs/002-web-board/contracts/rest-api.md). Human only.
+    public const string BoardAccess = ProjectBoard + "/access";
+    public const string BoardView = ProjectBoard + "/view";
+    /// <summary>GET: the project-wide message feed (same path as sending, other method).</summary>
+    public const string MessagesFeed = Messages;
+
+    /// <summary>The static page (outside the API base, no data inside).</summary>
+    public const string BoardPage = "/board/{projectId}";
+    public const string BoardAssets = "/board/assets/{file}";
 
     /// <summary>Per-project MCP endpoint.</summary>
     public const string Mcp = "/mcp/{projectId}";
@@ -79,6 +90,9 @@ public static class McpToolNames
     public const string ReserveFiles = "reserve_files";
     public const string ReleaseFiles = "release_files";
     public const string ListReservations = "list_reservations";
+    // 002: added to All together with their implementation (tasks.md T041).
+    public const string AddComment = "add_comment";
+    public const string ListComments = "list_comments";
 
     public static IReadOnlyList<string> All { get; } =
     [
