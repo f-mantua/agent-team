@@ -53,6 +53,7 @@ public static class ServerHost
         TasksEndpoints.MapAuthenticated(project);
         ContractsEndpoints.MapAuthenticated(project);
         ReservationsEndpoints.MapAuthenticated(project);
+        BoardEndpoints.MapAuthenticated(project);
         app.MapTeamMcp();
         return app;
     }
