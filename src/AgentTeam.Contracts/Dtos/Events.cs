@@ -1,0 +1,31 @@
+using System.Text.Json.Nodes;
+
+namespace AgentTeam.Contracts;
+
+/// <summary>Tipi di evento (data-model.md Event.kind).</summary>
+public static class EventKinds
+{
+    public const string ProjectInitialized = "project.initialized";
+    public const string AgentJoined = "agent.joined";
+    public const string AgentLeft = "agent.left";
+    public const string MessageSent = "message.sent";
+    public const string MessageAcked = "message.acked";
+    public const string TaskCreated = "task.created";
+    public const string TaskUpdated = "task.updated";
+    public const string ContractPublished = "contract.published";
+    public const string ReservationCreated = "reservation.created";
+    public const string ReservationReleased = "reservation.released";
+    public const string ReservationConflict = "reservation.conflict";
+}
+
+public sealed record EventDto
+{
+    public required string Id { get; init; }
+    public required DateTimeOffset At { get; init; }
+    public required string Actor { get; init; }
+    public required string Kind { get; init; }
+    public string? SubjectId { get; init; }
+    public JsonObject? Data { get; init; }
+    /// <summary>Presente per message.sent.</summary>
+    public MessageDto? Message { get; init; }
+}

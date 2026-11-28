@@ -3,47 +3,184 @@
   "$id": "https://agent-team.local/schemas/message/1.0",
   "title": "Agent Team Message Envelope v1.0",
   "type": "object",
-  "required": ["id", "protocolVersion", "projectId", "from", "to", "type", "thread", "priority", "body", "refs", "createdAt"],
+  "required": [
+    "id",
+    "protocolVersion",
+    "projectId",
+    "from",
+    "to",
+    "type",
+    "thread",
+    "priority",
+    "body",
+    "refs",
+    "createdAt"
+  ],
   "additionalProperties": false,
   "properties": {
-    "id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$", "description": "ULID" },
-    "protocolVersion": { "const": "1.0" },
-    "projectId": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
-    "from": { "type": "string", "description": "Indirizzo completo del mittente, es. dev-1@default" },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "ULID"
+    },
+    "protocolVersion": {
+      "const": "1.0"
+    },
+    "projectId": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "from": {
+      "type": "string",
+      "description": "Indirizzo completo del mittente, es. dev-1@default"
+    },
     "to": {
-      "type": "array", "minItems": 1, "maxItems": 50,
-      "items": { "type": "string", "pattern": "^(@[a-z0-9][a-z0-9-]{1,62}|[a-z0-9][a-z0-9-]{0,62}(@[a-z0-9][a-z0-9-]{1,62})?)$" },
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "string",
+        "pattern": "^(@[a-z0-9][a-z0-9-]{1,62}|[a-z0-9][a-z0-9-]{0,62}(@[a-z0-9][a-z0-9-]{1,62})?)$"
+      },
       "description": "Indirizzi come scritti dal mittente: nome | nome@team | @team | lead@team | human | @all. @<proprio team> per tutti; @all e @<altro team> solo per ruoli human e lead."
     },
     "recipients": {
-      "type": "array", "items": { "type": "string" },
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
       "description": "Destinatari risolti (nome@team), valorizzato dal server"
     },
-    "type": { "enum": ["task", "status", "handoff", "bug", "question", "answer", "contract", "directive", "ack", "info"] },
-    "thread": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
-    "replyTo": { "type": ["string", "null"], "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
-    "priority": { "enum": ["low", "normal", "high", "urgent"], "default": "normal" },
-    "body": { "type": "string", "maxLength": 65536 },
+    "type": {
+      "enum": [
+        "task",
+        "status",
+        "handoff",
+        "bug",
+        "question",
+        "answer",
+        "contract",
+        "directive",
+        "ack",
+        "info"
+      ]
+    },
+    "thread": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,80}$"
+    },
+    "replyTo": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "priority": {
+      "enum": [
+        "low",
+        "normal",
+        "high",
+        "urgent"
+      ],
+      "default": "normal"
+    },
+    "body": {
+      "type": "string",
+      "maxLength": 65536
+    },
     "refs": {
-      "type": "array", "maxItems": 50,
+      "type": "array",
+      "maxItems": 50,
       "items": {
-        "type": "object", "required": ["kind", "value"], "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "additionalProperties": false,
         "properties": {
-          "kind": { "enum": ["file", "branch", "commit", "pr", "url", "task", "contract"] },
-          "value": { "type": "string", "maxLength": 2048 },
-          "pushed": { "type": "boolean", "description": "Per branch/commit: già pubblicato sul remoto" },
-          "note": { "type": "string", "maxLength": 500 }
+          "kind": {
+            "enum": [
+              "file",
+              "branch",
+              "commit",
+              "pr",
+              "url",
+              "task",
+              "contract"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "pushed": {
+            "type": "boolean",
+            "description": "Per branch/commit: già pubblicato sul remoto"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
         }
       }
     },
-    "idempotencyKey": { "type": ["string", "null"], "maxLength": 128 },
-    "createdAt": { "type": "string", "format": "date-time" },
+    "idempotencyKey": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 128
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
     "receipt": {
       "type": "object",
       "description": "Presente solo nelle letture di inbox: stato per il lettore",
       "properties": {
-        "deliveredAt": { "type": ["string", "null"], "format": "date-time" },
-        "ackedAt": { "type": ["string", "null"], "format": "date-time" }
+        "deliveredAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "ackedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "receipts": {
+      "type": "array",
+      "description": "Stato per destinatario, solo per il mittente",
+      "items": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "deliveredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ackedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
       }
     }
   }

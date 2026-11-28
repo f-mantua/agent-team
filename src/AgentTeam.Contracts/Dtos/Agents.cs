@@ -1,0 +1,40 @@
+namespace AgentTeam.Contracts;
+
+public sealed record CreateTeamRequest
+{
+    public required string Name { get; init; }
+    public string? Lead { get; init; }
+}
+
+public sealed record TeamDto
+{
+    public required string Name { get; init; }
+    public string? Lead { get; init; }
+    public IReadOnlyList<AgentDto> Members { get; init; } = [];
+    public required DateTimeOffset CreatedAt { get; init; }
+}
+
+public sealed record JoinRequest
+{
+    public required string Name { get; init; }
+    public required string Role { get; init; }
+    public CliKind CliKind { get; init; } = CliKind.Other;
+    public string? Team { get; init; }
+}
+
+public sealed record AgentDto
+{
+    public required string Name { get; init; }
+    public required string Team { get; init; }
+    /// <summary>Indirizzo completo nome@team.</summary>
+    public required string Address { get; init; }
+    public required string Role { get; init; }
+    public required CliKind CliKind { get; init; }
+    public required AgentStatus Status { get; init; }
+    public required DateTimeOffset LastSeenAt { get; init; }
+    public required DateTimeOffset JoinedAt { get; init; }
+}
+
+public sealed record JoinResponse(AgentDto Agent, string Token, bool Resumed);
+
+public sealed record SetStatusRequest(AgentStatus Status);

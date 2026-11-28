@@ -1,0 +1,41 @@
+using System.Text.Json.Nodes;
+
+namespace AgentTeam.Contracts;
+
+/// <summary>Codici di errore stabili, comuni a REST, MCP e CLI (contracts/errors.md).</summary>
+public static class ErrorCodes
+{
+    public const string ValidationError = "validation_error";
+    public const string MessageTooLarge = "message_too_large";
+    public const string ReservedName = "reserved_name";
+    public const string Unauthorized = "unauthorized";
+    public const string ForbiddenProject = "forbidden_project";
+    public const string BroadcastForbidden = "broadcast_forbidden";
+    public const string NotJoined = "not_joined";
+    public const string ProjectNotFound = "project_not_found";
+    public const string RecipientNotFound = "recipient_not_found";
+    public const string TeamNotFound = "team_not_found";
+    public const string AgentNotFound = "agent_not_found";
+    public const string TaskNotFound = "task_not_found";
+    public const string ContractNotFound = "contract_not_found";
+    public const string MessageNotFound = "message_not_found";
+    public const string ReservationNotFound = "reservation_not_found";
+    public const string ProjectNameConflict = "project_name_conflict";
+    public const string AgentNameConflict = "agent_name_conflict";
+    public const string TeamNameConflict = "team_name_conflict";
+    public const string TaskAlreadyClaimed = "task_already_claimed";
+    public const string InvalidTransition = "invalid_transition";
+    public const string VersionConflict = "version_conflict";
+    public const string ReservationConflict = "reservation_conflict";
+    public const string WaitTimeout = "wait_timeout";
+    public const string ServerUnreachable = "server_unreachable";
+    public const string InternalError = "internal_error";
+}
+
+/// <summary>Corpo d'errore unico: { code, message, details }.</summary>
+public sealed record TeamErrorDto
+{
+    public required string Code { get; init; }
+    public required string Message { get; init; }
+    public JsonObject? Details { get; init; }
+}
