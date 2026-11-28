@@ -40,7 +40,7 @@ public static class CliApp
             Error = env.Error,
             EnableDefaultExceptionHandler = false,
             // Ctrl+C annulla il token dei comandi; serve ha bisogno di qualche secondo per chiudere.
-            ProcessTerminationTimeout = ServeCommand.ShutdownGrace + TimeSpan.FromSeconds(3),
+            ProcessTerminationTimeout = ServeCommand.ShutdownTimeout,
         };
         return await parse.InvokeAsync(config, ct);
     }
