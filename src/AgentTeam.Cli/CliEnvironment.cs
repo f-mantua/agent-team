@@ -39,6 +39,9 @@ public sealed record CliEnvironment
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
+    /// <summary>Opens a url in the default browser; false if it could not (tests: a fake that never opens one).</summary>
+    public Func<string, bool> OpenBrowser { get; init; } = BrowserOpener.Open;
+
     /// <summary>The instance's data folder: AGENT_TEAM_HOME or ~/.agent-team.</summary>
     public string DataDirectory => Variable(HomeVariable) is { Length: > 0 } home
         ? home
@@ -61,4 +64,28 @@ public sealed record CliEnvironment
             Variables = variables,
         };
     }
+}
+
+/// <summary>Where the CLI runs, for opening the browser (research R10).</summary>
+public enum BrowserPlatform
+{
+    Linux,
+    Wsl,
+    MacOS,
+    Windows,
+}
+
+/// <summary>A command that opens a url: program and arguments (passed verbatim, no shell).</summary>
+public sealed record BrowserCommand(string FileName, IReadOnlyList<string> Arguments);
+
+/// <summary>Opens the default browser: xdg-open, wslview / cmd.exe start (WSL), open (macOS), cmd start (Windows).</summary>
+public static class BrowserOpener
+{
+    public static bool Open(string url) => throw new NotImplementedException();
+
+    public static BrowserPlatform DetectLinux(IReadOnlyDictionary<string, string?> variables, string? procVersion) =>
+        throw new NotImplementedException();
+
+    public static IReadOnlyList<BrowserCommand> Commands(string url, BrowserPlatform platform) =>
+        throw new NotImplementedException();
 }

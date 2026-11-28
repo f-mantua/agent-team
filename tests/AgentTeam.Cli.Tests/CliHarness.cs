@@ -55,6 +55,12 @@ public sealed class CliHarness : IAsyncDisposable
     public Dictionary<string, string?> Variables { get; } = [];
     public TimeSpan MaxWaitPerCall { get; set; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>Urls the CLI asked to open in the browser (tests never open a real browser).</summary>
+    public List<string> OpenedUrls { get; } = [];
+
+    /// <summary>What the fake browser opener reports (false: opening failed).</summary>
+    public bool BrowserOpens { get; set; } = true;
+
     public static async Task<CliHarness> StartAsync()
     {
         var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), UseInMemoryStore = true });
@@ -69,6 +75,14 @@ public sealed class CliHarness : IAsyncDisposable
         Variables = Variables,
         HttpHandler = Handler,
         MaxWaitPerCall = MaxWaitPerCall,
+        OpenBrowser = url =>
+        {
+            lock (OpenedUrls)
+            {
+                OpenedUrls.Add(url);
+            }
+            return BrowserOpens;
+        },
     };
 
     public Task<CliResult> RunAsync(params string[] args) => RunInAsync(Dirs.Project, args);
@@ -140,6 +154,7 @@ public static class Cli
         CurrentDirectory = cwd ?? dirs.Project,
         UserHome = dirs.Home,
         Variables = new Dictionary<string, string?>(),
+        OpenBrowser = _ => false,
     };
 }
 
