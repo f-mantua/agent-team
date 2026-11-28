@@ -35,7 +35,8 @@ public static class McpSetup
                     return Task.CompletedTask;
                 };
             })
-            .WithTools<AgentTools>(ToolJson);
+            .WithTools<AgentTools>(ToolJson)
+            .WithTools<MessagingTools>(ToolJson);
         return services;
     }
 

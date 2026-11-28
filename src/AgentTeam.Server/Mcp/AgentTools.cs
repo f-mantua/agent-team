@@ -27,4 +27,27 @@ public sealed class AgentTools(TeamCore core, McpSessions sessions)
     [Description("Chi sei: nome, indirizzo, team, ruolo e stato dell'agente legato a questa sessione.")]
     public Task<CallToolResult> WhoAmI(McpServer server, CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () => await core.Agents.GetMeAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), cancellationToken));
+
+    [McpServerTool(Name = McpToolNames.ListMembers, ReadOnly = true)]
+    [Description("Elenca i membri attivi del progetto con indirizzo, ruolo e stato (idle, busy, waiting, offline). " +
+        "Usalo per scoprire a chi scrivere (es. il tester o il lead del tuo team).")]
+    public Task<CallToolResult> ListMembers(
+        McpServer server,
+        [Description("Filtra per team (opzionale).")] string? team = null,
+        CancellationToken cancellationToken = default) =>
+        McpErrors.RunAsync(async () =>
+        {
+            var call = sessions.For(core, server);
+            await call.RequireAgentAsync(cancellationToken);
+            return await core.Agents.ListAsync(call.ProjectId, team, cancellationToken);
+        });
+
+    [McpServerTool(Name = McpToolNames.SetStatus, Idempotent = true)]
+    [Description("Imposta il tuo stato: 'busy' mentre lavori a un passo, 'idle' quando hai finito e sei disponibile.")]
+    public Task<CallToolResult> SetStatus(
+        McpServer server,
+        [Description("Nuovo stato: 'idle' o 'busy'.")] AgentStatus status,
+        CancellationToken cancellationToken = default) =>
+        McpErrors.RunAsync(async () =>
+            await core.Agents.SetStatusAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), status, cancellationToken));
 }
