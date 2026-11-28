@@ -139,6 +139,20 @@ public sealed class TeamApiClient : IDisposable
     public Task<TaskDto> MoveTaskAsync(string projectId, string task, UpdateTaskStatusRequest request, CancellationToken ct) =>
         PostAsync<TaskDto>(T(Routes.TaskStatus, projectId, task), request, ct);
 
+    // ---------- web board ----------
+
+    public async Task<BoardAccessDto> CreateBoardAccessAsync(string projectId, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, P(Routes.BoardAccess, projectId));
+        return await ReadAsync<BoardAccessDto>(await SendAsync(req, ct), ct);
+    }
+
+    public async Task RevokeBoardAccessAsync(string projectId, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, P(Routes.BoardAccess, projectId));
+        (await SendAsync(req, ct)).Dispose();
+    }
+
     // ---------- contracts ----------
 
     public Task<ContractVersionDto> PublishContractAsync(string projectId, string name, PublishContractRequest request, CancellationToken ct) =>

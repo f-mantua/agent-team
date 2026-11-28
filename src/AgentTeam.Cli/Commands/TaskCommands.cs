@@ -24,8 +24,13 @@ public static class TaskCommands
     {
         var status = new Option<string?>("--status") { Description = "Only tasks in this status: todo, doing, review, done, blocked" };
         var mine = new Option<bool>("--mine") { Description = "Only tasks assigned to you" };
-        var command = f.Create("board", "Show the task board", async (ctx, ct) =>
+        var web = new BoardWebOptions();
+        var command = f.Create("board", "Show the task board (--web: open the live board in the browser)", async (ctx, ct) =>
         {
+            if (await BoardWebCommand.RunAsync(ctx, web, ct) is { } webExit)
+            {
+                return webExit;
+            }
             var state = ctx.Parse.GetValue(status) is { } s ? Parsing.Enum<TaskState>(s, "--status") : (TaskState?)null;
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -48,6 +53,7 @@ public static class TaskCommands
         });
         command.Add(status);
         command.Add(mine);
+        web.AddTo(command);
         return command;
     }
 

@@ -81,11 +81,111 @@ public sealed record BrowserCommand(string FileName, IReadOnlyList<string> Argum
 /// <summary>Opens the default browser: xdg-open, wslview / cmd.exe start (WSL), open (macOS), cmd start (Windows).</summary>
 public static class BrowserOpener
 {
-    public static bool Open(string url) => throw new NotImplementedException();
+    private static readonly TimeSpan ExitWait = TimeSpan.FromSeconds(5);
 
+    /// <summary>Tries each command for the current platform; true as soon as one succeeds. Never throws.</summary>
+    public static bool Open(string url)
+    {
+        foreach (var command in Commands(url, CurrentPlatform()))
+        {
+            if (TryRun(command))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static BrowserPlatform CurrentPlatform()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return BrowserPlatform.Windows;
+        }
+        if (OperatingSystem.IsMacOS())
+        {
+            return BrowserPlatform.MacOS;
+        }
+        string? procVersion = null;
+        try
+        {
+            procVersion = File.ReadAllText("/proc/version");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        return DetectLinux(new Dictionary<string, string?> { ["WSL_DISTRO_NAME"] = Environment.GetEnvironmentVariable("WSL_DISTRO_NAME") },
+            procVersion);
+    }
+
+    /// <summary>WSL when WSL_DISTRO_NAME is set or /proc/version mentions Microsoft; plain Linux otherwise.</summary>
     public static BrowserPlatform DetectLinux(IReadOnlyDictionary<string, string?> variables, string? procVersion) =>
-        throw new NotImplementedException();
+        variables.TryGetValue("WSL_DISTRO_NAME", out var distro) && !string.IsNullOrEmpty(distro)
+        || procVersion?.Contains("microsoft", StringComparison.OrdinalIgnoreCase) == true
+            ? BrowserPlatform.Wsl
+            : BrowserPlatform.Linux;
 
-    public static IReadOnlyList<BrowserCommand> Commands(string url, BrowserPlatform platform) =>
-        throw new NotImplementedException();
+    /// <summary>The commands to try, in order.</summary>
+    public static IReadOnlyList<BrowserCommand> Commands(string url, BrowserPlatform platform) => platform switch
+    {
+        BrowserPlatform.Wsl => [new("wslview", [url]), CmdStart("cmd.exe", url)],
+        BrowserPlatform.MacOS => [new("open", [url])],
+        BrowserPlatform.Windows => [CmdStart("cmd", url)],
+        _ => [new("xdg-open", [url])],
+    };
+
+    /// <summary>
+    /// `cmd /c start "" &lt;url&gt;`: the empty title stops start from taking the url as the window title, and cmd
+    /// metacharacters (&amp; in particular) are escaped with ^ so the whole url reaches start. URLs contain no spaces.
+    /// </summary>
+    private static BrowserCommand CmdStart(string cmd, string url)
+    {
+        var escaped = new System.Text.StringBuilder(url.Length + 8);
+        foreach (var c in url)
+        {
+            if (c is '^' or '&' or '|' or '<' or '>' or '(' or ')' or '%' or '!' or '"')
+            {
+                escaped.Append('^');
+            }
+            escaped.Append(c);
+        }
+        return new BrowserCommand(cmd, ["/c", "start", "\"\"", escaped.ToString()]);
+    }
+
+    private static bool TryRun(BrowserCommand command)
+    {
+        try
+        {
+            // No redirection: a browser started by the opener may outlive the CLI and must not inherit our pipes.
+            var info = new System.Diagnostics.ProcessStartInfo(command.FileName) { UseShellExecute = false, CreateNoWindow = true };
+            if (command.FileName == "cmd.exe" && Directory.Exists("/mnt/c"))
+            {
+                // From WSL, cmd.exe warns about (and does not support) a Linux current directory.
+                info.WorkingDirectory = "/mnt/c";
+            }
+            if (OperatingSystem.IsWindows())
+            {
+                // On Windows ArgumentList would quote the empty title; cmd needs the line as written.
+                info.Arguments = string.Join(' ', command.Arguments);
+            }
+            else
+            {
+                foreach (var argument in command.Arguments)
+                {
+                    info.ArgumentList.Add(argument);
+                }
+            }
+            using var process = System.Diagnostics.Process.Start(info);
+            if (process is null)
+            {
+                return false;
+            }
+            // Openers return quickly; one still running after the wait is taken as a browser that started.
+            return !process.WaitForExit(ExitWait) || process.ExitCode == 0;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return false;
+        }
+    }
 }

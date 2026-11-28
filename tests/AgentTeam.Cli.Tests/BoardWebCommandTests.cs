@@ -20,7 +20,7 @@ public class BoardWebCommandTests
         Assert.Contains($"/board/{pid}#token=", url);
         Assert.Contains($"Board of project shop: {url}", res.Out);
         Assert.Contains("Opened in your browser. Revoke all board links with `team board --web --revoke`.", res.Out);
-        Assert.Equal(HttpStatusCode.OK, await BoardViewStatusAsync(h, pid, url));
+        Assert.Equal(HttpStatusCode.OK, await TokenStatusAsync(h, pid, url));
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public class BoardWebCommandTests
 
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.Empty(h.OpenedUrls);
-        Assert.Contains($"Board of project shop: http://localhost/board/{pid}#token=", res.Out);
+        Assert.Contains($"Board of project shop: http://127.0.0.1:5199/board/{pid}#token=", res.Out);
         Assert.DoesNotContain("Opened in your browser", res.Out);
     }
 
@@ -46,7 +46,7 @@ public class BoardWebCommandTests
         var access = (await h.RunAsync("board", "--web", "--no-open", "--json")).Json<BoardAccessDto>();
 
         Assert.False(string.IsNullOrEmpty(access.Token));
-        Assert.Equal($"http://localhost/board/{pid}#token={access.Token}", access.Url);
+        Assert.Equal($"http://127.0.0.1:5199/board/{pid}#token={access.Token}", access.Url);
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class BoardWebCommandTests
 
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.Single(h.OpenedUrls);
-        Assert.Contains($"Board of project shop: http://localhost/board/{pid}#token=", res.Out);
+        Assert.Contains($"Board of project shop: http://127.0.0.1:5199/board/{pid}#token=", res.Out);
         Assert.DoesNotContain("Opened in your browser", res.Out);
         Assert.Contains("Could not open the browser", res.Out);
     }
@@ -78,8 +78,8 @@ public class BoardWebCommandTests
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.Contains("Revoked all board links of project shop.", res.Out);
         Assert.Empty(h.OpenedUrls);
-        Assert.Equal(HttpStatusCode.Unauthorized, await BoardViewStatusAsync(h, pid, first.Url));
-        Assert.Equal(HttpStatusCode.Unauthorized, await BoardViewStatusAsync(h, pid, second.Url));
+        Assert.Equal(HttpStatusCode.Unauthorized, await TokenStatusAsync(h, pid, first.Url));
+        Assert.Equal(HttpStatusCode.Unauthorized, await TokenStatusAsync(h, pid, second.Url));
         // The human's CLI session is unaffected.
         Assert.Equal(0, (await h.RunAsync("board")).ExitCode);
     }
@@ -193,11 +193,12 @@ public class BoardWebCommandTests
         Assert.Equal(["/c", "start", "\"\"", "http://127.0.0.1:5199/board/01M8#token=a^&b"], command.Arguments);
     }
 
-    private static async Task<HttpStatusCode> BoardViewStatusAsync(CliHarness h, string pid, string url)
+    /// <summary>Status of an authenticated read made with the link's board token (401 once revoked).</summary>
+    private static async Task<HttpStatusCode> TokenStatusAsync(CliHarness h, string pid, string url)
     {
         var token = url[(url.IndexOf("#token=", StringComparison.Ordinal) + "#token=".Length)..];
         using var http = new HttpClient(h.Handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
-        using var req = new HttpRequestMessage(HttpMethod.Get, Routes.Fill(Routes.BoardView, ("projectId", pid)));
+        using var req = new HttpRequestMessage(HttpMethod.Get, Routes.Fill(Routes.Tasks, ("projectId", pid)));
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var res = await http.SendAsync(req);
         return res.StatusCode;
