@@ -26,6 +26,7 @@ public sealed class TeamCore
         Teams = new TeamService(store, Time, Agents);
         Messaging = new MessagingService(store, Time, Ids, Notifier, Events);
         Questions = new QuestionService(store, Time, Notifier, Messaging);
+        Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
     }
 
     public ITeamStore Store { get; }
@@ -41,4 +42,5 @@ public sealed class TeamCore
     public TeamService Teams { get; }
     public MessagingService Messaging { get; }
     public QuestionService Questions { get; }
+    public TaskService Tasks { get; }
 }

@@ -209,10 +209,10 @@ testano con i repository in-memory e un `FakeClock`.
 **Independent Test**: quickstart.md §5 (task).
 
 ### Core
-- [ ] T097 [US4] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TaskServiceTests.cs`: create con `number` progressivo `T-n`; assegnazione → messaggio `task`; dipendenze; `externalId`/`externalUrl`; transizioni ammesse e `invalid_transition` (diagramma in data-model.md Task); `blocked` senza motivo → `validation_error`; `blocked`/`review` → messaggio `status` al lead o a `human`; storico; `version_conflict`
-- [ ] T098 [US4] [CORE] 🟢 `src/AgentTeam.Core/Services/TaskService.cs`, `src/AgentTeam.Core/Boards/LocalTaskBoard.cs` (data-model.md Task.number, Task.title, Task.description, Task.status, Task.assignee, Task.refs, Task.external_id, Task.external_url, Task.version)
-- [ ] T099 [US4] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TaskClaimConcurrencyTests.cs`: 10 claim concorrenti sullo stesso task libero → uno vince, 9 `task_already_claimed` con `assignee`
-- [ ] T100 [US4] [CORE] 🟢 Claim atomico nei repository in-memory e nel servizio
+- [x] T097 [US4] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TaskServiceTests.cs`: create con `number` progressivo `T-n`; assegnazione → messaggio `task`; dipendenze; `externalId`/`externalUrl`; transizioni ammesse e `invalid_transition` (diagramma in data-model.md Task); `blocked` senza motivo → `validation_error`; `blocked`/`review` → messaggio `status` al lead o a `human`; storico; `version_conflict`
+- [x] T098 [US4] [CORE] 🟢 `src/AgentTeam.Core/Services/TaskService.cs`, `src/AgentTeam.Core/Boards/LocalTaskBoard.cs` (data-model.md Task.number, Task.title, Task.description, Task.status, Task.assignee, Task.refs, Task.external_id, Task.external_url, Task.version)
+- [x] T099 [US4] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TaskClaimConcurrencyTests.cs`: 10 claim concorrenti sullo stesso task libero → uno vince, 9 `task_already_claimed` con `assignee`
+- [x] T100 [US4] [CORE] 🟢 Claim atomico nei repository in-memory e nel servizio
 
 ### Track 🅰
 - [ ] T101 [P] [US4] [API] 🔴 Suite T020 (task, dipendenze, storico) + T099 contro SQLite
