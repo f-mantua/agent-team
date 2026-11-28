@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
+    <!-- Solo per verificare il collegamento dello store in ServerHost.CreateStore -->
+    <ProjectReference Include="../../src/AgentTeam.Server/AgentTeam.Server.csproj" />
     <!-- La suite di contratto dei repository e' condivisa con Core.Tests (stessi test, altro storage) -->
     <Compile Include="../AgentTeam.Core.Tests/RepositoryContracts/**/*.cs" Link="RepositoryContracts/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
