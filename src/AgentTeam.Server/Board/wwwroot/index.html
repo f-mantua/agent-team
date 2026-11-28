@@ -1,2 +1,19 @@
 <!doctype html>
-<title>Agent Team board</title>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Team board</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/board/assets/board.css">
+  <script type="module" src="/board/assets/board.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1 data-testid="project-name">Agent Team board</h1>
+    <span class="conn" data-testid="conn" data-state="connecting">connecting</span>
+  </header>
+  <p class="banner" data-testid="conn-message" hidden></p>
+  <main class="board" data-testid="board"></main>
+</body>
+</html>

@@ -3,6 +3,7 @@ using AgentTeam.Core;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Testing;
 using AgentTeam.Server.Auth;
+using AgentTeam.Server.Board;
 using AgentTeam.Server.Mcp;
 using AgentTeam.Server.Rest;
 using Microsoft.AspNetCore.Builder;
@@ -42,6 +43,7 @@ public static class ServerHost
         app.UseMiddleware<ErrorMapping>();
 
         HealthEndpoints.Map(app);
+        BoardStaticFiles.Map(app);
         ProjectsEndpoints.Map(app);
         AgentsEndpoints.Map(app);
         var project = app.MapGroup(Routes.Project).AddEndpointFilter<AgentAuthFilter>();
