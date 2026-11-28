@@ -34,6 +34,17 @@ public static class McpTestClient
         return res.Ok<JoinResponse>();
     }
 
+    /// <summary>Progetto con due sessioni MCP già legate: dev-1 (dev) e tester (tester).</summary>
+    public static async Task<(string Pid, McpClient Dev, McpClient Tester)> TwoAgentsAsync(this TestApp app)
+    {
+        var pid = (await app.InitProjectAsync()).Project.Id;
+        var dev = await app.ConnectMcpAsync(pid);
+        var tester = await app.ConnectMcpAsync(pid);
+        await dev.JoinMcpAsync("dev-1");
+        await tester.JoinMcpAsync("tester", role: "tester");
+        return (pid, dev, tester);
+    }
+
     public static string Text(this CallToolResult result) =>
         string.Concat(result.Content.OfType<TextContentBlock>().Select(t => t.Text));
 
