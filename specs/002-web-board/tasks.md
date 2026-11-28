@@ -55,8 +55,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T014 Implement `BoardService.CreateAccessAsync/RevokeAccessAsync` (human-only check in Core) in src/AgentTeam.Core/Services/BoardService.cs, register in TeamCore, endpoints in src/AgentTeam.Server/Rest/BoardEndpoints.cs
 - [x] T015 [P] Test (red): `GET /board/{pid}` returns text/html with no project data inside; `GET /board/assets/board.js` returns text/javascript; unknown asset 404; CSP, nosniff, no-referrer, no-cache headers present ([contracts/rest-api.md](contracts/rest-api.md) "Static board"), in tests/AgentTeam.Server.Tests/Board/StaticFilesTests.cs
 - [x] T016 Implement embedded static file serving and headers in src/AgentTeam.Server/Board/BoardStaticFiles.cs; minimal src/AgentTeam.Server/Board/wwwroot/index.html, board.css, board.js (token from fragment → sessionStorage, `history.replaceState`), api.js (fetch with bearer, 401/403 → unauthorized state), sse.js (fetch-stream SSE parser with Last-Event-ID and backoff)
-- [ ] T017 Test (red): Playwright fixture starts the in-process server on a free loopback port with SQLite in a temp dir, seeds a project, skips with the install hint when Chromium is missing; smoke test: opening the access url shows `conn = live` and removes the token from the address bar, in tests/AgentTeam.Board.Tests/BoardFixture.cs and SmokeTests.cs
-- [ ] T018 Make T017 green (wire board.js startup: load view, open stream, connection indicator)
+- [x] T017 Test (red): Playwright fixture starts the in-process server on a free loopback port with SQLite in a temp dir, seeds a project, skips with the install hint when Chromium is missing; smoke test: opening the access url shows `conn = live` and removes the token from the address bar, in tests/AgentTeam.Board.Tests/BoardFixture.cs and SmokeTests.cs
+- [x] T018 Make T017 green (wire board.js startup: load view, open stream, connection indicator)
 
 **Checkpoint**: protocol 1.1, contracts, storage and an authenticated empty page are in place → user stories can proceed (in parallel tracks per plan.md).
 
