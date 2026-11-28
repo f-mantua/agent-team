@@ -1,11 +1,13 @@
 using AgentTeam.Contracts;
 using AgentTeam.Core.Abstractions;
+using AgentTeam.Core.Boards;
 using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>The human's web board (specs/002-web-board): board links and, later, the board view and feed.</summary>
-public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenService tokens, AgentService agents)
+/// <summary>The human's web board (specs/002-web-board): board links, the board view and the message feed. Human only.</summary>
+public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenService tokens, AgentService agents,
+    TaskBoardResolver boards)
 {
     /// <summary>
     /// A new revocable board token for the human (kind board, research.md R2) and the link that carries it in the
@@ -110,8 +112,46 @@ public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenServ
         };
 
     /// <summary>The project's message feed, newest first (data-model.md "Feed query"). Human only.</summary>
-    public Task<IReadOnlyList<MessageDto>> QueryMessagesAsync(Agent caller, MessageQuery query, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    /// <remarks>
+    /// agent: name (or name@team) as sender or recipient; task: number or id, matching messages with a task ref to it
+    /// or in its comment thread. Reads only: no receipt is marked delivered or acknowledged (FR-027).
+    /// </remarks>
+    public async Task<IReadOnlyList<MessageDto>> QueryMessagesAsync(Agent caller, MessageQuery query, CancellationToken ct = default)
+    {
+        RequireHuman(caller);
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.Limit is < 1 or > MessageQuery.MaxLimit)
+        {
+            throw TeamException.Validation($"limit must be between 1 and {MessageQuery.MaxLimit}.", ("field", "limit"));
+        }
+        var thread = string.IsNullOrWhiteSpace(query.Thread) ? null : query.Thread.Trim();
+        if (thread is not null)
+        {
+            Names.ValidateThread(thread);
+        }
+        var agent = string.IsNullOrWhiteSpace(query.Agent) ? null : query.Agent.Trim().ToLowerInvariant().Split('@')[0];
+        var before = string.IsNullOrWhiteSpace(query.Before) ? null : query.Before.Trim();
+
+        IReadOnlyList<string>? taskRefs = null;
+        string? taskThread = null;
+        if (!string.IsNullOrWhiteSpace(query.Task))
+        {
+            var board = await boards.ForProjectAsync(caller.ProjectId, ct);
+            var task = await board.GetAsync(caller.ProjectId, query.Task, ct)
+                ?? throw TeamException.NotFound(ErrorCodes.TaskNotFound, $"Task '{query.Task}' not found.", ("task", query.Task));
+            taskRefs = [task.DisplayNumber, task.Id];
+            taskThread = CommentService.ThreadOf(task.DisplayNumber);
+        }
+
+        var (messages, byName) = await store.ReadAsync(async s =>
+        {
+            var all = (await s.Agents.ListAsync(caller.ProjectId)).ToDictionary(a => a.Name);
+            var address = agent is not null && all.TryGetValue(agent, out var a) ? a.Address : agent;
+            var filter = new MessageFilter(agent, address, thread, query.Type, taskRefs, taskThread, before, query.Limit);
+            return (await s.Messages.QueryAsync(caller.ProjectId, filter), all);
+        }, ct);
+        return [.. messages.Select(m => MessagingService.ToDto(m, byName))];
+    }
 
     internal static void RequireHuman(Agent caller)
     {

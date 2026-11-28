@@ -111,8 +111,34 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
         await db.QueryAsync($"SELECT {Columns} FROM messages m WHERE m.project_id = $p AND m.reply_to = $id ORDER BY m.id",
             Map, ("$p", projectId), ("$id", messageId));
 
-    public Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter) =>
-        throw new NotImplementedException();
+    /// <summary>
+    /// Newest first along the primary key (project_id, id); the agent filter uses the receipts primary key,
+    /// task refs are matched inside the refs JSON.
+    /// </summary>
+    public async Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var byTask = filter.TaskRefs is not null || filter.TaskThread is not null;
+        return await db.QueryAsync($"""
+            SELECT {Columns} FROM messages m
+            WHERE m.project_id = $p
+                AND ($agent IS NULL OR m.from_agent = $address OR EXISTS (
+                    SELECT 1 FROM receipts r WHERE r.project_id = m.project_id AND r.message_id = m.id AND r.agent = $agent))
+                AND ($thread IS NULL OR m.thread = $thread)
+                AND ($type IS NULL OR m.type = $type)
+                AND ($byTask = 0 OR m.thread = $taskThread OR EXISTS (
+                    SELECT 1 FROM json_each(m.refs) j
+                    WHERE json_extract(j.value, '$.kind') = 'task'
+                        AND json_extract(j.value, '$.value') IN (SELECT value FROM json_each($taskRefs))))
+                AND ($before IS NULL OR m.id < $before)
+            ORDER BY m.id DESC
+            LIMIT $limit
+            """, Map,
+            ("$p", projectId), ("$agent", filter.Agent), ("$address", filter.AgentAddress ?? filter.Agent),
+            ("$thread", filter.Thread), ("$type", EnumOrNull(filter.Type)), ("$byTask", byTask ? 1 : 0),
+            ("$taskThread", filter.TaskThread), ("$taskRefs", Json(filter.TaskRefs ?? [])), ("$before", filter.Before),
+            ("$limit", Math.Max(filter.Limit, 0)));
+    }
 
     private static Message Map(SqliteDataReader r) => new(
         r.Str("id"), r.Str("project_id"), r.Str("from_agent"), r.Json<List<string>>("to_raw"),

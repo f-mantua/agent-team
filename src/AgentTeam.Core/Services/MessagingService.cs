@@ -329,7 +329,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         $"You cannot write to '{address}': you can write to your own team; for other teams or for everyone, write to your lead or to 'human'.",
         ("address", address.ToString()));
 
-    private static MessageDto ToDto(Message m, Dictionary<string, Agent> agents, Receipt? forReader = null, IReadOnlyList<Receipt>? forSender = null) =>
+    internal static MessageDto ToDto(Message m, Dictionary<string, Agent> agents, Receipt? forReader = null, IReadOnlyList<Receipt>? forSender = null) =>
         m.ToDto(forReader, forSender) with
         {
             Recipients = [.. m.Recipients.Select(r => agents.TryGetValue(r, out var a) ? a.Address : r)],

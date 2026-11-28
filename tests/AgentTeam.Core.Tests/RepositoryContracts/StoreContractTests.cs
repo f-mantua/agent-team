@@ -326,7 +326,8 @@ public abstract class StoreContractTests
         Assert.Equal([bug.Id], await Q(new MessageFilter(Type: MessageType.Bug)));
         Assert.Equal([comment.Id, byRef.Id], await Q(new MessageFilter(TaskRefs: ["T-3", "01JDQTASK"], TaskThread: "task-T-3")));
         Assert.Equal([byRef.Id], await Q(new MessageFilter(TaskRefs: ["T-3"])));
-        Assert.Equal([bug.Id], await Q(new MessageFilter(Agent: "dev-1", AgentAddress: "dev-1@default", Thread: "login")));
+        Assert.Equal([bug.Id], await Q(new MessageFilter(Agent: "tester", AgentAddress: "tester@default", Thread: "login", Type: MessageType.Bug)));
+        Assert.Equal([handoff.Id], await Q(new MessageFilter(Agent: "dev-1", AgentAddress: "dev-1@default", Type: MessageType.Handoff)));
         Assert.Equal([comment.Id, byRef.Id], await Q(new MessageFilter(Before: otherRef.Id, Limit: 2)));
         Assert.Equal([prefix.Id], await Q(new MessageFilter(Limit: 1)));
         Assert.Equal([otherProject.Id], (await store.ReadAsync(s => s.Messages.QueryAsync(b.Id, new MessageFilter()))).Select(m => m.Id));

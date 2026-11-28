@@ -1,3 +1,4 @@
+using AgentTeam.Contracts;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Domain;
 
@@ -203,7 +204,18 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .OrderBy(m => m.Id, StringComparer.Ordinal)]);
 
         public Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter) =>
-            throw new NotImplementedException();
+            R<IReadOnlyList<Message>>([.. s.Messages.Values
+                .Where(m => m.ProjectId == projectId
+                    && (filter.Agent is null || m.From == (filter.AgentAddress ?? filter.Agent)
+                        || s.Receipts.ContainsKey((projectId, m.Id, filter.Agent)))
+                    && (filter.Thread is null || m.Thread == filter.Thread)
+                    && (filter.Type is null || m.Type == filter.Type)
+                    && ((filter.TaskRefs is null && filter.TaskThread is null)
+                        || (filter.TaskThread is not null && m.Thread == filter.TaskThread)
+                        || (filter.TaskRefs is not null && m.Refs.Any(r => r.Kind == RefKind.Task && filter.TaskRefs.Contains(r.Value))))
+                    && (filter.Before is null || string.CompareOrdinal(m.Id, filter.Before) < 0))
+                .OrderByDescending(m => m.Id, StringComparer.Ordinal)
+                .Take(filter.Limit)]);
 
         // Tasks
         public Task<int> NextNumberAsync(string projectId) =>
