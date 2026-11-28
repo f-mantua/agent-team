@@ -2,7 +2,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.E2E.Tests;
 
-/// <summary>Scenari US2, US4, US7 con la CLI sullo stack reale (quickstart §4–§6).</summary>
+/// <summary>Scenarios US2, US4, US7 with the CLI on the real stack (quickstart §4–§6).</summary>
 public class ScenarioTests
 {
     [Fact]
@@ -17,12 +17,12 @@ public class ScenarioTests
         var watch = AgentTeam.Cli.CliApp.RunAsync(["--json", "watch"], h.Env(dir) with { Out = watchOut, Error = new StringWriter() }, cts.Token);
         await Task.Delay(300);
 
-        await h.TeamAsync(dir, "--as", "dev-1", "send", "tester", "lavoro normale");
-        await h.TeamAsync(dir, "send", "dev-1", "prima il logout", "--type", "directive");
+        await h.TeamAsync(dir, "--as", "dev-1", "send", "tester", "regular work");
+        await h.TeamAsync(dir, "send", "dev-1", "logout first", "--type", "directive");
         var inbox = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "inbox")).Json<List<MessageDto>>();
         Assert.Equal(MessageType.Directive, inbox[0].Type);
 
-        var ask = h.TeamAsync(dir, "--json", "ask", "tester", "a che punto sei?", "--wait", "15");
+        var ask = h.TeamAsync(dir, "--json", "ask", "tester", "how far along are you?", "--wait", "15");
         MessageDto? question = null;
         for (var i = 0; i < 50 && question is null; i++)
         {
@@ -30,18 +30,18 @@ public class ScenarioTests
                 .FirstOrDefault(m => m.Type == MessageType.Question);
             await Task.Delay(100);
         }
-        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "tester", "answer", question!.Id, "test al 50%")).ExitCode);
+        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "tester", "answer", question!.Id, "tests at 50%")).ExitCode);
         var answered = await ask;
         Assert.Equal(0, answered.ExitCode);
-        Assert.Contains("test al 50%", answered.Out);
+        Assert.Contains("tests at 50%", answered.Out);
 
         await Task.Delay(500);
         await cts.CancelAsync();
         await watch;
         var seen = watchOut.ToString();
-        Assert.Contains("lavoro normale", seen);
-        Assert.Contains("prima il logout", seen);
-        Assert.Contains("test al 50%", seen);
+        Assert.Contains("regular work", seen);
+        Assert.Contains("logout first", seen);
+        Assert.Contains("tests at 50%", seen);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class ScenarioTests
 
         await h.TeamAsync(dir, "--as", "tl", "task", "add", "Login", "--assign", "dev-1");
         await h.TeamAsync(dir, "--as", "tl", "task", "add", "Logout");
-        await h.TeamAsync(dir, "--as", "tl", "task", "add", "Carrello");
+        await h.TeamAsync(dir, "--as", "tl", "task", "add", "Cart");
         Assert.Contains((await h.TeamAsync(dir, "--as", "dev-1", "--json", "inbox")).Json<List<MessageDto>>(), m => m.Type == MessageType.Task);
 
         var claims = await Task.WhenAll(
@@ -64,9 +64,9 @@ public class ScenarioTests
         Assert.Single(claims, c => c.ExitCode == ErrorCatalog.ExitCode(ErrorCodes.TaskAlreadyClaimed));
 
         await h.TeamAsync(dir, "--as", "dev-1", "task", "move", "T-1", "doing");
-        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "dev-1", "task", "move", "T-1", "blocked", "--reason", "manca l'API")).ExitCode);
+        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "dev-1", "task", "move", "T-1", "blocked", "--reason", "login API missing")).ExitCode);
         var leadInbox = (await h.TeamAsync(dir, "--as", "tl", "--json", "inbox")).Json<List<MessageDto>>();
-        Assert.Contains(leadInbox, m => m.Type == MessageType.Status && m.Body.Contains("manca l'API"));
+        Assert.Contains(leadInbox, m => m.Type == MessageType.Status && m.Body.Contains("login API missing"));
 
         var board = (await h.TeamAsync(dir, "--json", "board")).Json<List<TaskDto>>();
         Assert.Equal([TaskState.Blocked, TaskState.Doing, TaskState.Todo], board.Select(t => t.Status));
@@ -82,14 +82,14 @@ public class ScenarioTests
         await h.TeamAsync(dir, "join", "fe-1", "--role", "dev", "--team", "frontend");
         await h.TeamAsync(dir, "join", "fe-2", "--role", "dev", "--team", "frontend");
 
-        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.BroadcastForbidden), (await h.TeamAsync(dir, "--as", "dev-1", "send", "@frontend", "ciao")).ExitCode);
-        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "fe-1", "send", "@frontend", "solo noi")).ExitCode);
-        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "be-lead", "send", "@frontend", "firme pubblicate")).ExitCode);
-        Assert.Equal(0, (await h.TeamAsync(dir, "send", "@all", "release alle 18", "--type", "directive")).ExitCode);
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.BroadcastForbidden), (await h.TeamAsync(dir, "--as", "dev-1", "send", "@frontend", "hello")).ExitCode);
+        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "fe-1", "send", "@frontend", "just us")).ExitCode);
+        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "be-lead", "send", "@frontend", "signatures published")).ExitCode);
+        Assert.Equal(0, (await h.TeamAsync(dir, "send", "@all", "release at 6pm", "--type", "directive")).ExitCode);
 
         var fe2 = (await h.TeamAsync(dir, "--as", "fe-2", "--json", "inbox")).Json<List<MessageDto>>().Select(m => m.Body).ToList();
-        Assert.Equal(["release alle 18", "solo noi", "firme pubblicate"], fe2);
+        Assert.Equal(["release at 6pm", "just us", "signatures published"], fe2);
         var dev1 = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "inbox")).Json<List<MessageDto>>().Select(m => m.Body).ToList();
-        Assert.Equal(["release alle 18"], dev1);
+        Assert.Equal(["release at 6pm"], dev1);
     }
 }

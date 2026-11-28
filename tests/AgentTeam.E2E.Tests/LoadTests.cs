@@ -4,7 +4,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.E2E.Tests;
 
-/// <summary>SC-001 / SC-007: 20 agenti in attesa, consegna p95 sotto i 2 secondi.</summary>
+/// <summary>SC-001 / SC-007: 20 waiting agents, p95 delivery under 2 seconds.</summary>
 public class LoadTests
 {
     [Fact]
@@ -32,7 +32,7 @@ public class LoadTests
 
             var sentAt = Stopwatch.GetTimestamp();
             await human.PostAsJsonAsync(Routes.Fill(Routes.Messages, ("projectId", pid)),
-                new SendMessageRequest { To = ["@all"], Type = MessageType.Directive, Body = $"giro {round}" }, TeamJson.Options);
+                new SendMessageRequest { To = ["@all"], Type = MessageType.Directive, Body = $"round {round}" }, TeamJson.Options);
             foreach (var woke in await Task.WhenAll(waits))
             {
                 latencies.Add(Stopwatch.GetElapsedTime(sentAt, woke));

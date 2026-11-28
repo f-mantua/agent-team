@@ -101,8 +101,8 @@ public class ConfigTests
     [Fact]
     public async Task Help_names_the_program_team_whatever_the_executable_name()
     {
-        // L'eseguibile installato si chiama `team` come il sottocomando `team team create`:
-        // il comando radice non deve prendere il nome dall'eseguibile (collisione nel parser).
+        // The installed executable is called `team`, like the `team team create` subcommand:
+        // the root command must not take its name from the executable (parser collision).
         using var dirs = new TempDirs();
 
         var root = await Cli.RunAsync(Cli.Offline(dirs), ["--help"]);
@@ -110,7 +110,7 @@ public class ConfigTests
 
         Assert.Equal(0, root.ExitCode);
         Assert.Contains("  team [command] [options]", root.Out);
-        Assert.Contains("  team team create <nome> [options]", sub.Out);
+        Assert.Contains("  team team create <name> [options]", sub.Out);
         Assert.NotEqual("team", CliApp.BuildRoot(Cli.Offline(dirs)).Name);
     }
 

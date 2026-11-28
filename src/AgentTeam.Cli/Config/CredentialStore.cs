@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace AgentTeam.Cli.Config;
 
-/// <summary>Token degli agenti in `credentials.json` nella cartella dati: { projectId: { agente: token } } (R8).</summary>
+/// <summary>Agent tokens in `credentials.json` in the data folder: { projectId: { agent: token } } (R8).</summary>
 public sealed class CredentialStore(string dataDirectory)
 {
     public string FilePath { get; } = Path.Combine(dataDirectory, "credentials.json");
@@ -42,7 +42,7 @@ public sealed class CredentialStore(string dataDirectory)
         }
         catch (JsonException ex)
         {
-            throw new CliException(Contracts.ErrorCodes.ValidationError, $"File delle credenziali non valido: {FilePath} ({ex.Message}).");
+            throw new CliException(Contracts.ErrorCodes.ValidationError, $"Invalid credentials file: {FilePath} ({ex.Message}).");
         }
     }
 }

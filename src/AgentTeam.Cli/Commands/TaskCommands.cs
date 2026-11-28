@@ -5,13 +5,13 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Task board: `team board` e `team task add/show/claim/assign/move`.</summary>
+/// <summary>Task board: `team board` and `team task add/show/claim/assign/move`.</summary>
 public static class TaskCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)
     {
         yield return Board(f);
-        var task = new Command("task", "Gestione dei task della board");
+        var task = new Command("task", "Manage the board's tasks");
         task.Add(Add(f));
         task.Add(Show(f));
         task.Add(Claim(f));
@@ -22,9 +22,9 @@ public static class TaskCommands
 
     private static Command Board(CommandFactory f)
     {
-        var status = new Option<string?>("--status") { Description = "Solo task in questo stato: todo, doing, review, done, blocked" };
-        var mine = new Option<bool>("--mine") { Description = "Solo i task assegnati a te" };
-        var command = f.Create("board", "Mostra la board dei task", async (ctx, ct) =>
+        var status = new Option<string?>("--status") { Description = "Only tasks in this status: todo, doing, review, done, blocked" };
+        var mine = new Option<bool>("--mine") { Description = "Only tasks assigned to you" };
+        var command = f.Create("board", "Show the task board", async (ctx, ct) =>
         {
             var state = ctx.Parse.GetValue(status) is { } s ? Parsing.Enum<TaskState>(s, "--status") : (TaskState?)null;
             var (api, project) = await ctx.AuthenticatedAsync(ct);
@@ -35,7 +35,7 @@ public static class TaskCommands
                 {
                     if (tasks.Count == 0)
                     {
-                        ctx.Printer.Line("Nessun task.");
+                        ctx.Printer.Line("No tasks.");
                     }
                     var numbers = tasks.ToDictionary(t => t.Id, t => t.Number);
                     foreach (var t in tasks)
@@ -51,7 +51,7 @@ public static class TaskCommands
         return command;
     }
 
-    /// <summary>Riga della board; <paramref name="numbers"/> traduce gli id delle dipendenze in numeri T-n.</summary>
+    /// <summary>A board row; <paramref name="numbers"/> maps dependency ids to T-n numbers.</summary>
     public static string FormatRow(TaskDto t, IReadOnlyDictionary<string, string> numbers)
     {
         var extra = new List<string>();
@@ -61,19 +61,19 @@ public static class TaskCommands
         }
         if (t.DependsOn.Count > 0)
         {
-            extra.Add("dipende da " + string.Join(", ", t.DependsOn.Select(d => numbers.GetValueOrDefault(d, d))));
+            extra.Add("depends on " + string.Join(", ", t.DependsOn.Select(d => numbers.GetValueOrDefault(d, d))));
         }
         return $"{t.Number,-6} {Printer.Lower(t.Status),-8} {t.Assignee ?? "—",-14} {t.Title}" + (extra.Count > 0 ? $"  ({string.Join("; ", extra)})" : "");
     }
 
     private static Command Add(CommandFactory f)
     {
-        var title = new Argument<string>("titolo") { Description = "Titolo del task" };
-        var desc = new Option<string?>("--desc") { Description = "Descrizione" };
-        var assign = new Option<string?>("--assign") { Description = "Assegnatario (riceve un messaggio task)" };
-        var team = new Option<string?>("--team") { Description = "Team del task" };
-        var depends = new Option<string[]>("--depends") { Description = "Task da cui dipende (es. T-3), ripetibile" };
-        var command = f.Create("add", "Crea un task", async (ctx, ct) =>
+        var title = new Argument<string>("title") { Description = "Task title" };
+        var desc = new Option<string?>("--desc") { Description = "Description" };
+        var assign = new Option<string?>("--assign") { Description = "Assignee (receives a task message)" };
+        var team = new Option<string?>("--team") { Description = "The task's team" };
+        var depends = new Option<string[]>("--depends") { Description = "Task it depends on (e.g. T-3), repeatable" };
+        var command = f.Create("add", "Create a task", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -86,7 +86,7 @@ public static class TaskCommands
                     Team = ctx.Parse.GetValue(team),
                     DependsOn = ctx.Parse.GetValue(depends) is { Length: > 0 } d ? d : null,
                 }, ct);
-                ctx.Printer.Result(task, () => ctx.Printer.Line($"Creato {task.Number}: {task.Title}" + (task.Assignee is null ? "" : $" (assegnato a {task.Assignee})")));
+                ctx.Printer.Result(task, () => ctx.Printer.Line($"Created {task.Number}: {task.Title}" + (task.Assignee is null ? "" : $" (assigned to {task.Assignee})")));
             }
             return 0;
         });
@@ -101,7 +101,7 @@ public static class TaskCommands
     private static Command Show(CommandFactory f)
     {
         var id = TaskArgument();
-        var command = f.Create("show", "Mostra un task con il suo storico", async (ctx, ct) =>
+        var command = f.Create("show", "Show a task with its history", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -118,10 +118,10 @@ public static class TaskCommands
                 ctx.Printer.Result(t, () =>
                 {
                     ctx.Printer.Line($"{t.Number}  {t.Title}");
-                    ctx.Printer.Line($"  stato: {Printer.Lower(t.Status)}  assegnato a: {t.Assignee ?? "—"}  team: {t.Team ?? "—"}  creato da: {t.CreatedBy}  versione: {t.Version}");
+                    ctx.Printer.Line($"  status: {Printer.Lower(t.Status)}  assigned to: {t.Assignee ?? "—"}  team: {t.Team ?? "—"}  created by: {t.CreatedBy}  version: {t.Version}");
                     if (dependencies.Count > 0)
                     {
-                        ctx.Printer.Line($"  dipende da: {string.Join(", ", dependencies)}");
+                        ctx.Printer.Line($"  depends on: {string.Join(", ", dependencies)}");
                     }
                     if (t.Refs.Count > 0)
                     {
@@ -135,14 +135,14 @@ public static class TaskCommands
                     if (t.History is { Count: > 0 } history)
                     {
                         ctx.Printer.Line();
-                        ctx.Printer.Line("Storico:");
+                        ctx.Printer.Line("History:");
                         foreach (var e in history)
                         {
                             var from = e.FromStatus is { } s ? Printer.Lower(s) + " → " : "";
                             var at = e.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
                             ctx.Printer.Line($"  {at}  {e.Actor,-12} {from}{Printer.Lower(e.ToStatus)}"
-                                + (e.Assignee is null ? "" : $"  assegnato a {e.Assignee}")
-                                + (e.Reason is null ? "" : $"  motivo: {e.Reason}"));
+                                + (e.Assignee is null ? "" : $"  assigned to {e.Assignee}")
+                                + (e.Reason is null ? "" : $"  reason: {e.Reason}"));
                         }
                     }
                 });
@@ -156,9 +156,9 @@ public static class TaskCommands
     private static Command Claim(CommandFactory f)
     {
         var id = TaskArgument();
-        var command = f.Create("claim", "Prendi in carico un task libero (diventa doing)", async (ctx, ct) =>
+        var command = f.Create("claim", "Claim an unassigned task (it becomes doing)", async (ctx, ct) =>
             await UpdateAsync(ctx, ct, (api, pid, c) => api.ClaimTaskAsync(pid, ctx.Parse.GetValue(id)!, c),
-                t => $"{t.Number} preso in carico da {t.Assignee}: ora è {Printer.Lower(t.Status)}."));
+                t => $"{t.Number} claimed by {t.Assignee}: now {Printer.Lower(t.Status)}."));
         command.Add(id);
         return command;
     }
@@ -166,10 +166,10 @@ public static class TaskCommands
     private static Command Assign(CommandFactory f)
     {
         var id = TaskArgument();
-        var agent = new Argument<string>("agente") { Description = "Nuovo assegnatario" };
-        var command = f.Create("assign", "Assegna un task a un agente", async (ctx, ct) =>
+        var agent = new Argument<string>("agent") { Description = "New assignee" };
+        var command = f.Create("assign", "Assign a task to an agent", async (ctx, ct) =>
             await UpdateAsync(ctx, ct, (api, pid, c) => api.AssignTaskAsync(pid, ctx.Parse.GetValue(id)!, ctx.Parse.GetValue(agent)!, c),
-                t => $"{t.Number} assegnato a {t.Assignee}."));
+                t => $"{t.Number} assigned to {t.Assignee}."));
         command.Add(id);
         command.Add(agent);
         return command;
@@ -179,13 +179,13 @@ public static class TaskCommands
     {
         var id = TaskArgument();
         var status = new Argument<string>("status") { Description = "todo, doing, review, done, blocked" };
-        var reason = new Option<string?>("--reason") { Description = "Motivo (obbligatorio per blocked)" };
-        var command = f.Create("move", "Cambia lo stato di un task", async (ctx, ct) =>
+        var reason = new Option<string?>("--reason") { Description = "Reason (required for blocked)" };
+        var command = f.Create("move", "Change a task's status", async (ctx, ct) =>
         {
             var state = Parsing.Enum<TaskState>(ctx.Parse.GetValue(status)!, "status");
             return await UpdateAsync(ctx, ct,
                 (api, pid, c) => api.MoveTaskAsync(pid, ctx.Parse.GetValue(id)!, new UpdateTaskStatusRequest { Status = state, Reason = ctx.Parse.GetValue(reason) }, c),
-                t => $"{t.Number} ora è {Printer.Lower(t.Status)}.");
+                t => $"{t.Number} is now {Printer.Lower(t.Status)}.");
         });
         command.Add(id);
         command.Add(status);
@@ -193,7 +193,7 @@ public static class TaskCommands
         return command;
     }
 
-    private static Argument<string> TaskArgument() => new("task") { Description = "Numero del task (es. T-3) o id" };
+    private static Argument<string> TaskArgument() => new("task") { Description = "Task number (e.g. T-3) or id" };
 
     private static async Task<int> UpdateAsync(CommandContext ctx, CancellationToken ct,
         Func<Client.TeamApiClient, string, CancellationToken, Task<TaskDto>> call, Func<TaskDto, string> describe)

@@ -4,25 +4,25 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Comandi sugli agenti: join, members, busy, idle, leave.</summary>
+/// <summary>Agent commands: join, members, busy, idle, leave.</summary>
 public static class AgentCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)
     {
         yield return Join(f);
         yield return Members(f);
-        yield return Status(f, "busy", AgentStatus.Busy, "Segnala che stai lavorando");
-        yield return Status(f, "idle", AgentStatus.Idle, "Segnala che sei libero");
+        yield return Status(f, "busy", AgentStatus.Busy, "Signal that you are working");
+        yield return Status(f, "idle", AgentStatus.Idle, "Signal that you are available");
         yield return Leave(f);
     }
 
     private static Command Join(CommandFactory f)
     {
-        var name = new Argument<string>("nome") { Description = "Nome dell'agente (es. dev-1)" };
-        var role = new Option<string>("--role") { Description = "Ruolo: lead, dev, tester, reviewer o custom", Required = true };
+        var name = new Argument<string>("name") { Description = "Agent name (e.g. dev-1)" };
+        var role = new Option<string>("--role") { Description = "Role: lead, dev, tester, reviewer or custom", Required = true };
         var team = new Option<string?>("--team") { Description = "Team (default: default)" };
-        var cli = new Option<string>("--cli") { Description = "CLI dell'agente: copilot, claude, codex, other", DefaultValueFactory = _ => "other" };
-        var command = f.Create("join", "Unisciti al progetto come agente (salva il token)", async (ctx, ct) =>
+        var cli = new Option<string>("--cli") { Description = "The agent's CLI: copilot, claude, codex, other", DefaultValueFactory = _ => "other" };
+        var command = f.Create("join", "Join the project as an agent (saves the token)", async (ctx, ct) =>
         {
             var kind = Parsing.Enum(ctx.Parse.GetValue(cli)!, "--cli", CliKind.Copilot, CliKind.Claude, CliKind.Codex, CliKind.Other);
             var project = await ctx.ResolveProjectAsync(ct);
@@ -37,9 +37,9 @@ public static class AgentCommands
             ctx.Credentials.Save(project.Id, res.Agent.Name, res.Token);
             ctx.Printer.Result(res, () =>
             {
-                var verb = res.Resumed ? "Sessione ripresa" : "Unito";
-                ctx.Printer.Line($"{verb}: {res.Agent.Address} (ruolo {res.Agent.Role}, cli {Printer.Lower(res.Agent.CliKind)}) nel progetto {project.Name}.");
-                ctx.Printer.Line($"Token salvato in {ctx.Credentials.FilePath}. Nei comandi successivi usa --as {res.Agent.Name}.");
+                var verb = res.Resumed ? "Session resumed" : "Joined";
+                ctx.Printer.Line($"{verb}: {res.Agent.Address} (role {res.Agent.Role}, cli {Printer.Lower(res.Agent.CliKind)}) in project {project.Name}.");
+                ctx.Printer.Line($"Token saved to {ctx.Credentials.FilePath}. In subsequent commands use --as {res.Agent.Name}.");
             });
             return 0;
         });
@@ -52,8 +52,8 @@ public static class AgentCommands
 
     private static Command Members(CommandFactory f)
     {
-        var team = new Option<string?>("--team") { Description = "Solo i membri di questo team" };
-        var command = f.Create("members", "Elenca gli agenti del progetto", async (ctx, ct) =>
+        var team = new Option<string?>("--team") { Description = "Only members of this team" };
+        var command = f.Create("members", "List the project's agents", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -83,20 +83,20 @@ public static class AgentCommands
             using (api)
             {
                 var agent = await api.SetStatusAsync(project.Id, status, ct);
-                ctx.Printer.Result(agent, () => ctx.Printer.Line($"{agent.Address} ora è {Printer.Lower(agent.Status)}."));
+                ctx.Printer.Result(agent, () => ctx.Printer.Line($"{agent.Address} is now {Printer.Lower(agent.Status)}."));
             }
             return 0;
         });
 
     private static Command Leave(CommandFactory f) =>
-        f.Create("leave", "Lascia il progetto (l'inbox resta: un nuovo join la riprende)", async (ctx, ct) =>
+        f.Create("leave", "Leave the project (the inbox is kept: a new join resumes it)", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
             {
                 await api.LeaveAsync(project.Id, ct);
                 ctx.Printer.Result(new { agent = ctx.Agent, left = true },
-                    () => ctx.Printer.Line($"{ctx.Agent} ha lasciato il progetto {project.Name}."));
+                    () => ctx.Printer.Line($"{ctx.Agent} left project {project.Name}."));
             }
             return 0;
         });

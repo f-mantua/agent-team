@@ -11,8 +11,8 @@ public class InboxAckCommandTests
         await h.SetupProjectAsync();
         await h.JoinAsync("dev-1");
         await h.JoinAsync("tester", "tester");
-        await h.RunAsync("--as", "dev-1", "send", "tester", "uno");
-        await h.RunAsync("--as", "dev-1", "send", "tester", "due");
+        await h.RunAsync("--as", "dev-1", "send", "tester", "one");
+        await h.RunAsync("--as", "dev-1", "send", "tester", "two");
 
         var read = (await h.RunAsync("--as", "tester", "--json", "inbox", "--ack")).Json<List<MessageDto>>();
 

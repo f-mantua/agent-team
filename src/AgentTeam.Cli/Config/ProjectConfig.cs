@@ -3,7 +3,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Config;
 
-/// <summary>`.team/config.json` (contracts/cli.md): committabile, senza segreti.</summary>
+/// <summary>`.team/config.json` (contracts/cli.md): safe to commit, no secrets.</summary>
 public sealed record ProjectConfig
 {
     public const string DirectoryName = ".team";
@@ -23,7 +23,7 @@ public sealed record ProjectConfig
         File.WriteAllText(PathIn(root), JsonSerializer.Serialize(this, JsonFiles.Options) + "\n");
     }
 
-    /// <summary>Cerca `.team/config.json` risalendo da <paramref name="startDirectory"/> (come git con `.git`).</summary>
+    /// <summary>Looks for `.team/config.json` walking up from <paramref name="startDirectory"/> (like git does with `.git`).</summary>
     public static (ProjectConfig Config, string Root)? Find(string startDirectory)
     {
         for (var dir = new DirectoryInfo(startDirectory); dir is not null; dir = dir.Parent)
@@ -42,16 +42,16 @@ public sealed record ProjectConfig
         try
         {
             return JsonSerializer.Deserialize<ProjectConfig>(File.ReadAllText(path), JsonFiles.Options)
-                ?? throw new JsonException("file vuoto");
+                ?? throw new JsonException("empty file");
         }
         catch (JsonException ex)
         {
-            throw new CliException(ErrorCodes.ValidationError, $"File di configurazione non valido: {path} ({ex.Message}).");
+            throw new CliException(ErrorCodes.ValidationError, $"Invalid configuration file: {path} ({ex.Message}).");
         }
     }
 }
 
-/// <summary>Opzioni JSON per i file scritti dalla CLI: come <see cref="TeamJson"/>, indentati.</summary>
+/// <summary>JSON options for files written by the CLI: like <see cref="TeamJson"/>, indented.</summary>
 internal static class JsonFiles
 {
     public static JsonSerializerOptions Options { get; } = new(TeamJson.Options) { WriteIndented = true };

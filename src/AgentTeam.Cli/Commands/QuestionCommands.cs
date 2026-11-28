@@ -4,7 +4,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>`team ask` (domanda con attesa della risposta) e `team answer`.</summary>
+/// <summary>`team ask` (a question that waits for the answer) and `team answer`.</summary>
 public static class QuestionCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)
@@ -15,23 +15,23 @@ public static class QuestionCommands
 
     private static Command Ask(CommandFactory f)
     {
-        var to = new Argument<string>("to") { Description = "Destinatario della domanda" };
-        var text = new Argument<string>("domanda") { Description = "Testo della domanda" };
-        var wait = new Option<int>("--wait") { Description = "Secondi di attesa della risposta (default 300)", DefaultValueFactory = _ => 300 };
-        var thread = new Option<string?>("--thread") { Description = "Thread (default: id della domanda)" };
-        var command = f.Create("ask", "Fai una domanda e attendi la risposta; esce 10 se non arriva in tempo", async (ctx, ct) =>
+        var to = new Argument<string>("to") { Description = "Recipient of the question" };
+        var text = new Argument<string>("question") { Description = "Question text" };
+        var wait = new Option<int>("--wait") { Description = "Seconds to wait for the answer (default 300)", DefaultValueFactory = _ => 300 };
+        var thread = new Option<string?>("--thread") { Description = "Thread (default: the question id)" };
+        var command = f.Create("ask", "Ask a question and wait for the answer; exits 10 if none arrives in time", async (ctx, ct) =>
         {
             var seconds = ctx.Parse.GetValue(wait);
             if (seconds < 1)
             {
-                throw new CliException(ErrorCodes.ValidationError, "--wait deve essere almeno 1 secondo.", new() { ["field"] = "wait" });
+                throw new CliException(ErrorCodes.ValidationError, "--wait must be at least 1 second.", new() { ["field"] = "wait" });
             }
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
             {
                 var time = ctx.Env.Time;
                 var deadline = time.GetUtcNow() + TimeSpan.FromSeconds(seconds);
-                // Una sola POST questions (la domanda va inviata una volta), lunga al massimo MaxAskPerCall.
+                // A single POST questions (the question must be sent only once), lasting at most MaxAskPerCall.
                 var first = WaitCommand.NextPollSeconds(deadline - time.GetUtcNow(), ctx.Env.MaxAskPerCall);
                 var res = await api.AskAsync(project.Id, new AskRequest
                 {
@@ -41,7 +41,7 @@ public static class QuestionCommands
                     TimeoutSeconds = Math.Max(1, first),
                 }, ct);
                 var question = res.Question;
-                // Poi si controlla il thread della domanda finché arriva un answer con replyTo = domanda.
+                // Then poll the question's thread until an answer with replyTo = question arrives.
                 while (res.Answer is null && time.GetUtcNow() < deadline)
                 {
                     await Task.Delay(ctx.Env.PollInterval, time, ct);
@@ -54,8 +54,8 @@ public static class QuestionCommands
                 if (res.Answer is not { } reply)
                 {
                     throw new CliException(ErrorCodes.WaitTimeout,
-                        $"Nessuna risposta alla domanda [{question.Id}] entro {seconds} s. La domanda resta inviata: " +
-                        $"controlla più tardi con `team thread {question.Thread}`.", new() { ["questionId"] = question.Id });
+                        $"No answer to question [{question.Id}] within {seconds} s. The question stays sent: " +
+                        $"check later with `team thread {question.Thread}`.", new() { ["questionId"] = question.Id });
                 }
                 ctx.Printer.Result(res, () => ctx.Printer.Line(Printer.Format(reply).TrimEnd('\n')));
             }
@@ -70,9 +70,9 @@ public static class QuestionCommands
 
     private static Command Answer(CommandFactory f)
     {
-        var id = new Argument<string>("questionId") { Description = "Id della domanda" };
-        var text = new Argument<string>("testo") { Description = "Risposta" };
-        var command = f.Create("answer", "Rispondi a una domanda (type answer, reply-to la domanda)", async (ctx, ct) =>
+        var id = new Argument<string>("questionId") { Description = "Question id" };
+        var text = new Argument<string>("text") { Description = "Answer" };
+        var command = f.Create("answer", "Answer a question (type answer, reply-to the question)", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -81,7 +81,7 @@ public static class QuestionCommands
                 if (question.Type != MessageType.Question)
                 {
                     throw new CliException(ErrorCodes.ValidationError,
-                        $"Il messaggio [{question.Id}] è di tipo {Printer.Lower(question.Type)}, non una domanda: usa `team send --reply-to`.",
+                        $"Message [{question.Id}] is of type {Printer.Lower(question.Type)}, not a question: use `team send --reply-to`.",
                         new() { ["field"] = "questionId" });
                 }
                 var message = await api.SendAsync(project.Id, new SendMessageRequest
@@ -92,7 +92,7 @@ public static class QuestionCommands
                     Thread = question.Thread,
                     ReplyTo = question.Id,
                 }, ct);
-                ctx.Printer.Result(message, () => ctx.Printer.Line($"Risposta [{message.Id}] inviata a {question.From}  thread={message.Thread}"));
+                ctx.Printer.Result(message, () => ctx.Printer.Line($"Answer [{message.Id}] sent to {question.From}  thread={message.Thread}"));
             }
             return 0;
         });

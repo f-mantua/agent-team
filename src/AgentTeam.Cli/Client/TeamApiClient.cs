@@ -7,7 +7,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Client;
 
-/// <summary>Client REST tipizzato sui DTO di AgentTeam.Contracts (contracts/rest-api.md).</summary>
+/// <summary>Typed REST client over the AgentTeam.Contracts DTOs (contracts/rest-api.md).</summary>
 public sealed class TeamApiClient : IDisposable
 {
     private readonly HttpClient http;
@@ -20,19 +20,19 @@ public sealed class TeamApiClient : IDisposable
 
     public string ServerUrl { get; }
 
-    /// <summary>Client verso <paramref name="serverUrl"/>; con <paramref name="token"/> aggiunge l'header Bearer.</summary>
+    /// <summary>Client for <paramref name="serverUrl"/>; with <paramref name="token"/> it adds the Bearer header.</summary>
     public static TeamApiClient Create(CliEnvironment env, string serverUrl, string? token = null, bool streaming = false)
     {
         var url = serverUrl.TrimEnd('/');
         if (!Uri.TryCreate(url + "/", UriKind.Absolute, out var baseAddress) || baseAddress.Scheme is not ("http" or "https"))
         {
-            throw new CliException(ErrorCodes.ValidationError, $"URL del server non valido: '{serverUrl}'.");
+            throw new CliException(ErrorCodes.ValidationError, $"Invalid server URL: '{serverUrl}'.");
         }
         HttpClient client = env.HttpHandler is { } handler
             ? new HttpClient(handler, disposeHandler: false)
             : new HttpClient(new SocketsHttpHandler { ConnectTimeout = env.ConnectTimeout }, disposeHandler: true);
         client.BaseAddress = baseAddress;
-        // Un long-poll dura al massimo MaxWaitPerCall: margine per la risposta.
+        // A long-poll lasts at most MaxWaitPerCall: margin for the response.
         client.Timeout = streaming ? Timeout.InfiniteTimeSpan
             : Max(env.MaxWaitPerCall, env.MaxAskPerCall) + TimeSpan.FromSeconds(30);
         if (token is not null)
@@ -78,7 +78,7 @@ public sealed class TeamApiClient : IDisposable
     public Task<List<MessageDto>> InboxAsync(string projectId, bool unackedOnly, int limit, CancellationToken ct, bool ack = false) =>
         GetAsync<List<MessageDto>>(P(Routes.Inbox, projectId) + $"?unackedOnly={(unackedOnly ? "true" : "false")}&limit={limit}" + (ack ? "&ack=true" : ""), ct);
 
-    /// <summary>Un long-poll: i messaggi non confermati, oppure null allo scadere (204).</summary>
+    /// <summary>One long-poll: the unacknowledged messages, or null on timeout (204).</summary>
     public async Task<List<MessageDto>?> WaitAsync(string projectId, int timeoutSeconds, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, P(Routes.InboxWait, projectId) + $"?timeoutSeconds={timeoutSeconds}");
@@ -104,7 +104,7 @@ public sealed class TeamApiClient : IDisposable
     public Task<MessageDto> GetMessageAsync(string projectId, string messageId, CancellationToken ct) =>
         GetAsync<MessageDto>(Routes.Fill(Routes.Message, ("projectId", projectId), ("messageId", messageId)), ct);
 
-    /// <summary>Una chiamata POST questions: 200 con la risposta, 202 con la sola domanda se scade il timeout.</summary>
+    /// <summary>One POST questions call: 200 with the answer, 202 with only the question if the timeout expires.</summary>
     public Task<AskResponse> AskAsync(string projectId, AskRequest request, CancellationToken ct) =>
         PostAsync<AskResponse>(P(Routes.Questions, projectId), request, ct);
 
@@ -139,7 +139,7 @@ public sealed class TeamApiClient : IDisposable
     public Task<TaskDto> MoveTaskAsync(string projectId, string task, UpdateTaskStatusRequest request, CancellationToken ct) =>
         PostAsync<TaskDto>(T(Routes.TaskStatus, projectId, task), request, ct);
 
-    // ---------- contratti ----------
+    // ---------- contracts ----------
 
     public Task<ContractVersionDto> PublishContractAsync(string projectId, string name, PublishContractRequest request, CancellationToken ct) =>
         PostAsync<ContractVersionDto>(C(Routes.ContractVersions, projectId, name), request, ct);
@@ -153,7 +153,7 @@ public sealed class TeamApiClient : IDisposable
     public Task SubscribeContractAsync(string projectId, string name, CancellationToken ct) =>
         PostAsync(C(Routes.ContractSubscribe, projectId, name), null, ct);
 
-    // ---------- prenotazioni ----------
+    // ---------- reservations ----------
 
     public Task<ReservationDto> ReserveAsync(string projectId, ReserveFilesRequest request, CancellationToken ct) =>
         PostAsync<ReservationDto>(P(Routes.Reservations, projectId), request, ct);
@@ -168,11 +168,11 @@ public sealed class TeamApiClient : IDisposable
         (await SendAsync(req, ct)).Dispose();
     }
 
-    // ---------- eventi (SSE) ----------
+    // ---------- events (SSE) ----------
 
     /// <summary>
-    /// Legge lo stream SSE degli eventi. <paramref name="onConnected"/> viene chiamato appena il server accetta la connessione.
-    /// Una connessione che cade termina con <see cref="CliException"/> server_unreachable.
+    /// Reads the SSE event stream. <paramref name="onConnected"/> is called as soon as the server accepts the connection.
+    /// A dropped connection ends with <see cref="CliException"/> server_unreachable.
     /// </summary>
     public async IAsyncEnumerable<EventDto> StreamEventsAsync(string projectId, string query, string? lastEventId, Action onConnected,
         [EnumeratorCancellation] CancellationToken ct)
@@ -200,14 +200,14 @@ public sealed class TeamApiClient : IDisposable
             }
             if (line is null)
             {
-                throw Unreachable("stream chiuso dal server");
+                throw Unreachable("stream closed by the server");
             }
             if (line.Length == 0)
             {
                 if (data is not null)
                 {
                     yield return JsonSerializer.Deserialize<EventDto>(data, TeamJson.Options)
-                        ?? throw new CliException(ErrorCodes.InternalError, "Evento vuoto nello stream.");
+                        ?? throw new CliException(ErrorCodes.InternalError, "Empty event in the stream.");
                 }
                 data = null;
             }
@@ -259,17 +259,17 @@ public sealed class TeamApiClient : IDisposable
             try
             {
                 return await res.Content.ReadFromJsonAsync<T>(TeamJson.Options, ct)
-                    ?? throw new CliException(ErrorCodes.InternalError, "Risposta vuota dal server.");
+                    ?? throw new CliException(ErrorCodes.InternalError, "Empty response from the server.");
             }
             catch (IOException ex)
             {
-                // Connessione chiusa a metà risposta (es. server fermato).
+                // Connection closed mid-response (e.g. server stopped).
                 throw Unreachable(ex.Message);
             }
         }
     }
 
-    /// <summary>Invia la richiesta; errori HTTP → <see cref="CliException"/> con il `code` di problem+json.</summary>
+    /// <summary>Sends the request; HTTP errors → <see cref="CliException"/> with the problem+json `code`.</summary>
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct,
         HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
@@ -298,7 +298,7 @@ public sealed class TeamApiClient : IDisposable
     }
 
     private CliException Unreachable(string reason) => new(ErrorCodes.ServerUnreachable,
-        $"Server non raggiungibile su {ServerUrl} ({reason}). Avvialo con `team serve`.");
+        $"Server unreachable at {ServerUrl} ({reason}). Start it with `team serve`.");
 
     private static async Task<CliException> ToExceptionAsync(HttpResponseMessage res, CancellationToken ct)
     {
@@ -324,6 +324,6 @@ public sealed class TeamApiClient : IDisposable
             >= 400 and < 500 => ErrorCodes.ValidationError,
             _ => ErrorCodes.InternalError,
         };
-        return new CliException(code, $"Il server ha risposto HTTP {status} {res.ReasonPhrase}.");
+        return new CliException(code, $"The server responded HTTP {status} {res.ReasonPhrase}.");
     }
 }

@@ -2,7 +2,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.E2E.Tests;
 
-/// <summary>US1 / SC-002: 5 giri handoff → bug senza intervento umano, zero perdite o duplicati.</summary>
+/// <summary>US1 / SC-002: 5 handoff → bug rounds with no human intervention, zero losses or duplicates.</summary>
 public class DevTesterScenarioTests
 {
     [Fact]
@@ -14,7 +14,7 @@ public class DevTesterScenarioTests
 
         for (var round = 1; round <= 5; round++)
         {
-            // Il tester aspetta in background, il dev consegna.
+            // The tester waits in the background, the dev delivers.
             var testerWait = h.TeamAsync(dir, "--as", "tester", "--json", "wait", "--timeout", "20");
             await Task.Delay(100);
             var sent = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "tester", $"handoff {round}",
@@ -23,7 +23,7 @@ public class DevTesterScenarioTests
             Assert.Equal(sent.Id, Assert.Single(woke).Id);
             Assert.Equal(0, (await h.TeamAsync(dir, "--as", "tester", "ack", sent.Id)).ExitCode);
 
-            // Il dev aspetta, il tester segnala il bug.
+            // The dev waits, the tester reports the bug.
             var devWait = h.TeamAsync(dir, "--as", "dev-1", "--json", "wait", "--timeout", "20");
             await Task.Delay(100);
             var bug = (await h.TeamAsync(dir, "--as", "tester", "--json", "send", "dev-1", $"bug {round}",

@@ -18,13 +18,13 @@ public class WaitCommandTests
         var wait = h.RunAsync("--as", "tester", "wait", "--timeout", "30");
         await Task.Delay(200);
         Assert.False(wait.IsCompleted);
-        await h.RunAsync("send", "tester", "Login pronto", "--type", "handoff", "--thread", "login");
+        await h.RunAsync("send", "tester", "Login ready", "--type", "handoff", "--thread", "login");
         var res = await wait.WaitAsync(TimeSpan.FromSeconds(10));
         var inbox = (await h.RunAsync("--as", "tester", "inbox", "--json")).Json<List<MessageDto>>();
 
         Assert.Equal(0, res.ExitCode);
         Assert.Contains("handoff", res.Out);
-        Assert.Contains("Login pronto", res.Out);
+        Assert.Contains("Login ready", res.Out);
         Assert.Single(inbox);
     }
 
@@ -34,11 +34,11 @@ public class WaitCommandTests
         await using var h = await CliHarness.StartAsync();
         await h.SetupProjectAsync();
         await h.JoinAsync("tester", "tester");
-        await h.RunAsync("send", "tester", "già qui");
+        await h.RunAsync("send", "tester", "already here");
 
         var messages = (await h.RunAsync("--as", "tester", "wait", "--json")).Json<List<MessageDto>>();
 
-        Assert.Equal("già qui", Assert.Single(messages).Body);
+        Assert.Equal("already here", Assert.Single(messages).Body);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public class WaitCommandTests
     [InlineData(0.0, 0)]
     public void Next_poll_never_overshoots_the_deadline_by_more_than_half_a_second(double remaining, int expected)
     {
-        // Un long-poll può tornare qualche ms prima del previsto: un residuo minimo non deve aprire un altro poll intero.
+        // A long-poll may return a few ms earlier than expected: a tiny remainder must not open another full poll.
         Assert.Equal(expected, Commands.WaitCommand.NextPollSeconds(TimeSpan.FromSeconds(remaining), TimeSpan.FromSeconds(60)));
     }
 
@@ -125,7 +125,7 @@ public class WaitCommandTests
             return base.SendAsync(request, cancellationToken);
         }
 
-        // L'handler interno è del TestServer: lo dispone l'harness.
+        // The inner handler belongs to the TestServer: the harness disposes it.
         protected override void Dispose(bool disposing)
         {
         }

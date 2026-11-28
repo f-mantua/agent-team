@@ -7,7 +7,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli;
 
-/// <summary>Punto d'ingresso testabile della CLI `team`: costruisce i comandi e li esegue nell'ambiente dato.</summary>
+/// <summary>Testable entry point of the `team` CLI: builds the commands and runs them in the given environment.</summary>
 public static class CliApp
 {
     public static string Version { get; } =
@@ -18,17 +18,17 @@ public static class CliApp
     {
         var globals = new GlobalOptions();
         var root = BuildRoot(env, globals);
-        // Niente response file: "@all" e "@team" sono indirizzi, non file da espandere.
+        // No response files: "@all" and "@team" are addresses, not files to expand.
         var parse = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
         if (parse.Errors.Count > 0)
         {
             var context = new CommandContext(parse, env, globals);
             return context.Printer.Error(new CliException(ErrorCodes.ValidationError,
-                string.Join(" ", parse.Errors.Select(e => e.Message)) + " Vedi `team --help`."));
+                string.Join(" ", parse.Errors.Select(e => e.Message)) + " See `team --help`."));
         }
         if (parse.Action is SynchronousCommandLineAction)
         {
-            // Help e versione: testo statico, mostrato con il nome del programma al posto di RootName.
+            // Help and version: static text, shown with the program name instead of RootName.
             using var buffer = new StringWriter();
             var exit = await parse.InvokeAsync(new InvocationConfiguration { Output = buffer, Error = env.Error }, ct);
             await env.Out.WriteAsync(buffer.ToString().Replace(RootName, ProgramName, StringComparison.Ordinal));
@@ -39,16 +39,16 @@ public static class CliApp
             Output = env.Out,
             Error = env.Error,
             EnableDefaultExceptionHandler = false,
-            // Ctrl+C annulla il token dei comandi; serve ha bisogno di qualche secondo per chiudere.
+            // Ctrl+C cancels the commands' token; serve needs a few seconds to shut down.
             ProcessTerminationTimeout = ServeCommand.ShutdownTimeout,
         };
         return await parse.InvokeAsync(config, ct);
     }
 
     /// <summary>
-    /// Nome interno del comando radice. Non è "team" (né il nome dell'eseguibile, come farebbe RootCommand):
-    /// il tool installato si chiama `team` e ha un sottocomando `team`, e System.CommandLine non ammette
-    /// un figlio con lo stesso nome del padre. Nell'help viene mostrato come <see cref="ProgramName"/>.
+    /// Internal name of the root command. It is not "team" (nor the executable name, as RootCommand would use):
+    /// the installed tool is called `team` and has a `team` subcommand, and System.CommandLine does not allow
+    /// a child with the same name as its parent. In the help it is shown as <see cref="ProgramName"/>.
     /// </summary>
     public const string RootName = "agent-team-cli";
 
@@ -58,7 +58,7 @@ public static class CliApp
 
     private static Command BuildRoot(CliEnvironment env, GlobalOptions globals)
     {
-        var root = new Command(RootName, "team: collaborazione tra agenti AI di CLI diverse (Agent Team).");
+        var root = new Command(RootName, "team: collaboration between AI agents from different CLIs (Agent Team).");
         var help = new HelpAction();
         root.Add(new HelpOption { Action = help, Recursive = true });
         root.Add(new VersionOption { Action = new PrintVersionAction() });
@@ -98,7 +98,7 @@ public static class CliApp
     }
 }
 
-/// <summary>Collega un comando alla sua implementazione, traducendo le <see cref="CliException"/> in output ed exit code.</summary>
+/// <summary>Binds a command to its implementation, translating <see cref="CliException"/>s into output and an exit code.</summary>
 public sealed class CommandFactory(CliEnvironment env, GlobalOptions globals)
 {
     public CliEnvironment Env => env;

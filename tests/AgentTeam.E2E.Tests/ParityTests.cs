@@ -7,8 +7,8 @@ using ModelContextProtocol.Protocol;
 namespace AgentTeam.E2E.Tests;
 
 /// <summary>
-/// US3 / SC-006: la stessa operazione da REST, MCP e CLI dà lo stesso risultato e lo stesso codice
-/// d'errore. Esito normalizzato: "ok" oppure il codice d'errore.
+/// US3 / SC-006: the same operation via REST, MCP and CLI gives the same result and the same error
+/// code. Normalized outcome: "ok" or the error code.
 /// </summary>
 public class ParityTests : IAsyncLifetime
 {
@@ -32,14 +32,14 @@ public class ParityTests : IAsyncLifetime
             TransportMode = HttpTransportMode.StreamableHttp,
         });
         _mcp = await McpClient.CreateAsync(transport);
-        // Il join MCP con lo stesso nome riprende l'agente: si rigenera il token per REST e CLI.
+        // An MCP join with the same name resumes the agent: regenerate the token for REST and CLI.
         await _mcp.CallToolAsync(McpToolNames.Join, Args(new { name = "dev-1", role = "dev", cliKind = "claude" }));
         await _h.TeamAsync(_dir, "join", "dev-1", "--role", "dev", "--cli", "copilot");
         _rest = _h.Http(_h.Token(_pid, "dev-1"));
         await _mcp.CallToolAsync(McpToolNames.Join, Args(new { name = "dev-1", role = "dev", cliKind = "claude" }));
 
-        // Fixture condivisa: un task già preso da dev-2 e una prenotazione di dev-2.
-        await _h.TeamAsync(_dir, "--as", "human", "task", "add", "Contesa");
+        // Shared fixture: a task already claimed by dev-2 and a reservation by dev-2.
+        await _h.TeamAsync(_dir, "--as", "human", "task", "add", "Contended");
         _claimed = (await _h.TeamAsync(_dir, "--as", "dev-2", "--json", "task", "claim", "T-1")).Json<TaskDto>();
         await _h.TeamAsync(_dir, "--as", "dev-2", "reserve", "src/**");
     }
@@ -63,12 +63,12 @@ public class ParityTests : IAsyncLifetime
 
     private async Task<(string Outcome, string Body)> McpAsync(string tool, object args)
     {
-        // La sessione MCP è legata a dev-1; si ricollega se un join di altra superficie l'ha invalidata.
+        // The MCP session is bound to dev-1; it rebinds if a join from another surface invalidated it.
         var res = await _mcp.CallToolAsync(tool, Args(args));
         var text = string.Concat(res.Content.OfType<TextContentBlock>().Select(t => t.Text));
         if (res.IsError == true && text.Contains(ErrorCodes.NotJoined, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("sessione MCP non legata: " + text);
+            throw new InvalidOperationException("MCP session not bound: " + text);
         }
         return res.IsError == true ? (JsonSerializer.Deserialize<TeamErrorDto>(text, TeamJson.Options)!.Code, text) : ("ok", text);
     }
@@ -86,7 +86,7 @@ public class ParityTests : IAsyncLifetime
     }
 
     private static void Same(string expected, params (string Outcome, string Body)[] results) =>
-        Assert.All(results, r => Assert.True(r.Outcome == expected, $"atteso {expected}, ottenuto {r.Outcome}: {r.Body}"));
+        Assert.All(results, r => Assert.True(r.Outcome == expected, $"expected {expected}, got {r.Outcome}: {r.Body}"));
 
     private string P(string template, params (string, string)[] more) => Routes.Fill(template, [("projectId", _pid), .. more]);
 
@@ -97,16 +97,16 @@ public class ParityTests : IAsyncLifetime
         {
             To = ["tester"],
             Type = MessageType.Handoff,
-            Body = "parità",
+            Body = "parity",
             Thread = "parity",
             Refs = [new RefDto { Kind = RefKind.Branch, Value = "feat/x", Pushed = true }],
         }, TeamJson.Options));
         var mcp = await McpAsync(McpToolNames.SendMessage, new
         {
-            to = new[] { "tester" }, type = "handoff", body = "parità", thread = "parity",
+            to = new[] { "tester" }, type = "handoff", body = "parity", thread = "parity",
             refs = new[] { new { kind = "branch", value = "feat/x", pushed = true } },
         });
-        var cli = await CliAsync("send", "tester", "parità", "--type", "handoff", "--thread", "parity", "--ref", "branch:feat/x:pushed");
+        var cli = await CliAsync("send", "tester", "parity", "--type", "handoff", "--thread", "parity", "--ref", "branch:feat/x:pushed");
         Same("ok", rest, mcp, cli);
 
         var messages = new[] { rest, mcp, cli }.Select(r => JsonSerializer.Deserialize<MessageDto>(r.Body, TeamJson.Options)!).ToList();
@@ -169,8 +169,8 @@ public class ParityTests : IAsyncLifetime
     [Fact]
     public async Task Inbox_is_the_same_list_everywhere()
     {
-        await _h.TeamAsync(_dir, "--as", "tester", "send", "dev-1", "uno");
-        await _h.TeamAsync(_dir, "--as", "human", "send", "dev-1", "due", "--type", "directive");
+        await _h.TeamAsync(_dir, "--as", "tester", "send", "dev-1", "one");
+        await _h.TeamAsync(_dir, "--as", "human", "send", "dev-1", "two", "--type", "directive");
         var rest = await RestAsync(_rest.GetAsync(P(Routes.Inbox)));
         var mcp = await McpAsync(McpToolNames.ReadInbox, new { });
         var cli = await CliAsync("inbox");

@@ -12,9 +12,9 @@ public class HumanCommandsTests
         await h.SetupProjectAsync();
         await h.JoinAsync("dev-1");
         await h.JoinAsync("tester", "tester");
-        await h.RunAsync("--as", "tester", "send", "dev-1", "info normale");
+        await h.RunAsync("--as", "tester", "send", "dev-1", "regular info");
 
-        var directive = (await h.RunAsync("send", "dev-1", "prima il logout", "--type", "directive", "--json")).Json<MessageDto>();
+        var directive = (await h.RunAsync("send", "dev-1", "logout first", "--type", "directive", "--json")).Json<MessageDto>();
         var inbox = (await h.RunAsync("--as", "dev-1", "inbox", "--json")).Json<List<MessageDto>>();
 
         Assert.Equal("human", directive.From);
@@ -28,14 +28,14 @@ public class HumanCommandsTests
         await h.SetupProjectAsync();
         await h.JoinAsync("tester", "tester");
 
-        using var ask = h.Start("ask", "tester", "a che punto sei?", "--wait", "30");
+        using var ask = h.Start("ask", "tester", "how far along are you?", "--wait", "30");
         var question = await WaitForQuestionAsync(h, "tester");
-        var answer = await h.RunAsync("--as", "tester", "answer", question.Id, "test al 50%");
+        var answer = await h.RunAsync("--as", "tester", "answer", question.Id, "tests at 50%");
         var res = await ask.Completion.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(0, answer.ExitCode);
         Assert.Equal(0, res.ExitCode);
-        Assert.Contains("test al 50%", res.Out);
+        Assert.Contains("tests at 50%", res.Out);
         Assert.Contains("answer", res.Out);
     }
 
@@ -47,16 +47,16 @@ public class HumanCommandsTests
         await h.JoinAsync("tester", "tester");
         var env = h.Environment() with { MaxAskPerCall = TimeSpan.FromSeconds(1), PollInterval = TimeSpan.FromMilliseconds(100) };
 
-        using var ask = Cli.Start(env, ["ask", "tester", "domanda", "--wait", "10", "--json"]);
+        using var ask = Cli.Start(env, ["ask", "tester", "question", "--wait", "10", "--json"]);
         var question = await WaitForQuestionAsync(h, "tester");
         await Task.Delay(1500);
-        await h.RunAsync("--as", "tester", "answer", question.Id, "eccomi");
+        await h.RunAsync("--as", "tester", "answer", question.Id, "here I am");
         var res = await ask.Completion.WaitAsync(TimeSpan.FromSeconds(10));
         var questions = (await h.RunAsync("--as", "tester", "inbox", "--json")).Json<List<MessageDto>>();
 
         var response = JsonSerializer.Deserialize<AskResponse>(res.Out, TeamJson.Options)!;
         Assert.Equal(0, res.ExitCode);
-        Assert.Equal("eccomi", response.Answer!.Body);
+        Assert.Equal("here I am", response.Answer!.Body);
         Assert.Equal(question.Id, response.Question.Id);
         Assert.Single(questions, m => m.Type == MessageType.Question);
     }
@@ -68,7 +68,7 @@ public class HumanCommandsTests
         await h.SetupProjectAsync();
         await h.JoinAsync("tester", "tester");
 
-        var res = await h.RunAsync("ask", "tester", "ci sei?", "--wait", "1");
+        var res = await h.RunAsync("ask", "tester", "are you there?", "--wait", "1");
         var question = Assert.Single((await h.RunAsync("--as", "tester", "inbox", "--json")).Json<List<MessageDto>>());
 
         Assert.Equal(10, res.ExitCode);
@@ -83,11 +83,11 @@ public class HumanCommandsTests
         await h.SetupProjectAsync();
         await h.JoinAsync("dev-1");
         await h.JoinAsync("tester", "tester");
-        var question = (await h.RunAsync("--as", "dev-1", "send", "tester", "serve il login?", "--type", "question", "--thread", "login", "--json"))
+        var question = (await h.RunAsync("--as", "dev-1", "send", "tester", "do we need login?", "--type", "question", "--thread", "login", "--json"))
             .Json<MessageDto>();
-        var info = (await h.RunAsync("--as", "dev-1", "send", "tester", "solo info", "--json")).Json<MessageDto>();
+        var info = (await h.RunAsync("--as", "dev-1", "send", "tester", "just info", "--json")).Json<MessageDto>();
 
-        var answer = (await h.RunAsync("--as", "tester", "answer", question.Id, "sì", "--json")).Json<MessageDto>();
+        var answer = (await h.RunAsync("--as", "tester", "answer", question.Id, "yes", "--json")).Json<MessageDto>();
         var notAQuestion = await h.RunAsync("--as", "tester", "answer", info.Id, "boh");
 
         Assert.Equal(MessageType.Answer, answer.Type);
@@ -106,15 +106,15 @@ public class HumanCommandsTests
         await h.JoinAsync("tester", "tester");
 
         using var watch = h.Start("watch", "--thread", "login");
-        await h.RunAsync("--as", "dev-1", "send", "tester", "fuori tema", "--thread", "altro");
-        await h.RunAsync("--as", "dev-1", "send", "tester", "Login pronto", "--type", "handoff", "--thread", "login");
-        await watch.WaitForOutputAsync("Login pronto");
+        await h.RunAsync("--as", "dev-1", "send", "tester", "off topic", "--thread", "other-topic");
+        await h.RunAsync("--as", "dev-1", "send", "tester", "Login ready", "--type", "handoff", "--thread", "login");
+        await watch.WaitForOutputAsync("Login ready");
         watch.Cancel();
         var res = await watch.Completion.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(0, res.ExitCode);
         Assert.Contains("handoff  dev-1@default → tester  thread=login", res.Out);
-        Assert.DoesNotContain("fuori tema", res.Out);
+        Assert.DoesNotContain("off topic", res.Out);
     }
 
     [Fact]
@@ -148,8 +148,8 @@ public class HumanCommandsTests
 
         using var watch = Cli.Start(env, ["watch", "--json"]);
         await watch.WaitForOutputAsync("agent.joined");
-        await h.RunAsync("send", "dev-1", "dopo la caduta");
-        await watch.WaitForOutputAsync("dopo la caduta");
+        await h.RunAsync("send", "dev-1", "after the drop");
+        await watch.WaitForOutputAsync("after the drop");
         watch.Cancel();
         var res = await watch.Completion.WaitAsync(TimeSpan.FromSeconds(10));
         var ids = res.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -172,10 +172,10 @@ public class HumanCommandsTests
             }
             await Task.Delay(25);
         }
-        throw new TimeoutException("Nessuna domanda arrivata.");
+        throw new TimeoutException("No question arrived.");
     }
 
-    /// <summary>Interrompe il primo stream SSE dopo il primo evento; registra il Last-Event-ID di ogni connessione.</summary>
+    /// <summary>Cuts the first SSE stream after the first event; records the Last-Event-ID of every connection.</summary>
     private sealed class StreamCutter(HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         public List<string?> Requests { get; } = [];
@@ -228,9 +228,9 @@ public class HumanCommandsTests
         {
             if (cut)
             {
-                throw new IOException("stream interrotto dal test");
+                throw new IOException("stream cut by the test");
             }
-            // Un byte alla volta, fino alla fine del primo evento ("\n\n").
+            // One byte at a time, up to the end of the first event ("\n\n").
             var one = new byte[1];
             var n = await inner.ReadAsync(one, cancellationToken);
             if (n == 0)

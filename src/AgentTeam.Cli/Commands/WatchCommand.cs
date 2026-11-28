@@ -7,18 +7,18 @@ using AgentTeam.Contracts;
 namespace AgentTeam.Cli.Commands;
 
 /// <summary>
-/// `team watch` (R5): eventi del progetto in tempo reale via SSE. Se la connessione cade si riconnette
-/// con Last-Event-ID (nessun evento perso né ripetuto). Termina con Ctrl+C.
+/// `team watch` (R5): the project's events in real time over SSE. If the connection drops it reconnects
+/// with Last-Event-ID (no event lost or repeated). Stops with Ctrl+C.
 /// </summary>
 public static class WatchCommand
 {
     public static Command Build(CommandFactory f)
     {
-        var team = new Option<string?>("--team") { Description = "Solo eventi di questo team" };
-        var agent = new Option<string?>("--agent") { Description = "Solo eventi di questo agente" };
-        var thread = new Option<string?>("--thread") { Description = "Solo messaggi di questo thread" };
-        var type = new Option<string?>("--type") { Description = "Solo questo tipo di messaggio o evento" };
-        var command = f.Create("watch", "Mostra in tempo reale tutto ciò che succede nel progetto (Ctrl+C per uscire)", async (ctx, ct) =>
+        var team = new Option<string?>("--team") { Description = "Only events of this team" };
+        var agent = new Option<string?>("--agent") { Description = "Only events of this agent" };
+        var thread = new Option<string?>("--thread") { Description = "Only messages of this thread" };
+        var type = new Option<string?>("--type") { Description = "Only this message or event type" };
+        var command = f.Create("watch", "Show everything happening in the project in real time (Ctrl+C to exit)", async (ctx, ct) =>
         {
             var query = Query(("team", ctx.Parse.GetValue(team)), ("agent", ctx.Parse.GetValue(agent)),
                 ("thread", ctx.Parse.GetValue(thread)), ("type", ctx.Parse.GetValue(type)));
@@ -43,7 +43,7 @@ public static class WatchCommand
                 }
                 catch (CliException ex) when (ex.Code == ErrorCodes.ServerUnreachable && everConnected)
                 {
-                    ctx.Env.Error.WriteLine($"watch: connessione persa ({ex.Message}); riconnessione…");
+                    ctx.Env.Error.WriteLine($"watch: connection lost ({ex.Message}); reconnecting…");
                 }
                 try
                 {
@@ -62,7 +62,7 @@ public static class WatchCommand
         return command;
     }
 
-    /// <summary>Una riga per evento; i messaggi nel formato di inbox. Con --json una riga JSON per evento.</summary>
+    /// <summary>One line per event; messages in inbox format. With --json, one JSON line per event.</summary>
     public static void Print(Printer printer, EventDto e)
     {
         if (printer.IsJson)

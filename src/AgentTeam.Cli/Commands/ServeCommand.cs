@@ -4,22 +4,22 @@ using AgentTeam.Server;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>`team serve` (R12): avvia REST + MCP su 127.0.0.1 in primo piano, fino a Ctrl+C.</summary>
+/// <summary>`team serve` (R12): runs REST + MCP on 127.0.0.1 in the foreground, until Ctrl+C.</summary>
 public static class ServeCommand
 {
-    /// <summary>Tempo concesso a serve per chiudersi dopo Ctrl+C/SIGTERM.</summary>
+    /// <summary>Time allowed for serve to shut down after Ctrl+C/SIGTERM.</summary>
     public static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
 
     public static Command Build(CommandFactory f)
     {
-        var port = new Option<int>("--port") { Description = $"Porta su 127.0.0.1 (default {ServerOptions.DefaultPort})", DefaultValueFactory = _ => ServerOptions.DefaultPort };
-        var dataDir = new Option<string?>("--data-dir") { Description = "Cartella dati dell'istanza (default AGENT_TEAM_HOME o ~/.agent-team)" };
-        var command = f.Create("serve", "Avvia il server Agent Team (REST + MCP) in primo piano", async (ctx, ct) =>
+        var port = new Option<int>("--port") { Description = $"Port on 127.0.0.1 (default {ServerOptions.DefaultPort})", DefaultValueFactory = _ => ServerOptions.DefaultPort };
+        var dataDir = new Option<string?>("--data-dir") { Description = "The instance's data folder (default AGENT_TEAM_HOME or ~/.agent-team)" };
+        var command = f.Create("serve", "Start the Agent Team server (REST + MCP) in the foreground", async (ctx, ct) =>
         {
             var portValue = ctx.Parse.GetValue(port);
             if (portValue is < 1 or > 65535)
             {
-                throw new CliException(ErrorCodes.ValidationError, $"Porta non valida: {portValue}. Usa un valore tra 1 e 65535.", new() { ["field"] = "port" });
+                throw new CliException(ErrorCodes.ValidationError, $"Invalid port: {portValue}. Use a value between 1 and 65535.", new() { ["field"] = "port" });
             }
             var dir = Path.GetFullPath(ctx.Parse.GetValue(dataDir) ?? ctx.Env.DataDirectory, ctx.Env.CurrentDirectory);
             Directory.CreateDirectory(dir);
@@ -33,9 +33,9 @@ public static class ServeCommand
                 }
                 catch (IOException ex)
                 {
-                    throw new CliException(ErrorCodes.InternalError, $"Impossibile avviare il server sulla porta {portValue}: {ex.Message}");
+                    throw new CliException(ErrorCodes.InternalError, $"Could not start the server on port {portValue}: {ex.Message}");
                 }
-                ctx.Printer.Line($"Agent Team server in ascolto su http://127.0.0.1:{portValue} (dati: {dir}). Ctrl+C per fermarlo.");
+                ctx.Printer.Line($"Agent Team server listening on http://127.0.0.1:{portValue} (data: {dir}). Press Ctrl+C to stop it.");
                 try
                 {
                     await Task.Delay(Timeout.Infinite, ct);
@@ -43,10 +43,10 @@ public static class ServeCommand
                 catch (OperationCanceledException)
                 {
                 }
-                // Il server interrompe da sé le attese lunghe (wait/ask) con server_unreachable all'arresto.
+                // On shutdown the server itself interrupts long waits (wait/ask) with server_unreachable.
                 await app.StopAsync(CancellationToken.None);
             }
-            ctx.Printer.Line("Server fermato.");
+            ctx.Printer.Line("Server stopped.");
             return 0;
         });
         command.Add(port);

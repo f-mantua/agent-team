@@ -5,7 +5,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Prenotazione di file: `team reserve`, `team release`, `team reservations`.</summary>
+/// <summary>File reservations: `team reserve`, `team release`, `team reservations`.</summary>
 public static class ReservationCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)
@@ -17,10 +17,10 @@ public static class ReservationCommands
 
     private static Command Reserve(CommandFactory f)
     {
-        var patterns = new Argument<string[]>("pattern") { Description = "Percorsi o glob da prenotare (es. src/auth/**)", Arity = ArgumentArity.OneOrMore };
-        var reason = new Option<string?>("--reason") { Description = "Perché li prenoti" };
-        var ttl = new Option<int>("--ttl") { Description = "Durata in minuti (default 120)", DefaultValueFactory = _ => 120 };
-        var command = f.Create("reserve", "Prenota file su cui stai lavorando, per evitare modifiche in parallelo", async (ctx, ct) =>
+        var patterns = new Argument<string[]>("pattern") { Description = "Paths or globs to reserve (e.g. src/auth/**)", Arity = ArgumentArity.OneOrMore };
+        var reason = new Option<string?>("--reason") { Description = "Why you are reserving them" };
+        var ttl = new Option<int>("--ttl") { Description = "Duration in minutes (default 120)", DefaultValueFactory = _ => 120 };
+        var command = f.Create("reserve", "Reserve files you are working on, to avoid parallel changes", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -40,7 +40,7 @@ public static class ReservationCommands
                     throw new CliException(ex.Code, ex.Message + DescribeConflicts(ex), ex.Details);
                 }
                 ctx.Printer.Result(r, () => ctx.Printer.Line(
-                    $"Prenotato [{r.Id}] {string.Join(", ", r.Patterns)} fino alle {Time(r.ExpiresAt)}. Rilascia con `team release {r.Id}`."));
+                    $"Reserved [{r.Id}] {string.Join(", ", r.Patterns)} until {Time(r.ExpiresAt)}. Release with `team release {r.Id}`."));
             }
             return 0;
         });
@@ -52,15 +52,15 @@ public static class ReservationCommands
 
     private static Command Release(CommandFactory f)
     {
-        var id = new Argument<string>("id") { Description = "Id della prenotazione" };
-        var command = f.Create("release", "Rilascia una prenotazione", async (ctx, ct) =>
+        var id = new Argument<string>("id") { Description = "Reservation id" };
+        var command = f.Create("release", "Release a reservation", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
             {
                 var reservation = ctx.Parse.GetValue(id)!;
                 await api.ReleaseAsync(project.Id, reservation, ct);
-                ctx.Printer.Result(new { id = reservation, released = true }, () => ctx.Printer.Line($"Prenotazione {reservation} rilasciata."));
+                ctx.Printer.Result(new { id = reservation, released = true }, () => ctx.Printer.Line($"Reservation {reservation} released."));
             }
             return 0;
         });
@@ -69,7 +69,7 @@ public static class ReservationCommands
     }
 
     private static Command List(CommandFactory f) =>
-        f.Create("reservations", "Elenca le prenotazioni di file", async (ctx, ct) =>
+        f.Create("reservations", "List file reservations", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -80,11 +80,11 @@ public static class ReservationCommands
                     var active = list.Where(r => r.Active).ToList();
                     if (active.Count == 0)
                     {
-                        ctx.Printer.Line("Nessuna prenotazione attiva.");
+                        ctx.Printer.Line("No active reservations.");
                     }
                     foreach (var r in active)
                     {
-                        ctx.Printer.Line($"{r.Id}  {r.Agent,-12} fino alle {Time(r.ExpiresAt)}  {string.Join(", ", r.Patterns)}"
+                        ctx.Printer.Line($"{r.Id}  {r.Agent,-12} until {Time(r.ExpiresAt)}  {string.Join(", ", r.Patterns)}"
                             + (r.Reason is null ? "" : $"  ({r.Reason})"));
                     }
                 });
@@ -92,7 +92,7 @@ public static class ReservationCommands
             return 0;
         });
 
-    /// <summary>" In uso: dev-1 → src/auth/** fino alle 14:30; …" dai details.conflicts del server.</summary>
+    /// <summary>" In use: dev-1 → src/auth/** until 14:30; …" from the server's details.conflicts.</summary>
     private static string DescribeConflicts(CliException ex)
     {
         if (ex.Details?["conflicts"] is not { } node)
@@ -101,8 +101,8 @@ public static class ReservationCommands
         }
         var conflicts = node.Deserialize<List<ReservationConflictDto>>(TeamJson.Options) ?? [];
         return conflicts.Count == 0 ? ""
-            : " In uso: " + string.Join("; ", conflicts.Select(c => $"{c.Agent} → {string.Join(", ", c.Patterns)} fino alle {Time(c.ExpiresAt)}"))
-              + ". Coordinati con chi li tiene o attendi la scadenza.";
+            : " In use: " + string.Join("; ", conflicts.Select(c => $"{c.Agent} → {string.Join(", ", c.Patterns)} until {Time(c.ExpiresAt)}"))
+              + ". Coordinate with whoever holds them or wait for them to expire.";
     }
 
     private static string Time(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);

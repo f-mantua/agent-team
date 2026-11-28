@@ -3,7 +3,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli;
 
-/// <summary>Errore della CLI con codice stabile (contracts/errors.md); l'exit code viene da <see cref="ErrorCatalog"/>.</summary>
+/// <summary>CLI error with a stable code (contracts/errors.md); the exit code comes from <see cref="ErrorCatalog"/>.</summary>
 public sealed class CliException(string code, string message, JsonObject? details = null) : Exception(message)
 {
     public string Code { get; } = code;

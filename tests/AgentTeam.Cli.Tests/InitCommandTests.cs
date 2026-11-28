@@ -98,7 +98,7 @@ public class InitCommandTests
         var projects = (await h.RunAsync("projects", "--json")).Json<List<ProjectDto>>();
 
         Assert.Equal(0, again.ExitCode);
-        Assert.Contains("già inizializzato", again.Out);
+        Assert.Contains("already initialized", again.Out);
         Assert.Equal(before, File.ReadAllText(Path.Combine(h.Dirs.Project, ".team", "config.json")));
         Assert.Equal(["shop"], projects.Select(p => p.Name));
     }

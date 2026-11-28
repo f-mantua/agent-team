@@ -9,7 +9,7 @@ namespace AgentTeam.Cli.Tests;
 
 public sealed record CliResult(int ExitCode, string Out, string Error);
 
-/// <summary>Cartelle temporanee per progetto e home: cancellate al Dispose.</summary>
+/// <summary>Temporary folders for the project and home: deleted on Dispose.</summary>
 public sealed class TempDirs : IDisposable
 {
     public TempDirs()
@@ -39,7 +39,7 @@ public sealed class TempDirs : IDisposable
     }
 }
 
-/// <summary>Server in-process (TestServer, store in memoria) + CLI eseguita in-process con ambiente iniettato.</summary>
+/// <summary>In-process server (TestServer, in-memory store) + CLI run in-process with an injected environment.</summary>
 public sealed class CliHarness : IAsyncDisposable
 {
     private readonly WebApplication app;
@@ -75,10 +75,10 @@ public sealed class CliHarness : IAsyncDisposable
 
     public Task<CliResult> RunInAsync(string cwd, params string[] args) => Cli.RunAsync(Environment(cwd), args);
 
-    /// <summary>Avvia un comando che resta in esecuzione (wait, ask, watch); lo stdout si legge mentre gira.</summary>
+    /// <summary>Starts a command that keeps running (wait, ask, watch); its stdout can be read while it runs.</summary>
     public RunningCli Start(params string[] args) => Cli.Start(Environment(), args);
 
-    /// <summary>`team init --name shop` nella cartella del progetto; fallisce il test se non riesce.</summary>
+    /// <summary>`team init --name shop` in the project folder; fails the test if it does not succeed.</summary>
     public async Task<CliResult> InitAsync(string name = "shop")
     {
         var res = await RunAsync("init", "--name", name);
@@ -86,7 +86,7 @@ public sealed class CliHarness : IAsyncDisposable
         return res;
     }
 
-    /// <summary>Crea il progetto via REST e prepara `.team/config.json` e il token di human, senza passare da `team init`.</summary>
+    /// <summary>Creates the project via REST and prepares `.team/config.json` and human's token, without going through `team init`.</summary>
     public async Task<string> SetupProjectAsync(string name = "shop", string? root = null)
     {
         using var http = new HttpClient(Handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
@@ -127,14 +127,14 @@ public static class Cli
 
     public static RunningCli Start(CliEnvironment env, string[] args) => new(env, args);
 
-    /// <summary>Deserializza lo stdout di un comando eseguito con --json.</summary>
+    /// <summary>Deserializes the stdout of a command run with --json.</summary>
     public static T Json<T>(this CliResult res)
     {
         Assert.True(res.ExitCode == 0, $"exit {res.ExitCode}: {res.Error}{res.Out}");
         return System.Text.Json.JsonSerializer.Deserialize<T>(res.Out, TeamJson.Options)!;
     }
 
-    /// <summary>Ambiente senza server in-process (HttpMessageHandler reale).</summary>
+    /// <summary>Environment without an in-process server (real HttpMessageHandler).</summary>
     public static CliEnvironment Offline(TempDirs dirs, string? cwd = null) => new()
     {
         CurrentDirectory = cwd ?? dirs.Project,
@@ -143,7 +143,7 @@ public static class Cli
     };
 }
 
-/// <summary>Comando CLI in esecuzione in background, con stdout leggibile in modo thread-safe e cancellabile.</summary>
+/// <summary>A CLI command running in the background, with thread-safe readable stdout, and cancellable.</summary>
 public sealed class RunningCli : IDisposable
 {
     private readonly LockedStringWriter output = new();
@@ -165,7 +165,7 @@ public sealed class RunningCli : IDisposable
 
     public void Cancel() => cts.Cancel();
 
-    /// <summary>Attende che lo stdout contenga <paramref name="text"/>.</summary>
+    /// <summary>Waits until stdout contains <paramref name="text"/>.</summary>
     public async Task WaitForOutputAsync(string text, int timeoutSeconds = 10)
     {
         var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
@@ -174,9 +174,9 @@ public sealed class RunningCli : IDisposable
             if (Completion.IsCompleted)
             {
                 var res = await Completion;
-                Assert.Fail($"Il comando è terminato (exit {res.ExitCode}) senza stampare '{text}': {res.Error}{res.Out}");
+                Assert.Fail($"The command exited (exit {res.ExitCode}) without printing '{text}': {res.Error}{res.Out}");
             }
-            Assert.True(DateTime.UtcNow < deadline, $"Timeout in attesa di '{text}'. Output: {Out}");
+            Assert.True(DateTime.UtcNow < deadline, $"Timed out waiting for '{text}'. Output: {Out}");
             await Task.Delay(20);
         }
     }
@@ -188,7 +188,7 @@ public sealed class RunningCli : IDisposable
     }
 }
 
-/// <summary>StringWriter leggibile mentre un altro thread ci scrive.</summary>
+/// <summary>StringWriter readable while another thread writes to it.</summary>
 public sealed class LockedStringWriter : StringWriter
 {
     private readonly Lock gate = new();

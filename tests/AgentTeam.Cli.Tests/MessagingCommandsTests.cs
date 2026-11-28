@@ -41,10 +41,10 @@ public class MessagingCommandsTests
         await h.JoinAsync("dev-1");
         await h.JoinAsync("tester", "tester");
 
-        var sent = (await h.RunAsync("--as", "dev-1", "send", "tester", "Login pronto", "--type", "handoff", "--thread", "login",
+        var sent = (await h.RunAsync("--as", "dev-1", "send", "tester", "Login ready", "--type", "handoff", "--thread", "login",
             "--priority", "high", "--ref", "branch:feat/login:pushed", "--ref", "commit:abc123", "--ref", "url:https://x.test/a:b",
             "--key", "k1", "--json")).Json<MessageDto>();
-        var dup = (await h.RunAsync("--as", "dev-1", "send", "tester", "Login pronto", "--type", "handoff", "--thread", "login",
+        var dup = (await h.RunAsync("--as", "dev-1", "send", "tester", "Login ready", "--type", "handoff", "--thread", "login",
             "--key", "k1", "--json")).Json<MessageDto>();
         var reply = (await h.RunAsync("--as", "tester", "send", "dev-1,human", "ok", "--reply-to", sent.Id, "--thread", "login",
             "--json")).Json<MessageDto>();
@@ -70,11 +70,11 @@ public class MessagingCommandsTests
         await h.SetupProjectAsync();
         await h.JoinAsync("dev-1");
 
-        var ok = await h.RunAsync("send", "dev-1", "ciao");
-        var badType = await h.RunAsync("send", "dev-1", "ciao", "--type", "gossip");
-        var badRef = await h.RunAsync("send", "dev-1", "ciao", "--ref", "nope:x");
-        var badPriority = await h.RunAsync("send", "dev-1", "ciao", "--priority", "max");
-        var unknown = await h.RunAsync("send", "ghost", "ciao");
+        var ok = await h.RunAsync("send", "dev-1", "hello");
+        var badType = await h.RunAsync("send", "dev-1", "hello", "--type", "gossip");
+        var badRef = await h.RunAsync("send", "dev-1", "hello", "--ref", "nope:x");
+        var badPriority = await h.RunAsync("send", "dev-1", "hello", "--priority", "max");
+        var unknown = await h.RunAsync("send", "ghost", "hello");
 
         Assert.Equal(0, ok.ExitCode);
         Assert.Contains("dev-1", ok.Out);
@@ -94,18 +94,18 @@ public class MessagingCommandsTests
         await h.JoinAsync("dev-1");
         await h.JoinAsync("tester", "tester");
         var empty = await h.RunAsync("--as", "tester", "inbox");
-        var sent = (await h.RunAsync("--as", "dev-1", "send", "tester", "Login pronto su feat/login", "--type", "handoff",
+        var sent = (await h.RunAsync("--as", "dev-1", "send", "tester", "Login ready on feat/login", "--type", "handoff",
             "--thread", "login", "--ref", "branch:feat/login:pushed", "--ref", "commit:abc123", "--json")).Json<MessageDto>();
 
         var human = await h.RunAsync("--as", "tester", "inbox");
         var json = (await h.RunAsync("--as", "tester", "inbox", "--json")).Json<List<MessageDto>>();
 
         Assert.Equal(0, empty.ExitCode);
-        Assert.Contains("Nessun messaggio", empty.Out);
+        Assert.Contains("No messages", empty.Out);
         Assert.Equal(0, human.ExitCode);
         Assert.Equal(
             $"[{sent.Id}] handoff  dev-1@default → tester  thread=login  priority=normal\n" +
-            "Login pronto su feat/login\n" +
+            "Login ready on feat/login\n" +
             "  refs: branch:feat/login (pushed) · commit:abc123\n",
             human.Out.ReplaceLineEndings("\n"));
         Assert.Equal([sent.Id], json.Select(m => m.Id));
@@ -146,14 +146,14 @@ public class MessagingCommandsTests
         await h.SetupProjectAsync();
         await h.JoinAsync("dev-1");
         await h.JoinAsync("tester", "tester");
-        await h.RunAsync("--as", "dev-1", "send", "tester", "Login pronto", "--type", "handoff", "--thread", "login");
-        await h.RunAsync("--as", "tester", "send", "dev-1", "password vuota", "--type", "bug", "--thread", "login");
+        await h.RunAsync("--as", "dev-1", "send", "tester", "Login ready", "--type", "handoff", "--thread", "login");
+        await h.RunAsync("--as", "tester", "send", "dev-1", "empty password", "--type", "bug", "--thread", "login");
 
         var json = (await h.RunAsync("--as", "dev-1", "thread", "login", "--json")).Json<List<MessageDto>>();
         var human = await h.RunAsync("--as", "dev-1", "thread", "login");
 
         Assert.Equal([MessageType.Handoff, MessageType.Bug], json.Select(m => m.Type));
-        Assert.True(human.Out.IndexOf("Login pronto", StringComparison.Ordinal) < human.Out.IndexOf("password vuota", StringComparison.Ordinal));
+        Assert.True(human.Out.IndexOf("Login ready", StringComparison.Ordinal) < human.Out.IndexOf("empty password", StringComparison.Ordinal));
     }
 
     [Fact]

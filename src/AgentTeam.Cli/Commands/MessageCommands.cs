@@ -4,7 +4,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Comandi sui messaggi: send, inbox, ack, thread.</summary>
+/// <summary>Message commands: send, inbox, ack, thread.</summary>
 public static class MessageCommands
 {
     public const int MaxInboxPage = 500;
@@ -19,15 +19,15 @@ public static class MessageCommands
 
     private static Command Send(CommandFactory f)
     {
-        var to = new Argument<string>("to") { Description = "Destinatari separati da virgola: agente, agente@team, @team, @all, human" };
-        var text = new Argument<string>("testo") { Description = "Corpo del messaggio" };
+        var to = new Argument<string>("to") { Description = "Comma-separated recipients: agent, agent@team, @team, @all, human" };
+        var text = new Argument<string>("text") { Description = "Message body" };
         var type = new Option<string>("--type") { Description = "task, status, handoff, bug, question, answer, contract, directive, ack, info", DefaultValueFactory = _ => "info" };
-        var thread = new Option<string?>("--thread") { Description = "Thread (default: id del messaggio)" };
-        var replyTo = new Option<string?>("--reply-to") { Description = "Id del messaggio a cui rispondi" };
+        var thread = new Option<string?>("--thread") { Description = "Thread (default: the message id)" };
+        var replyTo = new Option<string?>("--reply-to") { Description = "Id of the message you are replying to" };
         var priority = new Option<string?>("--priority") { Description = "low, normal, high, urgent (default normal)" };
-        var refs = new Option<string[]>("--ref") { Description = "Riferimento kind:value[:pushed], ripetibile", AllowMultipleArgumentsPerToken = false };
-        var key = new Option<string?>("--key") { Description = "Chiave di idempotenza" };
-        var command = f.Create("send", "Invia un messaggio", async (ctx, ct) =>
+        var refs = new Option<string[]>("--ref") { Description = "Reference kind:value[:pushed], repeatable", AllowMultipleArgumentsPerToken = false };
+        var key = new Option<string?>("--key") { Description = "Idempotency key" };
+        var command = f.Create("send", "Send a message", async (ctx, ct) =>
         {
             var p = ctx.Parse;
             var request = new SendMessageRequest
@@ -46,7 +46,7 @@ public static class MessageCommands
             {
                 var message = await api.SendAsync(project.Id, request, ct);
                 ctx.Printer.Result(message, () => ctx.Printer.Line(
-                    $"Inviato [{message.Id}] {Printer.Lower(message.Type)} → {string.Join(", ", message.Recipients)}  thread={message.Thread}"));
+                    $"Sent [{message.Id}] {Printer.Lower(message.Type)} → {string.Join(", ", message.Recipients)}  thread={message.Thread}"));
             }
             return 0;
         });
@@ -63,17 +63,17 @@ public static class MessageCommands
 
     private static Command Inbox(CommandFactory f)
     {
-        var all = new Option<bool>("--all") { Description = "Anche i messaggi già confermati" };
-        var limit = new Option<int>("--limit") { Description = "Numero massimo di messaggi (default 50)", DefaultValueFactory = _ => 50 };
-        var ackOption = new Option<bool>("--ack") { Description = "Conferma anche i messaggi mostrati (non verranno più riproposti)" };
-        var command = f.Create("inbox", "Mostra i messaggi ricevuti (non confermati, salvo --all)", async (ctx, ct) =>
+        var all = new Option<bool>("--all") { Description = "Also messages already acknowledged" };
+        var limit = new Option<int>("--limit") { Description = "Maximum number of messages (default 50)", DefaultValueFactory = _ => 50 };
+        var ackOption = new Option<bool>("--ack") { Description = "Also acknowledge the messages shown (they will not be shown again)" };
+        var command = f.Create("inbox", "Show received messages (unacknowledged ones, unless --all)", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
             {
                 var messages = await api.InboxAsync(project.Id, unackedOnly: !ctx.Parse.GetValue(all), ctx.Parse.GetValue(limit), ct,
                     ack: ctx.Parse.GetValue(ackOption));
-                ctx.Printer.Messages(messages, "Nessun messaggio.");
+                ctx.Printer.Messages(messages, "No messages.");
             }
             return 0;
         });
@@ -85,15 +85,15 @@ public static class MessageCommands
 
     private static Command Ack(CommandFactory f)
     {
-        var ids = new Argument<string[]>("id") { Description = "Id dei messaggi da confermare", Arity = ArgumentArity.ZeroOrMore };
-        var all = new Option<bool>("--all") { Description = "Conferma tutti i messaggi non confermati" };
-        var command = f.Create("ack", "Conferma (ack) messaggi ricevuti", async (ctx, ct) =>
+        var ids = new Argument<string[]>("id") { Description = "Ids of the messages to acknowledge", Arity = ArgumentArity.ZeroOrMore };
+        var all = new Option<bool>("--all") { Description = "Acknowledge all unacknowledged messages" };
+        var command = f.Create("ack", "Acknowledge (ack) received messages", async (ctx, ct) =>
         {
             var given = ctx.Parse.GetValue(ids) ?? [];
             var ackAll = ctx.Parse.GetValue(all);
             if ((given.Length > 0) == ackAll)
             {
-                throw new CliException(ErrorCodes.ValidationError, "Indica gli id dei messaggi oppure --all (non entrambi).",
+                throw new CliException(ErrorCodes.ValidationError, "Give the message ids or --all (not both).",
                     new() { ["field"] = "id" });
             }
             var (api, project) = await ctx.AuthenticatedAsync(ct);
@@ -122,7 +122,7 @@ public static class MessageCommands
                     await api.AckAsync(project.Id, given, ct);
                     acked.AddRange(given);
                 }
-                ctx.Printer.Result(new { acked }, () => ctx.Printer.Line($"Confermati {acked.Count} messaggi."));
+                ctx.Printer.Result(new { acked }, () => ctx.Printer.Line($"Acknowledged {acked.Count} messages."));
             }
             return 0;
         });
@@ -133,15 +133,15 @@ public static class MessageCommands
 
     private static Command Thread(CommandFactory f)
     {
-        var thread = new Argument<string>("thread") { Description = "Nome del thread" };
-        var command = f.Create("thread", "Mostra un thread in ordine cronologico", async (ctx, ct) =>
+        var thread = new Argument<string>("thread") { Description = "Thread name" };
+        var command = f.Create("thread", "Show a thread in chronological order", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
             {
                 var name = ctx.Parse.GetValue(thread)!;
                 var messages = await api.ThreadAsync(project.Id, name, ct);
-                ctx.Printer.Messages(messages, $"Nessun messaggio nel thread {name}.");
+                ctx.Printer.Messages(messages, $"No messages in thread {name}.");
             }
             return 0;
         });

@@ -74,7 +74,7 @@ public class ServeCommandTests
             if (serve.IsCompleted)
             {
                 var res = await serve;
-                Assert.Fail($"serve è terminato: exit {res.ExitCode} {res.Error}");
+                Assert.Fail($"serve exited: exit {res.ExitCode} {res.Error}");
             }
             try
             {

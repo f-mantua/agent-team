@@ -3,7 +3,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.E2E.Tests;
 
-/// <summary>US8 / SC-009 / SC-010: due progetti sullo stesso server, agenti omonimi, nessun incrocio.</summary>
+/// <summary>US8 / SC-009 / SC-010: two projects on the same server, same-named agents, no crossover.</summary>
 public class MultiProjectTests
 {
     [Fact]
@@ -36,7 +36,7 @@ public class MultiProjectTests
         Assert.All(appInbox, m => Assert.StartsWith("app", m.Body));
         Assert.NotEqual(shopInbox[0].ProjectId, appInbox[0].ProjectId);
 
-        // Da una sottocartella si resta nel proprio progetto.
+        // From a subfolder you stay in your own project.
         var sub = Directory.CreateDirectory(Path.Combine(p1, "src", "auth")).FullName;
         Assert.Equal(5, (await h.TeamAsync(sub, "--as", "tester", "--json", "inbox")).Json<List<MessageDto>>().Count);
     }

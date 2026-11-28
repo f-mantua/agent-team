@@ -4,9 +4,9 @@ using AgentTeam.Contracts;
 namespace AgentTeam.Cli.Tests;
 
 /// <summary>
-/// Un agente entrato solo con il tool MCP `join` (nessun token CLI salvato) deve poter usare
-/// subito `team --as <nome> wait` in background: la CLI riprende la sessione da sola.
-/// Emerso dalla prova reale con Copilot CLI (wait in background falliva con unauthorized).
+/// An agent that joined only through the MCP `join` tool (no CLI token saved) must be able to use
+/// `team --as <name> wait` in the background right away: the CLI resumes the session by itself.
+/// Found in a real trial with Copilot CLI (background wait failed with unauthorized).
 /// </summary>
 public class McpJoinedAgentCliTests
 {
@@ -24,12 +24,12 @@ public class McpJoinedAgentCliTests
         await using var h = await CliHarness.StartAsync();
         var projectId = await h.SetupProjectAsync();
         await JoinWithoutCliAsync(h, projectId, "dev-be", "dev");
-        await h.RunAsync("send", "dev-be", "prendi T-9");
+        await h.RunAsync("send", "dev-be", "take T-9");
 
         var res = await h.RunAsync("--as", "dev-be", "wait", "--timeout", "5");
 
         Assert.True(res.ExitCode == 0, res.Error);
-        Assert.Contains("prendi T-9", res.Out);
+        Assert.Contains("take T-9", res.Out);
     }
 
     [Fact]
@@ -54,9 +54,9 @@ public class McpJoinedAgentCliTests
         await using var h = await CliHarness.StartAsync();
         await h.SetupProjectAsync();
 
-        var res = await h.RunAsync("--as", "nessuno", "inbox");
+        var res = await h.RunAsync("--as", "nobody", "inbox");
 
         Assert.Equal(3, res.ExitCode);
-        Assert.Contains("team join nessuno", res.Error);
+        Assert.Contains("team join nobody", res.Error);
     }
 }

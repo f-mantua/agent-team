@@ -9,8 +9,8 @@ using AgentTeam.Contracts;
 namespace AgentTeam.Cli.Commands;
 
 /// <summary>
-/// `team init` (contracts/cli.md): crea il progetto sul server e scrive `.team/config.json`,
-/// `.mcp.json` (merge della voce agent-team), `TEAM.md`; salva il token di human.
+/// `team init` (contracts/cli.md): creates the project on the server and writes `.team/config.json`,
+/// `.mcp.json` (merging the agent-team entry), `TEAM.md`; saves human's token.
 /// </summary>
 public static partial class InitCommand
 {
@@ -20,17 +20,17 @@ public static partial class InitCommand
 
     public static Command Build(CommandFactory f)
     {
-        var name = new Option<string?>("--name") { Description = "Nome del progetto (default: nome della cartella)" };
-        var board = new Option<string>("--board") { Description = "Board dei task: local o github (default local)", DefaultValueFactory = _ => "local" };
-        var command = f.Create("init", "Inizializza il progetto nella cartella corrente", async (ctx, ct) =>
+        var name = new Option<string?>("--name") { Description = "Project name (default: the folder name)" };
+        var board = new Option<string>("--board") { Description = "Task board: local or github (default local)", DefaultValueFactory = _ => "local" };
+        var command = f.Create("init", "Initialize the project in the current folder", async (ctx, ct) =>
         {
             var root = ctx.Env.CurrentDirectory;
             if (File.Exists(ProjectConfig.PathIn(root)))
             {
                 var existing = ProjectConfig.Find(root)!.Value.Config;
                 ctx.Printer.Result(existing, () => ctx.Printer.Line(
-                    $"Progetto già inizializzato in {root} ({existing.Name}, id {existing.ProjectId}): niente da fare. " +
-                    "Per ricominciare elimina .team/config.json."));
+                    $"Project already initialized in {root} ({existing.Name}, id {existing.ProjectId}): nothing to do. " +
+                    "To start over, delete .team/config.json."));
                 return 0;
             }
 
@@ -50,7 +50,7 @@ public static partial class InitCommand
             catch (CliException ex) when (ex.Code == ErrorCodes.ProjectNameConflict
                 && ex.Details?["suggestion"]?.GetValue<string>() is { } suggestion)
             {
-                throw new CliException(ex.Code, $"{ex.Message} Suggerimento: `team init --name {suggestion}`.", ex.Details);
+                throw new CliException(ex.Code, $"{ex.Message} Suggestion: `team init --name {suggestion}`.", ex.Details);
             }
 
             var project = res.Project;
@@ -67,10 +67,10 @@ public static partial class InitCommand
 
             ctx.Printer.Result(project, () =>
             {
-                ctx.Printer.Line($"Progetto {project.Name} creato (id {project.Id}, board {Printer.Lower(project.Board.Provider)}).");
-                ctx.Printer.Line($"  scritti: .team/config.json, {McpFileName} (voce {McpServerName})" + (wroteTeamMd ? $", {TeamFileName}" : $"; {TeamFileName} esistente lasciato invariato"));
-                ctx.Printer.Line($"  token di human salvato in {ctx.Credentials.FilePath}");
-                ctx.Printer.Line("Prossimi passi: fai leggere TEAM.md agli agenti; ognuno esegue `team join <nome> --role <ruolo> --cli <cli>`.");
+                ctx.Printer.Line($"Project {project.Name} created (id {project.Id}, board {Printer.Lower(project.Board.Provider)}).");
+                ctx.Printer.Line($"  written: .team/config.json, {McpFileName} ({McpServerName} entry)" + (wroteTeamMd ? $", {TeamFileName}" : $"; {TeamFileName} already exists, left unchanged"));
+                ctx.Printer.Line($"  human's token saved to {ctx.Credentials.FilePath}");
+                ctx.Printer.Line("Next steps: have the agents read TEAM.md; each one runs `team join <name> --role <role> --cli <cli>`.");
             });
             return 0;
         });
@@ -79,7 +79,7 @@ public static partial class InitCommand
         return command;
     }
 
-    /// <summary>Nome della cartella → nome di progetto valido (minuscole, cifre, '-').</summary>
+    /// <summary>Folder name → valid project name (lowercase letters, digits, '-').</summary>
     public static string NormalizeName(string folder)
     {
         var name = NonNameChars().Replace(folder.ToLowerInvariant(), "-").Trim('-');
@@ -90,7 +90,7 @@ public static partial class InitCommand
         return name.Length >= 2 ? name : "project";
     }
 
-    /// <summary>Aggiunge o aggiorna solo mcpServers.agent-team, conservando tutto il resto.</summary>
+    /// <summary>Adds or updates only mcpServers.agent-team, keeping everything else.</summary>
     public static void MergeMcpJson(string path, string url)
     {
         JsonObject root;
@@ -99,11 +99,11 @@ public static partial class InitCommand
             try
             {
                 root = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
-                    ?? throw new JsonException("non è un oggetto JSON");
+                    ?? throw new JsonException("not a JSON object");
             }
             catch (JsonException ex)
             {
-                throw new CliException(ErrorCodes.ValidationError, $"{path} non è JSON valido ({ex.Message}): correggilo e rilancia `team init`.");
+                throw new CliException(ErrorCodes.ValidationError, $"{path} is not valid JSON ({ex.Message}): fix it and run `team init` again.");
             }
         }
         else

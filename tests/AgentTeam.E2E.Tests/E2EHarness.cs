@@ -19,8 +19,8 @@ public sealed record Run(int ExitCode, string Out, string Error)
 }
 
 /// <summary>
-/// Stack reale: server Kestrel su 127.0.0.1 con SQLite in una cartella temporanea, e CLI `team`
-/// eseguita in-process con HTTP vero. Il server si può arrestare e riavviare sugli stessi dati.
+/// Real stack: Kestrel server on 127.0.0.1 with SQLite in a temporary folder, and the `team` CLI
+/// run in-process over real HTTP. The server can be stopped and restarted on the same data.
 /// </summary>
 public sealed class E2EHarness : IAsyncDisposable
 {
@@ -81,7 +81,7 @@ public sealed class E2EHarness : IAsyncDisposable
         return new Run(exit, output.ToString(), error.ToString());
     }
 
-    /// <summary>team init + join degli agenti indicati come (nome, ruolo).</summary>
+    /// <summary>team init + join of the agents given as (name, role).</summary>
     public async Task<string> InitProjectAsync(string dir, string name, params (string Name, string Role)[] agents)
     {
         var init = await TeamAsync(dir, "--server", ServerUrl, "init", "--name", name);

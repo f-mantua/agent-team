@@ -68,8 +68,8 @@ public class TeamCommandsTests
         await h.JoinAsync("dev-1");
         await h.JoinAsync("fe-1", "dev", "frontend");
 
-        var directive = (await h.RunAsync("send", "@all", "prima il logout", "--type", "directive", "--json")).Json<MessageDto>();
-        var fromDev = await h.RunAsync("--as", "dev-1", "send", "@all", "ciao a tutti");
+        var directive = (await h.RunAsync("send", "@all", "logout first", "--type", "directive", "--json")).Json<MessageDto>();
+        var fromDev = await h.RunAsync("--as", "dev-1", "send", "@all", "hello everyone");
         var feInbox = (await h.RunAsync("--as", "fe-1", "inbox", "--json")).Json<List<MessageDto>>();
 
         Assert.Equal(["dev-1@default", "fe-1@frontend", "fe-lead@default"], directive.Recipients.Order());

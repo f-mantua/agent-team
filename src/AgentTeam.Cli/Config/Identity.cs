@@ -1,6 +1,6 @@
 namespace AgentTeam.Cli.Config;
 
-/// <summary>Chi sta eseguendo il comando (R8): --as, poi TEAM_AGENT, poi human.</summary>
+/// <summary>Who is running the command (R8): --as, then TEAM_AGENT, then human.</summary>
 public static class Identity
 {
     public const string Human = "human";

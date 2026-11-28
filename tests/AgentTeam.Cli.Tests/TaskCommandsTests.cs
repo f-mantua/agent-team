@@ -11,7 +11,7 @@ public class TaskCommandsTests
         await h.SetupProjectAsync();
         await h.JoinAsync("dev-1");
 
-        var first = (await h.RunAsync("task", "add", "Implementa login", "--desc", "form + API", "--assign", "dev-1", "--json")).Json<TaskDto>();
+        var first = (await h.RunAsync("task", "add", "Implement login", "--desc", "form + API", "--assign", "dev-1", "--json")).Json<TaskDto>();
         var second = (await h.RunAsync("task", "add", "Logout", "--team", "default", "--depends", "T-1", "--json")).Json<TaskDto>();
         var board = await h.RunAsync("board");
         var todo = (await h.RunAsync("board", "--status", "todo", "--json")).Json<List<TaskDto>>();
@@ -22,10 +22,10 @@ public class TaskCommandsTests
         Assert.Equal("form + API", first.Description);
         Assert.Equal("dev-1", first.Assignee);
         Assert.Equal([first.Id], second.DependsOn);
-        Assert.Contains("dipende da T-1", board.Out);
+        Assert.Contains("depends on T-1", board.Out);
         Assert.Equal(0, board.ExitCode);
         Assert.Contains("T-1", board.Out);
-        Assert.Contains("Implementa login", board.Out);
+        Assert.Contains("Implement login", board.Out);
         Assert.Contains("dev-1", board.Out);
         Assert.Equal(2, todo.Count);
         Assert.Equal(["T-1"], mine.Select(t => t.Number));
@@ -46,8 +46,8 @@ public class TaskCommandsTests
         var lost = await h.RunAsync("--as", "tester", "task", "claim", "T-1");
         var assign = (await h.RunAsync("task", "assign", "T-2", "tester", "--json")).Json<TaskDto>();
         var noReason = await h.RunAsync("--as", "dev-1", "task", "move", "T-1", "blocked");
-        var blocked = (await h.RunAsync("--as", "dev-1", "task", "move", "T-1", "blocked", "--reason", "manca API", "--json")).Json<TaskDto>();
-        var badStatus = await h.RunAsync("--as", "dev-1", "task", "move", "T-1", "finito");
+        var blocked = (await h.RunAsync("--as", "dev-1", "task", "move", "T-1", "blocked", "--reason", "API missing", "--json")).Json<TaskDto>();
+        var badStatus = await h.RunAsync("--as", "dev-1", "task", "move", "T-1", "finished");
         var show = await h.RunAsync("task", "show", "T-1");
         var showJson = (await h.RunAsync("task", "show", "T-1", "--json")).Json<TaskDto>();
         var missing = await h.RunAsync("task", "show", "T-99");
@@ -63,7 +63,7 @@ public class TaskCommandsTests
         Assert.Equal(0, show.ExitCode);
         Assert.Contains("T-1", show.Out);
         Assert.Contains("blocked", show.Out);
-        Assert.Contains("manca API", show.Out);
+        Assert.Contains("API missing", show.Out);
         Assert.Equal([TaskState.Todo, TaskState.Doing, TaskState.Blocked], showJson.History!.Select(e => e.ToStatus));
         Assert.Equal(4, missing.ExitCode);
     }

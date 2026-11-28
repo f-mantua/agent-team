@@ -3,14 +3,14 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Output;
 
-/// <summary>Output della CLI: testo per umani (default) oppure JSON (--json) per agenti e script.</summary>
+/// <summary>CLI output: human-readable text (default) or JSON (--json) for agents and scripts.</summary>
 public sealed class Printer(CliEnvironment env, bool json)
 {
     public bool IsJson { get; } = json;
 
     public void Line(string text = "") => env.Out.WriteLine(text);
 
-    /// <summary>Stampa <paramref name="value"/> come JSON con --json, altrimenti esegue <paramref name="human"/>.</summary>
+    /// <summary>Prints <paramref name="value"/> as JSON with --json, otherwise runs <paramref name="human"/>.</summary>
     public void Result<T>(T value, Action human)
     {
         if (IsJson)
@@ -23,7 +23,7 @@ public sealed class Printer(CliEnvironment env, bool json)
         }
     }
 
-    /// <summary>Errore: `error[code]: message` su stderr, oppure il JSON dell'errore su stdout. Restituisce l'exit code.</summary>
+    /// <summary>Error: `error[code]: message` on stderr, or the error's JSON on stdout. Returns the exit code.</summary>
     public int Error(CliException error)
     {
         if (IsJson)
@@ -53,7 +53,7 @@ public sealed class Printer(CliEnvironment env, bool json)
         });
     }
 
-    /// <summary>Formato di contracts/cli.md: intestazione, corpo, eventuali refs.</summary>
+    /// <summary>Format from contracts/cli.md: header, body, any refs.</summary>
     public static string Format(MessageDto m)
     {
         var text = new System.Text.StringBuilder();

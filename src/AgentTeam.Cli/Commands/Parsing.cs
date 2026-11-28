@@ -3,7 +3,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Conversione dei valori testuali delle opzioni nei tipi dei Contracts, con errori `validation_error`.</summary>
+/// <summary>Converts option text values into Contracts types, with `validation_error` errors.</summary>
 public static class Parsing
 {
     public static T Enum<T>(string value, string option, params T[] allowed) where T : struct, Enum
@@ -19,14 +19,14 @@ public static class Parsing
         throw Invalid(option, value, string.Join(", ", candidates.Select(c => Printer.Lower(c))));
     }
 
-    /// <summary>`kind:value[:pushed]`; il valore può contenere ':' (es. URL).</summary>
+    /// <summary>`kind:value[:pushed]`; the value may contain ':' (e.g. URLs).</summary>
     public static RefDto Ref(string text)
     {
         var colon = text.IndexOf(':', StringComparison.Ordinal);
         if (colon <= 0 || colon == text.Length - 1)
         {
             throw new CliException(ErrorCodes.ValidationError,
-                $"Riferimento non valido: '{text}'. Formato: kind:value[:pushed] (es. branch:feat/login:pushed).",
+                $"Invalid ref: '{text}'. Format: kind:value[:pushed] (e.g. branch:feat/login:pushed).",
                 new() { ["field"] = "ref" });
         }
         var kind = Enum<RefKind>(text[..colon], "--ref");
@@ -44,9 +44,9 @@ public static class Parsing
     {
         var list = text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return list.Length > 0 ? list
-            : throw new CliException(ErrorCodes.ValidationError, "Indica almeno un destinatario.", new() { ["field"] = "to" });
+            : throw new CliException(ErrorCodes.ValidationError, "Specify at least one recipient.", new() { ["field"] = "to" });
     }
 
     private static CliException Invalid(string option, string value, string allowed) => new(ErrorCodes.ValidationError,
-        $"Valore non valido per {option}: '{value}'. Valori ammessi: {allowed}.", new() { ["field"] = option.TrimStart('-') });
+        $"Invalid value for {option}: '{value}'. Allowed values: {allowed}.", new() { ["field"] = option.TrimStart('-') });
 }

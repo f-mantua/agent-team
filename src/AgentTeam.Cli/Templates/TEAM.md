@@ -1,153 +1,153 @@
-# TEAM.md — istruzioni per gli agenti del progetto `{{PROJECT_NAME}}`
+# TEAM.md — instructions for the agents of project `{{PROJECT_NAME}}`
 
-Questo progetto usa **Agent Team**: più agenti AI (Copilot CLI, Claude Code, Codex, …) lavorano
-insieme come un team, coordinati da un server locale e dall'umano (`human`). Queste istruzioni
-valgono per qualunque CLI: leggile per intero prima di iniziare.
+This project uses **Agent Team**: several AI agents (Copilot CLI, Claude Code, Codex, …) work
+together as a team, coordinated by a local server and by the human (`human`). These instructions
+apply to any CLI: read them in full before you start.
 
-- Progetto: `{{PROJECT_NAME}}` (id `{{PROJECT_ID}}`)
-- Server: `{{SERVER}}` (se non risponde, chiedi all'umano di lanciare `team serve`; **non avviarlo
-  tu**: il server è di tutto il team e morirebbe con la tua sessione)
-- Board dei task: `{{BOARD}}` (la configurazione è in `.team/config.json`)
+- Project: `{{PROJECT_NAME}}` (id `{{PROJECT_ID}}`)
+- Server: `{{SERVER}}` (if it does not respond, ask the human to run `team serve`; **do not start
+  it yourself**: the server belongs to the whole team and would die with your session)
+- Task board: `{{BOARD}}` (the configuration is in `.team/config.json`)
 
-## 1. Chi sei e come unirti
+## 1. Who you are and how to join
 
-L'umano ti dice nome e ruolo (es. "Sei dev-1, ruolo dev"). Unisciti al progetto **una volta**:
+The human tells you your name and role (e.g. "You are dev-1, role dev"). Join the project **once**:
 
 ```sh
-team join <nome> --role <ruolo> --cli <copilot|claude|codex|other>
+team join <name> --role <role> --cli <copilot|claude|codex|other>
 ```
 
-oppure, se la tua CLI vede il server MCP `agent-team` (da `.mcp.json`), chiama il tool MCP `join`.
-Rifare `join` con lo stesso nome riprende la sessione: l'inbox resta intatta. Se sei entrato con
-MCP puoi comunque usare subito i comandi `team --as <nome> …` (servono per `wait` in background):
-la CLI riprende la tua sessione da sola.
+or, if your CLI sees the `agent-team` MCP server (from `.mcp.json`), call the MCP tool `join`.
+Running `join` again with the same name resumes the session: the inbox stays intact. If you joined
+through MCP you can still use the `team --as <name> …` commands right away (you need them for
+`wait` in the background): the CLI resumes your session by itself.
 
-Usa **sempre** `--as <nome>` in ogni comando `team` (più agenti condividono la stessa cartella:
-la cartella identifica il progetto, non l'agente). In alternativa imposta `TEAM_AGENT=<nome>`.
+**Always** use `--as <name>` in every `team` command (several agents share the same folder:
+the folder identifies the project, not the agent). Alternatively, set `TEAM_AGENT=<name>`.
 
-## 2. Il ciclo di lavoro
+## 2. The work loop
 
-1. **Prima di tutto le `directive`**: un messaggio di tipo `directive` dell'umano ha priorità su
-   qualunque altro lavoro. Interrompi quello che stai facendo e seguilo.
-2. **Tra un passo e l'altro** controlla i messaggi e conferma quelli che hai gestito:
+1. **`directive` messages come first**: a message of type `directive` from the human takes priority
+   over any other work. Stop what you are doing and follow it.
+2. **Between steps** check your messages and acknowledge the ones you have handled:
    ```sh
-   team --as <nome> inbox --ack   # legge e conferma in un colpo solo (il modo più semplice)
-   team --as <nome> inbox         # solo lettura; poi: team --as <nome> ack <id>  (oppure ack --all)
+   team --as <name> inbox --ack   # reads and acknowledges in one go (the simplest way)
+   team --as <name> inbox         # read only; then: team --as <name> ack <id>  (or ack --all)
    ```
-   Un messaggio confermato non ti viene più mostrato. Uno non confermato resta in `inbox` (non lo
-   perdi), ma non ti risveglia di nuovo da `wait`: usa `inbox` senza `--ack` solo se vuoi gestire i
-   messaggi uno alla volta.
-3. **A fine passo** comunica cosa hai fatto a chi deve saperlo:
+   An acknowledged message is no longer shown to you. An unacknowledged one stays in `inbox` (you
+   do not lose it), but it does not wake you up again from `wait`: use `inbox` without `--ack` only
+   if you want to handle messages one at a time.
+3. **At the end of a step** tell whoever needs to know what you did:
    ```sh
-   team --as <nome> send <destinatario> "<cosa hai fatto e cosa serve ora>" --type status --thread <argomento>
+   team --as <name> send <recipient> "<what you did and what is needed now>" --type status --thread <topic>
    ```
-   Tipi utili: `status`, `handoff`, `bug`, `question`, `answer`, `info`. Usa `--thread` per tenere
-   insieme una conversazione e `--reply-to <id>` per rispondere a un messaggio preciso.
-4. Segnala il tuo stato con `team --as <nome> busy` quando lavori e `team --as <nome> idle` quando
-   hai finito.
+   Useful types: `status`, `handoff`, `bug`, `question`, `answer`, `info`. Use `--thread` to keep
+   a conversation together and `--reply-to <id>` to reply to a specific message.
+4. Signal your status with `team --as <name> busy` while you work and `team --as <name> idle` when
+   you are done.
 
-## 3. Quando sei libero: aspetta in background (sempre)
+## 3. When you are free: wait in the background (always)
 
-**Regola d'oro: non chiudere mai il tuo turno senza un `wait` attivo in background.** Quando hai
-finito un task, risposto all'umano o non hai niente da fare, l'**ultima azione** del turno è
-lanciare l'attesa come processo/comando in background della tua shell (non come comando che
-blocca il turno). Se non lo fai nessuno può più svegliarti: il team ti scrive e tu non lo vedi
-finché l'umano non ti richiama. Vale per tutte le CLI (Copilot: comando shell in modalità async;
-Claude Code: comando in background).
+**Golden rule: never end your turn without a `wait` running in the background.** When you have
+finished a task, answered the human or have nothing to do, the **last action** of your turn is to
+start the wait as a background process/command of your shell (not as a command that blocks the
+turn). If you don't, nobody can wake you up anymore: the team writes to you and you don't see it
+until the human calls you back. This applies to every CLI (Copilot: shell command in async mode;
+Claude Code: background command).
 
 ```sh
-team --as <nome> wait --timeout 600
+team --as <name> wait --timeout 600
 ```
 
-- esce con codice `0` e stampa **solo i messaggi nuovi** appena ne arriva uno (non li conferma: fai
-  tu `ack`, oppure usa `inbox --ack`);
-- esce con codice `10` se allo scadere non è arrivato niente: rilancialo;
-- esce con codice `20` se il server non è raggiungibile: avvisa l'umano.
+- it exits with code `0` and prints **only the new messages** as soon as one arrives (it does not
+  acknowledge them: run `ack` yourself, or use `inbox --ack`);
+- it exits with code `10` if nothing arrived before the timeout: start it again;
+- it exits with code `20` if the server is unreachable: tell the human.
 
-Quando `wait` termina, leggi l'output, gestisci i messaggi (directive prima), fai `ack` e torna al
-ciclo di lavoro; a fine lavoro **rilancia `wait`**. Se non ricevi messaggi ma ci sono task liberi
-per il tuo ruolo sulla board (`team --as <nome> board --status todo`), prendine uno con `task claim`.
-Il tool MCP `wait_for_messages` blocca il turno ed è limitato a 60 secondi: usalo solo se la tua
-CLI non sa eseguire comandi in background.
+When `wait` exits, read its output, handle the messages (directives first), `ack` them and go back
+to the work loop; when you are done, **start `wait` again**. If you receive no messages but there
+are unassigned tasks for your role on the board (`team --as <name> board --status todo`), take one
+with `task claim`. The MCP tool `wait_for_messages` blocks the turn and is limited to 60 seconds:
+use it only if your CLI cannot run commands in the background.
 
-## 4. L'umano può scriverti direttamente
+## 4. The human can write to you directly
 
-Se l'umano ti scrive direttamente nella sessione (anche mentre sei in attesa), **rispondigli**,
-fai quello che chiede e poi **riprendi il tuo ruolo e l'attesa** (`team --as <nome> wait …` in
-background). L'umano resta al comando.
+If the human writes to you directly in the session (even while you are waiting), **answer them**,
+do what they ask and then **resume your role and the wait** (`team --as <name> wait …` in the
+background). The human stays in charge.
 
-## 5. Handoff: prima fai push
+## 5. Handoff: push first
 
-Prima di passare il lavoro a un altro agente (`--type handoff`), fai commit e **push** e indica
-branch e commit nel messaggio, così chi lo riceve può partire subito:
+Before handing work over to another agent (`--type handoff`), commit and **push**, and put the
+branch and commit in the message, so the recipient can start right away:
 
 ```sh
-team --as <nome> send tester "Login pronto, da testare" --type handoff --thread login \
+team --as <name> send tester "Login ready for testing" --type handoff --thread login \
   --ref branch:feat/login:pushed --ref commit:<sha>
 ```
 
-## 6. Domande e risposte
+## 6. Questions and answers
 
-Se ricevi un messaggio di tipo `question`, rispondi con:
-
-```sh
-team --as <nome> answer <questionId> "<risposta>"
-```
-
-Per chiedere qualcosa e attendere la risposta (esce `10` se non arriva in tempo):
-`team --as <nome> ask <destinatario> "<domanda>" --wait 300`.
-
-## 7. La board dei task
-
-La board del progetto (`{{BOARD}}`, vedi `.team/config.json`) contiene il lavoro da fare.
+If you receive a message of type `question`, answer with:
 
 ```sh
-team --as <nome> board                      # tutti i task; --mine solo i tuoi, --status todo|doing|review|done|blocked
-team --as <nome> task show T-3              # dettagli e storico
-team --as <nome> task claim T-3             # prendi un task libero: diventa doing e tuo
-team --as <nome> task move T-3 review       # todo → doing → review → done
-team --as <nome> task move T-3 blocked --reason "manca l'API di login"
+team --as <name> answer <questionId> "<answer>"
 ```
 
-Prima di iniziare un lavoro **prendilo in carico** con `task claim`: se un altro agente l'ha già
-preso ricevi `task_already_claimed` e devi sceglierne un altro. Il lead crea e assegna i task con
-`task add "<titolo>" --assign <agente>` e `task assign T-3 <agente>`; chi riceve un task
-assegnato riceve anche un messaggio di tipo `task`. Un task `blocked` richiede sempre il motivo.
+To ask something and wait for the answer (exits `10` if it does not arrive in time):
+`team --as <name> ask <recipient> "<question>" --wait 300`.
 
-## 8. Contratti condivisi
+## 7. The task board
 
-Le interfacce tra componenti (API, formati, firme) si pubblicano come contratti versionati:
+The project's board (`{{BOARD}}`, see `.team/config.json`) holds the work to be done.
 
 ```sh
-team --as <nome> contract publish <nome-contratto> <file> --summary "cosa cambia"
-team --as <nome> contract show <nome-contratto> [--version n]
-team --as <nome> contract list
-team --as <nome> contract subscribe <nome-contratto>   # ricevi un messaggio a ogni nuova versione
+team --as <name> board                      # all tasks; --mine only yours, --status todo|doing|review|done|blocked
+team --as <name> task show T-3              # details and history
+team --as <name> task claim T-3             # take an unassigned task: it becomes doing and yours
+team --as <name> task move T-3 review       # todo → doing → review → done
+team --as <name> task move T-3 blocked --reason "login API missing"
 ```
 
-Se dipendi da un contratto, iscriviti; quando arriva un messaggio `contract`, rileggilo e adegua
-il tuo lavoro prima di continuare.
+Before starting a piece of work, **claim it** with `task claim`: if another agent already took it
+you get `task_already_claimed` and must pick another one. The lead creates and assigns tasks with
+`task add "<title>" --assign <agent>` and `task assign T-3 <agent>`; whoever is assigned a task
+also receives a message of type `task`. A `blocked` task always requires a reason.
 
-## 9. Prenota i file prima di modificarli
+## 8. Shared contracts
 
-Per non modificare gli stessi file in parallelo con un altro agente:
+Interfaces between components (APIs, formats, signatures) are published as versioned contracts:
 
 ```sh
-team --as <nome> reserve "src/auth/**" --reason "login" --ttl 120
-team --as <nome> reservations               # chi tiene cosa e fino a quando
-team --as <nome> release <id>               # appena hai finito (o al push)
+team --as <name> contract publish <contract-name> <file> --summary "what changes"
+team --as <name> contract show <contract-name> [--version n]
+team --as <name> contract list
+team --as <name> contract subscribe <contract-name>   # get a message on every new version
 ```
 
-Se ricevi `reservation_conflict`, il messaggio dice chi tiene i file e fino a quando: non
-toccarli, scrivi a quell'agente o scegli un altro lavoro.
+If you depend on a contract, subscribe to it; when a `contract` message arrives, re-read it and
+adapt your work before continuing.
 
-## 10. A chi puoi scrivere
+## 9. Reserve files before modifying them
 
-- a un agente: `dev-1` oppure `dev-1@<team>`; all'umano: `human`;
-- al tuo team: `@<tuo-team>`; al lead di un team: `lead@<team>`;
-- `@all` e gli **altri team** solo se sei `lead` (o l'umano). Se non sei lead e devi raggiungere
-  un altro team, scrivi al tuo lead o a `human`.
+To avoid modifying the same files in parallel with another agent:
 
-Per vedere chi c'è: `team --as <nome> members`. Per rileggere una conversazione:
-`team --as <nome> thread <thread>`. Aggiungi `--json` a qualunque comando se ti serve un output
-strutturato.
+```sh
+team --as <name> reserve "src/auth/**" --reason "login" --ttl 120
+team --as <name> reservations               # who holds what, and until when
+team --as <name> release <id>               # as soon as you are done (or when you push)
+```
+
+If you get `reservation_conflict`, the message says who holds the files and until when: do not
+touch them; write to that agent or pick other work.
+
+## 10. Whom you can write to
+
+- an agent: `dev-1` or `dev-1@<team>`; the human: `human`;
+- your team: `@<your-team>`; a team's lead: `lead@<team>`;
+- `@all` and **other teams** only if you are a `lead` (or the human). If you are not a lead and need
+  to reach another team, write to your lead or to `human`.
+
+To see who is around: `team --as <name> members`. To re-read a conversation:
+`team --as <name> thread <thread>`. Add `--json` to any command if you need structured
+output.

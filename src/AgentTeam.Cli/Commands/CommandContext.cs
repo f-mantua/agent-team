@@ -7,13 +7,13 @@ using AgentTeam.Server;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Opzioni globali, valide per ogni comando (contracts/cli.md).</summary>
+/// <summary>Global options, valid for every command (contracts/cli.md).</summary>
 public sealed class GlobalOptions
 {
-    public Option<string?> As { get; } = new("--as") { Description = "Agente che esegue il comando (default: TEAM_AGENT o human)", Recursive = true };
-    public Option<string?> Project { get; } = new("--project") { Description = "Progetto (id o nome); default: .team/config.json", Recursive = true };
-    public Option<bool> Json { get; } = new("--json") { Description = "Output JSON per agenti e script", Recursive = true };
-    public Option<string?> Server { get; } = new("--server") { Description = "URL del server (default: da .team/config.json)", Recursive = true };
+    public Option<string?> As { get; } = new("--as") { Description = "Agent running the command (default: TEAM_AGENT or human)", Recursive = true };
+    public Option<string?> Project { get; } = new("--project") { Description = "Project (id or name); default: .team/config.json", Recursive = true };
+    public Option<bool> Json { get; } = new("--json") { Description = "JSON output for agents and scripts", Recursive = true };
+    public Option<string?> Server { get; } = new("--server") { Description = "Server URL (default: from .team/config.json)", Recursive = true };
 
     public void AddTo(Command root)
     {
@@ -24,10 +24,10 @@ public sealed class GlobalOptions
     }
 }
 
-/// <summary>Il progetto su cui opera un comando.</summary>
+/// <summary>The project a command operates on.</summary>
 public sealed record ProjectRef(string Id, string Name);
 
-/// <summary>Stato di un'esecuzione: ambiente, opzioni globali, progetto e client del server.</summary>
+/// <summary>State of one run: environment, global options, project and server client.</summary>
 public sealed class CommandContext
 {
     private readonly Lazy<(ProjectConfig Config, string Root)?> located;
@@ -52,15 +52,15 @@ public sealed class CommandContext
     public string? ServerOption { get; }
     public CredentialStore Credentials { get; }
 
-    /// <summary>`.team/config.json` trovato risalendo dalla cartella corrente, se c'è.</summary>
+    /// <summary>`.team/config.json` found by walking up from the current folder, if any.</summary>
     public (ProjectConfig Config, string Root)? Located => located.Value;
 
-    /// <summary>--server, altrimenti il server indicato in `.team/config.json`, altrimenti 127.0.0.1:5199.</summary>
+    /// <summary>--server, otherwise the server given in `.team/config.json`, otherwise 127.0.0.1:5199.</summary>
     public string ServerUrl => ServerOption ?? Located?.Config.Server ?? $"http://127.0.0.1:{ServerOptions.DefaultPort}";
 
     public TeamApiClient Anonymous() => TeamApiClient.Create(Env, ServerUrl);
 
-    /// <summary>Progetto da --project (id o nome, risolto con GET /projects) o da `.team/config.json`.</summary>
+    /// <summary>Project from --project (id or name, resolved with GET /projects) or from `.team/config.json`.</summary>
     public async Task<ProjectRef> ResolveProjectAsync(CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(ProjectOption))
@@ -72,7 +72,7 @@ public sealed class CommandContext
                 ?? projects.FirstOrDefault(p => string.Equals(p.Name, wanted, StringComparison.OrdinalIgnoreCase));
             return match is null
                 ? throw new CliException(ErrorCodes.ProjectNotFound,
-                    $"Progetto '{wanted}' non trovato su {api.ServerUrl}. Elenca i progetti con `team projects`.")
+                    $"Project '{wanted}' not found on {api.ServerUrl}. List projects with `team projects`.")
                 : new ProjectRef(match.Id, match.Name);
         }
         if (Located is { } found)
@@ -80,26 +80,26 @@ public sealed class CommandContext
             return new ProjectRef(found.Config.ProjectId, found.Config.Name);
         }
         throw new CliException(ErrorCodes.ProjectNotFound,
-            $"Nessun progetto trovato: manca .team/config.json in {Env.CurrentDirectory} e nelle cartelle superiori. " +
-            "Esegui `team init` nella cartella del progetto oppure usa --project <id|nome>.");
+            $"No project found: .team/config.json is missing in {Env.CurrentDirectory} and its parent folders. " +
+            "Run `team init` in the project folder or use --project <id|name>.");
     }
 
-    /// <summary>Client autenticato con il token dell'agente corrente (--as) per il progetto.</summary>
+    /// <summary>Client authenticated with the current agent's (--as) token for the project.</summary>
     public async Task<(TeamApiClient Api, ProjectRef Project)> AuthenticatedAsync(CancellationToken ct, bool streaming = false)
     {
         var project = await ResolveProjectAsync(ct);
         var token = Credentials.Get(project.Id, Agent)
             ?? await ResumeExistingAgentAsync(project, ct)
             ?? throw new CliException(ErrorCodes.Unauthorized,
-                $"Nessun token per l'agente '{Agent}' nel progetto '{project.Name}'. " +
-                $"Esegui `team join {Agent} --role <ruolo>` oppure usa --as <agente>.");
+                $"No token for agent '{Agent}' in project '{project.Name}'. " +
+                $"Run `team join {Agent} --role <role>` or use --as <agent>.");
         return (TeamApiClient.Create(Env, ServerUrl, token, streaming), project);
     }
 
     /// <summary>
-    /// L'agente è già nel progetto (es. entrato con il tool MCP `join`) ma la CLI non ha il suo token:
-    /// legge ruolo e team con il token di human e fa la ripresa (re-join con gli stessi dati, che
-    /// apre una sessione in più senza toccare l'inbox né le altre sessioni). Null se non è possibile.
+    /// The agent is already in the project (e.g. joined through the MCP `join` tool) but the CLI has no token for it:
+    /// it reads role and team with human's token and resumes (re-join with the same data, which
+    /// opens one more session without touching the inbox or the other sessions). Null if not possible.
     /// </summary>
     private async Task<string?> ResumeExistingAgentAsync(ProjectRef project, CancellationToken ct)
     {
