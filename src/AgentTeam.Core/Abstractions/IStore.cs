@@ -23,6 +23,7 @@ public interface IStoreSession
     IContractRepository Contracts { get; }
     IReservationRepository Reservations { get; }
     IEventRepository Events { get; }
+    ICommentRepository Comments { get; }
 }
 
 /// <summary>The only area without ProjectId in read methods: lists and looks up the instance's projects.</summary>
@@ -126,6 +127,14 @@ public interface IReservationRepository
     Task UpdateAsync(FileReservation reservation);
     Task<FileReservation?> GetAsync(string projectId, string id);
     Task<IReadOnlyList<FileReservation>> ListActiveAsync(string projectId, DateTimeOffset now);
+}
+
+/// <summary>Task comments: append-only (no update or delete), ordered by id.</summary>
+public interface ICommentRepository
+{
+    Task InsertAsync(TaskComment comment);
+    /// <summary>Comments of the task, in id (= chronological) order.</summary>
+    Task<IReadOnlyList<TaskComment>> ListAsync(string projectId, string taskId);
 }
 
 public interface IEventRepository

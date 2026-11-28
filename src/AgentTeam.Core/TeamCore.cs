@@ -30,6 +30,7 @@ public sealed class TeamCore
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
         Board = new BoardService(store, Time, Tokens, Agents);
+        Comments = new CommentService();
     }
 
     public ITeamStore Store { get; }
@@ -50,4 +51,5 @@ public sealed class TeamCore
     public ReservationService Reservations { get; }
     /// <summary>The human's web board (not to be confused with <see cref="Boards"/>, the task board providers).</summary>
     public BoardService Board { get; }
+    public CommentService Comments { get; }
 }

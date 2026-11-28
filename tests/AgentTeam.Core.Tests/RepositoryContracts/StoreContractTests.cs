@@ -396,6 +396,39 @@ public abstract class StoreContractTests
         Assert.Equal(T0, last[t2.Id].At);
     }
 
+    // ---------- Task comments ----------
+
+    [Fact]
+    public async Task Comments_are_listed_per_task_in_id_order_and_scoped_by_project()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var t1 = NewTask(a.Id, 1);
+        var t2 = NewTask(a.Id, 2);
+        var other = NewTask(b.Id, 1) with { Id = t1.Id };
+        var c1 = new TaskComment(a.Id, Id(), t1.Id, "human", "first", Id(), T0);
+        var c2 = new TaskComment(a.Id, Id(), t1.Id, "dev-1", "second", null, T0.AddMinutes(1));
+        var c3 = new TaskComment(a.Id, Id(), t2.Id, "dev-1", "elsewhere", null, T0);
+        var c4 = new TaskComment(b.Id, Id(), other.Id, "x", "other project", null, T0);
+        await store.WriteAsync(async s =>
+        {
+            await s.Tasks.InsertAsync(t1);
+            await s.Tasks.InsertAsync(t2);
+            await s.Tasks.InsertAsync(other);
+            // inserted out of order: listing follows the id
+            await s.Comments.InsertAsync(c2);
+            await s.Comments.InsertAsync(c1);
+            await s.Comments.InsertAsync(c3);
+            await s.Comments.InsertAsync(c4);
+            return 0;
+        });
+
+        var list = await store.ReadAsync(s => s.Comments.ListAsync(a.Id, t1.Id));
+
+        Assert.Equal([c1, c2], list);
+        Assert.Equal([c4], await store.ReadAsync(s => s.Comments.ListAsync(b.Id, other.Id)));
+        Assert.Empty(await store.ReadAsync(s => s.Comments.ListAsync(a.Id, "nope")));
+    }
+
     // ---------- Contracts ----------
 
     [Fact]

@@ -67,8 +67,12 @@ public sealed class InMemoryTeamStore : ITeamStore
     }
 
     private sealed class Session(State s) : IStoreSession, IProjectRepository, ITeamRepository, IAgentRepository,
-        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository
+        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository
     {
+        public ICommentRepository Comments => this;
+        Task ICommentRepository.InsertAsync(TaskComment comment) => throw new NotImplementedException();
+        Task<IReadOnlyList<TaskComment>> ICommentRepository.ListAsync(string projectId, string taskId) => throw new NotImplementedException();
+
         public IProjectRepository Projects => this;
         public ITeamRepository Teams => this;
         public IAgentRepository Agents => this;
