@@ -75,6 +75,8 @@ public interface IMessageRepository
     /// <summary>Messages addressed to the agent, with its receipt (unordered: the Core decides the order).</summary>
     Task<IReadOnlyList<InboxItem>> ListForRecipientAsync(string projectId, string agent, bool unackedOnly);
     Task<int> CountUnackedAsync(string projectId, string agent);
+    /// <summary>Unacknowledged receipts per agent of the project (agents with none are left out).</summary>
+    Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId);
     Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at);
     /// <summary>Returns the ids actually acknowledged now (excluding those already acknowledged or not owned).</summary>
     Task<IReadOnlyList<string>> AckAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at);

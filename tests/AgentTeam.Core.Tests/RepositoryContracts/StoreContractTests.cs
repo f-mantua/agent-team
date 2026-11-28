@@ -263,6 +263,33 @@ public abstract class StoreContractTests
     }
 
     [Fact]
+    public async Task Unacked_counts_per_agent_are_scoped_by_project()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var m1 = NewMessage(a.Id, "dev-1@default", ["tester", "lead"]);
+        var m2 = NewMessage(a.Id, "dev-1@default", ["tester"]);
+        var m3 = NewMessage(a.Id, "tester@default", ["dev-1"]);
+        var other = NewMessage(b.Id, "x@default", ["tester"]);
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { m1, m2, m3, other })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            await s.Messages.AckAsync(a.Id, "dev-1", [m3.Id], T0);
+            await s.Messages.MarkDeliveredAsync(a.Id, "lead", [m1.Id], T0);
+            return 0;
+        });
+
+        var counts = await store.ReadAsync(s => s.Messages.CountUnackedByAgentAsync(a.Id));
+
+        Assert.Equal(2, counts.Count);
+        Assert.Equal(2, counts["tester"]);
+        Assert.Equal(1, counts["lead"]);
+        Assert.False(counts.ContainsKey("dev-1"));
+    }
+
+    [Fact]
     public async Task Threads_and_replies_are_ordered_and_scoped()
     {
         var (store, a, b) = await TwoProjectsAsync();

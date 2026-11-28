@@ -151,6 +151,8 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .OrderBy(i => i.Message.Id, StringComparer.Ordinal)]);
         public Task<int> CountUnackedAsync(string projectId, string agent) =>
             R(s.Receipts.Values.Count(r => r.ProjectId == projectId && r.Agent == agent && r.AckedAt is null));
+        public Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId) =>
+            throw new NotImplementedException();
         public Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at)
         {
             foreach (var id in messageIds)
