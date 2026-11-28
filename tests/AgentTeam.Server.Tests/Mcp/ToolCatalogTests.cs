@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AgentTeam.Contracts;
 using ModelContextProtocol.Client;
 
@@ -6,7 +5,7 @@ namespace AgentTeam.Server.Tests.Mcp;
 
 public class ToolCatalogTests
 {
-    /// <summary>Tool di questo round con i parametri attesi (contracts/mcp-tools.md); `null` = nessun obbligatorio.</summary>
+    /// <summary>Tool di questo round: parametri attesi e obbligatori (contracts/mcp-tools.md).</summary>
     public static TheoryData<string, string[], string[]> RoundTools => new()
     {
         { McpToolNames.Join, ["name", "role", "cliKind", "team"], ["name", "role"] },
@@ -101,7 +100,9 @@ public class ToolCatalogTests
         var result = await client.CallToolAsync(McpToolNames.SendMessage, args, cancellationToken: TestContext.Current.CancellationToken);
 
         var error = result.Error(ErrorCodes.ValidationError);
-        Assert.Contains(field, error.Message + JsonSerializer.Serialize(error.Details), StringComparison.Ordinal);
+        Assert.Equal(field, error.Details!["field"]!.GetValue<string>());
+        Assert.Contains($"'{value}'", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Valori ammessi", error.Message, StringComparison.Ordinal);
         var inbox = await tester.GetStringAsync(Api.P(Routes.Inbox, pid), TestContext.Current.CancellationToken);
         Assert.Equal("[]", inbox);
     }
@@ -114,7 +115,8 @@ public class ToolCatalogTests
         await using var __ = client;
         await client.JoinMcpAsync("dev-1");
 
-        (await client.CallAsync(McpToolNames.GetThread)).Error(ErrorCodes.ValidationError);
+        var error = (await client.CallAsync(McpToolNames.GetThread)).Error(ErrorCodes.ValidationError);
+        Assert.Equal("thread", error.Details!["field"]!.GetValue<string>());
     }
 
     [Fact]

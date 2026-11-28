@@ -2,6 +2,8 @@ using System.Runtime.CompilerServices;
 using AgentTeam.Contracts;
 using AgentTeam.Core;
 using AgentTeam.Core.Domain;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using ModelContextProtocol.Server;
 
 namespace AgentTeam.Server.Mcp;
@@ -28,7 +30,7 @@ public sealed class McpSessionState(string projectId)
 /// e passate a ConfigureSessionOptions), quindi le usiamo come chiave: lo stato vive quanto la
 /// sessione, senza dipendere da SessionId o dall'URL delle richieste successive.
 /// </summary>
-public sealed class McpSessions
+public sealed class McpSessions(IHttpContextAccessor http)
 {
     private readonly ConditionalWeakTable<McpServerOptions, McpSessionState> _states = [];
 
@@ -39,8 +41,20 @@ public sealed class McpSessions
         return state;
     }
 
-    /// <summary>Contesto della chiamata per la sessione di <paramref name="server"/>.</summary>
-    public McpCall For(TeamCore core, McpServer server) => new(core, Get(server));
+    /// <summary>
+    /// Contesto della chiamata per la sessione di <paramref name="server"/>. Una sessione è valida solo
+    /// sull'URL del proprio progetto: riusarne l'id su /mcp/{altro} → forbidden_project.
+    /// </summary>
+    public McpCall For(TeamCore core, McpServer server)
+    {
+        var state = Get(server);
+        if (http.HttpContext?.GetRouteValue(McpSetup.ProjectRouteKey) is string route && route != state.ProjectId)
+        {
+            throw TeamException.Of(ErrorCodes.ForbiddenProject,
+                "Questa sessione MCP appartiene a un altro progetto: apri una nuova sessione sull'URL /mcp/{projectId} del progetto giusto.");
+        }
+        return new McpCall(core, state);
+    }
 
     public McpSessionState Get(McpServer server) =>
         _states.TryGetValue(server.ServerOptions, out var state)

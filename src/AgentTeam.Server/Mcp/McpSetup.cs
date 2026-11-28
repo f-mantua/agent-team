@@ -18,19 +18,24 @@ public static class McpSetup
     /// <summary>Opzioni JSON dei tool: come TeamJson (camelCase, enum stringa), con resolver per gli schemi.</summary>
     public static JsonSerializerOptions ToolJson { get; } = new(TeamJson.Options) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
 
+    public const string ProjectRouteKey = "projectId";
+
     public static IServiceCollection AddTeamMcp(this IServiceCollection services)
     {
+        services.AddHttpContextAccessor();
         services.AddSingleton<McpSessions>();
         services.AddMcpServer(o =>
             {
                 o.ServerInfo = new() { Name = "agent-team", Version = Protocol.Version };
+                o.ServerInstructions = ServerInstructions.Text;
+                o.Filters.Request.CallToolFilters.Add(McpErrors.Filter);
             })
             .WithHttpTransport(o =>
             {
                 o.SessionMode = HttpServerSessionMode.Stateful;
                 o.ConfigureSessionOptions = (http, options, _) =>
                 {
-                    var projectId = http.GetRouteValue("projectId") as string ?? "";
+                    var projectId = http.GetRouteValue(ProjectRouteKey) as string ?? "";
                     http.RequestServices.GetRequiredService<McpSessions>().Register(options, projectId);
                     return Task.CompletedTask;
                 };
