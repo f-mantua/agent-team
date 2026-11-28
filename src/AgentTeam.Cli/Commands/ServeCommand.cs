@@ -7,6 +7,8 @@ namespace AgentTeam.Cli.Commands;
 /// <summary>`team serve` (R12): avvia REST + MCP su 127.0.0.1 in primo piano, fino a Ctrl+C.</summary>
 public static class ServeCommand
 {
+    public static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(2);
+
     public static Command Build(CommandFactory f)
     {
         var port = new Option<int>("--port") { Description = $"Porta su 127.0.0.1 (default {ServerOptions.DefaultPort})", DefaultValueFactory = _ => ServerOptions.DefaultPort };
@@ -40,7 +42,10 @@ public static class ServeCommand
                 catch (OperationCanceledException)
                 {
                 }
-                await app.StopAsync(CancellationToken.None);
+                // I long-poll di `team wait` restano aperti fino a 60 s: dopo un breve periodo di grazia
+                // Kestrel chiude le connessioni e i client terminano con server_unreachable (recuperabile).
+                using var grace = new CancellationTokenSource(ShutdownGrace);
+                await app.StopAsync(grace.Token);
             }
             ctx.Printer.Line("Server fermato.");
             return 0;
