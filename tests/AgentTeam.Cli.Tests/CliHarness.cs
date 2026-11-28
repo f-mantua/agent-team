@@ -75,6 +75,9 @@ public sealed class CliHarness : IAsyncDisposable
 
     public Task<CliResult> RunInAsync(string cwd, params string[] args) => Cli.RunAsync(Environment(cwd), args);
 
+    /// <summary>Avvia un comando che resta in esecuzione (wait, ask, watch); lo stdout si legge mentre gira.</summary>
+    public RunningCli Start(params string[] args) => Cli.Start(Environment(), args);
+
     /// <summary>`team init --name shop` nella cartella del progetto; fallisce il test se non riesce.</summary>
     public async Task<CliResult> InitAsync(string name = "shop")
     {
@@ -122,6 +125,8 @@ public static class Cli
         return new CliResult(exit, output.ToString(), error.ToString());
     }
 
+    public static RunningCli Start(CliEnvironment env, string[] args) => new(env, args);
+
     /// <summary>Deserializza lo stdout di un comando eseguito con --json.</summary>
     public static T Json<T>(this CliResult res)
     {
@@ -136,4 +141,95 @@ public static class Cli
         UserHome = dirs.Home,
         Variables = new Dictionary<string, string?>(),
     };
+}
+
+/// <summary>Comando CLI in esecuzione in background, con stdout leggibile in modo thread-safe e cancellabile.</summary>
+public sealed class RunningCli : IDisposable
+{
+    private readonly LockedStringWriter output = new();
+    private readonly LockedStringWriter error = new();
+    private readonly CancellationTokenSource cts = new();
+
+    public RunningCli(CliEnvironment env, string[] args)
+    {
+        Completion = Task.Run(async () =>
+        {
+            var exit = await CliApp.RunAsync(args, env with { Out = output, Error = error }, cts.Token);
+            return new CliResult(exit, output.ToString(), error.ToString());
+        });
+    }
+
+    public Task<CliResult> Completion { get; }
+
+    public string Out => output.ToString();
+
+    public void Cancel() => cts.Cancel();
+
+    /// <summary>Attende che lo stdout contenga <paramref name="text"/>.</summary>
+    public async Task WaitForOutputAsync(string text, int timeoutSeconds = 10)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        while (!Out.Contains(text, StringComparison.Ordinal))
+        {
+            if (Completion.IsCompleted)
+            {
+                var res = await Completion;
+                Assert.Fail($"Il comando è terminato (exit {res.ExitCode}) senza stampare '{text}': {res.Error}{res.Out}");
+            }
+            Assert.True(DateTime.UtcNow < deadline, $"Timeout in attesa di '{text}'. Output: {Out}");
+            await Task.Delay(20);
+        }
+    }
+
+    public void Dispose()
+    {
+        cts.Cancel();
+        cts.Dispose();
+    }
+}
+
+/// <summary>StringWriter leggibile mentre un altro thread ci scrive.</summary>
+public sealed class LockedStringWriter : StringWriter
+{
+    private readonly Lock gate = new();
+
+    public override void Write(char value)
+    {
+        lock (gate)
+        {
+            base.Write(value);
+        }
+    }
+
+    public override void Write(string? value)
+    {
+        lock (gate)
+        {
+            base.Write(value);
+        }
+    }
+
+    public override void Write(char[] buffer, int index, int count)
+    {
+        lock (gate)
+        {
+            base.Write(buffer, index, count);
+        }
+    }
+
+    public override void WriteLine(string? value)
+    {
+        lock (gate)
+        {
+            base.WriteLine(value);
+        }
+    }
+
+    public override string ToString()
+    {
+        lock (gate)
+        {
+            return base.ToString();
+        }
+    }
 }

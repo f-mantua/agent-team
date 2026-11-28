@@ -31,6 +31,12 @@ public sealed record CliEnvironment
     /// <summary>Durata massima di un singolo long-poll di `team wait`.</summary>
     public TimeSpan MaxWaitPerCall { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>Durata massima di una singola chiamata POST questions di `team ask` (limite del server: 120 s).</summary>
+    public TimeSpan MaxAskPerCall { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>Intervallo tra due controlli ripetuti (ask oltre la prima chiamata, riconnessione di watch).</summary>
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(1);
+
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
     /// <summary>Cartella dati dell'istanza: AGENT_TEAM_HOME oppure ~/.agent-team.</summary>

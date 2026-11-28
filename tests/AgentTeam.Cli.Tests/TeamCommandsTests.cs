@@ -25,6 +25,25 @@ public class TeamCommandsTests
     }
 
     [Fact]
+    public async Task Team_lead_sets_the_lead_of_an_existing_team()
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.JoinAsync("boss", "lead");
+        await h.JoinAsync("dev-1");
+
+        var set = (await h.RunAsync("team", "lead", "default", "boss", "--json")).Json<TeamDto>();
+        var human = await h.RunAsync("team", "lead", "default", "boss");
+        var byDev = await h.RunAsync("--as", "dev-1", "team", "lead", "default", "dev-1");
+        var unknown = await h.RunAsync("team", "lead", "nope", "boss");
+
+        Assert.Equal("boss", set.Lead);
+        Assert.Contains("boss", human.Out);
+        Assert.Equal(3, byDev.ExitCode);
+        Assert.Equal(4, unknown.ExitCode);
+    }
+
+    [Fact]
     public async Task Team_create_errors()
     {
         await using var h = await CliHarness.StartAsync();
