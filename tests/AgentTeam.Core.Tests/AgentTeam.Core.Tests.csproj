@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/AgentTeam.Core/AgentTeam.Core.csproj" />
     <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <None Include="../../docs/protocol/message.schema.json" Link="message.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
