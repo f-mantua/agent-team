@@ -53,6 +53,7 @@ public static class ServerHost
         QuestionsEndpoints.MapAuthenticated(project);
         EventsEndpoints.MapAuthenticated(project);
         TasksEndpoints.MapAuthenticated(project);
+        CommentEndpoints.MapAuthenticated(project);
         ContractsEndpoints.MapAuthenticated(project);
         ReservationsEndpoints.MapAuthenticated(project);
         BoardEndpoints.MapAuthenticated(project);

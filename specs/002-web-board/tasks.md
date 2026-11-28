@@ -103,8 +103,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T035 [P] [US3] Test (red): `ListAsync` chronological; comments immutable (no update/delete API); accepts T-n or id, in tests/AgentTeam.Core.Tests/CommentServiceTests.cs
 - [x] T036 [US3] Implement `ICommentRepository` in src/AgentTeam.Core/Abstractions/IStore.cs, SQLite + in-memory implementations, and src/AgentTeam.Core/Services/CommentService.cs (reusing MessagingService's send path for delivery and notifier wake-up)
 - [x] T037 [P] [US3] Storage test (red): comments persist across restart and list in order, in tests/AgentTeam.Storage.Sqlite.Tests/CommentRepositoryTests.cs
-- [ ] T038 [P] [US3] Contract test (red): `POST/GET tasks/{id}/comments` per [contracts/rest-api.md](contracts/rest-api.md) incl. 404 `task_not_found`, 400 empty, 413 too large, in tests/AgentTeam.Server.Tests/Rest/CommentEndpointTests.cs
-- [ ] T039 [US3] Implement src/AgentTeam.Server/Rest/CommentEndpoints.cs
+- [x] T038 [P] [US3] Contract test (red): `POST/GET tasks/{id}/comments` per [contracts/rest-api.md](contracts/rest-api.md) incl. 404 `task_not_found`, 400 empty, 413 too large, in tests/AgentTeam.Server.Tests/Rest/CommentEndpointTests.cs
+- [x] T039 [US3] Implement src/AgentTeam.Server/Rest/CommentEndpoints.cs
 - [ ] T040 [P] [US3] MCP contract test (red): `add_comment`, `list_comments` schemas/descriptions and results; server instructions mention `comment`, in tests/AgentTeam.Server.Tests/Mcp/CommentToolTests.cs and ToolCatalogTests.cs
 - [ ] T041 [US3] Implement src/AgentTeam.Server/Mcp/CommentTools.cs and the new rule in ServerInstructions.cs; update specs/001-team-messaging/contracts/mcp-tools.md tool count references if any
 - [ ] T042 [P] [US3] CLI test (red): `team task comment T-3 "…"` prints recipients; `team task comments T-3` lists `[HH:mm] author: text`; `--json` variants, in tests/AgentTeam.Cli.Tests/TaskCommentCommandTests.cs
