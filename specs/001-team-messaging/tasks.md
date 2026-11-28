@@ -43,39 +43,39 @@ testano con i repository in-memory e un `FakeClock`.
 
 ### Contracts
 
-- [ ] T007 [P] [CORE] Enum in `src/AgentTeam.Contracts/Enums.cs`: MessageType, Priority, AgentRole, CliKind, AgentStatus, TaskStatus, RefKind, BoardProvider (valori da data-model.md Message.type, Message.priority, Agent.role, Agent.cli_kind, Agent.status, Task.status, Ref.kind, Project.board_provider)
-- [ ] T008 [P] [CORE] `src/AgentTeam.Contracts/Errors.cs`: costanti `ErrorCodes` e `TeamErrorDto{code,message,details}` da contracts/errors.md
-- [ ] T009 [P] [CORE] DTO request/response di contracts/rest-api.md in `src/AgentTeam.Contracts/Dtos/` (un file per area: Projects, Agents, Messages, Tasks, Contracts, Reservations, Events)
-- [ ] T010 [P] [CORE] `src/AgentTeam.Contracts/Routes.cs` (path REST) e `McpToolNames.cs` (nomi da contracts/mcp-tools.md)
-- [ ] T011 [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Contracts/SerializationTests.cs`: JSON camelCase, enum come stringhe minuscole, round-trip di MessageDto; un MessageDto serializzato valida contro `docs/protocol/message.schema.json` (pacchetto test-only `JsonSchema.Net`)
-- [ ] T012 [CORE] 🟢 `src/AgentTeam.Contracts/TeamJson.cs`: `JsonSerializerOptions` condivise che fanno passare T011
+- [x] T007 [P] [CORE] Enum in `src/AgentTeam.Contracts/Enums.cs`: MessageType, Priority, AgentRole, CliKind, AgentStatus, TaskStatus, RefKind, BoardProvider (valori da data-model.md Message.type, Message.priority, Agent.role, Agent.cli_kind, Agent.status, Task.status, Ref.kind, Project.board_provider)
+- [x] T008 [P] [CORE] `src/AgentTeam.Contracts/Errors.cs`: costanti `ErrorCodes` e `TeamErrorDto{code,message,details}` da contracts/errors.md
+- [x] T009 [P] [CORE] DTO request/response di contracts/rest-api.md in `src/AgentTeam.Contracts/Dtos/` (un file per area: Projects, Agents, Messages, Tasks, Contracts, Reservations, Events)
+- [x] T010 [P] [CORE] `src/AgentTeam.Contracts/Routes.cs` (path REST) e `McpToolNames.cs` (nomi da contracts/mcp-tools.md)
+- [x] T011 [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Contracts/SerializationTests.cs`: JSON camelCase, enum come stringhe minuscole, round-trip di MessageDto; un MessageDto serializzato valida contro `docs/protocol/message.schema.json` (pacchetto test-only `JsonSchema.Net`)
+- [x] T012 [CORE] 🟢 `src/AgentTeam.Contracts/TeamJson.cs`: `JsonSerializerOptions` condivise che fanno passare T011
 
 ### Primitive del Core
 
-- [ ] T013 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/PrimitivesTests.cs`: `Result<T>`/`TeamError`, generazione ULID ordinabile (`IIdGenerator`), `FakeClock`
-- [ ] T014 [CORE] 🟢 `src/AgentTeam.Core/Domain/Result.cs`, `Ids.cs`, `Abstractions/IClock.cs`, `IIdGenerator.cs`, `Testing/FakeClock.cs`
-- [ ] T015 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/NamesTests.cs`: regex e riservati per data-model.md Project.name, Team.name, Agent.name, Agent.role (riservati `all`, `human`, `lead` → `reserved_name`)
-- [ ] T016 [CORE] 🟢 `src/AgentTeam.Core/Domain/Names.cs`
-- [ ] T017 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/AddressTests.cs`: parsing di `nome`, `nome@team`, `@team`, `lead@team`, `human`, `@all`; indirizzi malformati → `validation_error` (data-model.md Message.to_raw)
-- [ ] T018 [CORE] 🟢 `src/AgentTeam.Core/Domain/Address.cs`
-- [ ] T019 [CORE] Interfacce in `src/AgentTeam.Core/Abstractions/`: `IProjectRepository`, `ITeamRepository`, `IAgentRepository`, `IMessageRepository`, `ITaskRepository`, `IContractRepository`, `IReservationRepository`, `IEventRepository`, `IUnitOfWork` (ogni metodo riceve `ProjectId`, eccetto `ListProjects`/`FindProjectByName`), `ITaskBoard`, `IInboxNotifier`, `IEventSink`, `ITokenService`
-- [ ] T020 [CORE] 🔴 Suite astratta di contratto dei repository `tests/AgentTeam.Core.Tests/RepositoryContracts/*ContractTests.cs` (CRUD, unicità per progetto, transazioni) eseguita contro gli in-memory
-- [ ] T021 [CORE] 🟢 Repository in-memory in `src/AgentTeam.Core/Testing/InMemory*.cs` che fanno passare T020
-- [ ] T022 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TokenServiceTests.cs`: token 32 byte base64url, salvato come hash SHA-256 (data-model.md Agent.token_hash), verifica
-- [ ] T023 [CORE] 🟢 `src/AgentTeam.Core/Services/TokenService.cs`
-- [ ] T024 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/EventServiceTests.cs`: registra eventi con kind di data-model.md Event.kind, ordine per id, `after` cursor
-- [ ] T025 [CORE] 🟢 `src/AgentTeam.Core/Services/EventService.cs`
-- [ ] T026 [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectServiceInitTests.cs`: init crea progetto (id ULID, nome valido), team `default`, agente `human` e token; evento `project.initialized`
-- [ ] T027 [CORE] 🟢 `src/AgentTeam.Core/Services/ProjectService.cs` (Init, Get, List) (data-model.md Project.id, Project.name, Project.board_provider, Project.board_settings)
+- [x] T013 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/PrimitivesTests.cs`: `Result<T>`/`TeamError`, generazione ULID ordinabile (`IIdGenerator`), `FakeClock`
+- [x] T014 [CORE] 🟢 `src/AgentTeam.Core/Domain/Result.cs`, `Ids.cs`, `Abstractions/IClock.cs`, `IIdGenerator.cs`, `Testing/FakeClock.cs`
+- [x] T015 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/NamesTests.cs`: regex e riservati per data-model.md Project.name, Team.name, Agent.name, Agent.role (riservati `all`, `human`, `lead` → `reserved_name`)
+- [x] T016 [CORE] 🟢 `src/AgentTeam.Core/Domain/Names.cs`
+- [x] T017 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/AddressTests.cs`: parsing di `nome`, `nome@team`, `@team`, `lead@team`, `human`, `@all`; indirizzi malformati → `validation_error` (data-model.md Message.to_raw)
+- [x] T018 [CORE] 🟢 `src/AgentTeam.Core/Domain/Address.cs`
+- [x] T019 [CORE] Interfacce in `src/AgentTeam.Core/Abstractions/`: `IProjectRepository`, `ITeamRepository`, `IAgentRepository`, `IMessageRepository`, `ITaskRepository`, `IContractRepository`, `IReservationRepository`, `IEventRepository`, `IUnitOfWork` (ogni metodo riceve `ProjectId`, eccetto `ListProjects`/`FindProjectByName`), `ITaskBoard`, `IInboxNotifier`, `IEventSink`, `ITokenService`
+- [x] T020 [CORE] 🔴 Suite astratta di contratto dei repository `tests/AgentTeam.Core.Tests/RepositoryContracts/*ContractTests.cs` (CRUD, unicità per progetto, transazioni) eseguita contro gli in-memory
+- [x] T021 [CORE] 🟢 Repository in-memory in `src/AgentTeam.Core/Testing/InMemory*.cs` che fanno passare T020
+- [x] T022 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TokenServiceTests.cs`: token 32 byte base64url, salvato come hash SHA-256 (data-model.md Agent.token_hash), verifica
+- [x] T023 [CORE] 🟢 `src/AgentTeam.Core/Services/TokenService.cs`
+- [x] T024 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/EventServiceTests.cs`: registra eventi con kind di data-model.md Event.kind, ordine per id, `after` cursor
+- [x] T025 [CORE] 🟢 `src/AgentTeam.Core/Services/EventService.cs`
+- [x] T026 [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectServiceInitTests.cs`: init crea progetto (id ULID, nome valido), team `default`, agente `human` e token; evento `project.initialized`
+- [x] T027 [CORE] 🟢 `src/AgentTeam.Core/Services/ProjectService.cs` (Init, Get, List) (data-model.md Project.id, Project.name, Project.board_provider, Project.board_settings)
 
 ### Host, storage, CLI, MCP: scheletri
 
-- [ ] T028 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/HealthTests.cs` (WebApplicationFactory): `GET /api/v1/health` → `{status, version, protocolVersion}`; un `TeamError` lanciato da un endpoint di prova diventa `problem+json` con `code` e status di contracts/errors.md
-- [ ] T029 [API] 🟢 `src/AgentTeam.Server/ServerHost.cs` (DI, binding 127.0.0.1, porta configurabile), `Rest/ErrorMapping.cs`, `Rest/HealthEndpoints.cs`
-- [ ] T030 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/AuthTests.cs`: bearer valido → AgentContext; mancante/non valido → `unauthorized`; token di altro progetto → `forbidden_project`
-- [ ] T031 [API] 🟢 `src/AgentTeam.Server/Auth/BearerAuth.cs`
-- [ ] T032 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/ProjectsEndpointsTests.cs`: `POST /projects` → 201 con `humanToken`; `GET /projects`, `GET /projects/{pid}`
-- [ ] T033 [API] 🟢 `src/AgentTeam.Server/Rest/ProjectsEndpoints.cs`
+- [x] T028 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/HealthTests.cs` (WebApplicationFactory): `GET /api/v1/health` → `{status, version, protocolVersion}`; un `TeamError` lanciato da un endpoint di prova diventa `problem+json` con `code` e status di contracts/errors.md
+- [x] T029 [API] 🟢 `src/AgentTeam.Server/ServerHost.cs` (DI, binding 127.0.0.1, porta configurabile), `Rest/ErrorMapping.cs`, `Rest/HealthEndpoints.cs`
+- [x] T030 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/AuthTests.cs`: bearer valido → AgentContext; mancante/non valido → `unauthorized`; token di altro progetto → `forbidden_project`
+- [x] T031 [API] 🟢 `src/AgentTeam.Server/Auth/BearerAuth.cs`
+- [x] T032 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/ProjectsEndpointsTests.cs`: `POST /projects` → 201 con `humanToken`; `GET /projects`, `GET /projects/{pid}`
+- [x] T033 [API] 🟢 `src/AgentTeam.Server/Rest/ProjectsEndpoints.cs`
 - [ ] T034 [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/MigrationsTests.cs`: al primo avvio crea `team.db` in data-dir, WAL attivo, `schema_migrations` = 1, tutte le tabelle di data-model.md con `project_id`; secondo avvio idempotente
 - [ ] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (schema completo di data-model.md), `SqliteProjectRepository.cs`; eseguire la suite T020 per i progetti contro SQLite
 - [ ] T036 [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ConfigTests.cs`: ricerca di `.team/config.json` risalendo le cartelle; `credentials.json` scritto con permessi 600 e letto per `(projectId, agente)`; `--as`/`TEAM_AGENT`/default `human`; `team --version`
@@ -93,16 +93,16 @@ testano con i repository in-memory e un `FakeClock`.
 **Independent Test**: quickstart.md §3; 5 giri senza perdite né duplicati (SC-002).
 
 ### Core
-- [ ] T040 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/AgentServiceTests.cs`: join nuovo; resume stesso nome/ruolo/team (nuovo token, inbox intatta); `agent_name_conflict` con ruolo/team diversi; nomi riservati; stato derivato `idle`/`busy`/`waiting`/`offline` dopo 10 min (FakeClock); leave; evento `agent.joined`
-- [ ] T041 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/AgentService.cs` (data-model.md Agent.name, Agent.role, Agent.cli_kind, Agent.status, Agent.last_seen_at)
-- [ ] T042 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/MessagingSendTests.cs`: risoluzione `nome`/`nome@team`/`human`; `recipient_not_found` senza salvare nulla; destinatari duplicati collassati; body > 64 KB → `message_too_large`; `thread` default = id; `replyTo` dello stesso progetto; idempotency key → stesso messaggio; messaggio+receipt+evento in una transazione; notifier segnalato per ogni destinatario
-- [ ] T043 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/MessagingService.cs` (Send) (data-model.md Message.to_raw, Message.type, Message.thread, Message.reply_to, Message.priority, Message.body, Message.refs, Message.idempotency_key, Receipt)
-- [ ] T044 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/InboxTests.cs`: ordine directive → urgent → high → normal → low → id; solo non confermati di default; `deliveredAt` impostato alla prima lettura; ack singolo e multiplo idempotente; il mittente vede le receipt
-- [ ] T045 [US1] [CORE] 🟢 Inbox, Ack, GetMessage in `MessagingService.cs` (data-model.md Receipt.delivered_at, Receipt.acked_at)
-- [ ] T046 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/WaitTests.cs`: ritorno immediato se ci sono non confermati; sblocco all'arrivo di un messaggio entro 200 ms; timeout → vuoto; cancellazione senza ack; stato `waiting` durante l'attesa
-- [ ] T047 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/InboxNotifier.cs` (TaskCompletionSource per agente) e `MessagingService.WaitAsync`
-- [ ] T048 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ThreadTests.cs`: storia del thread in ordine cronologico, solo nel progetto
-- [ ] T049 [US1] [CORE] 🟢 `MessagingService.GetThread`
+- [x] T040 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/AgentServiceTests.cs`: join nuovo; resume stesso nome/ruolo/team (nuovo token, inbox intatta); `agent_name_conflict` con ruolo/team diversi; nomi riservati; stato derivato `idle`/`busy`/`waiting`/`offline` dopo 10 min (FakeClock); leave; evento `agent.joined`
+- [x] T041 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/AgentService.cs` (data-model.md Agent.name, Agent.role, Agent.cli_kind, Agent.status, Agent.last_seen_at)
+- [x] T042 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/MessagingSendTests.cs`: risoluzione `nome`/`nome@team`/`human`; `recipient_not_found` senza salvare nulla; destinatari duplicati collassati; body > 64 KB → `message_too_large`; `thread` default = id; `replyTo` dello stesso progetto; idempotency key → stesso messaggio; messaggio+receipt+evento in una transazione; notifier segnalato per ogni destinatario
+- [x] T043 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/MessagingService.cs` (Send) (data-model.md Message.to_raw, Message.type, Message.thread, Message.reply_to, Message.priority, Message.body, Message.refs, Message.idempotency_key, Receipt)
+- [x] T044 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/InboxTests.cs`: ordine directive → urgent → high → normal → low → id; solo non confermati di default; `deliveredAt` impostato alla prima lettura; ack singolo e multiplo idempotente; il mittente vede le receipt
+- [x] T045 [US1] [CORE] 🟢 Inbox, Ack, GetMessage in `MessagingService.cs` (data-model.md Receipt.delivered_at, Receipt.acked_at)
+- [x] T046 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/WaitTests.cs`: ritorno immediato se ci sono non confermati; sblocco all'arrivo di un messaggio entro 200 ms; timeout → vuoto; cancellazione senza ack; stato `waiting` durante l'attesa
+- [x] T047 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/InboxNotifier.cs` (TaskCompletionSource per agente) e `MessagingService.WaitAsync`
+- [x] T048 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ThreadTests.cs`: storia del thread in ordine cronologico, solo nel progetto
+- [x] T049 [US1] [CORE] 🟢 `MessagingService.GetThread`
 
 ### Track 🅰 Storage + REST
 - [ ] T050 [P] [US1] [API] 🔴 Eseguire la suite T020 (team, agenti, messaggi, receipt, eventi) contro SQLite in `tests/AgentTeam.Storage.Sqlite.Tests/` → rossa
@@ -269,8 +269,8 @@ testano con i repository in-memory e un `FakeClock`.
 **Goal**: team multipli, `@team`, `lead@team`, `@all` con le regole di broadcast.
 **Independent Test**: quickstart.md §6.
 
-- [ ] T127 [US7] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/BroadcastTests.cs`: creazione team con lead; `@<proprio team>` consentito a tutti (escluso il mittente); `@<altro team>` e `@all` solo `human`/`lead`, altrimenti `broadcast_forbidden`; `lead@team` senza lead → `recipient_not_found`; `@all` copre tutti i team del progetto e nessun altro progetto
-- [ ] T128 [US7] [CORE] 🟢 `src/AgentTeam.Core/Services/TeamService.cs`, regole broadcast in `MessagingService` (data-model.md Team.lead_agent, Message.to_raw)
+- [x] T127 [US7] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/BroadcastTests.cs`: creazione team con lead; `@<proprio team>` consentito a tutti (escluso il mittente); `@<altro team>` e `@all` solo `human`/`lead`, altrimenti `broadcast_forbidden`; `lead@team` senza lead → `recipient_not_found`; `@all` copre tutti i team del progetto e nessun altro progetto
+- [x] T128 [US7] [CORE] 🟢 `src/AgentTeam.Core/Services/TeamService.cs`, regole broadcast in `MessagingService` (data-model.md Team.lead_agent, Message.to_raw)
 - [ ] T129 [P] [US7] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TeamsEndpointsTests.cs` + `broadcast_forbidden` su `POST messages`
 - [ ] T130 [US7] [API] 🟢 `src/AgentTeam.Server/Rest/TeamsEndpoints.cs`
 - [ ] T131 [P] [US7] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/BroadcastToolsTests.cs`: `send_message` a `@all` da dev → `broadcast_forbidden`

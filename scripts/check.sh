@@ -3,4 +3,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dotnet build AgentTeam.slnx -warnaserror -nologo -v q
-dotnet test --solution AgentTeam.slnx --no-build
+# exit code 8 = progetto di test senza test (ancora vuoto): non è un errore
+dotnet test --solution AgentTeam.slnx --no-build --ignore-exit-code 8

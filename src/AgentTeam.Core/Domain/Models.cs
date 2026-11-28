@@ -27,7 +27,8 @@ public sealed record Agent(
     DateTimeOffset JoinedAt,
     DateTimeOffset? LeftAt)
 {
-    public string Address => $"{Name}@{Team}";
+    /// <summary>Indirizzo completo: nome@team, oppure "human" per l'umano.</summary>
+    public string Address => Role == Roles.Human ? Name : $"{Name}@{Team}";
     public bool IsHuman => Role == Roles.Human;
 }
 

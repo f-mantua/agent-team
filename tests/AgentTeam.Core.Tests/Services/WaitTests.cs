@@ -1,0 +1,74 @@
+using AgentTeam.Contracts;
+
+namespace AgentTeam.Core.Tests.Services;
+
+public class WaitTests
+{
+    private static Task<Team1> DevTesterAsync() => Team1.CreateAsync(("dev-1", "dev", "default"), ("tester", "tester", "default"));
+
+    [Fact]
+    public async Task Returns_immediately_when_unacked_messages_exist()
+    {
+        var t = await DevTesterAsync();
+        await t.SendAsync("dev-1", "tester");
+
+        var got = await t.Core.Messaging.WaitAsync(t["tester"], TimeSpan.FromSeconds(30)).WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Single(got);
+    }
+
+    [Fact]
+    public async Task Wakes_up_when_a_message_arrives_and_shows_waiting_status()
+    {
+        var t = await DevTesterAsync();
+        var wait = t.Core.Messaging.WaitAsync(t["tester"], TimeSpan.FromSeconds(30));
+        await Task.Delay(50);
+        Assert.Equal(AgentStatus.Waiting, Assert.Single(await t.Core.Agents.ListAsync(t.ProjectId), a => a.Name == "tester").Status);
+
+        var started = DateTime.UtcNow;
+        var sent = (await t.SendAsync("dev-1", "tester", "handoff", MessageType.Handoff)).Message;
+        var got = await wait.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(sent.Id, Assert.Single(got).Id);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromMilliseconds(500));
+        Assert.Equal(AgentStatus.Idle, Assert.Single(await t.Core.Agents.ListAsync(t.ProjectId), a => a.Name == "tester").Status);
+    }
+
+    [Fact]
+    public async Task Times_out_with_empty_result()
+    {
+        var t = await DevTesterAsync();
+        var wait = t.Core.Messaging.WaitAsync(t["tester"], TimeSpan.FromSeconds(30));
+        await Task.Delay(50);
+
+        t.H.Time.Advance(TimeSpan.FromSeconds(31));
+
+        Assert.Empty(await wait.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public async Task Cancellation_does_not_ack()
+    {
+        var t = await DevTesterAsync();
+        using var cts = new CancellationTokenSource();
+        var wait = t.Core.Messaging.WaitAsync(t["tester"], TimeSpan.FromSeconds(30), cts.Token);
+        await Task.Delay(50);
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
+
+        await t.SendAsync("dev-1", "tester");
+        Assert.Single(await t.Core.Messaging.InboxAsync(t["tester"]));
+    }
+
+    [Fact]
+    public async Task Messages_to_others_do_not_wake_me()
+    {
+        var t = await Team1.CreateAsync(("dev-1", "dev", "default"), ("tester", "tester", "default"), ("dev-2", "dev", "default"));
+        var wait = t.Core.Messaging.WaitAsync(t["tester"], TimeSpan.FromSeconds(30));
+        await t.SendAsync("dev-1", "dev-2");
+        await Task.Delay(100);
+        Assert.False(wait.IsCompleted);
+        t.H.Time.Advance(TimeSpan.FromSeconds(31));
+        Assert.Empty(await wait.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+}

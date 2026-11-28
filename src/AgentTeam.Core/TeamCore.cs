@@ -20,8 +20,9 @@ public sealed class TeamCore
         EventStream = new EventStream();
         Events = new EventService(store, Time, Ids, EventStream);
         Projects = new ProjectService(store, Time, Ids, Tokens, Events);
-        Agents = new AgentService(store, Time, Tokens, Notifier);
-        Teams = new TeamService(store, Agents);
+        Agents = new AgentService(store, Time, Tokens, Notifier, Events);
+        Teams = new TeamService(store, Time, Agents);
+        Messaging = new MessagingService(store, Time, Ids, Notifier, Events);
     }
 
     public ITeamStore Store { get; }
@@ -34,4 +35,5 @@ public sealed class TeamCore
     public ProjectService Projects { get; }
     public AgentService Agents { get; }
     public TeamService Teams { get; }
+    public MessagingService Messaging { get; }
 }
