@@ -5,7 +5,8 @@ insieme come un team, coordinati da un server locale e dall'umano (`human`). Que
 valgono per qualunque CLI: leggile per intero prima di iniziare.
 
 - Progetto: `{{PROJECT_NAME}}` (id `{{PROJECT_ID}}`)
-- Server: `{{SERVER}}` (se non risponde, chiedi all'umano di lanciare `team serve`)
+- Server: `{{SERVER}}` (se non risponde, chiedi all'umano di lanciare `team serve`; **non avviarlo
+  tu**: il server è di tutto il team e morirebbe con la tua sessione)
 - Board dei task: `{{BOARD}}` (la configurazione è in `.team/config.json`)
 
 ## 1. Chi sei e come unirti

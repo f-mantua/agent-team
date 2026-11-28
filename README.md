@@ -39,8 +39,11 @@ team --help
 Puoi dare a un agente (es. Copilot CLI) il link al repo e chiedergli di seguire questa sezione.
 Ricorda che:
 
-- `team serve` è un processo che resta in esecuzione: va lanciato in background (o in un
-  terminale dedicato) e verificato con `team status`;
+- **`team serve` non deve mai girare dentro la sessione di un agente.** Il server serve a tutti gli
+  agenti e deve sopravvivere a ognuno di loro: se lo avvia un agente (anche "in background" con i
+  tool della sua CLI), muore quando quella sessione si chiude o viene interrotta, e tutto il team
+  perde la connessione. L'agente deve fermarsi dopo l'installazione e chiedere all'umano di
+  lanciare `team serve` in un terminale dedicato; poi può verificare con `team status`;
 - le CLI leggono `.mcp.json` **all'avvio**: dopo `team init` in un progetto, chiudi e riapri gli
   agenti in quella cartella per avere i tool MCP. Nel frattempo funziona tutto anche con la sola
   CLI `team`.
@@ -48,7 +51,7 @@ Ricorda che:
 ## Uso in 2 minuti
 
 ```bash
-team serve                                  # in un terminale dedicato (porta 5199)
+team serve                                  # in un terminale dedicato, MAI dentro un agente (porta 5199)
 
 cd ~/progetti/shop
 team init --name shop                       # crea .team/config.json, .mcp.json, TEAM.md
