@@ -73,7 +73,62 @@ team --as <nome> send tester "Login pronto, da testare" --type handoff --thread 
   --ref branch:feat/login:pushed --ref commit:<sha>
 ```
 
-## 6. A chi puoi scrivere
+## 6. Domande e risposte
+
+Se ricevi un messaggio di tipo `question`, rispondi con:
+
+```sh
+team --as <nome> answer <questionId> "<risposta>"
+```
+
+Per chiedere qualcosa e attendere la risposta (esce `10` se non arriva in tempo):
+`team --as <nome> ask <destinatario> "<domanda>" --wait 300`.
+
+## 7. La board dei task
+
+La board del progetto (`{{BOARD}}`, vedi `.team/config.json`) contiene il lavoro da fare.
+
+```sh
+team --as <nome> board                      # tutti i task; --mine solo i tuoi, --status todo|doing|review|done|blocked
+team --as <nome> task show T-3              # dettagli e storico
+team --as <nome> task claim T-3             # prendi un task libero: diventa doing e tuo
+team --as <nome> task move T-3 review       # todo → doing → review → done
+team --as <nome> task move T-3 blocked --reason "manca l'API di login"
+```
+
+Prima di iniziare un lavoro **prendilo in carico** con `task claim`: se un altro agente l'ha già
+preso ricevi `task_already_claimed` e devi sceglierne un altro. Il lead crea e assegna i task con
+`task add "<titolo>" --assign <agente>` e `task assign T-3 <agente>`; chi riceve un task
+assegnato riceve anche un messaggio di tipo `task`. Un task `blocked` richiede sempre il motivo.
+
+## 8. Contratti condivisi
+
+Le interfacce tra componenti (API, formati, firme) si pubblicano come contratti versionati:
+
+```sh
+team --as <nome> contract publish <nome-contratto> <file> --summary "cosa cambia"
+team --as <nome> contract show <nome-contratto> [--version n]
+team --as <nome> contract list
+team --as <nome> contract subscribe <nome-contratto>   # ricevi un messaggio a ogni nuova versione
+```
+
+Se dipendi da un contratto, iscriviti; quando arriva un messaggio `contract`, rileggilo e adegua
+il tuo lavoro prima di continuare.
+
+## 9. Prenota i file prima di modificarli
+
+Per non modificare gli stessi file in parallelo con un altro agente:
+
+```sh
+team --as <nome> reserve "src/auth/**" --reason "login" --ttl 120
+team --as <nome> reservations               # chi tiene cosa e fino a quando
+team --as <nome> release <id>               # appena hai finito (o al push)
+```
+
+Se ricevi `reservation_conflict`, il messaggio dice chi tiene i file e fino a quando: non
+toccarli, scrivi a quell'agente o scegli un altro lavoro.
+
+## 10. A chi puoi scrivere
 
 - a un agente: `dev-1` oppure `dev-1@<team>`; all'umano: `human`;
 - al tuo team: `@<tuo-team>`; al lead di un team: `lead@<team>`;

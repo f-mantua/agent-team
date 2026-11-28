@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AgentTeam.Contracts;
 
@@ -20,7 +21,7 @@ public sealed class TeamApiClient : IDisposable
     public string ServerUrl { get; }
 
     /// <summary>Client verso <paramref name="serverUrl"/>; con <paramref name="token"/> aggiunge l'header Bearer.</summary>
-    public static TeamApiClient Create(CliEnvironment env, string serverUrl, string? token = null)
+    public static TeamApiClient Create(CliEnvironment env, string serverUrl, string? token = null, bool streaming = false)
     {
         var url = serverUrl.TrimEnd('/');
         if (!Uri.TryCreate(url + "/", UriKind.Absolute, out var baseAddress) || baseAddress.Scheme is not ("http" or "https"))
@@ -32,7 +33,8 @@ public sealed class TeamApiClient : IDisposable
             : new HttpClient(new SocketsHttpHandler { ConnectTimeout = env.ConnectTimeout }, disposeHandler: true);
         client.BaseAddress = baseAddress;
         // Un long-poll dura al massimo MaxWaitPerCall: margine per la risposta.
-        client.Timeout = env.MaxWaitPerCall + TimeSpan.FromSeconds(30);
+        client.Timeout = streaming ? Timeout.InfiniteTimeSpan
+            : Max(env.MaxWaitPerCall, env.MaxAskPerCall) + TimeSpan.FromSeconds(30);
         if (token is not null)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -90,7 +92,142 @@ public sealed class TeamApiClient : IDisposable
     public Task<List<MessageDto>> ThreadAsync(string projectId, string thread, CancellationToken ct) =>
         GetAsync<List<MessageDto>>(Routes.Fill(Routes.Thread, ("projectId", projectId), ("thread", thread)), ct);
 
+    public async Task<TeamDto> SetTeamLeadAsync(string projectId, string team, string? lead, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Put, Routes.Fill(Routes.TeamLead, ("projectId", projectId), ("team", team)))
+        {
+            Content = JsonContent.Create(new SetTeamLeadRequest(lead), options: TeamJson.Options),
+        };
+        return await ReadAsync<TeamDto>(await SendAsync(req, ct), ct);
+    }
+
+    public Task<MessageDto> GetMessageAsync(string projectId, string messageId, CancellationToken ct) =>
+        GetAsync<MessageDto>(Routes.Fill(Routes.Message, ("projectId", projectId), ("messageId", messageId)), ct);
+
+    /// <summary>Una chiamata POST questions: 200 con la risposta, 202 con la sola domanda se scade il timeout.</summary>
+    public Task<AskResponse> AskAsync(string projectId, AskRequest request, CancellationToken ct) =>
+        PostAsync<AskResponse>(P(Routes.Questions, projectId), request, ct);
+
+    // ---------- task board ----------
+
+    public Task<List<TaskDto>> ListTasksAsync(string projectId, TaskState? status, bool mine, CancellationToken ct)
+    {
+        var query = new List<string>();
+        if (status is { } s)
+        {
+            query.Add("status=" + Output.Printer.Lower(s));
+        }
+        if (mine)
+        {
+            query.Add("mine=true");
+        }
+        return GetAsync<List<TaskDto>>(P(Routes.Tasks, projectId) + (query.Count > 0 ? "?" + string.Join("&", query) : ""), ct);
+    }
+
+    public Task<TaskDto> CreateTaskAsync(string projectId, CreateTaskRequest request, CancellationToken ct) =>
+        PostAsync<TaskDto>(P(Routes.Tasks, projectId), request, ct);
+
+    public Task<TaskDto> GetTaskAsync(string projectId, string task, CancellationToken ct) =>
+        GetAsync<TaskDto>(T(Routes.Task, projectId, task), ct);
+
+    public Task<TaskDto> ClaimTaskAsync(string projectId, string task, CancellationToken ct) =>
+        PostAsync<TaskDto>(T(Routes.TaskClaim, projectId, task), new ClaimTaskRequest(), ct);
+
+    public Task<TaskDto> AssignTaskAsync(string projectId, string task, string assignee, CancellationToken ct) =>
+        PostAsync<TaskDto>(T(Routes.TaskAssign, projectId, task), new AssignTaskRequest(assignee), ct);
+
+    public Task<TaskDto> MoveTaskAsync(string projectId, string task, UpdateTaskStatusRequest request, CancellationToken ct) =>
+        PostAsync<TaskDto>(T(Routes.TaskStatus, projectId, task), request, ct);
+
+    // ---------- contratti ----------
+
+    public Task<ContractVersionDto> PublishContractAsync(string projectId, string name, PublishContractRequest request, CancellationToken ct) =>
+        PostAsync<ContractVersionDto>(C(Routes.ContractVersions, projectId, name), request, ct);
+
+    public Task<ContractVersionDto> GetContractAsync(string projectId, string name, int? version, CancellationToken ct) =>
+        GetAsync<ContractVersionDto>(C(Routes.Contract, projectId, name) + (version is { } v ? $"?version={v}" : ""), ct);
+
+    public Task<List<ContractDto>> ListContractsAsync(string projectId, CancellationToken ct) =>
+        GetAsync<List<ContractDto>>(P(Routes.Contracts, projectId), ct);
+
+    public Task SubscribeContractAsync(string projectId, string name, CancellationToken ct) =>
+        PostAsync(C(Routes.ContractSubscribe, projectId, name), null, ct);
+
+    // ---------- prenotazioni ----------
+
+    public Task<ReservationDto> ReserveAsync(string projectId, ReserveFilesRequest request, CancellationToken ct) =>
+        PostAsync<ReservationDto>(P(Routes.Reservations, projectId), request, ct);
+
+    public Task<List<ReservationDto>> ListReservationsAsync(string projectId, CancellationToken ct) =>
+        GetAsync<List<ReservationDto>>(P(Routes.Reservations, projectId), ct);
+
+    public async Task ReleaseAsync(string projectId, string reservationId, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete,
+            Routes.Fill(Routes.Reservation, ("projectId", projectId), ("reservationId", reservationId)));
+        (await SendAsync(req, ct)).Dispose();
+    }
+
+    // ---------- eventi (SSE) ----------
+
+    /// <summary>
+    /// Legge lo stream SSE degli eventi. <paramref name="onConnected"/> viene chiamato appena il server accetta la connessione.
+    /// Una connessione che cade termina con <see cref="CliException"/> server_unreachable.
+    /// </summary>
+    public async IAsyncEnumerable<EventDto> StreamEventsAsync(string projectId, string query, string? lastEventId, Action onConnected,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, P(Routes.EventsStream, projectId) + query);
+        req.Headers.Accept.ParseAdd("text/event-stream");
+        if (lastEventId is not null)
+        {
+            req.Headers.Add("Last-Event-ID", lastEventId);
+        }
+        using var res = await SendAsync(req, ct, HttpCompletionOption.ResponseHeadersRead);
+        onConnected();
+        using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct));
+        string? data = null;
+        while (true)
+        {
+            string? line;
+            try
+            {
+                line = await reader.ReadLineAsync(ct);
+            }
+            catch (IOException ex)
+            {
+                throw Unreachable(ex.Message);
+            }
+            if (line is null)
+            {
+                throw Unreachable("stream chiuso dal server");
+            }
+            if (line.Length == 0)
+            {
+                if (data is not null)
+                {
+                    yield return JsonSerializer.Deserialize<EventDto>(data, TeamJson.Options)
+                        ?? throw new CliException(ErrorCodes.InternalError, "Evento vuoto nello stream.");
+                }
+                data = null;
+            }
+            else if (line.StartsWith("data:", StringComparison.Ordinal))
+            {
+                var chunk = line[5..].TrimStart(' ');
+                data = data is null ? chunk : data + "\n" + chunk;
+            }
+        }
+    }
+
     public void Dispose() => http.Dispose();
+
+    private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
+
+    private static string T(string template, string projectId, string task) =>
+        Routes.Fill(template, ("projectId", projectId), ("taskId", task));
+
+    private static string C(string template, string projectId, string name) =>
+        Routes.Fill(template, ("projectId", projectId), ("name", name));
 
     private static string P(string template, string projectId) => Routes.Fill(template, ("projectId", projectId));
 
@@ -133,12 +270,13 @@ public sealed class TeamApiClient : IDisposable
     }
 
     /// <summary>Invia la richiesta; errori HTTP → <see cref="CliException"/> con il `code` di problem+json.</summary>
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
         HttpResponseMessage res;
         try
         {
-            res = await http.SendAsync(req, ct);
+            res = await http.SendAsync(req, completion, ct);
         }
         catch (HttpRequestException ex)
         {

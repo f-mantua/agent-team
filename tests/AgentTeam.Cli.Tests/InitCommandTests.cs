@@ -77,6 +77,14 @@ public class InitCommandTests
         Assert.Contains("directive", text);
         Assert.Contains("--ref branch:", text);
         Assert.Contains(".team/config.json", text);
+        Assert.Contains("board", text);
+        Assert.Contains("task claim", text);
+        Assert.Contains("task move", text);
+        Assert.Contains("contract subscribe", text);
+        Assert.Contains("contract publish", text);
+        Assert.Contains("reserve", text);
+        Assert.Contains("release", text);
+        Assert.Contains("answer", text);
     }
 
     [Fact]
