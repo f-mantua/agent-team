@@ -86,6 +86,60 @@ public partial class StaticFilesTests
         Assert.NotEmpty(await res.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task Board_script_starts_from_the_token_view_and_stream_modules()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var modules = await LoadModulesAsync(app, "board.js");
+
+        // board.js wires the startup (T018): token fragment → sessionStorage → replaceState, board/view, event stream.
+        var board = modules["board.js"];
+        Assert.Contains("api.js", modules.Keys);
+        Assert.Contains("sse.js", modules.Keys);
+        Assert.Contains("sessionStorage", board, StringComparison.Ordinal);
+        Assert.Contains("history.replaceState", board, StringComparison.Ordinal);
+        Assert.Contains("/board/view", board, StringComparison.Ordinal);
+        Assert.Contains("openStream(", board, StringComparison.Ordinal);
+        Assert.Contains("lastEventId", board, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Board_modules_never_build_html_from_strings()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var modules = await LoadModulesAsync(app, "board.js");
+
+        foreach (var (file, source) in modules)
+        {
+            Assert.False(UnsafeHtmlSink().IsMatch(source), $"{file} uses an HTML sink; render data with textContent");
+        }
+    }
+
+    /// <summary>board.js and every module it imports (transitively); each one must be served.</summary>
+    private static async Task<Dictionary<string, string>> LoadModulesAsync(TestApp app, string entry)
+    {
+        var modules = new Dictionary<string, string>(StringComparer.Ordinal);
+        var pending = new Queue<string>([entry]);
+        while (pending.TryDequeue(out var file))
+        {
+            if (modules.ContainsKey(file))
+            {
+                continue;
+            }
+            var res = await app.Client.GetAsync(Asset(file));
+            Assert.True(res.IsSuccessStatusCode, $"{file} is imported but not served");
+            var source = await res.Content.ReadAsStringAsync();
+            modules[file] = source;
+            foreach (Match m in ModuleImport().Matches(source))
+            {
+                pending.Enqueue(m.Groups[1].Value);
+            }
+        }
+        return modules;
+    }
+
     [Theory]
     [InlineData("nope.js")]
     [InlineData("..%2F..%2Fappsettings.json")]
@@ -107,6 +161,12 @@ public partial class StaticFilesTests
 
     [GeneratedRegex(@"\son[a-z]+\s*=", RegexOptions.IgnoreCase)]
     private static partial Regex EventHandlerAttribute();
+
+    [GeneratedRegex(@"\bfrom\s+'\./([a-z0-9-]+\.js)'")]
+    private static partial Regex ModuleImport();
+
+    [GeneratedRegex(@"\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval)\b")]
+    private static partial Regex UnsafeHtmlSink();
 
     [GeneratedRegex(@"(?:src|href)=""(/board/assets/[^""]+)""")]
     private static partial Regex AssetReference();
