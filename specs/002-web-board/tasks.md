@@ -74,8 +74,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T024 [US1] Implement `GET board/view` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
 - [x] T025 [P] [US1] CLI test (red): `team board --web` as human calls board/access, prints the url, invokes the injected browser opener; `--no-open` does not open; `--revoke` calls DELETE; as an agent exits 3 `human_only`; opener failure still prints the link, in tests/AgentTeam.Cli.Tests/BoardWebCommandTests.cs
 - [x] T026 [US1] Implement `--web/--no-open/--revoke` on `team board` in src/AgentTeam.Cli/Commands/BoardWebCommand.cs (+ TaskCommands registration), browser opener (xdg-open / wslview / cmd.exe start / open / start) in src/AgentTeam.Cli/CliEnvironment.cs and src/AgentTeam.Cli/Client/TeamApiClient.cs
-- [ ] T027 [P] [US1] Browser test (red): five columns (`column-{status}`), cards with number/title/assignee/`card-age`/`card-blocked`/`card-deps` per [contracts/board-ui.md](contracts/board-ui.md); claiming a task via REST moves its card to doing within 3 s; filters team/assignee and "hide done" work, in tests/AgentTeam.Board.Tests/KanbanTests.cs
-- [ ] T028 [US1] Implement kanban rendering, live task updates and filters in src/AgentTeam.Server/Board/wwwroot/kanban.js, board.js, board.css (textContent only)
+- [x] T027 [P] [US1] Browser test (red): five columns (`column-{status}`), cards with number/title/assignee/`card-age`/`card-blocked`/`card-deps` per [contracts/board-ui.md](contracts/board-ui.md); claiming a task via REST moves its card to doing within 3 s; filters team/assignee and "hide done" work, in tests/AgentTeam.Board.Tests/KanbanTests.cs
+- [x] T028 [US1] Implement kanban rendering, live task updates and filters in src/AgentTeam.Server/Board/wwwroot/kanban.js, board.js, board.css (textContent only)
 
 **Checkpoint**: MVP — the human opens a live kanban with one command.
 
