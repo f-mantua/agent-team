@@ -75,8 +75,8 @@ public sealed class TeamApiClient : IDisposable
     public Task<MessageDto> SendAsync(string projectId, SendMessageRequest request, CancellationToken ct) =>
         PostAsync<MessageDto>(P(Routes.Messages, projectId), request, ct);
 
-    public Task<List<MessageDto>> InboxAsync(string projectId, bool unackedOnly, int limit, CancellationToken ct) =>
-        GetAsync<List<MessageDto>>(P(Routes.Inbox, projectId) + $"?unackedOnly={(unackedOnly ? "true" : "false")}&limit={limit}", ct);
+    public Task<List<MessageDto>> InboxAsync(string projectId, bool unackedOnly, int limit, CancellationToken ct, bool ack = false) =>
+        GetAsync<List<MessageDto>>(P(Routes.Inbox, projectId) + $"?unackedOnly={(unackedOnly ? "true" : "false")}&limit={limit}" + (ack ? "&ack=true" : ""), ct);
 
     /// <summary>Un long-poll: i messaggi non confermati, oppure null allo scadere (204).</summary>
     public async Task<List<MessageDto>?> WaitAsync(string projectId, int timeoutSeconds, CancellationToken ct)

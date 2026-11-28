@@ -65,18 +65,21 @@ public static class MessageCommands
     {
         var all = new Option<bool>("--all") { Description = "Anche i messaggi già confermati" };
         var limit = new Option<int>("--limit") { Description = "Numero massimo di messaggi (default 50)", DefaultValueFactory = _ => 50 };
+        var ackOption = new Option<bool>("--ack") { Description = "Conferma anche i messaggi mostrati (non verranno più riproposti)" };
         var command = f.Create("inbox", "Mostra i messaggi ricevuti (non confermati, salvo --all)", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
             {
-                var messages = await api.InboxAsync(project.Id, unackedOnly: !ctx.Parse.GetValue(all), ctx.Parse.GetValue(limit), ct);
+                var messages = await api.InboxAsync(project.Id, unackedOnly: !ctx.Parse.GetValue(all), ctx.Parse.GetValue(limit), ct,
+                    ack: ctx.Parse.GetValue(ackOption));
                 ctx.Printer.Messages(messages, "Nessun messaggio.");
             }
             return 0;
         });
         command.Add(all);
         command.Add(limit);
+        command.Add(ackOption);
         return command;
     }
 

@@ -48,17 +48,18 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
             return (await core.Messaging.SendAsync(caller, request, cancellationToken)).Message;
         });
 
-    [McpServerTool(Name = McpToolNames.ReadInbox, ReadOnly = true)]
+    [McpServerTool(Name = McpToolNames.ReadInbox)]
     [Description("Leggi la tua inbox: i messaggi non ancora confermati, con i 'directive' dell'umano per primi " +
         "(hanno priorità su tutto). Chiamalo tra un passo e l'altro. Leggere non conferma: dopo aver gestito un " +
-        "messaggio chiama ack_messages.")]
+        "messaggio chiama ack_messages, oppure passa ack=true per leggere e confermare in un colpo solo.")]
     public Task<CallToolResult> ReadInbox(
         McpServer server,
         [Description("Solo i non confermati (default true); false per vedere anche i già confermati.")] bool unackedOnly = true,
         [Description("Numero massimo di messaggi (default 50).")] int limit = 50,
+        [Description("Se true conferma anche i messaggi restituiti (non ti verranno più riproposti).")] bool ack = false,
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
-            await core.Messaging.InboxAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), unackedOnly, limit, cancellationToken));
+            await core.Messaging.InboxAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), unackedOnly, limit, ack, cancellationToken));
 
     [McpServerTool(Name = McpToolNames.AckMessages, Idempotent = true)]
     [Description("Conferma (ack) i messaggi che hai gestito, così non tornano più nella tua inbox. " +

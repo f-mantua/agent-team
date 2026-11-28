@@ -12,9 +12,9 @@ richiedono identità. Ogni tool chiama lo stesso servizio del Core dell'endpoint
 | `list_members` | `team?` | `GET agents` | Membri del team con ruolo e stato. |
 | `set_status` | `status` | `PUT agents/me/status` | `idle` o `busy`. |
 | `send_message` | `to[]`, `type`, `body`, `thread?`, `replyTo?`, `priority?`, `refs?`, `idempotencyKey?` | `POST messages` | Invia un messaggio. Per un handoff indica branch/commit e se sono pushati. Puoi scrivere al tuo team (`@<tuo-team>`); `@all` e altri team solo se sei `lead`, altrimenti scrivi al lead o a `human`. |
-| `read_inbox` | `unackedOnly?`, `limit?` | `GET inbox` | Messaggi non confermati, direttive per prime. |
+| `read_inbox` | `unackedOnly?`, `limit?`, `ack?` | `GET inbox` | Messaggi non confermati, direttive per prime; `ack=true` li conferma anche. |
 | `ack_messages` | `ids[]` | `POST messages/ack` | Conferma i messaggi gestiti. |
-| `wait_for_messages` | `timeoutSeconds?` (1–60, default 50) | `GET inbox/wait` | Attende nuovi messaggi. Blocca la sessione: preferisci `team wait` in background. |
+| `wait_for_messages` | `timeoutSeconds?` (1–60, default 50) | `GET inbox/wait` | Attende messaggi nuovi (mai consegnati): quelli già letti e non confermati non lo risvegliano. Blocca la sessione: preferisci `team wait` in background. |
 | `get_thread` | `thread` | `GET threads/{thread}` | Storia di una conversazione. |
 | `ask` | `to`, `body`, `thread?`, `timeoutSeconds?` (≤ 60) | `POST questions` | Domanda e attendi risposta. |
 | `answer` | `questionId`, `body` | `POST messages` (type `answer`, `replyTo`) | Rispondi a una domanda. |

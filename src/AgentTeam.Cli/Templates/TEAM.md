@@ -28,10 +28,12 @@ la cartella identifica il progetto, non l'agente). In alternativa imposta `TEAM_
    qualunque altro lavoro. Interrompi quello che stai facendo e seguilo.
 2. **Tra un passo e l'altro** controlla i messaggi e conferma quelli che hai gestito:
    ```sh
-   team --as <nome> inbox
-   team --as <nome> ack <id>      # oppure: team --as <nome> ack --all
+   team --as <nome> inbox --ack   # legge e conferma in un colpo solo (il modo più semplice)
+   team --as <nome> inbox         # solo lettura; poi: team --as <nome> ack <id>  (oppure ack --all)
    ```
-   Un messaggio non confermato ti viene riproposto: conferma solo ciò che hai davvero preso in carico.
+   Un messaggio confermato non ti viene più mostrato. Uno non confermato resta in `inbox` (non lo
+   perdi), ma non ti risveglia di nuovo da `wait`: usa `inbox` senza `--ack` solo se vuoi gestire i
+   messaggi uno alla volta.
 3. **A fine passo** comunica cosa hai fatto a chi deve saperlo:
    ```sh
    team --as <nome> send <destinatario> "<cosa hai fatto e cosa serve ora>" --type status --thread <argomento>
@@ -50,7 +52,8 @@ processo/task in background e riprendi quando termina.
 team --as <nome> wait --timeout 600
 ```
 
-- esce con codice `0` e stampa i messaggi appena ne arriva uno (non li conferma: fai tu `ack`);
+- esce con codice `0` e stampa **solo i messaggi nuovi** appena ne arriva uno (non li conferma: fai
+  tu `ack`, oppure usa `inbox --ack`);
 - esce con codice `10` se allo scadere non è arrivato niente: rilancialo;
 - esce con codice `20` se il server non è raggiungibile: avvisa l'umano.
 

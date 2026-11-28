@@ -72,13 +72,20 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         return new SendResult(ToDto(outcome.Message, outcome.Agents), outcome.Created);
     }
 
-    public async Task<IReadOnlyList<MessageDto>> InboxAsync(Agent caller, bool unackedOnly = true, int limit = 50, CancellationToken ct = default)
+    /// <param name="ack">Se true conferma anche i messaggi restituiti (lettura + ack in un passo).</param>
+    public Task<IReadOnlyList<MessageDto>> InboxAsync(Agent caller, bool unackedOnly = true, int limit = 50, bool ack = false,
+        CancellationToken ct = default) =>
+        ReadAsync(caller, unackedOnly, limit, ack, onlyNew: false, ct);
+
+    private async Task<IReadOnlyList<MessageDto>> ReadAsync(Agent caller, bool unackedOnly, int limit, bool ack, bool onlyNew,
+        CancellationToken ct)
     {
         limit = Math.Clamp(limit, 1, 500);
         var now = time.GetUtcNow();
-        var (items, agents) = await store.WriteAsync(async s =>
+        var (items, agents, recorded) = await store.WriteAsync(async s =>
         {
-            var all = await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly);
+            var all = (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly))
+                .Where(i => !onlyNew || i.Receipt.DeliveredAt is null);
             var page = all.OrderBy(i => i.Message.Type == MessageType.Directive ? 0 : 1)
                 .ThenByDescending(i => i.Message.Priority)
                 .ThenBy(i => i.Message.Id, StringComparer.Ordinal)
@@ -90,8 +97,19 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
                 await s.Messages.MarkDeliveredAsync(caller.ProjectId, caller.Name, undelivered, now);
             }
             var marked = page.Select(i => i.Receipt.DeliveredAt is null ? i with { Receipt = i.Receipt with { DeliveredAt = now } } : i).ToList();
-            return (marked, await AgentsByNameAsync(s, caller.ProjectId));
+            var evs = new List<TeamEvent>();
+            if (ack)
+            {
+                var acked = await s.Messages.AckAsync(caller.ProjectId, caller.Name, [.. marked.Select(i => i.Message.Id)], now);
+                foreach (var id in acked)
+                {
+                    evs.Add(await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageAcked, id));
+                }
+                marked = [.. marked.Select(i => acked.Contains(i.Message.Id) ? i with { Receipt = i.Receipt with { AckedAt = now } } : i)];
+            }
+            return (marked, await AgentsByNameAsync(s, caller.ProjectId), evs);
         }, ct);
+        events.Publish(recorded);
         return [.. items.Select(i => ToDto(i.Message, agents, forReader: i.Receipt))];
     }
 
@@ -134,8 +152,8 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     }
 
     /// <summary>
-    /// Attende finché c'è almeno un messaggio non confermato (restituito come inbox) o scade il timeout
-    /// (lista vuota). Non conferma nulla.
+    /// Attende finché arriva almeno un messaggio nuovo (mai consegnato prima) e restituisce solo quelli,
+    /// oppure scade il timeout (lista vuota). Non conferma nulla.
     /// </summary>
     public async Task<IReadOnlyList<MessageDto>> WaitAsync(Agent caller, TimeSpan timeout, CancellationToken ct = default)
     {
@@ -145,11 +163,15 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         {
             // Registrarsi prima di controllare evita di perdere un segnale arrivato nel frattempo.
             var signal = notifier.WaitForSignalAsync(caller.ProjectId, caller.Name, linked.Token);
-            if (await store.ReadAsync(s => s.Messages.CountUnackedAsync(caller.ProjectId, caller.Name), ct) > 0)
+            // Si sveglia solo per messaggi mai consegnati: quelli già visti e non confermati restano in
+            // inbox ma non risvegliano di nuovo l'agente (niente loop se si dimentica l'ack).
+            var fresh = await store.ReadAsync(async s =>
+                (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly: true)).Any(i => i.Receipt.DeliveredAt is null), ct);
+            if (fresh)
             {
                 await linked.CancelAsync();
                 await signal.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                return await InboxAsync(caller, ct: ct);
+                return await ReadAsync(caller, unackedOnly: true, limit: 50, ack: false, onlyNew: true, ct);
             }
             try
             {

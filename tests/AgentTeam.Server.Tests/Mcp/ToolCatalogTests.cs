@@ -13,7 +13,7 @@ public class ToolCatalogTests
         { McpToolNames.ListMembers, ["team"], [] },
         { McpToolNames.SetStatus, ["status"], ["status"] },
         { McpToolNames.SendMessage, ["to", "type", "body", "thread", "replyTo", "priority", "refs", "idempotencyKey"], ["to", "type", "body"] },
-        { McpToolNames.ReadInbox, ["unackedOnly", "limit"], [] },
+        { McpToolNames.ReadInbox, ["unackedOnly", "limit", "ack"], [] },
         { McpToolNames.AckMessages, ["ids"], ["ids"] },
         { McpToolNames.WaitForMessages, ["timeoutSeconds"], [] },
         { McpToolNames.GetThread, ["thread"], ["thread"] },

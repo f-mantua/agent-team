@@ -25,8 +25,8 @@ public static class MessagesEndpoints
                 : TypedResults.Ok(res.Message);
         });
 
-        project.MapGet("/inbox", (bool? unackedOnly, int? limit, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Messaging.InboxAsync(http.Caller(), unackedOnly ?? true, limit ?? 50, ct));
+        project.MapGet("/inbox", (bool? unackedOnly, int? limit, bool? ack, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Messaging.InboxAsync(http.Caller(), unackedOnly ?? true, limit ?? 50, ack ?? false, ct));
 
         project.MapGet("/inbox/wait", async Task<Results<Ok<IReadOnlyList<MessageDto>>, NoContent>> (
             int? timeoutSeconds, HttpContext http, TeamCore core, IHostApplicationLifetime lifetime, CancellationToken ct) =>

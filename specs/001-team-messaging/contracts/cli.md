@@ -31,9 +31,9 @@ indicato.
 |---|---|
 | `team send <to>[,<to>...] "<testo>" [--type info] [--thread t] [--reply-to id] [--priority normal] [--ref kind:value[:pushed]]... [--key idem]` | `POST messages` |
 | `team send @all "<testo>" --type directive` | `POST messages` (solo `human` e `lead`) |
-| `team inbox [--all] [--limit 50]` | `GET inbox` |
+| `team inbox [--all] [--limit 50] [--ack]` | `GET inbox` (`--ack` legge e conferma) |
 | `team ack <id>... \| --all` | `POST messages/ack` |
-| `team wait [--timeout 600]` | `GET inbox/wait` ripetuto; stampa i messaggi ed esce 0, o esce 10 al timeout |
+| `team wait [--timeout 600]` | `GET inbox/wait` ripetuto; stampa solo i messaggi nuovi ed esce 0, o esce 10 al timeout |
 | `team ask <to> "<domanda>" [--wait 300]` | `POST questions` ripetuto |
 | `team answer <questionId> "<testo>"` | `POST messages` |
 | `team thread <thread>` | `GET threads/{thread}` |

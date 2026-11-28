@@ -32,8 +32,8 @@ tutti gli endpoint `projects/{projectId}/...` tranne `join`. Il token determina 
 | Metodo | Path | Body → Risposta | Note |
 |---|---|---|---|
 | POST | `/projects/{pid}/messages` | `SendMessageRequest{to[], type, body, thread?, replyTo?, priority?, refs?, idempotencyKey?}` → `201 MessageDto` | `200` + stesso messaggio se idempotencyKey già visto |
-| GET | `/projects/{pid}/inbox` | `?unackedOnly=true&limit=50` → `MessageDto[]` (con `receipt`) | ordine FR-011; marca `deliveredAt` |
-| GET | `/projects/{pid}/inbox/wait` | `?timeoutSeconds=60` (1–120) → `200 MessageDto[]` \| `204` | long-poll; nessun ack implicito; `503 server_unreachable` se il server si arresta durante l'attesa |
+| GET | `/projects/{pid}/inbox` | `?unackedOnly=true&limit=50&ack=false` → `MessageDto[]` (con `receipt`) | ordine FR-011; marca `deliveredAt`; `ack=true` conferma anche i messaggi restituiti |
+| GET | `/projects/{pid}/inbox/wait` | `?timeoutSeconds=60` (1–120) → `200 MessageDto[]` \| `204` | long-poll; si sveglia solo per messaggi mai consegnati e restituisce solo quelli; nessun ack implicito; `503 server_unreachable` se il server si arresta durante l'attesa |
 | POST | `/projects/{pid}/messages/{id}/ack` | → `204` | idempotente |
 | POST | `/projects/{pid}/messages/ack` | `{ids[]}` → `204` | |
 | GET | `/projects/{pid}/messages/{id}` | → `MessageDto` (+ `receipts[]` se mittente) | |
