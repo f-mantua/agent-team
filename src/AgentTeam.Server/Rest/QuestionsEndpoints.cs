@@ -13,7 +13,7 @@ public static class QuestionsEndpoints
 {
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
-        // 200 con la risposta, 202 se il timeout scade prima (la domanda resta inviata).
+        // 200 with the answer, 202 if the timeout expires first (the question stays sent).
         project.MapPost("/questions", async Task<Results<Ok<AskResponse>, Accepted<AskResponse>>> (
             AskRequest request, HttpContext http, TeamCore core, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {

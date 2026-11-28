@@ -10,12 +10,12 @@ using ModelContextProtocol.Server;
 namespace AgentTeam.Server.Mcp;
 
 /// <summary>
-/// Server MCP nello stesso processo dell'API (research.md R2): Streamable HTTP stateful su
-/// <see cref="Routes.Mcp"/>. Il progetto è fissato dalla route all'initialize della sessione.
+/// MCP server in the same process as the API (research.md R2): stateful Streamable HTTP on
+/// <see cref="Routes.Mcp"/>. The project is fixed by the route at the session's initialize.
 /// </summary>
 public static class McpSetup
 {
-    /// <summary>Opzioni JSON dei tool: come TeamJson (camelCase, enum stringa), con resolver per gli schemi.</summary>
+    /// <summary>JSON options for tools: like TeamJson (camelCase, string enums), with a resolver for the schemas.</summary>
     public static JsonSerializerOptions ToolJson { get; } = new(TeamJson.Options) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
 
     public const string ProjectRouteKey = "projectId";

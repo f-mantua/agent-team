@@ -9,7 +9,7 @@ namespace AgentTeam.Server.Rest;
 
 public static class ProjectsEndpoints
 {
-    /// <summary>Endpoint senza autenticazione (solo loopback in v1).</summary>
+    /// <summary>Endpoints without authentication (loopback only in v1).</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
         app.MapPost(Routes.Projects, async (InitProjectRequest request, TeamCore core, CancellationToken ct) =>
@@ -20,7 +20,7 @@ public static class ProjectsEndpoints
         app.MapGet(Routes.Projects, (TeamCore core, CancellationToken ct) => core.Projects.ListAsync(ct));
     }
 
-    /// <summary>Endpoint sotto /projects/{projectId}, già autenticati.</summary>
+    /// <summary>Endpoints under /projects/{projectId}, already authenticated.</summary>
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
         project.MapGet("", (string projectId, TeamCore core, CancellationToken ct) => core.Projects.GetAsync(projectId, ct));

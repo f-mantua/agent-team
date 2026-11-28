@@ -32,12 +32,12 @@ public class HealthTests
     {
         await using var app = await TestApp.StartAsync(a =>
             a.MapGet("/test/error", () => Results.Problem())
-             .AddEndpointFilter((_, _) => throw new TeamException(code, "messaggio di prova")));
+             .AddEndpointFilter((_, _) => throw new TeamException(code, "test message")));
 
         var res = await app.Client.GetAsync("/test/error");
 
         var error = await HttpAssert.ErrorAsync(res, status, code);
-        Assert.Equal("messaggio di prova", error.Message);
+        Assert.Equal("test message", error.Message);
     }
 
     [Fact]

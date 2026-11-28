@@ -9,8 +9,8 @@ using ModelContextProtocol.Server;
 namespace AgentTeam.Server.Mcp;
 
 /// <summary>
-/// Stato di una sessione MCP: il progetto (fissato dalla route all'initialize) e il token
-/// dell'agente legato dal tool `join`.
+/// State of an MCP session: the project (fixed by the route at initialize) and the token
+/// of the agent bound by the `join` tool.
 /// </summary>
 public sealed class McpSessionState(string projectId)
 {
@@ -26,9 +26,9 @@ public sealed class McpSessionState(string projectId)
 }
 
 /// <summary>
-/// Registro delle sessioni MCP. Le opzioni del server sono per sessione (create all'initialize
-/// e passate a ConfigureSessionOptions), quindi le usiamo come chiave: lo stato vive quanto la
-/// sessione, senza dipendere da SessionId o dall'URL delle richieste successive.
+/// Registry of MCP sessions. Server options are per session (created at initialize
+/// and passed to ConfigureSessionOptions), so we use them as the key: the state lives as long as the
+/// session, without depending on SessionId or on the URL of later requests.
 /// </summary>
 public sealed class McpSessions(IHttpContextAccessor http)
 {
@@ -42,8 +42,8 @@ public sealed class McpSessions(IHttpContextAccessor http)
     }
 
     /// <summary>
-    /// Contesto della chiamata per la sessione di <paramref name="server"/>. Una sessione è valida solo
-    /// sull'URL del proprio progetto: riusarne l'id su /mcp/{altro} → forbidden_project.
+    /// Call context for the session of <paramref name="server"/>. A session is valid only
+    /// on its own project's URL: reusing its id on /mcp/{other} → forbidden_project.
     /// </summary>
     public McpCall For(TeamCore core, McpServer server)
     {
@@ -51,7 +51,7 @@ public sealed class McpSessions(IHttpContextAccessor http)
         if (http.HttpContext?.GetRouteValue(McpSetup.ProjectRouteKey) is string route && route != state.ProjectId)
         {
             throw TeamException.Of(ErrorCodes.ForbiddenProject,
-                "Questa sessione MCP appartiene a un altro progetto: apri una nuova sessione sull'URL /mcp/{projectId} del progetto giusto.");
+                "This MCP session belongs to another project: open a new session on the /mcp/{projectId} URL of the right project.");
         }
         return new McpCall(core, state);
     }
@@ -59,10 +59,10 @@ public sealed class McpSessions(IHttpContextAccessor http)
     public McpSessionState Get(McpServer server) =>
         _states.TryGetValue(server.ServerOptions, out var state)
             ? state
-            : throw new InvalidOperationException("Sessione MCP senza progetto: ConfigureSessionOptions non eseguito.");
+            : throw new InvalidOperationException("MCP session without a project: ConfigureSessionOptions did not run.");
 }
 
-/// <summary>Contesto di una chiamata di tool: progetto della sessione e agente legato.</summary>
+/// <summary>Context of a tool call: the session's project and the bound agent.</summary>
 public sealed class McpCall(TeamCore core, McpSessionState state)
 {
     public TeamCore Core { get; } = core;
@@ -77,8 +77,8 @@ public sealed class McpCall(TeamCore core, McpSessionState state)
     }
 
     /// <summary>
-    /// Agente legato alla sessione. Progetto inesistente → project_not_found (prima di tutto);
-    /// sessione senza join o token non più valido → not_joined.
+    /// Agent bound to the session. Nonexistent project → project_not_found (checked first);
+    /// session without a join, or a token no longer valid → not_joined.
     /// </summary>
     public async Task<Agent> RequireAgentAsync(CancellationToken ct)
     {
@@ -94,12 +94,12 @@ public sealed class McpCall(TeamCore core, McpSessionState state)
         }
         catch (TeamException ex) when (ex.Code == ErrorCodes.Unauthorized)
         {
-            // Es. un nuovo join con lo stesso nome da un'altra sessione ha sostituito il token.
+            // E.g. a new join with the same name from another session replaced the token.
             state.Unbind();
             throw NotJoined();
         }
     }
 
     private static TeamException NotJoined() => TeamException.Of(ErrorCodes.NotJoined,
-        "Questa sessione MCP non è legata a nessun agente: chiama prima il tool 'join' con name, role e cliKind.");
+        "This MCP session is not bound to any agent: call the 'join' tool first with name, role and cliKind.");
 }

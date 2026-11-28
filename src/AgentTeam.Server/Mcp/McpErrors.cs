@@ -7,8 +7,8 @@ using ModelContextProtocol.Server;
 namespace AgentTeam.Server.Mcp;
 
 /// <summary>
-/// Risultati dei tool: successo = JSON del DTO (TeamJson); errore = isError con il JSON di
-/// TeamErrorDto, con gli stessi codici di REST e CLI (contracts/errors.md).
+/// Tool results: success = the DTO's JSON (TeamJson); error = isError with the JSON of
+/// TeamErrorDto, with the same codes as REST and CLI (contracts/errors.md).
 /// </summary>
 public static class McpErrors
 {
@@ -25,8 +25,8 @@ public static class McpErrors
     }
 
     /// <summary>
-    /// Filtro di tools/call: gli errori di binding degli argomenti (enum sconosciuto, JSON non valido,
-    /// parametro obbligatorio mancante) diventano validation_error invece dell'errore generico dell'SDK.
+    /// tools/call filter: argument binding errors (unknown enum, invalid JSON,
+    /// missing required parameter) become validation_error instead of the SDK's generic error.
     /// </summary>
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Filter(McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
         async (request, ct) =>
@@ -45,7 +45,7 @@ public static class McpErrors
             }
         };
 
-    /// <summary>Spiega quale argomento non va usando lo schema del tool (obbligatori mancanti, valori fuori enum).</summary>
+    /// <summary>Explains which argument is wrong using the tool's schema (missing required ones, values outside the enum).</summary>
     private static CallToolResult InvalidArguments(RequestContext<CallToolRequestParams> request, string reason)
     {
         var tool = request.Params?.Name;
@@ -58,7 +58,7 @@ public static class McpErrors
                 {
                     if (!args.ContainsKey(name))
                     {
-                        return Validation($"Parametro obbligatorio mancante: '{name}'.", tool, name);
+                        return Validation($"Missing required parameter: '{name}'.", tool, name);
                     }
                 }
             }
@@ -69,13 +69,13 @@ public static class McpErrors
                     if (properties.TryGetProperty(name, out var property) && EnumValues(property) is { Count: > 0 } allowed
                         && value.ValueKind == JsonValueKind.String && !allowed.Contains(value.GetString()!))
                     {
-                        return Validation($"Valore non valido per '{name}': '{value.GetString()}'. Valori ammessi: {string.Join(", ", allowed)}.",
+                        return Validation($"Invalid value for '{name}': '{value.GetString()}'. Allowed values: {string.Join(", ", allowed)}.",
                             tool, name);
                     }
                 }
             }
         }
-        return Validation($"Parametri non validi: {reason}", tool, null);
+        return Validation($"Invalid parameters: {reason}", tool, null);
     }
 
     private static List<string> EnumValues(JsonElement schema)

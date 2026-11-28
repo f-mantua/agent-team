@@ -5,7 +5,7 @@ namespace AgentTeam.Server.Tests.Mcp;
 
 public class ToolCatalogTests
 {
-    /// <summary>Tutti i tool: parametri attesi e obbligatori (contracts/mcp-tools.md).</summary>
+    /// <summary>All tools: expected and required parameters (contracts/mcp-tools.md).</summary>
     public static TheoryData<string, string[], string[]> AllTools => new()
     {
         { McpToolNames.Join, ["name", "role", "cliKind", "team"], ["name", "role"] },
@@ -64,7 +64,7 @@ public class ToolCatalogTests
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
         var tool = Assert.Single(tools, t => t.Name == name);
         Assert.False(string.IsNullOrWhiteSpace(tool.Description));
-        Assert.True(tool.Description.Length > 40, $"Descrizione troppo povera per {name}: {tool.Description}");
+        Assert.True(tool.Description.Length > 40, $"Description too thin for {name}: {tool.Description}");
 
         var schema = tool.JsonSchema;
         var props = schema.TryGetProperty("properties", out var p) ? p.EnumerateObject().Select(x => x.Name).ToHashSet() : [];
@@ -72,7 +72,7 @@ public class ToolCatalogTests
         foreach (var prop in parameters)
         {
             Assert.True(p.GetProperty(prop).TryGetProperty("description", out var d) && d.GetString()!.Length > 0,
-                $"{name}.{prop} senza descrizione");
+                $"{name}.{prop} has no description");
         }
         var req = schema.TryGetProperty("required", out var r) ? r.EnumerateArray().Select(x => x.GetString()!).ToHashSet() : [];
         Assert.Equal(required.ToHashSet(), req);
@@ -107,9 +107,9 @@ public class ToolCatalogTests
         Assert.Contains("@all", send, StringComparison.Ordinal);
         Assert.Contains("lead", send, StringComparison.Ordinal);
         var wait = tools[McpToolNames.WaitForMessages].Description;
-        Assert.Contains("team --as <nome> wait", wait, StringComparison.Ordinal);
+        Assert.Contains("team --as <name> wait", wait, StringComparison.Ordinal);
         Assert.Contains("background", wait, StringComparison.Ordinal);
-        Assert.Contains("blocca", wait, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("blocks", wait, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("join", tools[McpToolNames.Join].Description, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -130,7 +130,7 @@ public class ToolCatalogTests
         var error = result.Error(ErrorCodes.ValidationError);
         Assert.Equal(field, error.Details!["field"]!.GetValue<string>());
         Assert.Contains($"'{value}'", error.Message, StringComparison.Ordinal);
-        Assert.Contains("Valori ammessi", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Allowed values", error.Message, StringComparison.Ordinal);
         var inbox = await tester.GetStringAsync(Api.P(Routes.Inbox, pid), TestContext.Current.CancellationToken);
         Assert.Equal("[]", inbox);
     }
@@ -156,7 +156,7 @@ public class ToolCatalogTests
 
         var text = client.ServerInstructions;
         Assert.NotNull(text);
-        foreach (var expected in new[] { "join", "send_message", "read_inbox", "directive", "team --as <nome> wait --timeout 600", "background", "non chiudere", "wait_for_messages", "push", "branch", "@all", "lead", "umano" })
+        foreach (var expected in new[] { "join", "send_message", "read_inbox", "directive", "team --as <name> wait --timeout 600", "background", "never end", "wait_for_messages", "push", "branch", "@all", "lead", "human" })
         {
             Assert.Contains(expected, text, StringComparison.OrdinalIgnoreCase);
         }

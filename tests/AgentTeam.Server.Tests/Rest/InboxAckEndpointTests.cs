@@ -14,7 +14,7 @@ public class InboxAckEndpointTests
         var (tester, _) = await app.JoinAsync(pid, "tester", role: "tester");
         await dev.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest { To = ["tester"], Type = MessageType.Info, Body = "x" });
 
-        // Letto ma non confermato: wait non si risveglia più per lui.
+        // Read but not acknowledged: wait no longer wakes up for it.
         await tester.GetAsync(Api.P(Routes.Inbox, pid));
         Assert.Equal(204, (int)(await tester.GetAsync(Api.P(Routes.InboxWait, pid) + "?timeoutSeconds=1")).StatusCode);
 

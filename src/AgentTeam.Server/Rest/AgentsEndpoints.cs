@@ -9,7 +9,7 @@ namespace AgentTeam.Server.Rest;
 
 public static class AgentsEndpoints
 {
-    /// <summary>join non richiede token (contracts/rest-api.md).</summary>
+    /// <summary>join requires no token (contracts/rest-api.md).</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
         app.MapPost(Routes.Join, (string projectId, JoinRequest request, TeamCore core, CancellationToken ct) =>

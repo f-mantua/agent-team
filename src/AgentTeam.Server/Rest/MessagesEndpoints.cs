@@ -34,7 +34,7 @@ public static class MessagesEndpoints
             var seconds = timeoutSeconds ?? 60;
             if (seconds is < 1 or > MaxWaitSeconds)
             {
-                throw TeamException.Validation($"timeoutSeconds deve essere tra 1 e {MaxWaitSeconds}.", ("field", "timeoutSeconds"));
+                throw TeamException.Validation($"timeoutSeconds must be between 1 and {MaxWaitSeconds}.", ("field", "timeoutSeconds"));
             }
             var messages = await Shutdown.GuardAsync(lifetime, ct,
                 token => core.Messaging.WaitAsync(http.Caller(), TimeSpan.FromSeconds(seconds), token));

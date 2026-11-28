@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.TestHost;
 
 namespace AgentTeam.Server.Tests;
 
-/// <summary>Server in-process (TestServer) con store in-memory: un'istanza per test.</summary>
+/// <summary>In-process server (TestServer) with an in-memory store: one instance per test.</summary>
 public sealed class TestApp : IAsyncDisposable
 {
     private TestApp(WebApplication app)

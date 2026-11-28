@@ -6,19 +6,19 @@ using ModelContextProtocol.Server;
 
 namespace AgentTeam.Server.Mcp;
 
-/// <summary>Tool MCP delle prenotazioni di file (contracts/mcp-tools.md), su core.Reservations.</summary>
+/// <summary>MCP file reservation tools (contracts/mcp-tools.md), on core.Reservations.</summary>
 [McpServerToolType]
 public sealed class ReservationTools(TeamCore core, McpSessions sessions)
 {
     [McpServerTool(Name = McpToolNames.ReserveFiles)]
-    [Description("Dichiara i file che stai per modificare, così gli altri agenti non ci lavorano in parallelo. " +
-        "Se si sovrappongono a una prenotazione di un altro agente ricevi 'reservation_conflict' con chi li ha " +
-        "prenotati (details.conflicts): coordinati con lui o con il lead. Rilasciali con release_files quando hai finito.")]
+    [Description("Declare the files you are about to modify, so other agents do not work on them in parallel. " +
+        "If they overlap another agent's reservation you get 'reservation_conflict' with who has " +
+        "reserved them (details.conflicts): coordinate with them or with the lead. Release them with release_files when you are done.")]
     public Task<CallToolResult> ReserveFiles(
         McpServer server,
-        [Description("Percorsi o glob relativi alla root del progetto, es. [\"src/login/**\", \"README.md\"].")] string[] patterns,
-        [Description("Perché li prenoti (es. il task su cui lavori).")] string? reason = null,
-        [Description("Durata in minuti (default 120, massimo 1440).")] int? ttlMinutes = null,
+        [Description("Paths or globs relative to the project root, e.g. [\"src/login/**\", \"README.md\"].")] string[] patterns,
+        [Description("Why you are reserving them (e.g. the task you are working on).")] string? reason = null,
+        [Description("Duration in minutes (default 120, max 1440).")] int? ttlMinutes = null,
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
         {
@@ -28,11 +28,11 @@ public sealed class ReservationTools(TeamCore core, McpSessions sessions)
         });
 
     [McpServerTool(Name = McpToolNames.ReleaseFiles, Idempotent = true)]
-    [Description("Rilascia una tua prenotazione di file quando hai finito (dopo il push). Restituisce le " +
-        "prenotazioni ancora attive nel progetto.")]
+    [Description("Release one of your file reservations when you are done (after pushing). Returns the " +
+        "reservations still active in the project.")]
     public Task<CallToolResult> ReleaseFiles(
         McpServer server,
-        [Description("Id della prenotazione restituito da reserve_files.")] string reservationId,
+        [Description("Reservation id returned by reserve_files.")] string reservationId,
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
         {
@@ -42,7 +42,7 @@ public sealed class ReservationTools(TeamCore core, McpSessions sessions)
         });
 
     [McpServerTool(Name = McpToolNames.ListReservations, ReadOnly = true)]
-    [Description("Elenca le prenotazioni di file attive nel progetto: controllale prima di modificare file condivisi.")]
+    [Description("List the active file reservations in the project: check them before modifying shared files.")]
     public Task<CallToolResult> ListReservations(McpServer server, CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
             await core.Reservations.ListAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), cancellationToken));

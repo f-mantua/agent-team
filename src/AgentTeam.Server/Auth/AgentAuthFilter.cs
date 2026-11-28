@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Http;
 namespace AgentTeam.Server.Auth;
 
 /// <summary>
-/// Autentica le richieste su /projects/{projectId}/...: Bearer token → agente del progetto.
-/// L'agente chiamante è poi disponibile con <see cref="HttpContextExtensions.Caller"/>.
+/// Authenticates requests on /projects/{projectId}/...: Bearer token → project agent.
+/// The calling agent is then available through <see cref="HttpContextExtensions.Caller"/>.
 /// </summary>
 public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
 {
@@ -29,5 +29,5 @@ public static class HttpContextExtensions
 {
     public static Agent Caller(this HttpContext http) =>
         http.Items[AgentAuthFilter.CallerKey] as Agent
-        ?? throw new InvalidOperationException("Endpoint non autenticato: manca AgentAuthFilter.");
+        ?? throw new InvalidOperationException("Unauthenticated endpoint: AgentAuthFilter is missing.");
 }

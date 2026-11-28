@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AgentTeam.Server.Rest;
 
-/// <summary>Traduce <see cref="TeamException"/> in application/problem+json con `code` (contracts/errors.md).</summary>
+/// <summary>Translates <see cref="TeamException"/> into application/problem+json with `code` (contracts/errors.md).</summary>
 public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> logger)
 {
     public async Task InvokeAsync(HttpContext context)
@@ -22,18 +22,18 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
         }
         catch (BadHttpRequestException ex)
         {
-            // JSON malformato, enum sconosciuto, parametro di query non valido.
+            // Malformed JSON, unknown enum, invalid query parameter.
             var reason = ex.InnerException?.Message ?? ex.Message;
-            await WriteAsync(context, ErrorCodes.ValidationError, $"Richiesta non valida: {reason}", null);
+            await WriteAsync(context, ErrorCodes.ValidationError, $"Invalid request: {reason}", null);
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
-            // Il client ha chiuso la connessione (es. long-poll interrotto): niente da rispondere.
+            // The client closed the connection (e.g. interrupted long-poll): nothing to respond.
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Errore non gestito su {Path}", context.Request.Path);
-            await WriteAsync(context, ErrorCodes.InternalError, "Errore interno del server.", null);
+            logger.LogError(ex, "Unhandled error on {Path}", context.Request.Path);
+            await WriteAsync(context, ErrorCodes.InternalError, "Internal server error.", null);
         }
     }
 

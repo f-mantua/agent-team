@@ -19,7 +19,7 @@ public class MessagesEndpointsTests
     {
         To = ["tester"],
         Type = MessageType.Handoff,
-        Body = "Login pronto",
+        Body = "Login ready",
         Thread = "login",
         Refs = [new RefDto { Kind = RefKind.Branch, Value = "feat/login", Pushed = true }],
         IdempotencyKey = key,

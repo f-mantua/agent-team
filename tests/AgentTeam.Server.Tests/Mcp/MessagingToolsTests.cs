@@ -18,7 +18,7 @@ public class MessagingToolsTests
     {
         to = new[] { to },
         type = "handoff",
-        body = "Login pronto",
+        body = "Login ready",
         thread = "login",
         refs = new[] { new { kind = "branch", value = "feat/login", pushed = true } },
         idempotencyKey = key,
@@ -41,7 +41,7 @@ public class MessagingToolsTests
         Assert.Equal("dev", me.Role);
         Assert.Equal(CliKind.Claude, me.CliKind);
 
-        // Il token restituito è lo stesso usabile via REST.
+        // The returned token is the same one usable over REST.
         var rest = await app.ClientWithToken(join.Token).GetFromJsonAsync<AgentDto>(Api.P(Routes.Me, pid), TeamJson.Options);
         Assert.Equal("dev-1", rest!.Name);
     }
@@ -154,13 +154,13 @@ public class MessagingToolsTests
         var sw = Stopwatch.StartNew();
         (await devRest.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
         {
-            To = ["tester"], Type = MessageType.Info, Body = "ciao",
+            To = ["tester"], Type = MessageType.Info, Body = "hello",
         })).EnsureSuccessStatusCode();
 
         var messages = (await wait.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).Ok<List<MessageDto>>();
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
-        Assert.Equal("ciao", Assert.Single(messages).Body);
-        // L'attesa non conferma: il messaggio resta in inbox.
+        Assert.Equal("hello", Assert.Single(messages).Body);
+        // Waiting does not acknowledge: the message stays in the inbox.
         Assert.Single((await tester.CallAsync(McpToolNames.ReadInbox)).Ok<List<MessageDto>>());
     }
 
@@ -211,7 +211,7 @@ public class MessagingToolsTests
         }
         (await devRest.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
         {
-            To = ["tester"], Type = MessageType.Info, Body = "mentre eri via",
+            To = ["tester"], Type = MessageType.Info, Body = "while you were away",
         })).EnsureSuccessStatusCode();
 
         await using McpClient second = await app.ConnectMcpAsync(pid);

@@ -17,7 +17,7 @@ public static class EventsEndpoints
         project.MapGet("/events", (string projectId, string? after, int? limit, TeamCore core) =>
             core.Events.ListAsync(projectId, after, limit ?? 100));
 
-        // Vista in tempo reale (team watch): SSE con id = id evento, ripresa con Last-Event-ID o ?after=.
+        // Live view (team watch): SSE with id = event id, resumed with Last-Event-ID or ?after=.
         project.MapGet("/events/stream", async (string projectId, string? team, string? agent, string? thread, string? type, string? after,
             HttpContext http, TeamCore core, IHostApplicationLifetime lifetime) =>
         {
@@ -42,7 +42,7 @@ public static class EventsEndpoints
             }
             catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {
-                // Il client ha chiuso lo stream.
+                // The client closed the stream.
             }
         });
     }

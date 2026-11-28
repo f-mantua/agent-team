@@ -12,7 +12,7 @@ public class ContractToolsTests
         await using var _ = dev;
         await using var __ = tester;
 
-        var v1 = (await dev.CallAsync(McpToolNames.PublishContract, new { name = "login-api", content = "POST /login", description = "API di login" }))
+        var v1 = (await dev.CallAsync(McpToolNames.PublishContract, new { name = "login-api", content = "POST /login", description = "Login API" }))
             .Ok<ContractVersionDto>();
         Assert.Equal(1, v1.Version);
         Assert.Equal("dev-1", v1.PublishedBy);

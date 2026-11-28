@@ -12,17 +12,17 @@ public class QuestionToolsTests
         await using var _ = dev;
         await using var __ = tester;
 
-        var ask = dev.CallAsync(McpToolNames.Ask, new { to = "tester", body = "Uso Postgres?", thread = "db", timeoutSeconds = 30 });
+        var ask = dev.CallAsync(McpToolNames.Ask, new { to = "tester", body = "Should I use Postgres?", thread = "db", timeoutSeconds = 30 });
         var question = Assert.Single((await tester.CallAsync(McpToolNames.WaitForMessages, new { timeoutSeconds = 10 })).Ok<List<MessageDto>>());
         Assert.Equal(MessageType.Question, question.Type);
 
-        var answer = (await tester.CallAsync(McpToolNames.Answer, new { questionId = question.Id, body = "Sì" })).Ok<MessageDto>();
+        var answer = (await tester.CallAsync(McpToolNames.Answer, new { questionId = question.Id, body = "Yes" })).Ok<MessageDto>();
         Assert.Equal(MessageType.Answer, answer.Type);
         Assert.Equal(question.Id, answer.ReplyTo);
 
         var res = (await ask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Ok<AskResponse>();
         Assert.Equal(question.Id, res.Question.Id);
-        Assert.Equal("Sì", res.Answer!.Body);
+        Assert.Equal("Yes", res.Answer!.Body);
         Assert.Equal("db", res.Question.Thread);
     }
 
@@ -34,7 +34,7 @@ public class QuestionToolsTests
         await using var _ = dev;
         await using var __ = tester;
 
-        var res = (await dev.CallAsync(McpToolNames.Ask, new { to = "tester", body = "ci sei?", timeoutSeconds = 1 })).Ok<AskResponse>();
+        var res = (await dev.CallAsync(McpToolNames.Ask, new { to = "tester", body = "are you there?", timeoutSeconds = 1 })).Ok<AskResponse>();
         Assert.Null(res.Answer);
         Assert.Single((await tester.CallAsync(McpToolNames.ReadInbox)).Ok<List<MessageDto>>());
 

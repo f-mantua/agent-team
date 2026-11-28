@@ -32,5 +32,5 @@ public static class TasksEndpoints
     private static TaskState? ParseStatus(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null
         : Enum.TryParse<TaskState>(value, ignoreCase: true, out var s) && Enum.IsDefined(s) ? s
-        : throw TeamException.Validation($"Stato non valido: '{value}'. Usa todo, doing, review, done o blocked.", ("field", "status"));
+        : throw TeamException.Validation($"Invalid status: '{value}'. Use todo, doing, review, done or blocked.", ("field", "status"));
 }

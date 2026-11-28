@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AgentTeam.Server;
 
 /// <summary>
-/// Host unico di REST API e MCP. Riusato da `team serve` e dai test.
+/// Single host for the REST API and MCP. Reused by `team serve` and by the tests.
 /// </summary>
 public static class ServerHost
 {
@@ -31,7 +31,7 @@ public static class ServerHost
         }
 
         builder.Services.Configure<JsonOptions>(o => TeamJson.Configure(o.SerializerOptions));
-        // Errori di binding (JSON malformato, enum sconosciuti) come eccezioni → validation_error.
+        // Binding errors (malformed JSON, unknown enums) as exceptions → validation_error.
         builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(_ => CreateStore(options));
@@ -63,7 +63,7 @@ public static class ServerHost
         {
             return new InMemoryTeamStore();
         }
-        // Singleton creato dal container: viene disposto (IAsyncDisposable) alla chiusura dell'host.
+        // Singleton created by the container: it is disposed (IAsyncDisposable) when the host shuts down.
         return new AgentTeam.Storage.Sqlite.SqliteTeamStore(options.DataDir);
     }
 }

@@ -37,7 +37,7 @@ public class TeamsEndpointsTests
         await app.JoinAsync(pid, "fe-1", team: "frontend");
 
         var res = await dev.PostJsonAsync(Api.P(Routes.Messages, pid),
-            new SendMessageRequest { To = ["@all"], Type = MessageType.Info, Body = "ciao" });
+            new SendMessageRequest { To = ["@all"], Type = MessageType.Info, Body = "hello" });
         await HttpAssert.ErrorAsync(res, 403, ErrorCodes.BroadcastForbidden);
 
         var ok = await human.PostJsonAsync(Api.P(Routes.Messages, pid),

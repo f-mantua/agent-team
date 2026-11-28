@@ -13,13 +13,13 @@ public class BroadcastToolsTests
         await using var dev = await app.ConnectMcpAsync(pid);
         await dev.JoinMcpAsync("dev-1");
 
-        var error = (await dev.CallAsync(McpToolNames.SendMessage, new { to = new[] { "@all" }, type = "info", body = "a tutti" }))
+        var error = (await dev.CallAsync(McpToolNames.SendMessage, new { to = new[] { "@all" }, type = "info", body = "to everyone" }))
             .Error(ErrorCodes.BroadcastForbidden);
         Assert.Contains("lead", error.Message, StringComparison.Ordinal);
         Assert.Equal("[]", await tester.GetStringAsync(Api.P(Routes.Inbox, pid), TestContext.Current.CancellationToken));
 
-        // Al proprio team si può sempre scrivere.
-        var own = (await dev.CallAsync(McpToolNames.SendMessage, new { to = new[] { "@default" }, type = "info", body = "al team" }))
+        // You can always write to your own team.
+        var own = (await dev.CallAsync(McpToolNames.SendMessage, new { to = new[] { "@default" }, type = "info", body = "to the team" }))
             .Ok<MessageDto>();
         Assert.Equal(["tester@default"], own.Recipients);
     }

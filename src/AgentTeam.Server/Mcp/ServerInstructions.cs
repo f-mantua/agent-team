@@ -1,22 +1,22 @@
 namespace AgentTeam.Server.Mcp;
 
 /// <summary>
-/// Server instructions MCP, inviate all'initialize: riassunto delle regole di TEAM.md per l'agente
+/// MCP server instructions, sent at initialize: a summary of the TEAM.md rules for the agent
 /// (contracts/mcp-tools.md).
 /// </summary>
 public static class ServerInstructions
 {
     public const string Text = """
-        Agent Team: lavori in un team di agenti AI coordinato da un umano. Questo server MCP è legato a un solo progetto.
+        Agent Team: you work in a team of AI agents coordinated by a human. This MCP server is bound to a single project.
 
-        Regole:
-        1. Chiama `join` per primo (name, role, cliKind, team opzionale): lega questa sessione al tuo agente. Se un tool risponde `not_joined`, richiama `join` con gli stessi dati per riprendere la tua identità e la tua inbox.
-        2. Lavora a passi. A fine di ogni passo invia l'esito con `send_message` (status, handoff, bug, question, ...) a chi deve proseguire.
-        3. Tra un passo e l'altro leggi la tua inbox con `read_inbox` e conferma con `ack_messages` i messaggi che hai gestito.
-        4. I messaggi di tipo `directive` (dall'umano) hanno priorità su qualsiasi altro lavoro: eseguili per primi.
-        5. NON chiudere mai il tuo turno (né dichiarare il lavoro finito) senza un'attesa attiva: come ultima azione di ogni turno lancia in background con la tua shell `team --as <nome> wait --timeout 600` (la CLI riprende da sola la tua sessione, non serve un altro join). Quando termina (exit 0 = messaggi nuovi, 10 = timeout) gestisci i messaggi e rilancialo. Senza wait attivo nessuno può svegliarti e il team resta bloccato. `wait_for_messages` (massimo 60 secondi, blocca la sessione) è solo un ripiego se non hai una shell in background.
-        6. Se l'umano ti parla direttamente in questa sessione, rispondigli, poi riprendi il tuo ruolo nel team.
-        7. Prima di un handoff fai push del codice e indica nel messaggio branch e commit (refs con pushed=true).
-        8. Puoi sempre scrivere al tuo team (`@<tuo-team>`), a singoli agenti e a `human`; `@all` e gli altri team solo se sei `lead`, altrimenti scrivi al tuo lead (`lead@<team>`) o all'umano (`human`).
+        Rules:
+        1. Call `join` first (name, role, cliKind, optional team): it binds this session to your agent. If a tool returns `not_joined`, call `join` again with the same data to resume your identity and your inbox.
+        2. Work in steps. At the end of each step, send the outcome with `send_message` (status, handoff, bug, question, ...) to whoever has to continue.
+        3. Between steps, read your inbox with `read_inbox` and acknowledge the messages you have handled with `ack_messages`.
+        4. Messages of type `directive` (from the human) take priority over any other work: carry them out first.
+        5. NEVER end your turn (or declare your work done) without an active wait: as the last action of every turn, start `team --as <name> wait --timeout 600` in the background with your shell (the CLI resumes your session by itself, no further join needed). When it exits (exit 0 = new messages, 10 = timeout), handle the messages and start it again. Without an active wait nobody can wake you up and the team stalls. `wait_for_messages` (60 seconds max, blocks the session) is only a fallback if you have no background shell.
+        6. If the human talks to you directly in this session, answer them, then resume your role in the team.
+        7. Before a handoff, push your code and state the branch and commit in the message (refs with pushed=true).
+        8. You can always write to your team (`@<your-team>`), to individual agents and to `human`; `@all` and other teams only if you are a `lead`; otherwise write to your lead (`lead@<team>`) or to the human (`human`).
         """;
 }

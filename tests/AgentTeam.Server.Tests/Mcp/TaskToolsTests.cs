@@ -14,7 +14,7 @@ public class TaskToolsTests
 
         var t1 = (await dev.CallAsync(McpToolNames.CreateTask, new
         {
-            title = "Login", description = "Form di login", refs = new[] { new { kind = "file", value = "src/login.cs" } },
+            title = "Login", description = "Login form", refs = new[] { new { kind = "file", value = "src/login.cs" } },
         })).Ok<TaskDto>();
         Assert.Equal("T-1", t1.Number);
         Assert.Equal(TaskState.Todo, t1.Status);
@@ -56,8 +56,8 @@ public class TaskToolsTests
         Assert.Equal(TaskState.Review, review.Status);
         (await dev.CallAsync(McpToolNames.UpdateTaskStatus, new { id = "T-1", status = "todo" })).Error(ErrorCodes.InvalidTransition);
         (await dev.CallAsync(McpToolNames.UpdateTaskStatus, new { id = "T-1", status = "blocked" })).Error(ErrorCodes.ValidationError);
-        (await dev.CallAsync(McpToolNames.UpdateTaskStatus, new { id = "T-1", status = "chiuso" })).Error(ErrorCodes.ValidationError);
-        var blocked = (await dev.CallAsync(McpToolNames.UpdateTaskStatus, new { id = "T-1", status = "blocked", reason = "manca API" })).Ok<TaskDto>();
+        (await dev.CallAsync(McpToolNames.UpdateTaskStatus, new { id = "T-1", status = "closed" })).Error(ErrorCodes.ValidationError);
+        var blocked = (await dev.CallAsync(McpToolNames.UpdateTaskStatus, new { id = "T-1", status = "blocked", reason = "API missing" })).Ok<TaskDto>();
         Assert.Equal(TaskState.Blocked, blocked.Status);
 
         var assigned = (await dev.CallAsync(McpToolNames.AssignTask, new { id = "T-1", assignee = "tester" })).Ok<TaskDto>();

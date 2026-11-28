@@ -22,7 +22,7 @@ public class McpIsolationTests
         await devB.JoinMcpAsync("dev-1");
         await testerB.JoinMcpAsync("tester", role: "tester");
 
-        var sent = (await devA.CallAsync(McpToolNames.SendMessage, new { to = new[] { "tester" }, type = "info", body = "solo alpha", thread = "t1" }))
+        var sent = (await devA.CallAsync(McpToolNames.SendMessage, new { to = new[] { "tester" }, type = "info", body = "alpha only", thread = "t1" }))
             .Ok<MessageDto>();
         Assert.Equal(a, sent.ProjectId);
 
@@ -32,7 +32,7 @@ public class McpIsolationTests
         Assert.DoesNotContain(membersB, m => m.Name == "alice");
         Assert.Equal(["dev-1", "tester"], membersB.Select(m => m.Name).Where(n => n != "human").Order());
 
-        // Il dev-1 di beta è un agente distinto: non ha ripreso quello di alpha.
+        // beta's dev-1 is a distinct agent: it did not resume alpha's.
         var meB = (await devB.CallAsync(McpToolNames.WhoAmI)).Ok<AgentDto>();
         Assert.Equal("dev-1", meB.Name);
         Assert.Empty((await devB.CallAsync(McpToolNames.ReadInbox, new { unackedOnly = false })).Ok<List<MessageDto>>());
@@ -51,7 +51,7 @@ public class McpIsolationTests
 
         Assert.False(joinA.Resumed);
         Assert.NotEqual(joinB.Token, joinA.Token);
-        // Il token di B resta valido solo in B, quello ottenuto su /mcp/A è rifiutato in B.
+        // B's token stays valid only in B; the one obtained on /mcp/A is rejected in B.
         Assert.Equal(200, (int)(await bobB.GetAsync(Api.P(Routes.Me, b), TestContext.Current.CancellationToken)).StatusCode);
         var cross = await app.ClientWithToken(joinA.Token).GetAsync(Api.P(Routes.Me, b), TestContext.Current.CancellationToken);
         await HttpAssert.ErrorAsync(cross, 403, ErrorCodes.ForbiddenProject);
@@ -67,7 +67,7 @@ public class McpIsolationTests
         await using var mcpA = await app.ConnectMcpAsync(a);
         await mcpA.JoinMcpAsync("dev-1");
 
-        // Stesso Mcp-Session-Id, ma URL del progetto B.
+        // Same Mcp-Session-Id, but project B's URL.
         var http = app.App.GetTestClient();
         var transport = new HttpClientTransport(new HttpClientTransportOptions
         {

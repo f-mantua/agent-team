@@ -6,7 +6,7 @@ using ModelContextProtocol.Protocol;
 
 namespace AgentTeam.Server.Tests.Mcp;
 
-/// <summary>Client MCP dell'SDK collegato al TestServer via Streamable HTTP.</summary>
+/// <summary>The SDK's MCP client connected to the TestServer over Streamable HTTP.</summary>
 public static class McpTestClient
 {
     public static async Task<McpClient> ConnectMcpAsync(this TestApp app, string projectId)
@@ -27,14 +27,14 @@ public static class McpTestClient
         return client.CallToolAsync(tool, dict, cancellationToken: TestContext.Current.CancellationToken).AsTask();
     }
 
-    /// <summary>Chiama `join` e verifica il successo.</summary>
+    /// <summary>Calls `join` and checks that it succeeds.</summary>
     public static async Task<JoinResponse> JoinMcpAsync(this McpClient client, string name, string role = "dev", string? team = null)
     {
         var res = await client.CallAsync(McpToolNames.Join, new { name, role, cliKind = "claude", team });
         return res.Ok<JoinResponse>();
     }
 
-    /// <summary>Progetto con due sessioni MCP già legate: dev-1 (dev) e tester (tester).</summary>
+    /// <summary>Project with two MCP sessions already bound: dev-1 (dev) and tester (tester).</summary>
     public static async Task<(string Pid, McpClient Dev, McpClient Tester)> TwoAgentsAsync(this TestApp app)
     {
         var pid = (await app.InitProjectAsync()).Project.Id;
@@ -50,13 +50,13 @@ public static class McpTestClient
 
     public static T Ok<T>(this CallToolResult result)
     {
-        Assert.True(result.IsError is null or false, $"Tool in errore: {result.Text()}");
+        Assert.True(result.IsError is null or false, $"Tool returned an error: {result.Text()}");
         return JsonSerializer.Deserialize<T>(result.Text(), TeamJson.Options)!;
     }
 
     public static TeamErrorDto Error(this CallToolResult result, string code)
     {
-        Assert.True(result.IsError, $"Atteso errore {code}, ottenuto: {result.Text()}");
+        Assert.True(result.IsError, $"Expected error {code}, got: {result.Text()}");
         var error = JsonSerializer.Deserialize<TeamErrorDto>(result.Text(), TeamJson.Options)!;
         Assert.Equal(code, error.Code);
         Assert.False(string.IsNullOrWhiteSpace(error.Message));

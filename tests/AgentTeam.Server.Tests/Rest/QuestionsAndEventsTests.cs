@@ -15,7 +15,7 @@ public class QuestionsAndEventsTests
         var human = app.ClientWithToken(init.HumanToken);
         var (tester, _) = await app.JoinAsync(pid, "tester", role: "tester");
 
-        var ask = human.PostJsonAsync(Api.P(Routes.Questions, pid), new AskRequest { To = "tester", Body = "a che punto sei?", TimeoutSeconds = 10 });
+        var ask = human.PostJsonAsync(Api.P(Routes.Questions, pid), new AskRequest { To = "tester", Body = "how far along are you?", TimeoutSeconds = 10 });
         MessageDto? q = null;
         for (var i = 0; i < 50 && q is null; i++)
         {
@@ -67,7 +67,7 @@ public class QuestionsAndEventsTests
 
         var sw = Stopwatch.StartNew();
         var sent = await (await dev.PostJsonAsync(Api.P(Routes.Messages, pid),
-            new SendMessageRequest { To = ["tester"], Type = MessageType.Handoff, Body = "pronto" })).ReadAsync<MessageDto>();
+            new SendMessageRequest { To = ["tester"], Type = MessageType.Handoff, Body = "ready" })).ReadAsync<MessageDto>();
 
         string? id = null;
         EventDto? evt = null;

@@ -5,8 +5,8 @@ using Microsoft.Extensions.Hosting;
 namespace AgentTeam.Server.Rest;
 
 /// <summary>
-/// Le attese lunghe (wait, ask) terminano subito quando il server si arresta, con server_unreachable:
-/// il client sa che può rilanciarle (SC-003).
+/// Long waits (wait, ask) end immediately when the server shuts down, with server_unreachable:
+/// the client knows it can retry them (SC-003).
 /// </summary>
 internal static class Shutdown
 {
@@ -20,7 +20,7 @@ internal static class Shutdown
         }
         catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested && !requestAborted.IsCancellationRequested)
         {
-            throw TeamException.Of(ErrorCodes.ServerUnreachable, "Il server si sta arrestando: rilancia il comando quando è di nuovo attivo.");
+            throw TeamException.Of(ErrorCodes.ServerUnreachable, "The server is shutting down: run the command again when it is back up.");
         }
     }
 }
