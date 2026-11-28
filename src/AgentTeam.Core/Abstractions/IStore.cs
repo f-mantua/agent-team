@@ -131,4 +131,6 @@ public interface IEventRepository
     Task InsertAsync(TeamEvent teamEvent);
     /// <summary>Events with id greater than afterId (all if null), in id order.</summary>
     Task<IReadOnlyList<TeamEvent>> ListAsync(string projectId, string? afterId, int limit);
+    /// <summary>Id of the project's latest event (null if none).</summary>
+    Task<string?> LastIdAsync(string projectId);
 }

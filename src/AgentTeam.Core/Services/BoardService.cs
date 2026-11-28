@@ -35,9 +35,46 @@ public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenServ
         }, ct);
     }
 
-    /// <summary>Everything the board page needs at open (data-model.md BoardView). Human only.</summary>
-    public Task<BoardViewDto> GetViewAsync(Agent caller, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    /// <summary>
+    /// Everything the board page needs at open (data-model.md BoardView), from one store read. Human only.
+    /// Reads only: no receipt is marked delivered or acknowledged (FR-027).
+    /// </summary>
+    public async Task<BoardViewDto> GetViewAsync(Agent caller, CancellationToken ct = default)
+    {
+        RequireHuman(caller);
+        var snapshot = await store.ReadAsync(async s => new Snapshot(
+            await AgentService.RequireProjectAsync(s, caller.ProjectId),
+            await s.Events.LastIdAsync(caller.ProjectId),
+            await s.Teams.ListAsync(caller.ProjectId),
+            await s.Tasks.ListAsync(caller.ProjectId, new TaskFilter()),
+            await s.Tasks.ListLastStatusChangesAsync(caller.ProjectId)), ct);
+
+        var tasksById = snapshot.Tasks.ToDictionary(t => t.Id, StringComparer.Ordinal);
+        return new BoardViewDto
+        {
+            Project = snapshot.Project.ToDto(),
+            GeneratedAt = time.GetUtcNow(),
+            LastEventId = snapshot.LastEventId,
+            Teams = [.. snapshot.Teams.Select(t => new BoardTeamDto(t.Name, t.Lead))],
+            Tasks = [.. snapshot.Tasks.Select(t => ToBoardTask(t, snapshot.StatusChanges.GetValueOrDefault(t.Id), tasksById))],
+        };
+    }
+
+    private sealed record Snapshot(
+        Project Project,
+        string? LastEventId,
+        IReadOnlyList<Team> Teams,
+        IReadOnlyList<BoardTask> Tasks,
+        IReadOnlyDictionary<string, TaskHistoryEntry> StatusChanges);
+
+    private static BoardTaskDto ToBoardTask(BoardTask task, TaskHistoryEntry? lastStatusChange, Dictionary<string, BoardTask> tasksById) =>
+        new(TaskService.ToDto(task, lastStatusChange))
+        {
+            OpenDependencies = [.. task.DependsOn
+                .Select(id => tasksById.GetValueOrDefault(id))
+                .Where(d => d is not null && d.Status != TaskState.Done)
+                .Select(d => d!.DisplayNumber)],
+        };
 
     internal static void RequireHuman(Agent caller)
     {

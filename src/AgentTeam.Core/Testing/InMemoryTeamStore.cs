@@ -254,5 +254,7 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .Where(e => e.ProjectId == projectId && (afterId is null || string.CompareOrdinal(e.Id, afterId) > 0))
                 .OrderBy(e => e.Id, StringComparer.Ordinal)
                 .Take(limit)]);
+        public Task<string?> LastIdAsync(string projectId) =>
+            R(s.Events.Where(e => e.ProjectId == projectId).Select(e => e.Id).Order(StringComparer.Ordinal).LastOrDefault());
     }
 }

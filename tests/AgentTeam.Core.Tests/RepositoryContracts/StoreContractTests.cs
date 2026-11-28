@@ -441,6 +441,9 @@ public abstract class StoreContractTests
         var after = await store.ReadAsync(s => s.Events.ListAsync(a.Id, e1.Id, 100));
         Assert.Equal("""{"role":"dev"}""", Assert.Single(after).DataJson);
         Assert.Single(await store.ReadAsync(s => s.Events.ListAsync(a.Id, null, 1)));
+        Assert.Equal(e2.Id, await store.ReadAsync(s => s.Events.LastIdAsync(a.Id)));
+        Assert.Equal(e3.Id, await store.ReadAsync(s => s.Events.LastIdAsync(b.Id)));
+        Assert.Null(await store.ReadAsync(s => s.Events.LastIdAsync("01JDQ000000000000000000000")));
     }
 
     // ---------- Transactions ----------

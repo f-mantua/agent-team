@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization;
 
 namespace AgentTeam.Contracts;
@@ -23,12 +24,32 @@ public sealed record BoardTeamDto(string Name, string? Lead);
 /// <summary>TaskDto plus the dependencies that are not done yet ("T-2", …).</summary>
 public sealed record BoardTaskDto : TaskDto
 {
+    public BoardTaskDto()
+    {
+    }
+
+    /// <summary>Copies every field of <paramref name="task"/>.</summary>
+    [SetsRequiredMembers]
+    public BoardTaskDto(TaskDto task) : base(task)
+    {
+    }
+
     public IReadOnlyList<string> OpenDependencies { get; init; } = [];
 }
 
 /// <summary>AgentDto plus what the team panel shows (data-model.md BoardAgentDto).</summary>
 public sealed record BoardAgentDto : AgentDto
 {
+    public BoardAgentDto()
+    {
+    }
+
+    /// <summary>Copies every field of <paramref name="agent"/>.</summary>
+    [SetsRequiredMembers]
+    public BoardAgentDto(AgentDto agent) : base(agent)
+    {
+    }
+
     /// <summary>Numbers of the assigned tasks in doing.</summary>
     public IReadOnlyList<string> CurrentTasks { get; init; } = [];
     public IReadOnlyList<BoardReservationDto> Reservations { get; init; } = [];
