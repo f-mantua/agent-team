@@ -339,6 +339,36 @@ public abstract class StoreContractTests
         Assert.Equal("starting", history[1].Reason);
     }
 
+    [Fact]
+    public async Task Task_last_status_changes_skip_entries_that_keep_the_status()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var t1 = NewTask(a.Id, 1);
+        var t2 = NewTask(a.Id, 2);
+        var other = NewTask(b.Id, 1);
+        await store.WriteAsync(async s =>
+        {
+            await s.Tasks.InsertAsync(t1);
+            await s.Tasks.InsertAsync(t2);
+            await s.Tasks.InsertAsync(other);
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0, "lead", null, TaskState.Todo, null, null));
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0.AddMinutes(1), "dev-1", TaskState.Todo, TaskState.Doing, "dev-1", null));
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0.AddMinutes(2), "dev-1", TaskState.Doing, TaskState.Blocked, "dev-1", "API missing"));
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0.AddMinutes(3), "lead", TaskState.Blocked, TaskState.Blocked, "tester", null));
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t2.Id, T0, "lead", null, TaskState.Todo, null, null));
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(b.Id, other.Id, T0, "lead", null, TaskState.Todo, null, null));
+            return 0;
+        });
+
+        var last = await store.ReadAsync(s => s.Tasks.ListLastStatusChangesAsync(a.Id));
+
+        Assert.Equal(2, last.Count);
+        Assert.Equal(T0.AddMinutes(2), last[t1.Id].At);
+        Assert.Equal(TaskState.Blocked, last[t1.Id].ToStatus);
+        Assert.Equal("API missing", last[t1.Id].Reason);
+        Assert.Equal(T0, last[t2.Id].At);
+    }
+
     // ---------- Contracts ----------
 
     [Fact]

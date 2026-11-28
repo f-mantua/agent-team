@@ -98,6 +98,11 @@ public interface ITaskRepository
     Task<IReadOnlyList<BoardTask>> ListAsync(string projectId, TaskFilter filter);
     Task AddHistoryAsync(TaskHistoryEntry entry);
     Task<IReadOnlyList<TaskHistoryEntry>> ListHistoryAsync(string projectId, string taskId);
+    /// <summary>
+    /// For each task of the project, its last history entry that changed the status (creation included),
+    /// keyed by task id (data-model.md Task.statusChangedAt, Task.blockedReason).
+    /// </summary>
+    Task<IReadOnlyDictionary<string, TaskHistoryEntry>> ListLastStatusChangesAsync(string projectId);
 }
 
 public interface IContractRepository

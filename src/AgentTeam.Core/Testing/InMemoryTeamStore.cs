@@ -214,6 +214,15 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Task AddHistoryAsync(TaskHistoryEntry entry) { s.TaskHistory.Add(entry); return Done; }
         public Task<IReadOnlyList<TaskHistoryEntry>> ListHistoryAsync(string projectId, string taskId) =>
             R<IReadOnlyList<TaskHistoryEntry>>([.. s.TaskHistory.Where(h => h.ProjectId == projectId && h.TaskId == taskId)]);
+        public Task<IReadOnlyDictionary<string, TaskHistoryEntry>> ListLastStatusChangesAsync(string projectId)
+        {
+            var last = new Dictionary<string, TaskHistoryEntry>(StringComparer.Ordinal);
+            foreach (var h in s.TaskHistory.Where(h => h.ProjectId == projectId && h.IsStatusChange))
+            {
+                last[h.TaskId] = h;
+            }
+            return R<IReadOnlyDictionary<string, TaskHistoryEntry>>(last);
+        }
 
         // Contracts
         Task IContractRepository.InsertAsync(Contract contract) { s.Contracts.Add((contract.ProjectId, contract.Name), contract); return Done; }

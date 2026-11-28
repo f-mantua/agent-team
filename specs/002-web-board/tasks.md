@@ -66,8 +66,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Goal**: kanban of all tasks, updated live. **Independent test**: open the board, claim/move a task from the CLI, card changes column within 3 s without reload.
 
-- [ ] T019 [P] [US1] Test (red): TaskDto carries `statusChangedAt` = time of last status change and `blockedReason` only while blocked (data-model.md Task.statusChangedAt, Task.blockedReason), in tests/AgentTeam.Core.Tests/TaskServiceTests.cs
-- [ ] T020 [US1] Implement the two fields in src/AgentTeam.Core/Services/TaskService.cs / Mapping.cs (and repository read of the history needed)
+- [x] T019 [P] [US1] Test (red): TaskDto carries `statusChangedAt` = time of last status change and `blockedReason` only while blocked (data-model.md Task.statusChangedAt, Task.blockedReason), in tests/AgentTeam.Core.Tests/TaskServiceTests.cs
+- [x] T020 [US1] Implement the two fields in src/AgentTeam.Core/Services/TaskService.cs / Mapping.cs (and repository read of the history needed)
 - [ ] T021 [P] [US1] Test (red): `BoardService.GetViewAsync` returns all tasks with `openDependencies` (only not-done dependencies, as T-n), teams with leads, `lastEventId`; non-human caller → `human_only`, in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
 - [ ] T022 [US1] Implement tasks/teams part of `GetViewAsync` (single store read) in src/AgentTeam.Core/Services/BoardService.cs
 - [ ] T023 [P] [US1] Contract test (red): `GET board/view` shape per data-model.md BoardView, 403 for agents, in tests/AgentTeam.Server.Tests/Rest/BoardViewEndpointTests.cs

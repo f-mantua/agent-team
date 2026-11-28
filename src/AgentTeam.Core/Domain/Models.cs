@@ -101,7 +101,11 @@ public sealed record TaskHistoryEntry(
     TaskState? FromStatus,
     TaskState ToStatus,
     string? Assignee,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>True for the creation entry and for every entry that moved the task to another status.</summary>
+    public bool IsStatusChange => FromStatus is null || FromStatus != ToStatus;
+}
 
 public sealed record Contract(
     string ProjectId,
