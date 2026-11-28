@@ -145,3 +145,7 @@ Data: 2026-11-28. Ogni voce: **Decisione** · **Razionale** · **Alternative con
 - **Più sessioni per agente** (trovato dal test di parità): un join di ripresa aggiunge un token
   senza revocare i precedenti (tabella `agent_tokens`, migrazione 0002), perché lo stesso agente usa
   il `join` MCP e il token della CLI per `team wait`. `leave` li revoca tutti.
+- **R3 verificato (Copilot CLI 1.0.117)**: Copilot riconosce il `.mcp.json` generato da `team init`, ma
+  carica i server MCP di workspace solo se la cartella è fidata (`trustedFolders` in
+  `~/.copilot/config.json`, o approvazione all'avvio). Da documentare in README e TEAM.md.
+  Verifica con Claude Code e prova con agenti reali: ancora da fare (T082/T143).
