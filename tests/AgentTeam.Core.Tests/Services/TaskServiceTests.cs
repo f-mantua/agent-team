@@ -191,4 +191,47 @@ public class TaskServiceTests
         Assert.Equal(["T-2"], (await t.Core.Tasks.ListAsync(t["tl"], assignee: "tester")).Select(x => x.Number));
         Assert.Equal(ErrorCodes.TaskNotFound, (await Assert.ThrowsAsync<TeamException>(() => t.Core.Tasks.GetAsync(t["tl"], "T-9"))).Code);
     }
+
+    [Fact]
+    public async Task StatusChangedAt_is_the_time_of_the_last_status_change()
+    {
+        var t = await BoardTeamAsync();
+        var created = await AddAsync(t, "Login");
+        Assert.Equal(created.CreatedAt, created.StatusChangedAt);
+
+        t.H.Time.Advance(TimeSpan.FromMinutes(5));
+        var claimed = await t.Core.Tasks.ClaimAsync(t["dev-1"], created.Number);
+        var claimedAt = claimed.UpdatedAt;
+        Assert.Equal(claimedAt, claimed.StatusChangedAt);
+
+        // An assignment does not change the status: statusChangedAt stays.
+        t.H.Time.Advance(TimeSpan.FromMinutes(5));
+        var reassigned = await t.Core.Tasks.AssignAsync(t["tl"], created.Number, "tester");
+        Assert.Equal(claimedAt, reassigned.StatusChangedAt);
+        Assert.Equal(claimedAt, (await t.Core.Tasks.GetAsync(t["tl"], created.Number)).StatusChangedAt);
+        Assert.Equal(claimedAt, Assert.Single(await t.Core.Tasks.ListAsync(t["tl"])).StatusChangedAt);
+    }
+
+    [Fact]
+    public async Task BlockedReason_is_set_only_while_blocked()
+    {
+        var t = await BoardTeamAsync();
+        var task = await AddAsync(t, "Login");
+        await t.Core.Tasks.ClaimAsync(t["dev-1"], task.Number);
+        Assert.Null((await t.Core.Tasks.GetAsync(t["tl"], task.Number)).BlockedReason);
+
+        t.H.Time.Advance(TimeSpan.FromMinutes(1));
+        var blocked = await MoveAsync(t, "dev-1", task.Number, TaskState.Blocked, "login API missing");
+        Assert.Equal("login API missing", blocked.BlockedReason);
+        Assert.Equal(blocked.UpdatedAt, blocked.StatusChangedAt);
+        Assert.Equal("login API missing", (await t.Core.Tasks.GetAsync(t["tl"], task.Number)).BlockedReason);
+        Assert.Equal("login API missing", Assert.Single(await t.Core.Tasks.ListAsync(t["tl"])).BlockedReason);
+
+        // Still blocked after a reassignment: the reason of the transition into blocked stays.
+        Assert.Equal("login API missing", (await t.Core.Tasks.AssignAsync(t["tl"], task.Number, "tester")).BlockedReason);
+
+        var unblocked = await MoveAsync(t, "tester", task.Number, TaskState.Doing, "API is there now");
+        Assert.Null(unblocked.BlockedReason);
+        Assert.Null(Assert.Single(await t.Core.Tasks.ListAsync(t["tl"])).BlockedReason);
+    }
 }
