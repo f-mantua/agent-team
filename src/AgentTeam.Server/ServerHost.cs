@@ -55,7 +55,7 @@ public static class ServerHost
         {
             return new InMemoryTeamStore();
         }
-        // TODO(track API, T035/T051): SqliteTeamStore in options.DataDir.
-        return new InMemoryTeamStore();
+        // Singleton creato dal container: viene disposto (IAsyncDisposable) alla chiusura dell'host.
+        return new AgentTeam.Storage.Sqlite.SqliteTeamStore(options.DataDir);
     }
 }
