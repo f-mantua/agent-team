@@ -25,6 +25,14 @@ internal sealed class SqliteCommentRepository(SqliteDb db) : ICommentRepository
             ORDER BY id
             """, Map, ("$p", projectId), ("$task", taskId));
 
+    public async Task<IReadOnlyDictionary<string, int>> CountByTaskAsync(string projectId) =>
+        (await db.QueryAsync("""
+            SELECT task_id, COUNT(*) AS comments FROM task_comments
+            WHERE project_id = $p
+            GROUP BY task_id
+            """, r => (Task: r.Str("task_id"), Count: r.Int("comments")), ("$p", projectId)))
+            .ToDictionary(x => x.Task, x => x.Count, StringComparer.Ordinal);
+
     private static TaskComment Map(SqliteDataReader r) => new(
         r.Str("project_id"), r.Str("id"), r.Str("task_id"), r.Str("author"), r.Str("body"), r.StrOrNull("message_id"),
         r.Date("created_at"));

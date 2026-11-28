@@ -53,7 +53,8 @@ public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenServ
             await s.Tasks.ListLastStatusChangesAsync(caller.ProjectId),
             await s.Agents.ListAsync(caller.ProjectId),
             await s.Reservations.ListActiveAsync(caller.ProjectId, now),
-            await s.Messages.CountUnackedByAgentAsync(caller.ProjectId)), ct);
+            await s.Messages.CountUnackedByAgentAsync(caller.ProjectId),
+            await s.Comments.CountByTaskAsync(caller.ProjectId)), ct);
 
         var tasksById = snapshot.Tasks.ToDictionary(t => t.Id, StringComparer.Ordinal);
         return new BoardViewDto
@@ -62,7 +63,8 @@ public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenServ
             GeneratedAt = now,
             LastEventId = snapshot.LastEventId,
             Teams = [.. snapshot.Teams.Select(t => new BoardTeamDto(t.Name, t.Lead))],
-            Tasks = [.. snapshot.Tasks.Select(t => ToBoardTask(t, snapshot.StatusChanges.GetValueOrDefault(t.Id), tasksById))],
+            Tasks = [.. snapshot.Tasks.Select(t => ToBoardTask(t, snapshot.StatusChanges.GetValueOrDefault(t.Id), tasksById,
+                snapshot.CommentCounts.GetValueOrDefault(t.Id)))],
             Agents = [.. snapshot.Agents.Where(a => !a.IsHuman && a.LeftAt is null).Select(a => ToBoardAgent(a, snapshot))],
         };
     }
@@ -100,15 +102,18 @@ public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenServ
         IReadOnlyDictionary<string, TaskHistoryEntry> StatusChanges,
         IReadOnlyList<Agent> Agents,
         IReadOnlyList<FileReservation> Reservations,
-        IReadOnlyDictionary<string, int> Unacked);
+        IReadOnlyDictionary<string, int> Unacked,
+        IReadOnlyDictionary<string, int> CommentCounts);
 
-    private static BoardTaskDto ToBoardTask(BoardTask task, TaskHistoryEntry? lastStatusChange, Dictionary<string, BoardTask> tasksById) =>
+    private static BoardTaskDto ToBoardTask(BoardTask task, TaskHistoryEntry? lastStatusChange, Dictionary<string, BoardTask> tasksById,
+        int commentCount) =>
         new(TaskService.ToDto(task, lastStatusChange))
         {
             OpenDependencies = [.. task.DependsOn
                 .Select(id => tasksById.GetValueOrDefault(id))
                 .Where(d => d is not null && d.Status != TaskState.Done)
                 .Select(d => d!.DisplayNumber)],
+            CommentCount = commentCount,
         };
 
     /// <summary>The project's message feed, newest first (data-model.md "Feed query"). Human only.</summary>

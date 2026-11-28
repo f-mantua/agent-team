@@ -103,6 +103,14 @@ export function createKanban(root, filters, { onOpen } = {}) {
         }),
         deps.length > 0 ? el('span', { className: 'card-deps', testid: 'card-deps', text: `waits on ${deps.join(', ')}` }) : null,
         task.team && task.team !== 'default' ? el('span', { className: 'card-team', text: task.team }) : null,
+        task.commentCount > 0
+          ? el('span', {
+              className: 'card-comments',
+              testid: 'card-comments',
+              text: `💬 ${task.commentCount}`,
+              title: `${task.commentCount} ${task.commentCount === 1 ? 'comment' : 'comments'}`,
+            })
+          : null,
       ),
     );
   }

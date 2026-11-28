@@ -78,6 +78,11 @@ public sealed class InMemoryTeamStore : ITeamStore
             R<IReadOnlyList<TaskComment>>([.. s.Comments.Values
                 .Where(c => c.ProjectId == projectId && c.TaskId == taskId)
                 .OrderBy(c => c.Id, StringComparer.Ordinal)]);
+        Task<IReadOnlyDictionary<string, int>> ICommentRepository.CountByTaskAsync(string projectId) =>
+            R<IReadOnlyDictionary<string, int>>(s.Comments.Values
+                .Where(c => c.ProjectId == projectId)
+                .GroupBy(c => c.TaskId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal));
 
         public IProjectRepository Projects => this;
         public ITeamRepository Teams => this;

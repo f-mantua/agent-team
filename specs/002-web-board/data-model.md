@@ -70,7 +70,7 @@ BoardView {
   generatedAt: UTC,
   lastEventId: ULID?,                 // stream resumes from here
   teams: [{ name, lead }],
-  tasks: [TaskDto + { openDependencies: ["T-2", …] }],
+  tasks: [TaskDto + { openDependencies: ["T-2", …], commentCount: int }],
   agents: [BoardAgentDto]
 }
 BoardAgentDto = AgentDto + {
@@ -82,7 +82,9 @@ BoardAgentDto = AgentDto + {
 }
 ```
 
-`human` is excluded from `agents`. Computed in the Core (`BoardService`) from a single store read.
+`human` is excluded from `agents`. `commentCount` is the number of the task's comments (one grouped
+count per project, `ICommentRepository.CountByTaskAsync`). Computed in the Core (`BoardService`) from
+a single store read.
 
 ## Feed query (human only)
 

@@ -155,6 +155,8 @@ public interface ICommentRepository
     Task InsertAsync(TaskComment comment);
     /// <summary>Comments of the task, in id (= chronological) order.</summary>
     Task<IReadOnlyList<TaskComment>> ListAsync(string projectId, string taskId);
+    /// <summary>Number of comments per task of the project, keyed by task id (tasks without comments are left out).</summary>
+    Task<IReadOnlyDictionary<string, int>> CountByTaskAsync(string projectId);
 }
 
 public interface IEventRepository

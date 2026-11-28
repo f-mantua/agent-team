@@ -21,7 +21,7 @@ public sealed record BoardViewDto
 
 public sealed record BoardTeamDto(string Name, string? Lead);
 
-/// <summary>TaskDto plus the dependencies that are not done yet ("T-2", …).</summary>
+/// <summary>TaskDto plus the dependencies that are not done yet ("T-2", …) and the number of comments.</summary>
 public sealed record BoardTaskDto : TaskDto
 {
     public BoardTaskDto()
@@ -35,6 +35,9 @@ public sealed record BoardTaskDto : TaskDto
     }
 
     public IReadOnlyList<string> OpenDependencies { get; init; } = [];
+
+    /// <summary>How many comments the task has (the card shows it when &gt; 0).</summary>
+    public int CommentCount { get; init; }
 }
 
 /// <summary>AgentDto plus what the team panel shows (data-model.md BoardAgentDto).</summary>
