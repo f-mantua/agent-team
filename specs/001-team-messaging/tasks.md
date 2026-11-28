@@ -237,8 +237,8 @@ testano con i repository in-memory e un `FakeClock`.
 **Goal**: pubblicazione versionata e notifiche agli iscritti.
 **Independent Test**: quickstart.md §5 (contratti).
 
-- [ ] T111 [US5] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ContractServiceTests.cs`: prima pubblicazione v1, poi v2; versioni vecchie leggibili e immutabili; > 256 KB → `message_too_large`; iscrizione/disiscrizione; a ogni versione messaggio `contract` agli iscritti (non all'autore) con `refs` `contract:nome@n`; `contract_not_found`
-- [ ] T112 [US5] [CORE] 🟢 `src/AgentTeam.Core/Services/ContractService.cs` (data-model.md Contract, contract_versions.content, contract_subscriptions)
+- [x] T111 [US5] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ContractServiceTests.cs`: prima pubblicazione v1, poi v2; versioni vecchie leggibili e immutabili; > 256 KB → `message_too_large`; iscrizione/disiscrizione; a ogni versione messaggio `contract` agli iscritti (non all'autore) con `refs` `contract:nome@n`; `contract_not_found`
+- [x] T112 [US5] [CORE] 🟢 `src/AgentTeam.Core/Services/ContractService.cs` (data-model.md Contract, contract_versions.content, contract_subscriptions)
 - [ ] T113 [P] [US5] [API] 🔴 Suite T020 (contratti) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ContractsEndpointsTests.cs`
 - [ ] T114 [US5] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteContractRepository.cs`, `src/AgentTeam.Server/Rest/ContractsEndpoints.cs`
 - [ ] T115 [P] [US5] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ContractToolsTests.cs`
@@ -253,8 +253,8 @@ testano con i repository in-memory e un `FakeClock`.
 **Goal**: prenotazioni advisory con conflitti espliciti.
 **Independent Test**: quickstart.md §5 (prenotazioni).
 
-- [ ] T119 [US6] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ReservationServiceTests.cs`: algoritmo di sovrapposizione di research.md R10 (casi: `src/auth/**` vs `src/auth/login.cs`, `src/a/**` vs `src/b/**`, pattern identici); scadenza default 120 min; rilascio solo proprietario o `human`; conflitto con `agent, patterns, expiresAt`; eventi
-- [ ] T120 [US6] [CORE] 🟢 `src/AgentTeam.Core/Services/ReservationService.cs`, `Domain/PatternOverlap.cs` (data-model.md FileReservation.patterns, FileReservation.expires_at, FileReservation.released_at)
+- [x] T119 [US6] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ReservationServiceTests.cs`: algoritmo di sovrapposizione di research.md R10 (casi: `src/auth/**` vs `src/auth/login.cs`, `src/a/**` vs `src/b/**`, pattern identici); scadenza default 120 min; rilascio solo proprietario o `human`; conflitto con `agent, patterns, expiresAt`; eventi
+- [x] T120 [US6] [CORE] 🟢 `src/AgentTeam.Core/Services/ReservationService.cs`, `Domain/PatternOverlap.cs` (data-model.md FileReservation.patterns, FileReservation.expires_at, FileReservation.released_at)
 - [ ] T121 [P] [US6] [API] 🔴 Suite T020 (prenotazioni) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ReservationsEndpointsTests.cs`
 - [ ] T122 [US6] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteReservationRepository.cs`, `src/AgentTeam.Server/Rest/ReservationsEndpoints.cs`
 - [ ] T123 [P] [US6] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ReservationToolsTests.cs`
