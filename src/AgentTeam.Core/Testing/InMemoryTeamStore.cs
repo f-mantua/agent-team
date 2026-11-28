@@ -1,0 +1,226 @@
+using AgentTeam.Core.Abstractions;
+using AgentTeam.Core.Domain;
+
+namespace AgentTeam.Core.Testing;
+
+/// <summary>
+/// Store in memoria per test e sviluppo. Le scritture sono serializzate e lavorano su una copia
+/// dello stato che viene pubblicata solo se il delegato termina senza eccezioni.
+/// </summary>
+public sealed class InMemoryTeamStore : ITeamStore
+{
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private State _state = new();
+
+    public Task<T> ReadAsync<T>(Func<IStoreSession, Task<T>> work, CancellationToken ct = default) =>
+        work(new Session(Volatile.Read(ref _state)));
+
+    public async Task<T> WriteAsync<T>(Func<IStoreSession, Task<T>> work, CancellationToken ct = default)
+    {
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            var draft = _state.Clone();
+            var result = await work(new Session(draft));
+            Volatile.Write(ref _state, draft);
+            return result;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private sealed class State
+    {
+        public Dictionary<string, Project> Projects { get; init; } = [];
+        public Dictionary<(string, string), Team> Teams { get; init; } = [];
+        public Dictionary<(string, string), Agent> Agents { get; init; } = [];
+        public Dictionary<(string, string), Message> Messages { get; init; } = [];
+        public Dictionary<(string, string, string), Receipt> Receipts { get; init; } = [];
+        public Dictionary<(string, string), BoardTask> Tasks { get; init; } = [];
+        public List<TaskHistoryEntry> TaskHistory { get; init; } = [];
+        public Dictionary<(string, string), Contract> Contracts { get; init; } = [];
+        public Dictionary<(string, string, int), ContractVersion> ContractVersions { get; init; } = [];
+        public Dictionary<(string, string, string), DateTimeOffset> Subscriptions { get; init; } = [];
+        public Dictionary<(string, string), FileReservation> Reservations { get; init; } = [];
+        public List<TeamEvent> Events { get; init; } = [];
+
+        public State Clone() => new()
+        {
+            Projects = new(Projects),
+            Teams = new(Teams),
+            Agents = new(Agents),
+            Messages = new(Messages),
+            Receipts = new(Receipts),
+            Tasks = new(Tasks),
+            TaskHistory = [.. TaskHistory],
+            Contracts = new(Contracts),
+            ContractVersions = new(ContractVersions),
+            Subscriptions = new(Subscriptions),
+            Reservations = new(Reservations),
+            Events = [.. Events],
+        };
+    }
+
+    private sealed class Session(State s) : IStoreSession, IProjectRepository, ITeamRepository, IAgentRepository,
+        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository
+    {
+        public IProjectRepository Projects => this;
+        public ITeamRepository Teams => this;
+        public IAgentRepository Agents => this;
+        public IMessageRepository Messages => this;
+        public ITaskRepository Tasks => this;
+        public IContractRepository Contracts => this;
+        public IReservationRepository Reservations => this;
+        public IEventRepository Events => this;
+
+        private static Task Done => Task.CompletedTask;
+        private static Task<T> R<T>(T value) => Task.FromResult(value);
+
+        // Progetti
+        Task IProjectRepository.InsertAsync(Project project) { s.Projects.Add(project.Id, project); return Done; }
+        Task IProjectRepository.UpdateAsync(Project project) { s.Projects[project.Id] = project; return Done; }
+        Task<Project?> IProjectRepository.GetAsync(string projectId) => R(s.Projects.GetValueOrDefault(projectId));
+        public Task<Project?> FindByNameAsync(string name) =>
+            R(s.Projects.Values.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)));
+        Task<IReadOnlyList<Project>> IProjectRepository.ListAsync() =>
+            R<IReadOnlyList<Project>>([.. s.Projects.Values.OrderBy(p => p.Id, StringComparer.Ordinal)]);
+
+        // Team
+        Task ITeamRepository.InsertAsync(Team team) { s.Teams.Add((team.ProjectId, team.Name), team); return Done; }
+        Task ITeamRepository.UpdateAsync(Team team) { s.Teams[(team.ProjectId, team.Name)] = team; return Done; }
+        Task<Team?> ITeamRepository.GetAsync(string projectId, string name) => R(s.Teams.GetValueOrDefault((projectId, name)));
+        Task<IReadOnlyList<Team>> ITeamRepository.ListAsync(string projectId) =>
+            R<IReadOnlyList<Team>>([.. s.Teams.Values.Where(t => t.ProjectId == projectId).OrderBy(t => t.Name, StringComparer.Ordinal)]);
+
+        // Agenti
+        Task IAgentRepository.InsertAsync(Agent agent) { s.Agents.Add((agent.ProjectId, agent.Name), agent); return Done; }
+        Task IAgentRepository.UpdateAsync(Agent agent) { s.Agents[(agent.ProjectId, agent.Name)] = agent; return Done; }
+        Task<Agent?> IAgentRepository.GetAsync(string projectId, string name) => R(s.Agents.GetValueOrDefault((projectId, name)));
+        Task<IReadOnlyList<Agent>> IAgentRepository.ListAsync(string projectId, string? team) =>
+            R<IReadOnlyList<Agent>>([.. s.Agents.Values
+                .Where(a => a.ProjectId == projectId && (team is null || a.Team == team))
+                .OrderBy(a => a.Name, StringComparer.Ordinal)]);
+        public Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash) =>
+            R(s.Agents.Values.FirstOrDefault(a => a.ProjectId == projectId && a.TokenHash == tokenHash));
+        public Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
+            R(s.Agents.Values.FirstOrDefault(a => a.TokenHash == tokenHash)?.ProjectId);
+
+        // Messaggi
+        Task IMessageRepository.InsertAsync(Message message)
+        {
+            s.Messages.Add((message.ProjectId, message.Id), message);
+            foreach (var r in message.Recipients)
+            {
+                s.Receipts[(message.ProjectId, message.Id, r)] = new Receipt(message.ProjectId, message.Id, r, null, null);
+            }
+            return Done;
+        }
+        Task<Message?> IMessageRepository.GetAsync(string projectId, string messageId) =>
+            R(s.Messages.GetValueOrDefault((projectId, messageId)));
+        public Task<Message?> FindByIdempotencyKeyAsync(string projectId, string from, string idempotencyKey) =>
+            R(s.Messages.Values.FirstOrDefault(m => m.ProjectId == projectId && m.From == from && m.IdempotencyKey == idempotencyKey));
+        public Task<IReadOnlyList<InboxItem>> ListForRecipientAsync(string projectId, string agent, bool unackedOnly) =>
+            R<IReadOnlyList<InboxItem>>([.. s.Receipts.Values
+                .Where(r => r.ProjectId == projectId && r.Agent == agent && (!unackedOnly || r.AckedAt is null))
+                .Select(r => new InboxItem(s.Messages[(projectId, r.MessageId)], r))
+                .OrderBy(i => i.Message.Id, StringComparer.Ordinal)]);
+        public Task<int> CountUnackedAsync(string projectId, string agent) =>
+            R(s.Receipts.Values.Count(r => r.ProjectId == projectId && r.Agent == agent && r.AckedAt is null));
+        public Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at)
+        {
+            foreach (var id in messageIds)
+            {
+                if (s.Receipts.TryGetValue((projectId, id, agent), out var r) && r.DeliveredAt is null)
+                {
+                    s.Receipts[(projectId, id, agent)] = r with { DeliveredAt = at };
+                }
+            }
+            return Done;
+        }
+        public Task<IReadOnlyList<string>> AckAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at)
+        {
+            var acked = new List<string>();
+            foreach (var id in messageIds.Distinct())
+            {
+                if (s.Receipts.TryGetValue((projectId, id, agent), out var r) && r.AckedAt is null)
+                {
+                    s.Receipts[(projectId, id, agent)] = r with { AckedAt = at, DeliveredAt = r.DeliveredAt ?? at };
+                    acked.Add(id);
+                }
+            }
+            return R<IReadOnlyList<string>>(acked);
+        }
+        public Task<IReadOnlyList<Receipt>> GetReceiptsAsync(string projectId, string messageId) =>
+            R<IReadOnlyList<Receipt>>([.. s.Receipts.Values
+                .Where(r => r.ProjectId == projectId && r.MessageId == messageId)
+                .OrderBy(r => r.Agent, StringComparer.Ordinal)]);
+        public Task<IReadOnlyList<Message>> ListThreadAsync(string projectId, string thread) =>
+            R<IReadOnlyList<Message>>([.. s.Messages.Values
+                .Where(m => m.ProjectId == projectId && m.Thread == thread)
+                .OrderBy(m => m.Id, StringComparer.Ordinal)]);
+        public Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId) =>
+            R<IReadOnlyList<Message>>([.. s.Messages.Values
+                .Where(m => m.ProjectId == projectId && m.ReplyTo == messageId)
+                .OrderBy(m => m.Id, StringComparer.Ordinal)]);
+
+        // Task
+        public Task<int> NextNumberAsync(string projectId) =>
+            R(s.Tasks.Values.Where(t => t.ProjectId == projectId).Select(t => t.Number).DefaultIfEmpty(0).Max() + 1);
+        Task ITaskRepository.InsertAsync(BoardTask task) { s.Tasks.Add((task.ProjectId, task.Id), task); return Done; }
+        public Task<bool> UpdateAsync(BoardTask task, int expectedVersion)
+        {
+            if (!s.Tasks.TryGetValue((task.ProjectId, task.Id), out var current) || current.Version != expectedVersion)
+            {
+                return R(false);
+            }
+            s.Tasks[(task.ProjectId, task.Id)] = task;
+            return R(true);
+        }
+        Task<BoardTask?> ITaskRepository.GetAsync(string projectId, string taskId) => R(s.Tasks.GetValueOrDefault((projectId, taskId)));
+        public Task<BoardTask?> GetByNumberAsync(string projectId, int number) =>
+            R(s.Tasks.Values.FirstOrDefault(t => t.ProjectId == projectId && t.Number == number));
+        public Task<IReadOnlyList<BoardTask>> ListAsync(string projectId, TaskFilter filter) =>
+            R<IReadOnlyList<BoardTask>>([.. s.Tasks.Values
+                .Where(t => t.ProjectId == projectId
+                    && (filter.Status is null || t.Status == filter.Status)
+                    && (filter.Assignee is null || t.Assignee == filter.Assignee)
+                    && (filter.Team is null || t.Team == filter.Team))
+                .OrderBy(t => t.Number)]);
+        public Task AddHistoryAsync(TaskHistoryEntry entry) { s.TaskHistory.Add(entry); return Done; }
+        public Task<IReadOnlyList<TaskHistoryEntry>> ListHistoryAsync(string projectId, string taskId) =>
+            R<IReadOnlyList<TaskHistoryEntry>>([.. s.TaskHistory.Where(h => h.ProjectId == projectId && h.TaskId == taskId)]);
+
+        // Contratti
+        Task IContractRepository.InsertAsync(Contract contract) { s.Contracts.Add((contract.ProjectId, contract.Name), contract); return Done; }
+        Task IContractRepository.UpdateAsync(Contract contract) { s.Contracts[(contract.ProjectId, contract.Name)] = contract; return Done; }
+        Task<Contract?> IContractRepository.GetAsync(string projectId, string name) => R(s.Contracts.GetValueOrDefault((projectId, name)));
+        Task<IReadOnlyList<Contract>> IContractRepository.ListAsync(string projectId) =>
+            R<IReadOnlyList<Contract>>([.. s.Contracts.Values.Where(c => c.ProjectId == projectId).OrderBy(c => c.Name, StringComparer.Ordinal)]);
+        public Task InsertVersionAsync(ContractVersion version) { s.ContractVersions.Add((version.ProjectId, version.Name, version.Version), version); return Done; }
+        public Task<ContractVersion?> GetVersionAsync(string projectId, string name, int version) =>
+            R(s.ContractVersions.GetValueOrDefault((projectId, name, version)));
+        public Task SubscribeAsync(string projectId, string name, string agent, DateTimeOffset at) { s.Subscriptions.TryAdd((projectId, name, agent), at); return Done; }
+        public Task UnsubscribeAsync(string projectId, string name, string agent) { s.Subscriptions.Remove((projectId, name, agent)); return Done; }
+        public Task<IReadOnlyList<string>> ListSubscribersAsync(string projectId, string name) =>
+            R<IReadOnlyList<string>>([.. s.Subscriptions.Keys.Where(k => k.Item1 == projectId && k.Item2 == name).Select(k => k.Item3).Order(StringComparer.Ordinal)]);
+
+        // Prenotazioni
+        Task IReservationRepository.InsertAsync(FileReservation reservation) { s.Reservations.Add((reservation.ProjectId, reservation.Id), reservation); return Done; }
+        Task IReservationRepository.UpdateAsync(FileReservation reservation) { s.Reservations[(reservation.ProjectId, reservation.Id)] = reservation; return Done; }
+        Task<FileReservation?> IReservationRepository.GetAsync(string projectId, string id) => R(s.Reservations.GetValueOrDefault((projectId, id)));
+        public Task<IReadOnlyList<FileReservation>> ListActiveAsync(string projectId, DateTimeOffset now) =>
+            R<IReadOnlyList<FileReservation>>([.. s.Reservations.Values
+                .Where(r => r.ProjectId == projectId && r.IsActive(now))
+                .OrderBy(r => r.Id, StringComparer.Ordinal)]);
+
+        // Eventi
+        Task IEventRepository.InsertAsync(TeamEvent teamEvent) { s.Events.Add(teamEvent); return Done; }
+        Task<IReadOnlyList<TeamEvent>> IEventRepository.ListAsync(string projectId, string? afterId, int limit) =>
+            R<IReadOnlyList<TeamEvent>>([.. s.Events
+                .Where(e => e.ProjectId == projectId && (afterId is null || string.CompareOrdinal(e.Id, afterId) > 0))
+                .OrderBy(e => e.Id, StringComparer.Ordinal)
+                .Take(limit)]);
+    }
+}

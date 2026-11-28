@@ -1,0 +1,374 @@
+using AgentTeam.Contracts;
+using AgentTeam.Core.Abstractions;
+using AgentTeam.Core.Domain;
+
+namespace AgentTeam.Core.Tests.RepositoryContracts;
+
+/// <summary>
+/// Suite di contratto di <see cref="ITeamStore"/>: qualunque implementazione (in-memory, SQLite, ...)
+/// deve superarla. Le classi concrete forniscono solo <see cref="CreateStore"/>.
+/// </summary>
+public abstract class StoreContractTests
+{
+    protected static readonly DateTimeOffset T0 = new(2026, 11, 28, 10, 0, 0, TimeSpan.Zero);
+    private int _seq;
+
+    protected abstract ITeamStore CreateStore();
+
+    protected string Id() => $"01JDQ{Interlocked.Increment(ref _seq):D21}";
+
+    protected Project NewProject(string name) =>
+        new(Id(), name, "/tmp/" + name, BoardProvider.Local, new Dictionary<string, string>(), T0);
+
+    protected static Agent NewAgent(string projectId, string name, string team = "default", string role = "dev", string token = "") =>
+        new(projectId, name, team, role, CliKind.Copilot, token == "" ? "hash-" + projectId + name : token,
+            AgentStatus.Idle, T0, T0, null);
+
+    protected Message NewMessage(string projectId, string from, string[] recipients, string thread = "t", string? key = null, string? replyTo = null) =>
+        new(Id(), projectId, from, recipients, recipients, MessageType.Info, thread, replyTo, Priority.Normal, "body",
+            [new MessageRef(RefKind.Branch, "feat/x", true, null)], key, T0);
+
+    private async Task<(ITeamStore Store, Project A, Project B)> TwoProjectsAsync()
+    {
+        var store = CreateStore();
+        var a = NewProject("alpha");
+        var b = NewProject("beta");
+        await store.WriteAsync(async s =>
+        {
+            await s.Projects.InsertAsync(a);
+            await s.Projects.InsertAsync(b);
+            foreach (var p in new[] { a, b })
+            {
+                await s.Teams.InsertAsync(new Team(p.Id, "default", null, T0));
+            }
+            return 0;
+        });
+        return (store, a, b);
+    }
+
+    // ---------- Progetti ----------
+
+    [Fact]
+    public async Task Projects_insert_get_list_find_by_name_case_insensitive()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+
+        var got = await store.ReadAsync(s => s.Projects.GetAsync(a.Id));
+        Assert.Equal(a.Name, got!.Name);
+        Assert.Equal("/tmp/alpha", got.RootPath);
+        Assert.Equal(BoardProvider.Local, got.BoardProvider);
+
+        Assert.Equal(a.Id, (await store.ReadAsync(s => s.Projects.FindByNameAsync("ALPHA")))!.Id);
+        Assert.Null(await store.ReadAsync(s => s.Projects.FindByNameAsync("gamma")));
+        Assert.Equal(2, (await store.ReadAsync(s => s.Projects.ListAsync())).Count);
+    }
+
+    [Fact]
+    public async Task Projects_update_board()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var updated = a with { BoardProvider = BoardProvider.Github, BoardSettings = new Dictionary<string, string> { ["owner"] = "fede" } };
+        await store.WriteAsync(async s => { await s.Projects.UpdateAsync(updated); return 0; });
+
+        var got = await store.ReadAsync(s => s.Projects.GetAsync(a.Id));
+        Assert.Equal(BoardProvider.Github, got!.BoardProvider);
+        Assert.Equal("fede", got.BoardSettings["owner"]);
+    }
+
+    // ---------- Team e agenti ----------
+
+    [Fact]
+    public async Task Teams_are_scoped_by_project()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        await store.WriteAsync(async s => { await s.Teams.InsertAsync(new Team(a.Id, "frontend", "fe-lead", T0)); return 0; });
+
+        Assert.Equal("fe-lead", (await store.ReadAsync(s => s.Teams.GetAsync(a.Id, "frontend")))!.Lead);
+        Assert.Null(await store.ReadAsync(s => s.Teams.GetAsync(b.Id, "frontend")));
+        Assert.Equal(2, (await store.ReadAsync(s => s.Teams.ListAsync(a.Id))).Count);
+        Assert.Single(await store.ReadAsync(s => s.Teams.ListAsync(b.Id)));
+    }
+
+    [Fact]
+    public async Task Agents_with_same_name_in_different_projects_are_distinct()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        await store.WriteAsync(async s =>
+        {
+            await s.Agents.InsertAsync(NewAgent(a.Id, "dev-1", role: "dev"));
+            await s.Agents.InsertAsync(NewAgent(b.Id, "dev-1", role: "tester"));
+            return 0;
+        });
+
+        Assert.Equal("dev", (await store.ReadAsync(s => s.Agents.GetAsync(a.Id, "dev-1")))!.Role);
+        Assert.Equal("tester", (await store.ReadAsync(s => s.Agents.GetAsync(b.Id, "dev-1")))!.Role);
+        Assert.Single(await store.ReadAsync(s => s.Agents.ListAsync(a.Id)));
+    }
+
+    [Fact]
+    public async Task Agents_update_list_by_team_and_find_by_token()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        await store.WriteAsync(async s =>
+        {
+            await s.Teams.InsertAsync(new Team(a.Id, "frontend", null, T0));
+            await s.Agents.InsertAsync(NewAgent(a.Id, "dev-1", token: "tok-a"));
+            await s.Agents.InsertAsync(NewAgent(a.Id, "fe-1", team: "frontend", token: "tok-fe"));
+            return 0;
+        });
+        var dev = (await store.ReadAsync(s => s.Agents.GetAsync(a.Id, "dev-1")))!;
+        await store.WriteAsync(async s => { await s.Agents.UpdateAsync(dev with { ManualStatus = AgentStatus.Busy, LastSeenAt = T0.AddMinutes(5) }); return 0; });
+
+        var reloaded = (await store.ReadAsync(s => s.Agents.GetAsync(a.Id, "dev-1")))!;
+        Assert.Equal(AgentStatus.Busy, reloaded.ManualStatus);
+        Assert.Equal(T0.AddMinutes(5), reloaded.LastSeenAt);
+        Assert.Equal(CliKind.Copilot, reloaded.CliKind);
+        Assert.Null(reloaded.LeftAt);
+
+        Assert.Equal("fe-1", Assert.Single(await store.ReadAsync(s => s.Agents.ListAsync(a.Id, "frontend"))).Name);
+        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-a")))!.Name);
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-a")));
+        Assert.Equal(a.Id, await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("tok-a")));
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("nope")));
+    }
+
+    // ---------- Messaggi e ricevute ----------
+
+    [Fact]
+    public async Task Messages_round_trip_with_receipts_per_recipient()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var msg = NewMessage(a.Id, "dev-1@default", ["tester", "lead"], key: "k1");
+        await store.WriteAsync(async s => { await s.Messages.InsertAsync(msg); return 0; });
+
+        var got = (await store.ReadAsync(s => s.Messages.GetAsync(a.Id, msg.Id)))!;
+        Assert.Equal(msg.Body, got.Body);
+        Assert.Equal(["tester", "lead"], got.Recipients);
+        Assert.Equal(RefKind.Branch, Assert.Single(got.Refs).Kind);
+        Assert.True(got.Refs[0].Pushed);
+        Assert.Equal(T0, got.CreatedAt);
+
+        var receipts = await store.ReadAsync(s => s.Messages.GetReceiptsAsync(a.Id, msg.Id));
+        Assert.Equal(2, receipts.Count);
+        Assert.All(receipts, r => Assert.Null(r.AckedAt));
+
+        Assert.Equal(msg.Id, (await store.ReadAsync(s => s.Messages.FindByIdempotencyKeyAsync(a.Id, "dev-1@default", "k1")))!.Id);
+        Assert.Null(await store.ReadAsync(s => s.Messages.FindByIdempotencyKeyAsync(a.Id, "other@default", "k1")));
+    }
+
+    [Fact]
+    public async Task Inbox_delivery_and_ack()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var m1 = NewMessage(a.Id, "dev-1@default", ["tester"]);
+        var m2 = NewMessage(a.Id, "dev-1@default", ["tester"]);
+        var m3 = NewMessage(a.Id, "dev-1@default", ["lead"]);
+        await store.WriteAsync(async s =>
+        {
+            await s.Messages.InsertAsync(m1);
+            await s.Messages.InsertAsync(m2);
+            await s.Messages.InsertAsync(m3);
+            return 0;
+        });
+
+        Assert.Equal(2, await store.ReadAsync(s => s.Messages.CountUnackedAsync(a.Id, "tester")));
+        await store.WriteAsync(async s => { await s.Messages.MarkDeliveredAsync(a.Id, "tester", [m1.Id], T0.AddSeconds(1)); return 0; });
+        var acked = await store.WriteAsync(s => s.Messages.AckAsync(a.Id, "tester", [m1.Id, m3.Id], T0.AddSeconds(2)));
+        Assert.Equal([m1.Id], acked);
+        var again = await store.WriteAsync(s => s.Messages.AckAsync(a.Id, "tester", [m1.Id], T0.AddSeconds(3)));
+        Assert.Empty(again);
+
+        var unacked = await store.ReadAsync(s => s.Messages.ListForRecipientAsync(a.Id, "tester", unackedOnly: true));
+        Assert.Equal(m2.Id, Assert.Single(unacked).Message.Id);
+        var all = await store.ReadAsync(s => s.Messages.ListForRecipientAsync(a.Id, "tester", unackedOnly: false));
+        var first = all.Single(i => i.Message.Id == m1.Id).Receipt;
+        Assert.Equal(T0.AddSeconds(1), first.DeliveredAt);
+        Assert.Equal(T0.AddSeconds(2), first.AckedAt);
+        Assert.Equal(1, await store.ReadAsync(s => s.Messages.CountUnackedAsync(a.Id, "tester")));
+    }
+
+    [Fact]
+    public async Task Threads_and_replies_are_ordered_and_scoped()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var q = NewMessage(a.Id, "human@default", ["tester"], thread: "login");
+        var r = NewMessage(a.Id, "tester@default", ["human"], thread: "login", replyTo: q.Id);
+        var other = NewMessage(b.Id, "x@default", ["y"], thread: "login");
+        await store.WriteAsync(async s =>
+        {
+            await s.Messages.InsertAsync(q);
+            await s.Messages.InsertAsync(r);
+            await s.Messages.InsertAsync(other);
+            return 0;
+        });
+
+        Assert.Equal([q.Id, r.Id], (await store.ReadAsync(s => s.Messages.ListThreadAsync(a.Id, "login"))).Select(m => m.Id));
+        Assert.Equal(r.Id, Assert.Single(await store.ReadAsync(s => s.Messages.ListRepliesAsync(a.Id, q.Id))).Id);
+        Assert.Null(await store.ReadAsync(s => s.Messages.GetAsync(b.Id, q.Id)));
+    }
+
+    // ---------- Task ----------
+
+    private BoardTask NewTask(string projectId, int number, string? assignee = null) =>
+        new(Id(), projectId, number, "Titolo " + number, "desc", TaskState.Todo, null, assignee, "default", "lead",
+            [], [], "42", "https://github.com/x/y/issues/42", 1, T0, T0);
+
+    [Fact]
+    public async Task Task_numbers_are_per_project_and_progressive()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        Assert.Equal(1, await store.ReadAsync(s => s.Tasks.NextNumberAsync(a.Id)));
+        await store.WriteAsync(async s => { await s.Tasks.InsertAsync(NewTask(a.Id, 1)); return 0; });
+        Assert.Equal(2, await store.ReadAsync(s => s.Tasks.NextNumberAsync(a.Id)));
+        Assert.Equal(1, await store.ReadAsync(s => s.Tasks.NextNumberAsync(b.Id)));
+    }
+
+    [Fact]
+    public async Task Task_update_uses_optimistic_version()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var task = NewTask(a.Id, 1);
+        await store.WriteAsync(async s => { await s.Tasks.InsertAsync(task); return 0; });
+
+        var ok = await store.WriteAsync(s => s.Tasks.UpdateAsync(task with { Assignee = "dev-1", Version = 2 }, expectedVersion: 1));
+        var stale = await store.WriteAsync(s => s.Tasks.UpdateAsync(task with { Assignee = "tester", Version = 2 }, expectedVersion: 1));
+
+        Assert.True(ok);
+        Assert.False(stale);
+        var got = (await store.ReadAsync(s => s.Tasks.GetByNumberAsync(a.Id, 1)))!;
+        Assert.Equal("dev-1", got.Assignee);
+        Assert.Equal(2, got.Version);
+        Assert.Equal("42", got.ExternalId);
+    }
+
+    [Fact]
+    public async Task Task_list_filters_and_history()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var t1 = NewTask(a.Id, 1, "dev-1");
+        var t2 = NewTask(a.Id, 2) with { Status = TaskState.Doing, DependsOn = [t1.Id] };
+        await store.WriteAsync(async s =>
+        {
+            await s.Tasks.InsertAsync(t1);
+            await s.Tasks.InsertAsync(t2);
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0, "lead", null, TaskState.Todo, "dev-1", null));
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0.AddMinutes(1), "dev-1", TaskState.Todo, TaskState.Doing, "dev-1", "parto"));
+            return 0;
+        });
+
+        Assert.Equal(t1.Id, Assert.Single(await store.ReadAsync(s => s.Tasks.ListAsync(a.Id, new TaskFilter(Assignee: "dev-1")))).Id);
+        Assert.Equal(t2.Id, Assert.Single(await store.ReadAsync(s => s.Tasks.ListAsync(a.Id, new TaskFilter(Status: TaskState.Doing)))).Id);
+        Assert.Equal([t1.Id], (await store.ReadAsync(s => s.Tasks.GetAsync(a.Id, t2.Id)))!.DependsOn);
+        var history = await store.ReadAsync(s => s.Tasks.ListHistoryAsync(a.Id, t1.Id));
+        Assert.Equal([TaskState.Todo, TaskState.Doing], history.Select(h => h.ToStatus));
+        Assert.Equal("parto", history[1].Reason);
+    }
+
+    // ---------- Contratti ----------
+
+    [Fact]
+    public async Task Contracts_versions_and_subscribers()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        await store.WriteAsync(async s =>
+        {
+            await s.Contracts.InsertAsync(new Contract(a.Id, "auth-lib", "dev-1", "Auth", 1, T0));
+            await s.Contracts.InsertVersionAsync(new ContractVersion(a.Id, "auth-lib", 1, "v1 content", null, "dev-1", T0));
+            await s.Contracts.InsertVersionAsync(new ContractVersion(a.Id, "auth-lib", 2, "v2 content", "breaking", "dev-1", T0.AddHours(1)));
+            await s.Contracts.UpdateAsync(new Contract(a.Id, "auth-lib", "dev-1", "Auth", 2, T0));
+            await s.Contracts.SubscribeAsync(a.Id, "auth-lib", "tester", T0);
+            await s.Contracts.SubscribeAsync(a.Id, "auth-lib", "tester", T0);
+            await s.Contracts.SubscribeAsync(a.Id, "auth-lib", "fe-1", T0);
+            await s.Contracts.UnsubscribeAsync(a.Id, "auth-lib", "fe-1");
+            return 0;
+        });
+
+        Assert.Equal(2, (await store.ReadAsync(s => s.Contracts.GetAsync(a.Id, "auth-lib")))!.LatestVersion);
+        Assert.Equal("v1 content", (await store.ReadAsync(s => s.Contracts.GetVersionAsync(a.Id, "auth-lib", 1)))!.Content);
+        Assert.Equal("breaking", (await store.ReadAsync(s => s.Contracts.GetVersionAsync(a.Id, "auth-lib", 2)))!.Summary);
+        Assert.Equal(["tester"], await store.ReadAsync(s => s.Contracts.ListSubscribersAsync(a.Id, "auth-lib")));
+        Assert.Null(await store.ReadAsync(s => s.Contracts.GetAsync(b.Id, "auth-lib")));
+        Assert.Single(await store.ReadAsync(s => s.Contracts.ListAsync(a.Id)));
+    }
+
+    // ---------- Prenotazioni ----------
+
+    [Fact]
+    public async Task Reservations_active_filter()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var active = new FileReservation(Id(), a.Id, "dev-1", ["src/auth/**"], "login", T0.AddHours(2), null, T0);
+        var expired = new FileReservation(Id(), a.Id, "dev-2", ["docs/**"], null, T0.AddMinutes(-1), null, T0.AddHours(-1));
+        var released = new FileReservation(Id(), a.Id, "dev-3", ["x/**"], null, T0.AddHours(2), null, T0);
+        await store.WriteAsync(async s =>
+        {
+            await s.Reservations.InsertAsync(active);
+            await s.Reservations.InsertAsync(expired);
+            await s.Reservations.InsertAsync(released);
+            await s.Reservations.UpdateAsync(released with { ReleasedAt = T0.AddMinutes(1) });
+            return 0;
+        });
+
+        var list = await store.ReadAsync(s => s.Reservations.ListActiveAsync(a.Id, T0.AddMinutes(5)));
+        Assert.Equal(active.Id, Assert.Single(list).Id);
+        Assert.Equal(["src/auth/**"], list[0].Patterns);
+        Assert.NotNull((await store.ReadAsync(s => s.Reservations.GetAsync(a.Id, released.Id)))!.ReleasedAt);
+    }
+
+    // ---------- Eventi ----------
+
+    [Fact]
+    public async Task Events_are_listed_after_cursor_in_order()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var e1 = new TeamEvent(Id(), a.Id, T0, "human", EventKinds.ProjectInitialized, a.Id, null);
+        var e2 = new TeamEvent(Id(), a.Id, T0, "dev-1", EventKinds.AgentJoined, "dev-1", """{"role":"dev"}""");
+        var e3 = new TeamEvent(Id(), b.Id, T0, "x", EventKinds.AgentJoined, "x", null);
+        await store.WriteAsync(async s =>
+        {
+            await s.Events.InsertAsync(e1);
+            await s.Events.InsertAsync(e2);
+            await s.Events.InsertAsync(e3);
+            return 0;
+        });
+
+        Assert.Equal([e1.Id, e2.Id], (await store.ReadAsync(s => s.Events.ListAsync(a.Id, null, 100))).Select(e => e.Id));
+        var after = await store.ReadAsync(s => s.Events.ListAsync(a.Id, e1.Id, 100));
+        Assert.Equal("""{"role":"dev"}""", Assert.Single(after).DataJson);
+        Assert.Single(await store.ReadAsync(s => s.Events.ListAsync(a.Id, null, 1)));
+    }
+
+    // ---------- Transazioni ----------
+
+    [Fact]
+    public async Task Failed_write_applies_nothing()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.WriteAsync<int>(async s =>
+        {
+            await s.Agents.InsertAsync(NewAgent(a.Id, "ghost"));
+            await s.Messages.InsertAsync(NewMessage(a.Id, "ghost@default", ["tester"]));
+            throw new InvalidOperationException("boom");
+        }));
+
+        Assert.Null(await store.ReadAsync(s => s.Agents.GetAsync(a.Id, "ghost")));
+        Assert.Equal(0, await store.ReadAsync(s => s.Messages.CountUnackedAsync(a.Id, "tester")));
+    }
+
+    [Fact]
+    public async Task Concurrent_writes_are_serialized()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        // 50 scritture concorrenti "leggi il prossimo numero e inserisci": nessun numero duplicato.
+        await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => store.WriteAsync(async s =>
+        {
+            var n = await s.Tasks.NextNumberAsync(a.Id);
+            await s.Tasks.InsertAsync(NewTask(a.Id, n));
+            return n;
+        })));
+
+        var numbers = (await store.ReadAsync(s => s.Tasks.ListAsync(a.Id, new TaskFilter()))).Select(t => t.Number).ToList();
+        Assert.Equal(Enumerable.Range(1, 50), numbers.Order());
+    }
+}
