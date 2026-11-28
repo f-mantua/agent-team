@@ -76,8 +76,8 @@ Risoluzione destinatari all'invio (FR-007): `nome` → agente del progetto; `nom
 appartiene a quel team; `@team` → tutti i membri del team escluso il mittente; `lead@team` → lead
 del team; `human` → umano; `@all` → tutti gli agenti del progetto escluso il mittente.
 Destinatari duplicati collassati. Errore se un indirizzo non risolve.
-Broadcast (`@all`, `@team`): consentito solo a mittenti con ruolo `human` o `lead`, altrimenti
-`broadcast_forbidden`. Nomi riservati per team e agenti: `all`, `human`, `lead`.
+Broadcast: `@<proprio team>` consentito a tutti; `@all` e `@<altro team>` solo a mittenti con
+ruolo `human` o `lead`, altrimenti `broadcast_forbidden`. Nomi riservati per team e agenti: `all`, `human`, `lead`.
 
 Ordine inbox (FR-011): `directive` prima; poi `urgent` > `high` > `normal` > `low`; poi `id`.
 
