@@ -32,8 +32,9 @@ public class AgentServiceTests
     }
 
     [Fact]
-    public async Task Rejoin_with_same_role_and_team_resumes_with_new_token()
+    public async Task Rejoin_resumes_with_a_new_token_and_keeps_the_previous_sessions_valid()
     {
+        // Un agente usa insieme MCP (join del tool) e CLI (team wait): ogni join apre una sessione in più.
         var (h, pid) = await ProjectAsync();
         var first = await h.Core.Agents.JoinAsync(pid, Join("dev-1"));
 
@@ -41,8 +42,21 @@ public class AgentServiceTests
 
         Assert.True(second.Resumed);
         Assert.NotEqual(first.Token, second.Token);
-        var ex = await Assert.ThrowsAsync<TeamException>(() => h.Core.Agents.AuthenticateAsync(pid, first.Token));
-        Assert.Equal(ErrorCodes.Unauthorized, ex.Code);
+        Assert.Equal("dev-1", (await h.Core.Agents.AuthenticateAsync(pid, first.Token)).Name);
+        Assert.Equal("dev-1", (await h.Core.Agents.AuthenticateAsync(pid, second.Token)).Name);
+    }
+
+    [Fact]
+    public async Task Leave_revokes_every_session_token()
+    {
+        var (h, pid) = await ProjectAsync();
+        var first = await h.Core.Agents.JoinAsync(pid, Join("dev-1"));
+        var second = await h.Core.Agents.JoinAsync(pid, Join("dev-1"));
+
+        await h.Core.Agents.LeaveAsync(await h.Core.Agents.ResolveAsync(pid, second.Token));
+
+        Assert.Equal(ErrorCodes.Unauthorized, (await Assert.ThrowsAsync<TeamException>(() => h.Core.Agents.AuthenticateAsync(pid, first.Token))).Code);
+        Assert.Equal(ErrorCodes.Unauthorized, (await Assert.ThrowsAsync<TeamException>(() => h.Core.Agents.AuthenticateAsync(pid, second.Token))).Code);
     }
 
     [Fact]

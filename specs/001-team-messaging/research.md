@@ -142,3 +142,6 @@ Data: 2026-11-28. Ogni voce: **Decisione** · **Razionale** · **Alternative con
 - **Broadcast**: `@team` e `@all` non includono l'umano (che vede tutto con `team watch`).
 - **Nomi**: nomi di agenti, team e indirizzi vengono normalizzati in minuscolo.
 - Gli endpoint REST di US1 e dei team sono stati scritti in Fase A per sbloccare il track CLI.
+- **Più sessioni per agente** (trovato dal test di parità): un join di ripresa aggiunge un token
+  senza revocare i precedenti (tabella `agent_tokens`, migrazione 0002), perché lo stesso agente usa
+  il `join` MCP e il token della CLI per `team wait`. `leave` li revoca tutti.

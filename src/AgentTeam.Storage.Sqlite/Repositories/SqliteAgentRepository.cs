@@ -11,11 +11,26 @@ internal sealed class SqliteAgentRepository(SqliteDb db) : IAgentRepository
     private const string Columns =
         "project_id, name, team, role, cli_kind, manual_status, token_hash, last_seen_at, joined_at, left_at";
 
-    public Task InsertAsync(Agent agent) =>
-        db.ExecuteAsync($"""
+    private const string Prefixed =
+        "a.project_id, a.name, a.team, a.role, a.cli_kind, a.manual_status, a.token_hash, a.last_seen_at, a.joined_at, a.left_at";
+
+    public async Task InsertAsync(Agent agent)
+    {
+        await db.ExecuteAsync($"""
             INSERT INTO agents ({Columns})
             VALUES ($p, $name, $team, $role, $cli, $status, $token, $seen, $joined, $left)
             """, Params(agent));
+        await AddTokenAsync(agent.ProjectId, agent.Name, agent.TokenHash, agent.JoinedAt);
+    }
+
+    public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at) =>
+        db.ExecuteAsync("""
+            INSERT OR REPLACE INTO agent_tokens (project_id, agent, token_hash, created_at)
+            VALUES ($p, $agent, $token, $at)
+            """, ("$p", projectId), ("$agent", agent), ("$token", tokenHash), ("$at", Date(at)));
+
+    public Task RevokeTokensAsync(string projectId, string agent) =>
+        db.ExecuteAsync("DELETE FROM agent_tokens WHERE project_id = $p AND agent = $agent", ("$p", projectId), ("$agent", agent));
 
     public Task UpdateAsync(Agent agent) =>
         db.ExecuteAsync("""
@@ -36,11 +51,14 @@ internal sealed class SqliteAgentRepository(SqliteDb db) : IAgentRepository
             """, Map, ("$p", projectId), ("$team", team));
 
     public Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash) =>
-        db.FirstOrDefaultAsync($"SELECT {Columns} FROM agents WHERE project_id = $p AND token_hash = $token LIMIT 1", Map,
-            ("$p", projectId), ("$token", tokenHash));
+        db.FirstOrDefaultAsync($"""
+            SELECT {Prefixed} FROM agents a
+            JOIN agent_tokens t ON t.project_id = a.project_id AND t.agent = a.name
+            WHERE a.project_id = $p AND t.token_hash = $token LIMIT 1
+            """, Map, ("$p", projectId), ("$token", tokenHash));
 
     public async Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
-        (string?)await db.ScalarAsync("SELECT project_id FROM agents WHERE token_hash = $token LIMIT 1", ("$token", tokenHash));
+        (string?)await db.ScalarAsync("SELECT project_id FROM agent_tokens WHERE token_hash = $token LIMIT 1", ("$token", tokenHash));
 
     private static (string, object?)[] Params(Agent a) =>
     [

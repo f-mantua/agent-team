@@ -40,14 +40,15 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
                         $"Il nome '{name}' è già usato nel progetto da un agente '{existing.Role}' del team '{existing.Team}'.",
                         ("name", name), ("role", existing.Role), ("team", existing.Team));
                 }
+                // Ripresa: si aggiunge una sessione, quelle esistenti (es. MCP + CLI) restano valide.
                 result = existing with
                 {
-                    TokenHash = tokens.Hash(token),
                     CliKind = request.CliKind,
                     LastSeenAt = now,
                     LeftAt = null,
                 };
                 await s.Agents.UpdateAsync(result);
+                await s.Agents.AddTokenAsync(projectId, name, tokens.Hash(token), now);
             }
             else
             {
@@ -97,7 +98,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             await store.WriteAsync(async s =>
             {
                 var current = await s.Agents.GetAsync(projectId, touched.Name);
-                if (current is not null && current.TokenHash == touched.TokenHash)
+                if (current is not null)
                 {
                     await s.Agents.UpdateAsync(current with { LastSeenAt = now });
                 }
@@ -150,6 +151,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             var current = await s.Agents.GetAsync(caller.ProjectId, caller.Name)
                 ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agente '{caller.Name}' non trovato.");
             await s.Agents.UpdateAsync(current with { LeftAt = time.GetUtcNow() });
+            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name);
             return await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.AgentLeft, caller.Name);
         }, ct);
         events.Publish([recorded]);

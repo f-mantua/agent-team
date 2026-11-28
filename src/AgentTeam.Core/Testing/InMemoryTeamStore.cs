@@ -36,6 +36,8 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<string, Project> Projects { get; init; } = [];
         public Dictionary<(string, string), Team> Teams { get; init; } = [];
         public Dictionary<(string, string), Agent> Agents { get; init; } = [];
+        /// <summary>token hash → (progetto, agente)</summary>
+        public Dictionary<string, (string ProjectId, string Agent)> Tokens { get; init; } = [];
         public Dictionary<(string, string), Message> Messages { get; init; } = [];
         public Dictionary<(string, string, string), Receipt> Receipts { get; init; } = [];
         public Dictionary<(string, string), BoardTask> Tasks { get; init; } = [];
@@ -51,6 +53,7 @@ public sealed class InMemoryTeamStore : ITeamStore
             Projects = new(Projects),
             Teams = new(Teams),
             Agents = new(Agents),
+            Tokens = new(Tokens),
             Messages = new(Messages),
             Receipts = new(Receipts),
             Tasks = new(Tasks),
@@ -95,7 +98,25 @@ public sealed class InMemoryTeamStore : ITeamStore
             R<IReadOnlyList<Team>>([.. s.Teams.Values.Where(t => t.ProjectId == projectId).OrderBy(t => t.Name, StringComparer.Ordinal)]);
 
         // Agenti
-        Task IAgentRepository.InsertAsync(Agent agent) { s.Agents.Add((agent.ProjectId, agent.Name), agent); return Done; }
+        Task IAgentRepository.InsertAsync(Agent agent)
+        {
+            s.Agents.Add((agent.ProjectId, agent.Name), agent);
+            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name);
+            return Done;
+        }
+        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at)
+        {
+            s.Tokens[tokenHash] = (projectId, agent);
+            return Done;
+        }
+        public Task RevokeTokensAsync(string projectId, string agent)
+        {
+            foreach (var key in s.Tokens.Where(t => t.Value == (projectId, agent)).Select(t => t.Key).ToList())
+            {
+                s.Tokens.Remove(key);
+            }
+            return Done;
+        }
         Task IAgentRepository.UpdateAsync(Agent agent) { s.Agents[(agent.ProjectId, agent.Name)] = agent; return Done; }
         Task<Agent?> IAgentRepository.GetAsync(string projectId, string name) => R(s.Agents.GetValueOrDefault((projectId, name)));
         Task<IReadOnlyList<Agent>> IAgentRepository.ListAsync(string projectId, string? team) =>
@@ -103,9 +124,9 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .Where(a => a.ProjectId == projectId && (team is null || a.Team == team))
                 .OrderBy(a => a.Name, StringComparer.Ordinal)]);
         public Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash) =>
-            R(s.Agents.Values.FirstOrDefault(a => a.ProjectId == projectId && a.TokenHash == tokenHash));
+            R(s.Tokens.TryGetValue(tokenHash, out var t) && t.ProjectId == projectId ? s.Agents.GetValueOrDefault((projectId, t.Agent)) : null);
         public Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
-            R(s.Agents.Values.FirstOrDefault(a => a.TokenHash == tokenHash)?.ProjectId);
+            R(s.Tokens.TryGetValue(tokenHash, out var t) ? t.ProjectId : null);
 
         // Messaggi
         Task IMessageRepository.InsertAsync(Message message)

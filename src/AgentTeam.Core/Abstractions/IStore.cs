@@ -50,6 +50,12 @@ public interface IAgentRepository
     Task UpdateAsync(Agent agent);
     Task<Agent?> GetAsync(string projectId, string name);
     Task<IReadOnlyList<Agent>> ListAsync(string projectId, string? team = null);
+    /// <summary>Registra un token di sessione in più per l'agente (MCP e CLI possono averne uno ciascuno).
+    /// Anche <see cref="InsertAsync"/> registra il TokenHash dell'agente come primo token.</summary>
+    Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at);
+    /// <summary>Revoca tutti i token di sessione dell'agente.</summary>
+    Task RevokeTokensAsync(string projectId, string agent);
+    /// <summary>Agente a cui appartiene uno qualsiasi dei suoi token di sessione.</summary>
     Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash);
     /// <summary>
     /// Solo per l'autenticazione: trova il progetto a cui appartiene un token, per distinguere

@@ -132,6 +132,31 @@ public abstract class StoreContractTests
         Assert.Null(await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("nope")));
     }
 
+    [Fact]
+    public async Task Agents_can_have_several_tokens_and_revoke_them_all()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        await store.WriteAsync(async s =>
+        {
+            await s.Agents.InsertAsync(NewAgent(a.Id, "dev-1", token: "tok-cli"));
+            await s.Agents.AddTokenAsync(a.Id, "dev-1", "tok-mcp", T0);
+            await s.Agents.InsertAsync(NewAgent(b.Id, "dev-1", token: "tok-b"));
+            return 0;
+        });
+
+        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")))!.Name);
+        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-mcp")))!.Name);
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-mcp")));
+        Assert.Equal(a.Id, await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("tok-mcp")));
+
+        await store.WriteAsync(async s => { await s.Agents.RevokeTokensAsync(a.Id, "dev-1"); return 0; });
+
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")));
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-mcp")));
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("tok-mcp")));
+        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-b")))!.Name);
+    }
+
     // ---------- Messaggi e ricevute ----------
 
     [Fact]

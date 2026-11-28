@@ -168,8 +168,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T077 [US3] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ServerInstructions.cs`, descrizioni dei tool, mappatura errori `Mcp/McpErrors.cs`
 - [x] T078 [US3] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/InitCommandTests.cs`: `init` crea `.team/config.json` (contracts/cli.md), `.mcp.json` con voce `agent-team` vincolata al progetto e merge senza toccare altre voci, `TEAM.md`; salva il token `human`
 - [x] T079 [US3] [CLI] 🟢 `src/AgentTeam.Cli/Commands/InitCommand.cs`, `Templates/TEAM.md` (regole: join, send a fine passo, inbox tra i passi, directive prima, `team wait` in background, rispondere all'umano e poi riprendere il ruolo, push prima di un handoff, broadcast solo al proprio team)
-- [ ] T080 [US3] [E2E] 🔴 Test di parità `tests/AgentTeam.E2E.Tests/ParityTests.cs`: per ogni operazione di contracts/ (successo ed errore) confronto di risultato e `code` tra REST, MCP e CLI `--json`
-- [ ] T081 [US3] [E2E] 🟢 Allineare le discrepanze trovate
+- [x] T080 [US3] [E2E] 🔴 Test di parità `tests/AgentTeam.E2E.Tests/ParityTests.cs`: per ogni operazione di contracts/ (successo ed errore) confronto di risultato e `code` tra REST, MCP e CLI `--json`
+- [x] T081 [US3] [E2E] 🟢 Allineare le discrepanze trovate
 - [ ] T082 [US3] Verifica manuale (research.md R3): Copilot CLI e Claude Code vedono `agent-team` da `.mcp.json`; se Copilot non accetta lo schema, aggiungere test + scrittura di `.github/mcp.json` in `InitCommand`
 
 ---

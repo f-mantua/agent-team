@@ -10,7 +10,7 @@ public sealed class MigrationsTests : IDisposable
     private static readonly string[] DomainTables =
     [
         "teams", "agents", "messages", "receipts", "tasks", "task_dependencies", "task_history",
-        "contracts", "contract_versions", "contract_subscriptions", "file_reservations", "events",
+        "contracts", "contract_versions", "contract_subscriptions", "file_reservations", "events", "agent_tokens",
     ];
 
     public void Dispose() => _dir.Dispose();
@@ -46,7 +46,7 @@ public sealed class MigrationsTests : IDisposable
         Assert.True(File.Exists(_dir.DatabasePath));
         using var c = OpenRaw();
         Assert.Equal("wal", Strings(c, "PRAGMA journal_mode").Single());
-        Assert.Equal(["1"], Strings(c, "SELECT version FROM schema_migrations"));
+        Assert.Equal(["1", "2"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class MigrationsTests : IDisposable
         }
 
         using var c = OpenRaw();
-        Assert.Equal(["1"], Strings(c, "SELECT version FROM schema_migrations"));
+        Assert.Equal(["1", "2"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed class MigrationsTests : IDisposable
         Directory.CreateDirectory(_dir.Path);
         using var c = OpenRaw();
 
-        Assert.Equal(1, MigrationRunner.Apply(c));
+        Assert.Equal(2, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
-        Assert.Equal(["1"], Strings(c, "SELECT version FROM schema_migrations"));
+        Assert.Equal(["1", "2"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 }
