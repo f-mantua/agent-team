@@ -146,8 +146,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T069 [US2] [API] 🟢 `src/AgentTeam.Server/Rest/QuestionsEndpoints.cs`, `Rest/EventsEndpoints.cs`
 
 ### Track 🅱
-- [ ] T070 [P] [US2] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/QuestionToolsTests.cs`: `ask` (≤ 60 s), `answer`
-- [ ] T071 [US2] [MCP] 🟢 `src/AgentTeam.Server/Mcp/QuestionTools.cs`
+- [x] T070 [P] [US2] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/QuestionToolsTests.cs`: `ask` (≤ 60 s), `answer`
+- [x] T071 [US2] [MCP] 🟢 `src/AgentTeam.Server/Mcp/QuestionTools.cs`
 
 ### Track 🅲
 - [ ] T072 [P] [US2] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/HumanCommandsTests.cs`: identità default `human`; `send --type directive`; `ask --wait` stampa la risposta; `answer`; `watch` con filtri stampa gli eventi in streaming
@@ -164,8 +164,8 @@ testano con i repository in-memory e un `FakeClock`.
 **Goal**: stesse operazioni e stessi errori da REST, MCP e CLI; collegamento automatico delle CLI.
 **Independent Test**: quickstart.md §8; test di parità (SC-006).
 
-- [ ] T076 [US3] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/ToolCatalogTests.cs`: `tools/list` contiene tutti i nomi di `McpToolNames` con descrizione e schema dei parametri; parametro non valido (es. `type` inesistente) → `isError` con `validation_error` e niente salvato; le *server instructions* riassumono le regole di TEAM.md
-- [ ] T077 [US3] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ServerInstructions.cs`, descrizioni dei tool, mappatura errori `Mcp/McpErrors.cs`
+- [x] T076 [US3] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/ToolCatalogTests.cs`: `tools/list` contiene tutti i nomi di `McpToolNames` con descrizione e schema dei parametri; parametro non valido (es. `type` inesistente) → `isError` con `validation_error` e niente salvato; le *server instructions* riassumono le regole di TEAM.md
+- [x] T077 [US3] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ServerInstructions.cs`, descrizioni dei tool, mappatura errori `Mcp/McpErrors.cs`
 - [ ] T078 [US3] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/InitCommandTests.cs`: `init` crea `.team/config.json` (contracts/cli.md), `.mcp.json` con voce `agent-team` vincolata al progetto e merge senza toccare altre voci, `TEAM.md`; salva il token `human`
 - [ ] T079 [US3] [CLI] 🟢 `src/AgentTeam.Cli/Commands/InitCommand.cs`, `Templates/TEAM.md` (regole: join, send a fine passo, inbox tra i passi, directive prima, `team wait` in background, rispondere all'umano e poi riprendere il ruolo, push prima di un handoff, broadcast solo al proprio team)
 - [ ] T080 [US3] [E2E] 🔴 Test di parità `tests/AgentTeam.E2E.Tests/ParityTests.cs`: per ogni operazione di contracts/ (successo ed errore) confronto di risultato e `code` tra REST, MCP e CLI `--json`
@@ -221,8 +221,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T104 [US4] [API] 🟢 `src/AgentTeam.Server/Rest/TasksEndpoints.cs`
 
 ### Track 🅱
-- [ ] T105 [P] [US4] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/TaskToolsTests.cs`: `list_tasks`, `get_task`, `create_task`, `claim_task`, `assign_task`, `update_task_status`
-- [ ] T106 [US4] [MCP] 🟢 `src/AgentTeam.Server/Mcp/TaskTools.cs`
+- [x] T105 [P] [US4] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/TaskToolsTests.cs`: `list_tasks`, `get_task`, `create_task`, `claim_task`, `assign_task`, `update_task_status`
+- [x] T106 [US4] [MCP] 🟢 `src/AgentTeam.Server/Mcp/TaskTools.cs`
 
 ### Track 🅲
 - [ ] T107 [P] [US4] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TaskCommandsTests.cs`: `board`, `task add/show/claim/assign/move`
@@ -241,8 +241,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T112 [US5] [CORE] 🟢 `src/AgentTeam.Core/Services/ContractService.cs` (data-model.md Contract, contract_versions.content, contract_subscriptions)
 - [x] T113 [P] [US5] [API] 🔴 Suite T020 (contratti) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ContractsEndpointsTests.cs`
 - [x] T114 [US5] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteContractRepository.cs`, `src/AgentTeam.Server/Rest/ContractsEndpoints.cs`
-- [ ] T115 [P] [US5] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ContractToolsTests.cs`
-- [ ] T116 [US5] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ContractTools.cs`
+- [x] T115 [P] [US5] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ContractToolsTests.cs`
+- [x] T116 [US5] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ContractTools.cs`
 - [ ] T117 [P] [US5] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ContractCommandsTests.cs`: `contract publish <nome> <file>`, `show --version`, `list`, `subscribe`
 - [ ] T118 [US5] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ContractCommands.cs`
 
@@ -257,8 +257,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T120 [US6] [CORE] 🟢 `src/AgentTeam.Core/Services/ReservationService.cs`, `Domain/PatternOverlap.cs` (data-model.md FileReservation.patterns, FileReservation.expires_at, FileReservation.released_at)
 - [x] T121 [P] [US6] [API] 🔴 Suite T020 (prenotazioni) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ReservationsEndpointsTests.cs`
 - [x] T122 [US6] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteReservationRepository.cs`, `src/AgentTeam.Server/Rest/ReservationsEndpoints.cs`
-- [ ] T123 [P] [US6] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ReservationToolsTests.cs`
-- [ ] T124 [US6] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ReservationTools.cs`
+- [x] T123 [P] [US6] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ReservationToolsTests.cs`
+- [x] T124 [US6] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ReservationTools.cs`
 - [ ] T125 [P] [US6] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ReservationCommandsTests.cs`: `reserve`, `release`, `reservations`
 - [ ] T126 [US6] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ReservationCommands.cs`
 
