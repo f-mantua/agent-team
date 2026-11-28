@@ -15,18 +15,35 @@ Specifica del protocollo: [`docs/protocol/v1.md`](docs/protocol/v1.md). Spec, pi
 
 ## Installazione
 
-Serve .NET SDK 10.
+Serve .NET SDK 10 (Linux, macOS o WSL). Se non c'è, si installa senza privilegi di root in
+`~/.dotnet`:
 
 ```bash
-./scripts/install-cli.sh          # dotnet pack + dotnet tool update -g AgentTeam.Cli
-```
-
-Se .NET è installato in `~/.dotnet` (non di sistema) aggiungi al profilo della shell:
-
-```bash
+curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0
 export DOTNET_ROOT=$HOME/.dotnet
-export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"
+export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"   # aggiungilo anche a ~/.bashrc
 ```
+
+Poi clona e installa la CLI `team` come dotnet tool globale:
+
+```bash
+git clone https://github.com/<utente>/agent-team.git
+cd agent-team
+./scripts/check.sh                # opzionale: build + tutti i test
+./scripts/install-cli.sh          # dotnet pack + dotnet tool update -g AgentTeam.Cli
+team --help
+```
+
+### Se a installare è un agente
+
+Puoi dare a un agente (es. Copilot CLI) il link al repo e chiedergli di seguire questa sezione.
+Ricorda che:
+
+- `team serve` è un processo che resta in esecuzione: va lanciato in background (o in un
+  terminale dedicato) e verificato con `team status`;
+- le CLI leggono `.mcp.json` **all'avvio**: dopo `team init` in un progetto, chiudi e riapri gli
+  agenti in quella cartella per avere i tool MCP. Nel frattempo funziona tutto anche con la sola
+  CLI `team`.
 
 ## Uso in 2 minuti
 
