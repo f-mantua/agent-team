@@ -23,9 +23,9 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `Microsoft.Extensions.FileProviders.Embedded` and `Microsoft.Playwright` to Directory.Packages.props (versions ≥ 2 weeks old); reference the first from src/AgentTeam.Server/AgentTeam.Server.csproj with `GenerateEmbeddedFilesManifest=true` and `EmbeddedResource Include="Board/wwwroot/**"`
-- [ ] T002 [P] Create test project tests/AgentTeam.Board.Tests (xunit v3, MTP, references Server and Microsoft.Playwright), add it to AgentTeam.slnx
-- [ ] T003 [P] Add `--browser` flag to scripts/check.sh: installs Playwright Chromium once (via the Playwright program in the built Board.Tests output) and runs browser tests; without the flag browser tests report as skipped
+- [x] T001 Add `Microsoft.Extensions.FileProviders.Embedded` and `Microsoft.Playwright` to Directory.Packages.props (versions ≥ 2 weeks old); reference the first from src/AgentTeam.Server/AgentTeam.Server.csproj with `GenerateEmbeddedFilesManifest=true` and `EmbeddedResource Include="Board/wwwroot/**"`
+- [x] T002 [P] Create test project tests/AgentTeam.Board.Tests (xunit v3, MTP, references Server and Microsoft.Playwright), add it to AgentTeam.slnx
+- [x] T003 [P] Add `--browser` flag to scripts/check.sh: installs Playwright Chromium once (via the Playwright program in the built Board.Tests output) and runs browser tests; without the flag browser tests report as skipped
 
 ---
 

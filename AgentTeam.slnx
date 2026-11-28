@@ -7,6 +7,7 @@
     <Project Path="src/AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/AgentTeam.Board.Tests/AgentTeam.Board.Tests.csproj" />
     <Project Path="tests/AgentTeam.Cli.Tests/AgentTeam.Cli.Tests.csproj" />
     <Project Path="tests/AgentTeam.Core.Tests/AgentTeam.Core.Tests.csproj" />
     <Project Path="tests/AgentTeam.E2E.Tests/AgentTeam.E2E.Tests.csproj" />

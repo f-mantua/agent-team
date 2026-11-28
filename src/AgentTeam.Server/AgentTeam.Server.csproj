@@ -1,8 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The web board (Board/wwwroot) travels inside the assembly (research.md R1). -->
+    <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
+  </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../AgentTeam.Core/AgentTeam.Core.csproj" />
     <ProjectReference Include="../AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
+    <EmbeddedResource Include="Board/wwwroot/**" />
   </ItemGroup>
 </Project>
