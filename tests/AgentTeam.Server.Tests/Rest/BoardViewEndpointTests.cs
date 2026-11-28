@@ -41,7 +41,23 @@ public class BoardViewEndpointTests
         Assert.NotNull(schema["statusChangedAt"]);
         Assert.Empty(schema["openDependencies"]!.AsArray());
         Assert.Equal("T-1", Assert.Single(tasks[1]!["openDependencies"]!.AsArray())!.GetValue<string>());
-        Assert.NotNull(json["agents"]!.AsArray());
+        var agent = Assert.Single(json["agents"]!.AsArray())!; // human excluded
+        Assert.Equal("dev-1", agent["name"]!.GetValue<string>());
+        Assert.Equal("dev-1@default", agent["address"]!.GetValue<string>());
+        Assert.Equal("claude", agent["cliKind"]!.GetValue<string>());
+        Assert.Empty(agent["currentTasks"]!.AsArray()); // T-1 is blocked, not doing
+        Assert.Empty(agent["reservations"]!.AsArray());
+        Assert.Equal(0, agent["unackedCount"]!.GetValue<int>());
+        Assert.False(agent["needsAttention"]!.GetValue<bool>());
+        Assert.Null(agent["attentionReason"]);
+
+        (await human.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest { To = ["dev-1"], Type = MessageType.Info, Body = "hi" }))
+            .EnsureSuccessStatusCode();
+        var after = JsonNode.Parse(await human.GetStringAsync(Api.P(Routes.BoardView, pid), TestContext.Current.CancellationToken))!;
+        var row = after["agents"]![0]!;
+        Assert.Equal(1, row["unackedCount"]!.GetValue<int>());
+        Assert.True(row["needsAttention"]!.GetValue<bool>());
+        Assert.Equal("unread_not_waiting", row["attentionReason"]!.GetValue<string>());
 
         var typed = await (await human.GetAsync(Api.P(Routes.BoardView, pid), TestContext.Current.CancellationToken)).ReadAsync<BoardViewDto>();
         Assert.Equal(["T-1", "T-2"], typed.Tasks.Select(t => t.Number));

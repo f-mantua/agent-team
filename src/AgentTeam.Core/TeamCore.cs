@@ -29,7 +29,7 @@ public sealed class TeamCore
         Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
-        Board = new BoardService(store, Time, Tokens);
+        Board = new BoardService(store, Time, Tokens, Agents);
     }
 
     public ITeamStore Store { get; }

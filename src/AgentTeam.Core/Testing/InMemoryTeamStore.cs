@@ -152,7 +152,10 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Task<int> CountUnackedAsync(string projectId, string agent) =>
             R(s.Receipts.Values.Count(r => r.ProjectId == projectId && r.Agent == agent && r.AckedAt is null));
         public Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId) =>
-            throw new NotImplementedException();
+            R<IReadOnlyDictionary<string, int>>(s.Receipts.Values
+                .Where(r => r.ProjectId == projectId && r.AckedAt is null)
+                .GroupBy(r => r.Agent)
+                .ToDictionary(g => g.Key, g => g.Count()));
         public Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at)
         {
             foreach (var id in messageIds)

@@ -60,8 +60,13 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
             "SELECT COUNT(*) FROM receipts WHERE project_id = $p AND agent = $agent AND acked_at IS NULL",
             ("$p", projectId), ("$agent", agent)), System.Globalization.CultureInfo.InvariantCulture);
 
-    public Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId) =>
-        throw new NotImplementedException();
+    public async Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId) =>
+        (await db.QueryAsync("""
+            SELECT agent, COUNT(*) AS unacked FROM receipts
+            WHERE project_id = $p AND acked_at IS NULL
+            GROUP BY agent
+            """, r => (Agent: r.Str("agent"), Count: r.Int("unacked")), ("$p", projectId)))
+            .ToDictionary(x => x.Agent, x => x.Count, StringComparer.Ordinal);
 
     public async Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at)
     {
