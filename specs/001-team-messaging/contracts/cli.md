@@ -1,5 +1,7 @@
 # CLI `team` v1
 
+> 002 additions (`team board --web`, `team task comment`, `team task comments`): [`specs/002-web-board/contracts/cli.md`](../../002-web-board/contracts/cli.md).
+
 Installation: `dotnet tool install -g AgentTeam.Cli` (command `team`). Global options:
 `--as <agent>` (or env `TEAM_AGENT`; default `human`), `--project <id|name>` (default:
 detected by walking up to `.team/config.json`), `--json` (structured output), `--server <url>`
