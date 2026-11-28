@@ -78,8 +78,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T033 [API] 🟢 `src/AgentTeam.Server/Rest/ProjectsEndpoints.cs`
 - [ ] T034 [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/MigrationsTests.cs`: al primo avvio crea `team.db` in data-dir, WAL attivo, `schema_migrations` = 1, tutte le tabelle di data-model.md con `project_id`; secondo avvio idempotente
 - [ ] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (schema completo di data-model.md), `SqliteProjectRepository.cs`; eseguire la suite T020 per i progetti contro SQLite
-- [ ] T036 [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ConfigTests.cs`: ricerca di `.team/config.json` risalendo le cartelle; `credentials.json` scritto con permessi 600 e letto per `(projectId, agente)`; `--as`/`TEAM_AGENT`/default `human`; `team --version`
-- [ ] T037 [CLI] 🟢 `src/AgentTeam.Cli/Program.cs`, `Config/ProjectConfig.cs`, `Config/CredentialStore.cs`, `Client/TeamApiClient.cs` (base), `Output/Printer.cs` (umano e `--json`)
+- [x] T036 [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ConfigTests.cs`: ricerca di `.team/config.json` risalendo le cartelle; `credentials.json` scritto con permessi 600 e letto per `(projectId, agente)`; `--as`/`TEAM_AGENT`/default `human`; `team --version`
+- [x] T037 [CLI] 🟢 `src/AgentTeam.Cli/Program.cs`, `Config/ProjectConfig.cs`, `Config/CredentialStore.cs`, `Client/TeamApiClient.cs` (base), `Output/Printer.cs` (umano e `--json`)
 - [ ] T038 [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpConnectionTests.cs` (client `ModelContextProtocol`): connessione a `/mcp/{projectId}` in sessione stateful; projectId inesistente → errore `project_not_found`
 - [ ] T039 [MCP] 🟢 `src/AgentTeam.Server/Mcp/McpSetup.cs` (`AddMcpServer().WithHttpTransport(Stateful)`, `MapMcp("/mcp/{projectId}")`, risoluzione del progetto dalla route) e `Mcp/McpSession.cs` (legame sessione → agente)
 
@@ -117,10 +117,10 @@ testano con i repository in-memory e un `FakeClock`.
 - [ ] T057 [US1] [MCP] 🟢 `src/AgentTeam.Server/Mcp/AgentTools.cs`, `Mcp/MessagingTools.cs`
 
 ### Track 🅲 CLI
-- [ ] T058 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/MessagingCommandsTests.cs` (contro ServerHost di test): `join` salva il token; `send` con `--type`, `--thread`, `--reply-to`, `--priority`, `--ref kind:value[:pushed]`, `--key`; `inbox` in formato umano (contracts/cli.md) e `--json`; `ack <id>`/`--all`; `thread`; `members`, `busy`, `idle`, `leave`
-- [ ] T059 [US1] [CLI] 🟢 `src/AgentTeam.Cli/Commands/AgentCommands.cs`, `Commands/MessageCommands.cs`
-- [ ] T060 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/WaitCommandTests.cs`: `wait` esce 0 e stampa i messaggi; exit 10 al timeout totale con long-poll ripetuti; server giù → exit 20 `server_unreachable` in < 3 s; nessun ack implicito
-- [ ] T061 [US1] [CLI] 🟢 `src/AgentTeam.Cli/Commands/WaitCommand.cs`
+- [x] T058 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/MessagingCommandsTests.cs` (contro ServerHost di test): `join` salva il token; `send` con `--type`, `--thread`, `--reply-to`, `--priority`, `--ref kind:value[:pushed]`, `--key`; `inbox` in formato umano (contracts/cli.md) e `--json`; `ack <id>`/`--all`; `thread`; `members`, `busy`, `idle`, `leave`
+- [x] T059 [US1] [CLI] 🟢 `src/AgentTeam.Cli/Commands/AgentCommands.cs`, `Commands/MessageCommands.cs`
+- [x] T060 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/WaitCommandTests.cs`: `wait` esce 0 e stampa i messaggi; exit 10 al timeout totale con long-poll ripetuti; server giù → exit 20 `server_unreachable` in < 3 s; nessun ack implicito
+- [x] T061 [US1] [CLI] 🟢 `src/AgentTeam.Cli/Commands/WaitCommand.cs`
 
 ### Integrazione
 - [ ] T062 [US1] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/DevTesterScenarioTests.cs`: server Kestrel reale + SQLite temporaneo, dev e tester via CLI, 5 giri handoff → bug → handoff, zero perdite/duplicati, ordine nel thread (SC-002)
@@ -166,8 +166,8 @@ testano con i repository in-memory e un `FakeClock`.
 
 - [ ] T076 [US3] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/ToolCatalogTests.cs`: `tools/list` contiene tutti i nomi di `McpToolNames` con descrizione e schema dei parametri; parametro non valido (es. `type` inesistente) → `isError` con `validation_error` e niente salvato; le *server instructions* riassumono le regole di TEAM.md
 - [ ] T077 [US3] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ServerInstructions.cs`, descrizioni dei tool, mappatura errori `Mcp/McpErrors.cs`
-- [ ] T078 [US3] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/InitCommandTests.cs`: `init` crea `.team/config.json` (contracts/cli.md), `.mcp.json` con voce `agent-team` vincolata al progetto e merge senza toccare altre voci, `TEAM.md`; salva il token `human`
-- [ ] T079 [US3] [CLI] 🟢 `src/AgentTeam.Cli/Commands/InitCommand.cs`, `Templates/TEAM.md` (regole: join, send a fine passo, inbox tra i passi, directive prima, `team wait` in background, rispondere all'umano e poi riprendere il ruolo, push prima di un handoff, broadcast solo al proprio team)
+- [x] T078 [US3] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/InitCommandTests.cs`: `init` crea `.team/config.json` (contracts/cli.md), `.mcp.json` con voce `agent-team` vincolata al progetto e merge senza toccare altre voci, `TEAM.md`; salva il token `human`
+- [x] T079 [US3] [CLI] 🟢 `src/AgentTeam.Cli/Commands/InitCommand.cs`, `Templates/TEAM.md` (regole: join, send a fine passo, inbox tra i passi, directive prima, `team wait` in background, rispondere all'umano e poi riprendere il ruolo, push prima di un handoff, broadcast solo al proprio team)
 - [ ] T080 [US3] [E2E] 🔴 Test di parità `tests/AgentTeam.E2E.Tests/ParityTests.cs`: per ogni operazione di contracts/ (successo ed errore) confronto di risultato e `code` tra REST, MCP e CLI `--json`
 - [ ] T081 [US3] [E2E] 🟢 Allineare le discrepanze trovate
 - [ ] T082 [US3] Verifica manuale (research.md R3): Copilot CLI e Claude Code vedono `agent-team` da `.mcp.json`; se Copilot non accetta lo schema, aggiungere test + scrittura di `.github/mcp.json` in `InitCommand`
@@ -196,8 +196,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [ ] T092 [US8] [MCP] 🟢 Correzioni in `McpSetup.cs`/`McpSession.cs`
 
 ### Track 🅲
-- [ ] T093 [P] [US8] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ProjectCommandsTests.cs`: `init --name --board local`; conflitto mostra il suggerimento; `projects`; `status`; `--project` override; fuori da un progetto → `project_not_found`; da sottocartella usa il progetto giusto
-- [ ] T094 [US8] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ProjectCommands.cs`
+- [x] T093 [P] [US8] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ProjectCommandsTests.cs`: `init --name --board local`; conflitto mostra il suggerimento; `projects`; `status`; `--project` override; fuori da un progetto → `project_not_found`; da sottocartella usa il progetto giusto
+- [x] T094 [US8] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ProjectCommands.cs`
 - [ ] T095 [US8] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiProjectTests.cs`: due progetti con 2 e 3 agenti omonimi, traffico in parallelo, zero incroci; `init` < 1 min (SC-010)
 - [ ] T096 [US8] [E2E] 🟢 Correzioni
 
@@ -275,8 +275,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T130 [US7] [API] 🟢 `src/AgentTeam.Server/Rest/TeamsEndpoints.cs`
 - [ ] T131 [P] [US7] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/BroadcastToolsTests.cs`: `send_message` a `@all` da dev → `broadcast_forbidden`
 - [ ] T132 [US7] [MCP] 🟢 Mappatura errore e descrizione del tool
-- [ ] T133 [P] [US7] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TeamCommandsTests.cs`: `team create --lead`, `join --team`, `send @all` da human
-- [ ] T134 [US7] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TeamCommands.cs`
+- [x] T133 [P] [US7] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TeamCommandsTests.cs`: `team create --lead`, `join --team`, `send @all` da human
+- [x] T134 [US7] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TeamCommands.cs`
 - [ ] T135 [US7] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiTeamScenarioTests.cs` (scenario di quickstart.md §6)
 - [ ] T136 [US7] [E2E] 🟢 Correzioni
 
@@ -288,7 +288,7 @@ testano con i repository in-memory e un `FakeClock`.
 - [ ] T138 [E2E] 🟢 Correzioni (shutdown pulito dei long-poll)
 - [ ] T139 [P] [E2E] 🔴 Test di carico `tests/AgentTeam.E2E.Tests/LoadTests.cs`: 20 agenti in attesa, consegna p95 < 2 s (SC-001, SC-007)
 - [ ] T140 [E2E] 🟢 Ottimizzazioni se necessarie
-- [ ] T141 [P] [CLI] `team serve` (opzioni `--port`, `--data-dir`) e packaging `dotnet pack` come tool `team`; test di installazione locale da `./nupkg`
+- [x] T141 [P] [CLI] `team serve` (opzioni `--port`, `--data-dir`) e packaging `dotnet pack` come tool `team`; test di installazione locale da `./nupkg`
 - [ ] T142 [P] `README.md`: cos'è, installazione, quickstart breve, link a `docs/protocol/v1.md`
 - [ ] T143 Eseguire `quickstart.md` per intero, compresa la prova reale con Copilot CLI + Claude Code (SC-004, SC-005), e annotare gli esiti
 - [ ] T144 Rimuovere il Sync Impact Report dalla constitution prima del merge su `main`
