@@ -423,9 +423,14 @@ contratto attraversi i progetti e che ogni progetto riporti la propria configura
 - Tutte le sessioni girano sulla stessa macchina (incluso WSL); comunicazione multi-macchina fuori
   scope per la v1. L'indirizzo del server è comunque configurabile per progetto, così da poter
   spostare in futuro l'istanza su un server condiviso o in cloud senza cambiare il protocollo.
-- Coordinamento tra persone diverse: ogni persona ha i propri agenti e il proprio server locale;
-  il coordinamento tra persone (chi lavora a quale task) avviene sulla board condivisa (in futuro
-  GitHub) e sul repository git, non tramite messaggi tra agenti di persone diverse.
+- Roadmap: **v1** (questa spec) solo locale, board `local`; **v2** board GitHub come provider;
+  **v3** agenti su macchine diverse che comunicano tra loro (server condiviso o federato). La v1
+  MUST NOT precludere v2 e v3: indirizzo del server configurabile, token di sessione nel
+  protocollo, storage dietro interfacce, riferimenti git condivisibili, provider di board
+  sostituibile.
+- Coordinamento tra persone diverse in v1/v2: ogni persona ha i propri agenti e il proprio server
+  locale; chi lavora a quale task si coordina sulla board condivisa e sul repository git. La
+  messaggistica tra agenti di macchine diverse è prevista in v3.
 - Nessuna autenticazione utente nella v1: il server accetta connessioni solo locali; il token di
   sessione (FR-039) serve a identificare agente e progetto, non a proteggere da utenti malevoli.
 - Un'istanza del server = un archivio dati unico che contiene tutti i progetti; più istanze sulla
