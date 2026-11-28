@@ -1,0 +1,57 @@
+using AgentTeam.Contracts;
+using AgentTeam.Core;
+using AgentTeam.Core.Abstractions;
+using AgentTeam.Core.Testing;
+using AgentTeam.Server.Auth;
+using AgentTeam.Server.Rest;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AgentTeam.Server;
+
+/// <summary>
+/// Host unico di REST API e MCP. Riusato da `team serve` e dai test.
+/// </summary>
+public static class ServerHost
+{
+    public static WebApplication Build(ServerOptions options)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        if (options.ConfigureWebHost is not null)
+        {
+            options.ConfigureWebHost(builder.WebHost);
+        }
+        else
+        {
+            builder.WebHost.UseUrls($"http://127.0.0.1:{options.Port}");
+        }
+
+        builder.Services.Configure<JsonOptions>(o => TeamJson.Configure(o.SerializerOptions));
+        builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton(_ => CreateStore(options));
+        builder.Services.AddSingleton(sp => new TeamCore(sp.GetRequiredService<ITeamStore>(), options.Time));
+
+        var app = builder.Build();
+        app.UseMiddleware<ErrorMapping>();
+
+        HealthEndpoints.Map(app);
+        ProjectsEndpoints.Map(app);
+        var project = app.MapGroup(Routes.Project).AddEndpointFilter<AgentAuthFilter>();
+        ProjectsEndpoints.MapAuthenticated(project);
+        AgentsEndpoints.MapAuthenticated(project);
+        return app;
+    }
+
+    private static ITeamStore CreateStore(ServerOptions options)
+    {
+        if (options.UseInMemoryStore)
+        {
+            return new InMemoryTeamStore();
+        }
+        // TODO(track API, T035/T051): SqliteTeamStore in options.DataDir.
+        return new InMemoryTeamStore();
+    }
+}

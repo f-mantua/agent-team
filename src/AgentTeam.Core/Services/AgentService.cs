@@ -20,7 +20,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
         return ToDto(agent);
     }
 
-    internal async Task<Agent> ResolveAsync(string projectId, string? token, CancellationToken ct = default)
+    public async Task<Agent> ResolveAsync(string projectId, string? token, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(token))
         {
