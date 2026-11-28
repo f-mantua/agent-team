@@ -107,10 +107,10 @@ testano con i repository in-memory e un `FakeClock`.
 ### Track 🅰 Storage + REST
 - [ ] T050 [P] [US1] [API] 🔴 Eseguire la suite T020 (team, agenti, messaggi, receipt, eventi) contro SQLite in `tests/AgentTeam.Storage.Sqlite.Tests/` → rossa
 - [ ] T051 [US1] [API] 🟢 `src/AgentTeam.Storage.Sqlite/` `SqliteTeamRepository`, `SqliteAgentRepository`, `SqliteMessageRepository` (receipt incluse), `SqliteEventRepository`, `SqliteUnitOfWork` (writer serializzato, research.md R6)
-- [ ] T052 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/AgentsEndpointsTests.cs`: join (resumed), agents, me, status, leave
-- [ ] T053 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/AgentsEndpoints.cs`
-- [ ] T054 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/MessagesEndpointsTests.cs`: send 201/200 idempotente, inbox, ack, get message, thread; `wait` → 200 entro 2 s dall'invio, 204 al timeout, `timeoutSeconds` fuori 1–120 → `validation_error`
-- [ ] T055 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/MessagesEndpoints.cs`
+- [x] T052 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/AgentsEndpointsTests.cs`: join (resumed), agents, me, status, leave
+- [x] T053 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/AgentsEndpoints.cs`
+- [x] T054 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/MessagesEndpointsTests.cs`: send 201/200 idempotente, inbox, ack, get message, thread; `wait` → 200 entro 2 s dall'invio, 204 al timeout, `timeoutSeconds` fuori 1–120 → `validation_error`
+- [x] T055 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/MessagesEndpoints.cs`
 
 ### Track 🅱 MCP
 - [ ] T056 [P] [US1] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/MessagingToolsTests.cs`: `join` lega la sessione; tool senza join → `not_joined`; `whoami`, `list_members`, `set_status`, `send_message`, `read_inbox`, `ack_messages`, `get_thread`; `wait_for_messages` (max 60 s)
@@ -271,8 +271,8 @@ testano con i repository in-memory e un `FakeClock`.
 
 - [x] T127 [US7] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/BroadcastTests.cs`: creazione team con lead; `@<proprio team>` consentito a tutti (escluso il mittente); `@<altro team>` e `@all` solo `human`/`lead`, altrimenti `broadcast_forbidden`; `lead@team` senza lead → `recipient_not_found`; `@all` copre tutti i team del progetto e nessun altro progetto
 - [x] T128 [US7] [CORE] 🟢 `src/AgentTeam.Core/Services/TeamService.cs`, regole broadcast in `MessagingService` (data-model.md Team.lead_agent, Message.to_raw)
-- [ ] T129 [P] [US7] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TeamsEndpointsTests.cs` + `broadcast_forbidden` su `POST messages`
-- [ ] T130 [US7] [API] 🟢 `src/AgentTeam.Server/Rest/TeamsEndpoints.cs`
+- [x] T129 [P] [US7] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TeamsEndpointsTests.cs` + `broadcast_forbidden` su `POST messages`
+- [x] T130 [US7] [API] 🟢 `src/AgentTeam.Server/Rest/TeamsEndpoints.cs`
 - [ ] T131 [P] [US7] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/BroadcastToolsTests.cs`: `send_message` a `@all` da dev → `broadcast_forbidden`
 - [ ] T132 [US7] [MCP] 🟢 Mappatura errore e descrizione del tool
 - [ ] T133 [P] [US7] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TeamCommandsTests.cs`: `team create --lead`, `join --team`, `send @all` da human

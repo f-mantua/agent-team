@@ -20,6 +20,12 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
         {
             await WriteAsync(context, ex.Code, ex.Message, ex.Details);
         }
+        catch (BadHttpRequestException ex)
+        {
+            // JSON malformato, enum sconosciuto, parametro di query non valido.
+            var reason = ex.InnerException?.Message ?? ex.Message;
+            await WriteAsync(context, ErrorCodes.ValidationError, $"Richiesta non valida: {reason}", null);
+        }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
             // Il client ha chiuso la connessione (es. long-poll interrotto): niente da rispondere.

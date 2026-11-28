@@ -61,3 +61,25 @@ public static class HttpAssert
         return error;
     }
 }
+
+public static class Api
+{
+    public static string P(string template, string projectId, params (string, string)[] more) =>
+        Routes.Fill(template, [("projectId", projectId), .. more]);
+
+    public static async Task<T> ReadAsync<T>(this HttpResponseMessage res) =>
+        (await res.Content.ReadFromJsonAsync<T>(TeamJson.Options))!;
+
+    public static Task<HttpResponseMessage> PostJsonAsync<T>(this HttpClient client, string url, T body) =>
+        client.PostAsJsonAsync(url, body, TeamJson.Options);
+
+    public static async Task<(HttpClient Client, JoinResponse Join)> JoinAsync(this TestApp app, string projectId, string name,
+        string role = "dev", string? team = null)
+    {
+        var res = await app.Client.PostJsonAsync(P(Routes.Join, projectId),
+            new JoinRequest { Name = name, Role = role, Team = team, CliKind = CliKind.Claude });
+        res.EnsureSuccessStatusCode();
+        var join = await res.ReadAsync<JoinResponse>();
+        return (app.ClientWithToken(join.Token), join);
+    }
+}

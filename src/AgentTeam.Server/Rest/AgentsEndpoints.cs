@@ -1,3 +1,4 @@
+using AgentTeam.Contracts;
 using AgentTeam.Core;
 using AgentTeam.Server.Auth;
 using Microsoft.AspNetCore.Builder;
@@ -8,8 +9,32 @@ namespace AgentTeam.Server.Rest;
 
 public static class AgentsEndpoints
 {
+    /// <summary>join non richiede token (contracts/rest-api.md).</summary>
+    public static void Map(IEndpointRouteBuilder app)
+    {
+        app.MapPost(Routes.Join, (string projectId, JoinRequest request, TeamCore core, CancellationToken ct) =>
+            core.Agents.JoinAsync(projectId, request, ct));
+    }
+
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
-        project.MapGet("/agents/me", (HttpContext http, TeamCore core) => core.Agents.ToDto(http.Caller()));
+        project.MapGet("/agents", (string projectId, string? team, TeamCore core, CancellationToken ct) =>
+            core.Agents.ListAsync(projectId, team, ct));
+        project.MapGet("/agents/me", (HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Agents.GetMeAsync(http.Caller(), ct));
+        project.MapPut("/agents/me/status", (SetStatusRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Agents.SetStatusAsync(http.Caller(), request.Status, ct));
+        project.MapPost("/agents/me/leave", async (HttpContext http, TeamCore core, CancellationToken ct) =>
+        {
+            await core.Agents.LeaveAsync(http.Caller(), ct);
+            return TypedResults.NoContent();
+        });
+
+        project.MapGet("/teams", (string projectId, TeamCore core, CancellationToken ct) => core.Teams.ListAsync(projectId, ct));
+        project.MapPost("/teams", async (string projectId, CreateTeamRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+        {
+            var team = await core.Teams.CreateAsync(http.Caller(), request, ct);
+            return TypedResults.Created(Routes.Fill(Routes.Teams, ("projectId", projectId)) + "/" + team.Name, team);
+        });
     }
 }

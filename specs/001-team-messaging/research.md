@@ -130,3 +130,15 @@ Data: 2026-11-28. Ogni voce: **Decisione** · **Razionale** · **Alternative con
   Kestrel per i test CLI) ed eseguono i comandi CLI in-process (`RootCommand.Parse(...).InvokeAsync`)
   simulando dev e tester; test MCP con il client dell'SDK `ModelContextProtocol`. Verifica manuale
   con Copilot CLI + Claude Code descritta in `quickstart.md` (SC-005).
+
+## Note di implementazione (Fase A)
+
+- **R11 rivisto**: il Core segnala gli errori con `TeamException(code, message, details)` invece di
+  `Result<T>`; gli adapter la traducono (REST: middleware `ErrorMapping`; MCP: `isError`; CLI: exit
+  code). Mappatura HTTP/exit in `AgentTeam.Contracts.ErrorCatalog`, unica fonte.
+- **Orologio**: si usa `TimeProvider` di .NET (in test `FakeTimeProvider`) al posto di `IClock`.
+- **Storage**: un'unica astrazione `ITeamStore` con `ReadAsync`/`WriteAsync`; ogni `WriteAsync` è
+  una transazione serializzata (rende atomici claim e numerazione dei task).
+- **Broadcast**: `@team` e `@all` non includono l'umano (che vede tutto con `team watch`).
+- **Nomi**: nomi di agenti, team e indirizzi vengono normalizzati in minuscolo.
+- Gli endpoint REST di US1 e dei team sono stati scritti in Fase A per sbloccare il track CLI.

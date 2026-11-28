@@ -30,6 +30,8 @@ public static class ServerHost
         }
 
         builder.Services.Configure<JsonOptions>(o => TeamJson.Configure(o.SerializerOptions));
+        // Errori di binding (JSON malformato, enum sconosciuti) come eccezioni → validation_error.
+        builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(_ => CreateStore(options));
         builder.Services.AddSingleton(sp => new TeamCore(sp.GetRequiredService<ITeamStore>(), options.Time));
@@ -39,9 +41,11 @@ public static class ServerHost
 
         HealthEndpoints.Map(app);
         ProjectsEndpoints.Map(app);
+        AgentsEndpoints.Map(app);
         var project = app.MapGroup(Routes.Project).AddEndpointFilter<AgentAuthFilter>();
         ProjectsEndpoints.MapAuthenticated(project);
         AgentsEndpoints.MapAuthenticated(project);
+        MessagesEndpoints.MapAuthenticated(project);
         return app;
     }
 
