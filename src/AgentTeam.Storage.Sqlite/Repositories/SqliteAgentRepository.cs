@@ -23,14 +23,17 @@ internal sealed class SqliteAgentRepository(SqliteDb db) : IAgentRepository
         await AddTokenAsync(agent.ProjectId, agent.Name, agent.TokenHash, agent.JoinedAt);
     }
 
-    public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at) =>
+    public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session) =>
         db.ExecuteAsync("""
-            INSERT OR REPLACE INTO agent_tokens (project_id, agent, token_hash, created_at)
-            VALUES ($p, $agent, $token, $at)
-            """, ("$p", projectId), ("$agent", agent), ("$token", tokenHash), ("$at", Date(at)));
+            INSERT OR REPLACE INTO agent_tokens (project_id, agent, token_hash, created_at, kind)
+            VALUES ($p, $agent, $token, $at, $kind)
+            """, ("$p", projectId), ("$agent", agent), ("$token", tokenHash), ("$at", Date(at)), ("$kind", Enum(kind)));
 
-    public Task RevokeTokensAsync(string projectId, string agent) =>
-        db.ExecuteAsync("DELETE FROM agent_tokens WHERE project_id = $p AND agent = $agent", ("$p", projectId), ("$agent", agent));
+    public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null) =>
+        db.ExecuteAsync("""
+            DELETE FROM agent_tokens
+            WHERE project_id = $p AND agent = $agent AND ($kind IS NULL OR kind = $kind)
+            """, ("$p", projectId), ("$agent", agent), ("$kind", EnumOrNull(kind)));
 
     public Task UpdateAsync(Agent agent) =>
         db.ExecuteAsync("""

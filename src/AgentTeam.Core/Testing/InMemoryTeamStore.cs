@@ -36,8 +36,8 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<string, Project> Projects { get; init; } = [];
         public Dictionary<(string, string), Team> Teams { get; init; } = [];
         public Dictionary<(string, string), Agent> Agents { get; init; } = [];
-        /// <summary>token hash → (project, agent)</summary>
-        public Dictionary<string, (string ProjectId, string Agent)> Tokens { get; init; } = [];
+        /// <summary>token hash → (project, agent, kind)</summary>
+        public Dictionary<string, (string ProjectId, string Agent, TokenKind Kind)> Tokens { get; init; } = [];
         public Dictionary<(string, string), Message> Messages { get; init; } = [];
         public Dictionary<(string, string, string), Receipt> Receipts { get; init; } = [];
         public Dictionary<(string, string), BoardTask> Tasks { get; init; } = [];
@@ -101,17 +101,19 @@ public sealed class InMemoryTeamStore : ITeamStore
         Task IAgentRepository.InsertAsync(Agent agent)
         {
             s.Agents.Add((agent.ProjectId, agent.Name), agent);
-            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name);
+            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session);
             return Done;
         }
-        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at)
+        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session)
         {
-            s.Tokens[tokenHash] = (projectId, agent);
+            s.Tokens[tokenHash] = (projectId, agent, kind);
             return Done;
         }
-        public Task RevokeTokensAsync(string projectId, string agent)
+        public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null)
         {
-            foreach (var key in s.Tokens.Where(t => t.Value == (projectId, agent)).Select(t => t.Key).ToList())
+            foreach (var key in s.Tokens
+                .Where(t => t.Value.ProjectId == projectId && t.Value.Agent == agent && (kind is null || t.Value.Kind == kind))
+                .Select(t => t.Key).ToList())
             {
                 s.Tokens.Remove(key);
             }

@@ -32,6 +32,15 @@ public sealed record Agent(
     public bool IsHuman => Role == Roles.Human;
 }
 
+/// <summary>Kind of an agent token (data-model.md AgentToken.kind).</summary>
+public enum TokenKind
+{
+    /// <summary>From join: the agent's CLI or MCP session.</summary>
+    Session,
+    /// <summary>From board access: a revocable web board link, always for `human`.</summary>
+    Board,
+}
+
 public sealed record MessageRef(RefKind Kind, string Value, bool? Pushed, string? Note);
 
 public sealed record Message(
