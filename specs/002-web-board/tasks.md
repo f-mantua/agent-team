@@ -141,8 +141,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T055 [P] Browser test (red): server restart while the page is open → `conn = reconnecting`, then `live` within 10 s with no missing/duplicated items; revoked link → `conn = unauthorized` with the CLI hint (FR-025, SC-006, board-ui.md Behaviour), in tests/AgentTeam.Board.Tests/ResilienceTests.cs
-- [ ] T056 Make T055 green in sse.js / api.js / board.js
+- [x] T055 [P] Browser test (red): server restart while the page is open → `conn = reconnecting`, then `live` within 10 s with no missing/duplicated items; revoked link → `conn = unauthorized` with the CLI hint (FR-025, SC-006, board-ui.md Behaviour), in tests/AgentTeam.Board.Tests/ResilienceTests.cs
+- [x] T056 Make T055 green in sse.js / api.js / board.js
 - [ ] T057 [P] Load test: 500 tasks, 20 agents, 10,000 messages → board view < 1 s server side and page ready < 3 s (SC-007), in tests/AgentTeam.Board.Tests/LoadTests.cs and tests/AgentTeam.E2E.Tests/BoardLoadTests.cs
 - [ ] T058 [P] Parity test additions for comments (REST ↔ MCP ↔ CLI) in tests/AgentTeam.E2E.Tests/ParityTests.cs
 - [ ] T059 [P] Docs: README (board section, `team board --web`, comments), ROADMAP (002 done; next: web write actions, self-contained binaries), specs/001-team-messaging/contracts/{rest-api,cli,mcp-tools}.md cross-links to 002 contracts
