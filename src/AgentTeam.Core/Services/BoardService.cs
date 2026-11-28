@@ -35,6 +35,10 @@ public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenServ
         }, ct);
     }
 
+    /// <summary>Everything the board page needs at open (data-model.md BoardView). Human only.</summary>
+    public Task<BoardViewDto> GetViewAsync(Agent caller, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
     internal static void RequireHuman(Agent caller)
     {
         if (!caller.IsHuman)
