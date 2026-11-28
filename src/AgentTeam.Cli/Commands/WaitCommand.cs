@@ -9,6 +9,9 @@ namespace AgentTeam.Cli.Commands;
 /// </summary>
 public static class WaitCommand
 {
+    /// <summary>Durata del prossimo long-poll in secondi; 0 = tempo scaduto.</summary>
+    public static int NextPollSeconds(TimeSpan remaining, TimeSpan maxPerCall) => throw new NotImplementedException();
+
     public static Command Build(CommandFactory f)
     {
         var timeout = new Option<int>("--timeout") { Description = "Secondi di attesa totali (default 600)", DefaultValueFactory = _ => 600 };

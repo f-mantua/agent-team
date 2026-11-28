@@ -55,7 +55,7 @@ public class WaitCommandTests
 
         Assert.Equal(10, res.ExitCode);
         Assert.StartsWith("error[wait_timeout]", res.Error);
-        Assert.True(watch.Elapsed >= TimeSpan.FromSeconds(1.9), watch.Elapsed.ToString());
+        Assert.True(watch.Elapsed >= TimeSpan.FromSeconds(1.5), watch.Elapsed.ToString());
         Assert.Equal(2, counter.Count(r => r.RequestUri!.AbsolutePath.EndsWith("/inbox/wait", StringComparison.Ordinal)));
         Assert.All(counter.Requests, r => Assert.Contains("timeoutSeconds=1", r.RequestUri!.Query, StringComparison.Ordinal));
     }
@@ -86,6 +86,19 @@ public class WaitCommandTests
         var res = await h.RunAsync("wait", "--timeout", "0");
 
         Assert.Equal(2, res.ExitCode);
+    }
+
+    [Theory]
+    [InlineData(600.0, 60)]
+    [InlineData(61.2, 60)]
+    [InlineData(1.4, 1)]
+    [InlineData(0.99, 1)]
+    [InlineData(0.4, 0)]
+    [InlineData(0.0, 0)]
+    public void Next_poll_never_overshoots_the_deadline_by_more_than_half_a_second(double remaining, int expected)
+    {
+        // Un long-poll può tornare qualche ms prima del previsto: un residuo minimo non deve aprire un altro poll intero.
+        Assert.Equal(expected, Commands.WaitCommand.NextPollSeconds(TimeSpan.FromSeconds(remaining), TimeSpan.FromSeconds(60)));
     }
 
     internal static int ClosedPort()
