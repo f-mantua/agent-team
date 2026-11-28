@@ -41,7 +41,11 @@ public static class McpSetup
                 };
             })
             .WithTools<AgentTools>(ToolJson)
-            .WithTools<MessagingTools>(ToolJson);
+            .WithTools<MessagingTools>(ToolJson)
+            .WithTools<QuestionTools>(ToolJson)
+            .WithTools<TaskTools>(ToolJson)
+            .WithTools<ContractTools>(ToolJson)
+            .WithTools<ReservationTools>(ToolJson);
         return services;
     }
 

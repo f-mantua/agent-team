@@ -5,8 +5,8 @@ namespace AgentTeam.Server.Tests.Mcp;
 
 public class ToolCatalogTests
 {
-    /// <summary>Tool di questo round: parametri attesi e obbligatori (contracts/mcp-tools.md).</summary>
-    public static TheoryData<string, string[], string[]> RoundTools => new()
+    /// <summary>Tutti i tool: parametri attesi e obbligatori (contracts/mcp-tools.md).</summary>
+    public static TheoryData<string, string[], string[]> AllTools => new()
     {
         { McpToolNames.Join, ["name", "role", "cliKind", "team"], ["name", "role"] },
         { McpToolNames.WhoAmI, [], [] },
@@ -17,7 +17,34 @@ public class ToolCatalogTests
         { McpToolNames.AckMessages, ["ids"], ["ids"] },
         { McpToolNames.WaitForMessages, ["timeoutSeconds"], [] },
         { McpToolNames.GetThread, ["thread"], ["thread"] },
+        { McpToolNames.Ask, ["to", "body", "thread", "timeoutSeconds"], ["to", "body"] },
+        { McpToolNames.Answer, ["questionId", "body"], ["questionId", "body"] },
+        { McpToolNames.ListTasks, ["status", "assignee", "mine"], [] },
+        { McpToolNames.GetTask, ["id"], ["id"] },
+        { McpToolNames.CreateTask, ["title", "description", "assignee", "team", "dependsOn", "refs"], ["title"] },
+        { McpToolNames.ClaimTask, ["id"], ["id"] },
+        { McpToolNames.AssignTask, ["id", "assignee"], ["id", "assignee"] },
+        { McpToolNames.UpdateTaskStatus, ["id", "status", "reason"], ["id", "status"] },
+        { McpToolNames.PublishContract, ["name", "content", "summary", "description"], ["name", "content"] },
+        { McpToolNames.GetContract, ["name", "version"], ["name"] },
+        { McpToolNames.ListContracts, [], [] },
+        { McpToolNames.SubscribeContract, ["name"], ["name"] },
+        { McpToolNames.ReserveFiles, ["patterns", "reason", "ttlMinutes"], ["patterns"] },
+        { McpToolNames.ReleaseFiles, ["reservationId"], ["reservationId"] },
+        { McpToolNames.ListReservations, [], [] },
     };
+
+    [Fact]
+    public async Task Tools_list_is_exactly_the_catalog_of_McpToolNames()
+    {
+        var (app, _, client) = await SetupAsync();
+        await using var _ = app;
+        await using var __ = client;
+
+        var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(McpToolNames.All.Order(), tools.Select(t => t.Name).Order());
+        Assert.Equal(McpToolNames.All.Order(), AllTools.Select(row => row.Data.Item1).Order());
+    }
 
     private static async Task<(TestApp App, string Pid, McpClient Client)> SetupAsync()
     {
@@ -27,7 +54,7 @@ public class ToolCatalogTests
     }
 
     [Theory]
-    [MemberData(nameof(RoundTools))]
+    [MemberData(nameof(AllTools))]
     public async Task Tools_list_has_tool_with_description_and_parameter_schema(string name, string[] parameters, string[] required)
     {
         var (app, _, client) = await SetupAsync();
