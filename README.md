@@ -27,7 +27,7 @@ export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"   # aggiungilo anche a ~/.ba
 Poi clona e installa la CLI `team` come dotnet tool globale:
 
 ```bash
-git clone https://github.com/<utente>/agent-team.git
+git clone https://github.com/f-mantua/agent-team.git
 cd agent-team
 ./scripts/check.sh                # opzionale: build + tutti i test
 ./scripts/install-cli.sh          # dotnet pack + dotnet tool update -g AgentTeam.Cli
@@ -104,3 +104,7 @@ Elenco completo: [`contracts/cli.md`](specs/001-team-messaging/contracts/cli.md)
 
 Il progetto segue lo sviluppo guidato da spec (Spec Kit) e il TDD stretto: vedi
 [`.specify/memory/constitution.md`](.specify/memory/constitution.md).
+
+## Licenza
+
+MIT, vedi [`LICENSE`](LICENSE).
