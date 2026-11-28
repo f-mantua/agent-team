@@ -157,6 +157,39 @@ public abstract class StoreContractTests
         Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-b")))!.Name);
     }
 
+    [Fact]
+    public async Task Board_tokens_are_revoked_by_kind_leaving_session_tokens_valid()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        await store.WriteAsync(async s =>
+        {
+            await s.Agents.InsertAsync(NewAgent(a.Id, "human", role: "human", token: "tok-session"));
+            await s.Agents.AddTokenAsync(a.Id, "human", "tok-board-1", T0, TokenKind.Board);
+            await s.Agents.AddTokenAsync(a.Id, "human", "tok-board-2", T0, TokenKind.Board);
+            await s.Agents.AddTokenAsync(a.Id, "human", "tok-cli", T0);
+            return 0;
+        });
+        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-1")))!.Name);
+
+        await store.WriteAsync(async s => { await s.Agents.RevokeTokensAsync(a.Id, "human", TokenKind.Board); return 0; });
+
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-1")));
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-2")));
+        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-session")))!.Name);
+        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")))!.Name);
+
+        await store.WriteAsync(async s =>
+        {
+            await s.Agents.AddTokenAsync(a.Id, "human", "tok-board-3", T0, TokenKind.Board);
+            await s.Agents.RevokeTokensAsync(a.Id, "human", TokenKind.Session);
+            return 0;
+        });
+
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-session")));
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")));
+        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-3")))!.Name);
+    }
+
     // ---------- Messages and receipts ----------
 
     [Fact]

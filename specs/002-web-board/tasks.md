@@ -46,7 +46,7 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 - [x] T009 Test (red): migration 0003 creates `task_comments` (data-model.md TaskComment) and `agent_tokens.kind` defaulting to `session` on an existing 0002 database, in tests/AgentTeam.Storage.Sqlite.Tests/MigrationTests.cs
 - [x] T010 Implement src/AgentTeam.Storage.Sqlite/Migrations/0003_board.sql per data-model.md
-- [ ] T011 Test (red): token kind round-trip and `RevokeTokensAsync(kind: board)` leaves session tokens valid, in tests/AgentTeam.Storage.Sqlite.Tests/TokenRepositoryTests.cs and the in-memory store contract tests
+- [x] T011 Test (red): token kind round-trip and `RevokeTokensAsync(kind: board)` leaves session tokens valid, in tests/AgentTeam.Storage.Sqlite.Tests/TokenRepositoryTests.cs and the in-memory store contract tests
 - [ ] T012 Implement token kind in src/AgentTeam.Core/Abstractions/IStore.cs (IAgentRepository.AddTokenAsync(kind), RevokeTokensAsync(kind?)), SqliteTeamStore repositories and src/AgentTeam.Core/Testing/InMemoryTeamStore.cs
 
 **Board access + static page skeleton (needed by every story)**
