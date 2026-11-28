@@ -3,6 +3,7 @@ using AgentTeam.Core;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Testing;
 using AgentTeam.Server.Auth;
+using AgentTeam.Server.Mcp;
 using AgentTeam.Server.Rest;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -35,6 +36,7 @@ public static class ServerHost
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(_ => CreateStore(options));
         builder.Services.AddSingleton(sp => new TeamCore(sp.GetRequiredService<ITeamStore>(), options.Time));
+        builder.Services.AddTeamMcp();
 
         var app = builder.Build();
         app.UseMiddleware<ErrorMapping>();
@@ -46,6 +48,7 @@ public static class ServerHost
         ProjectsEndpoints.MapAuthenticated(project);
         AgentsEndpoints.MapAuthenticated(project);
         MessagesEndpoints.MapAuthenticated(project);
+        app.MapTeamMcp();
         return app;
     }
 
