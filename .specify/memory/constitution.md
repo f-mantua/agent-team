@@ -1,116 +1,120 @@
 # Agent Team Constitution
 
-Agent Team è un protocollo e un framework per far collaborare sessioni di agenti AI che girano in
-CLI diverse (GitHub Copilot CLI, Claude Code, Codex, …) come un team reale: tech lead, dev,
-tester, team di team. È composto da un Core .NET, un server che espone REST API e MCP, e una CLI
-`team`. Documentazione in italiano; codice, identificatori e messaggi di log in inglese.
+Agent Team is a protocol and a framework that let sessions of AI agents running in different CLIs
+(GitHub Copilot CLI, Claude Code, Codex, …) collaborate like a real team: tech lead, devs,
+testers, teams of teams. It consists of a .NET Core, a server exposing a REST API and MCP, and a
+`team` CLI. Everything — code, identifiers, comments, messages, logs and documentation — is in
+English.
 
 ## Core Principles
 
 ### I. Protocol-First
-Il protocollo (envelope dei messaggi, tipi di messaggio, stati dei task, regole di consegna) è una
-specifica versionata in `docs/protocol/` e precede ogni implementazione.
-- Ogni messaggio MUST riportare `protocolVersion`.
-- Una modifica al protocollo MUST essere fatta prima nella spec, poi nel codice.
-- Modifiche incompatibili MUST incrementare la versione major del protocollo.
-Razionale: agenti di vendor diversi possono interoperare solo se il contratto è esplicito e stabile.
+The protocol (message envelope, message types, task statuses, delivery rules) is a versioned
+specification in `docs/protocol/` and precedes every implementation.
+- Every message MUST carry `protocolVersion`.
+- A protocol change MUST be made in the spec first, then in the code.
+- Incompatible changes MUST increment the protocol's major version.
+Rationale: agents from different vendors can interoperate only if the contract is explicit and stable.
 
-### II. Un Core, adapter sottili
-Tutta la logica di dominio vive in `Team.Core`. REST API, MCP server e CLI sono adapter sottili.
-- Gli adapter MUST NOT contenere logica di business (validazione di dominio, routing, stati).
-- La stessa operazione MUST produrre lo stesso risultato da qualunque superficie (API, MCP, CLI).
-- Il server è l'unico processo che scrive nello storage; CLI e MCP passano dal Core del server.
-Razionale: tre interfacce, un solo comportamento; evita divergenze e race sullo storage.
+### II. One Core, thin adapters
+All domain logic lives in `Team.Core`. REST API, MCP server and CLI are thin adapters.
+- Adapters MUST NOT contain business logic (domain validation, routing, statuses).
+- The same operation MUST produce the same result from any surface (API, MCP, CLI).
+- The server is the only process that writes to storage; CLI and MCP go through the server's Core.
+Rationale: three interfaces, one behavior; avoids divergence and races on storage.
 
 ### III. Agent-Agnostic
-Il sistema MUST NOT dipendere da una specifica CLI di agente.
-- Ogni capacità MUST essere usabile sia via comando shell (`team …`) sia via tool MCP.
-- Il comportamento atteso dagli agenti è documentato in un file di istruzioni (`TEAM.md`)
-  leggibile da qualunque CLI.
-- Il risveglio di un agente in attesa MUST funzionare con un semplice processo in background
-  (`team wait`) senza richiedere hook proprietari; gli hook sono ottimizzazioni opzionali.
-Razionale: l'obiettivo è far collaborare CLI eterogenee, non legarsi a un vendor.
+The system MUST NOT depend on a specific agent CLI.
+- Every capability MUST be usable both via shell command (`team …`) and via MCP tool.
+- The behavior expected from agents is documented in an instructions file (`TEAM.md`)
+  readable by any CLI.
+- Waking up a waiting agent MUST work with a simple background process (`team wait`) without
+  requiring proprietary hooks; hooks are optional optimizations.
+Rationale: the goal is to make heterogeneous CLIs collaborate, not to be tied to a vendor.
 
-### IV. TDD e Contract Test (NON-NEGOTIABLE)
-- Lo sviluppo MUST seguire il TDD in senso stretto: per ogni comportamento si scrive prima un test
-  che fallisce (red), poi il codice minimo che lo fa passare (green), poi si rifattorizza
-  (refactor). Nessun codice di produzione senza un test rosso che lo richieda.
-- In `tasks.md` ogni task di implementazione MUST essere preceduto dal task del suo test; il test
-  MUST essere visto fallire prima di implementare.
-- I commit SHOULD rendere visibile il ciclo (test rosso → implementazione → refactor).
-- Ogni endpoint REST e ogni tool MCP MUST avere un contract test che ne verifica input/output.
-- Ogni scenario di team documentato (es. dev ↔ tester) MUST avere un test end-to-end.
-- Build e test MUST essere verdi prima di ogni merge su `main`.
-Razionale: più agenti lavorano in parallelo su componenti diversi; i test sono il contratto
-che impedisce di rompersi a vicenda.
+### IV. TDD and Contract Tests (NON-NEGOTIABLE)
+- Development MUST follow TDD strictly: for every behavior, first write a failing test (red),
+  then the minimal code that makes it pass (green), then refactor (refactor). No production code
+  without a red test that requires it.
+- In `tasks.md` every implementation task MUST be preceded by its test task; the test MUST be
+  seen failing before implementing.
+- Commits SHOULD make the cycle visible (red test → implementation → refactor).
+- Every REST endpoint and every MCP tool MUST have a contract test verifying its input/output.
+- Every documented team scenario (e.g. dev ↔ tester) MUST have an end-to-end test.
+- Build and tests MUST be green before every merge into `main`.
+Rationale: several agents work in parallel on different components; tests are the contract that
+prevents them from breaking each other.
 
-### V. Local-First e Semplicità
-- La v1 MUST funzionare su una sola macchina senza servizi esterni: un database SQLite per
-  istanza del server (multi-progetto, progetti isolati), server in ascolto solo su `127.0.0.1`.
-- Le integrazioni esterne (GitHub Projects/Issues, ecc.) MUST essere moduli opzionali dietro
-  interfacce del Core e MUST NOT essere richieste per il funzionamento base.
-- YAGNI: nessuna astrazione o feature senza uno scenario che la richieda.
-Razionale: deve essere banale da installare e da capire; la complessità si aggiunge solo quando serve.
+### V. Local-First and Simplicity
+- v1 MUST work on a single machine without external services: one SQLite database per server
+  instance (multi-project, isolated projects), server listening only on `127.0.0.1`.
+- External integrations (GitHub Projects/Issues, etc.) MUST be optional modules behind Core
+  interfaces and MUST NOT be required for basic operation.
+- YAGNI: no abstraction or feature without a scenario that requires it.
+Rationale: it must be trivial to install and to understand; complexity is added only when needed.
 
-### VI. Durabilità e Osservabilità
-- I messaggi sono append-only: MUST NOT essere cancellati o modificati dopo l'invio
-  (lo stato letto/ack è un dato separato).
-- Consegna at-least-once con `ack` esplicito; ogni messaggio ha un ID univoco ordinabile (ULID)
-  e i consumer MUST essere idempotenti.
-- Ogni evento rilevante (invio, ack, cambio stato task, join/leave) MUST essere loggato in forma
-  strutturata e consultabile dall'umano (`team watch`).
-Razionale: in un team di agenti un messaggio perso è un lavoro perso; serve poter ricostruire
-cosa è successo.
+### VI. Durability and Observability
+- Messages are append-only: they MUST NOT be deleted or modified after sending
+  (read/ack state is separate data).
+- At-least-once delivery with explicit `ack`; every message has a unique sortable ID (ULID)
+  and consumers MUST be idempotent.
+- Every relevant event (send, ack, task status change, join/leave) MUST be logged in structured
+  form and be viewable by the human (`team watch`).
+Rationale: in a team of agents a lost message is lost work; we must be able to reconstruct
+what happened.
 
-### VII. Umano al Comando
-- L'umano è un partecipante di prima classe (`human`), può scrivere a qualunque agente o team e
-  vedere tutto il traffico.
-- I messaggi di tipo `directive` dell'umano MUST avere priorità su qualsiasi altro lavoro.
-- Il sistema MUST NOT impedire all'umano di interagire direttamente con una sessione di agente
-  (in attesa o al lavoro).
-Razionale: gli agenti sono collaboratori, l'umano resta responsabile delle decisioni.
+### VII. Human in Command
+- The human is a first-class participant (`human`), can write to any agent or team and see all
+  the traffic.
+- The human's `directive` messages MUST take priority over any other work.
+- The system MUST NOT prevent the human from interacting directly with an agent session
+  (waiting or working).
+Rationale: agents are collaborators; the human remains responsible for decisions.
 
-## Vincoli Tecnici
+## Technical Constraints
 
-- Piattaforma: .NET 10 (LTS), C# ultima versione, `Nullable` abilitato, `TreatWarningsAsErrors`.
-- Server: ASP.NET Core Minimal API; MCP tramite SDK ufficiale `ModelContextProtocol.AspNetCore`
-  (trasporto HTTP) ospitato nello stesso processo dell'API.
-- Storage: un unico database per istanza del server, multi-progetto. v1: SQLite
-  (`Microsoft.Data.Sqlite`), modalità WAL, file `~/.agent-team/team.db`, creato al primo avvio con
-  migrazioni versionate. Accesso solo tramite interfacce di repository nel Core che MUST
-  richiedere il contesto di progetto in ogni operazione (nessuna query senza progetto), così da
-  poter passare a un motore server (es. Postgres) senza toccare il dominio.
-- Configurazione di progetto in `.team/config.json` nella cartella del progetto (committabile,
-  senza segreti); dati e segreti dell'istanza in `~/.agent-team/`.
-- CLI: `System.CommandLine`, distribuita come `dotnet tool` con comando `team`; output leggibile
-  per umani e `--json` per agenti/script.
-- Test: xUnit; test di integrazione con `WebApplicationFactory`.
-- Serializzazione: JSON camelCase; date in UTC ISO-8601.
-- Sicurezza v1: solo loopback, nessuna autenticazione; il design MUST permettere di aggiungere
-  token per agente senza modifiche incompatibili al protocollo.
-- Cross-platform: Linux (incluso WSL), Windows, macOS.
+- Platform: .NET 10 (LTS), latest C#, `Nullable` enabled, `TreatWarningsAsErrors`.
+- Server: ASP.NET Core Minimal API; MCP via the official `ModelContextProtocol.AspNetCore` SDK
+  (HTTP transport) hosted in the same process as the API.
+- Storage: a single database per server instance, multi-project. v1: SQLite
+  (`Microsoft.Data.Sqlite`), WAL mode, file `~/.agent-team/team.db`, created on first start with
+  versioned migrations. Access only through repository interfaces in the Core that MUST
+  require the project context in every operation (no query without a project), so that we can
+  move to a server engine (e.g. Postgres) without touching the domain.
+- Project configuration in `.team/config.json` in the project folder (committable, no secrets);
+  instance data and secrets in `~/.agent-team/`.
+- CLI: `System.CommandLine`, distributed as a `dotnet tool` with the `team` command; human-readable
+  output and `--json` for agents/scripts.
+- Tests: xUnit; integration tests with `WebApplicationFactory`.
+- Serialization: camelCase JSON; dates in UTC ISO-8601.
+- v1 security: loopback only, no authentication; the design MUST allow adding per-agent tokens
+  without incompatible changes to the protocol.
+- Cross-platform: Linux (including WSL), Windows, macOS.
 
-## Flusso di Sviluppo
+## Development Workflow
 
-- Si segue il flusso Spec Kit: constitution → specify → (clarify) → plan → tasks → implement.
-- I contratti condivisi (`Team.Contracts`: DTO, endpoint REST, elenco tool MCP, schema DB) MUST
-  essere definiti e committati prima di avviare lavoro parallelo.
-- Il lavoro parallelo tra agenti avviene su git worktree/branch separati, uno per componente
-  (es. `api`, `mcp`, `cli`); ogni branch tocca solo il proprio progetto più i propri test.
-- Una modifica a `Team.Contracts` durante il lavoro parallelo MUST essere comunicata agli altri
-  agenti prima del merge e riflessa nella spec.
-- Commit in stile Conventional Commits; merge su `main` solo con build e test verdi.
+- We follow the Spec Kit flow: constitution → specify → (clarify) → plan → tasks → implement.
+- Shared contracts (`Team.Contracts`: DTOs, REST endpoints, MCP tool list, DB schema) MUST be
+  defined and committed before starting parallel work.
+- Parallel work between agents happens on separate git worktrees/branches, one per component
+  (e.g. `api`, `mcp`, `cli`); each branch touches only its own project plus its own tests.
+- A change to `Team.Contracts` during parallel work MUST be communicated to the other agents
+  before the merge and reflected in the spec.
+- Commits in Conventional Commits style; merge into `main` only with green build and tests.
+- Language: all code, identifiers, comments, log messages, user- and agent-facing messages
+  (CLI output, errors, `TEAM.md`), documentation, specs and commit messages MUST be written in
+  English.
 
 ## Governance
 
-Questa constitution prevale su ogni altra pratica del progetto. Piani (`plan.md`) e task
-(`tasks.md`) MUST verificare la conformità ai principi; ogni deroga MUST essere giustificata nella
-sezione "Complexity Tracking" del piano.
+This constitution takes precedence over every other project practice. Plans (`plan.md`) and
+tasks (`tasks.md`) MUST verify compliance with the principles; every exception MUST be justified
+in the plan's "Complexity Tracking" section.
 
-Emendamenti: proposti come modifica a questo file con motivazione, approvati dall'umano
-proprietario del progetto, con aggiornamento della versione:
-- MAJOR: rimozione o ridefinizione incompatibile di un principio;
-- MINOR: nuovo principio o sezione, o ampliamento sostanziale;
-- PATCH: chiarimenti e correzioni non semantiche.
+Amendments: proposed as a change to this file with a rationale, approved by the human owner of
+the project, with a version update:
+- MAJOR: removal or incompatible redefinition of a principle;
+- MINOR: a new principle or section, or a substantial expansion;
+- PATCH: clarifications and non-semantic corrections.
 
-**Version**: 1.2.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 1.3.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
