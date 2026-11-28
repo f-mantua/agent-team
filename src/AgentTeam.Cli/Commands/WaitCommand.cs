@@ -10,7 +10,8 @@ namespace AgentTeam.Cli.Commands;
 public static class WaitCommand
 {
     /// <summary>Durata del prossimo long-poll in secondi; 0 = tempo scaduto.</summary>
-    public static int NextPollSeconds(TimeSpan remaining, TimeSpan maxPerCall) => throw new NotImplementedException();
+    public static int NextPollSeconds(TimeSpan remaining, TimeSpan maxPerCall) =>
+        Math.Min((int)Math.Round(remaining.TotalSeconds, MidpointRounding.AwayFromZero), Math.Max(1, (int)maxPerCall.TotalSeconds));
 
     public static Command Build(CommandFactory f)
     {
@@ -27,10 +28,8 @@ public static class WaitCommand
             {
                 var time = ctx.Env.Time;
                 var deadline = time.GetUtcNow() + TimeSpan.FromSeconds(seconds);
-                var maxPerCall = Math.Max(1, (int)ctx.Env.MaxWaitPerCall.TotalSeconds);
-                while (deadline - time.GetUtcNow() is var remaining && remaining > TimeSpan.Zero)
+                while (NextPollSeconds(deadline - time.GetUtcNow(), ctx.Env.MaxWaitPerCall) is var poll && poll > 0)
                 {
-                    var poll = Math.Clamp((int)Math.Ceiling(remaining.TotalSeconds), 1, maxPerCall);
                     if (await api.WaitAsync(project.Id, poll, ct) is { Count: > 0 } messages)
                     {
                         ctx.Printer.Messages(messages, "");
