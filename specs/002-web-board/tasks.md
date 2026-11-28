@@ -123,8 +123,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T046 [P] [US4] Test (red): `BoardService.QueryMessagesAsync` (data-model.md "Feed query": agent as sender or recipient, thread, type, task by ref or thread, before, limit 1–200) newest first; agents → `human_only`; no receipt changes, in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
 - [x] T047 [US4] Implement the message query in IStore (`IMessageRepository.QueryAsync`), SQLite (indexed, parameterized) and in-memory stores, and BoardService
 - [x] T048 [P] [US4] Storage test (red): query filters and paging on SQLite equal in-memory results; 10,000 messages page in < 200 ms, in tests/AgentTeam.Storage.Sqlite.Tests/MessageQueryTests.cs
-- [ ] T049 [P] [US4] Contract test (red): `GET messages` filters, paging, limit validation, 403 for agents, in tests/AgentTeam.Server.Tests/Rest/MessagesFeedEndpointTests.cs
-- [ ] T050 [US4] Implement `GET messages` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
+- [x] T049 [P] [US4] Contract test (red): `GET messages` filters, paging, limit validation, 403 for agents, in tests/AgentTeam.Server.Tests/Rest/MessagesFeedEndpointTests.cs
+- [x] T050 [US4] Implement `GET messages` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
 - [ ] T051 [P] [US4] Browser test (red): feed rows `msg-{id}` newest first with sender/recipients/type/thread/text; new message appears within 3 s; filters by agent/thread/type apply to later messages; `feed-more` loads older; no duplicates after reconnect; hostile body `<img src=x onerror=…>` shown literally and not executed (SC-008), in tests/AgentTeam.Board.Tests/FeedTests.cs
 - [ ] T052 [US4] Implement src/AgentTeam.Server/Board/wwwroot/feed.js (+ board.css), dedup by message id
 
