@@ -3,7 +3,7 @@
 // then follow the event stream from view.lastEventId. Kanban, team panel, feed and task detail plug in later.
 // All data is rendered with textContent (CSP, research.md R8).
 
-import { ApiError, UnauthorizedError, createApi } from './api.js';
+import { UnauthorizedError, createApi } from './api.js';
 import { openStream } from './sse.js';
 
 const UNAUTHORIZED_TEXT =
@@ -49,16 +49,8 @@ function takeToken(projectId) {
   }
 }
 
-async function loadView(api) {
-  try {
-    return await api.get('/board/view');
-  } catch (error) {
-    // GET board/view is not on every server yet (002 T024): fall back to the project alone, stream from now.
-    if (error instanceof ApiError && error.status === 404) {
-      return { project: await api.get(''), lastEventId: null };
-    }
-    throw error;
-  }
+function loadView(api) {
+  return api.get('/board/view');
 }
 
 function showView(view) {
