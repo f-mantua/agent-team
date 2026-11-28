@@ -153,4 +153,104 @@ public class BoardServiceTests
         Assert.Null(receipt.AckedAt);
         Assert.Single(await t.Core.Messaging.WaitAsync(t["dev-1"], TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken));
     }
+
+    // ---------- feed (US4) ----------
+
+    private static Task<IReadOnlyList<MessageDto>> FeedAsync(Team1 t, MessageQuery query, string who = "human") =>
+        t.Core.Board.QueryMessagesAsync(t[who], query);
+
+    [Fact]
+    public async Task Feed_lists_all_project_messages_newest_first_with_paging()
+    {
+        var t = await BoardTeamAsync();
+        var ids = new List<string>();
+        for (var i = 1; i <= 5; i++)
+        {
+            ids.Add((await t.SendAsync("dev-1", "tester", $"m{i}")).Message.Id);
+        }
+
+        var page1 = await FeedAsync(t, new MessageQuery { Limit = 2 });
+        var page2 = await FeedAsync(t, new MessageQuery { Limit = 2, Before = page1[^1].Id });
+        var page3 = await FeedAsync(t, new MessageQuery { Limit = 2, Before = page2[^1].Id });
+
+        Assert.Equal(["m5", "m4"], page1.Select(m => m.Body));
+        Assert.Equal(["m3", "m2"], page2.Select(m => m.Body));
+        Assert.Equal(["m1"], page3.Select(m => m.Body));
+        Assert.Equal(5, (await FeedAsync(t, new MessageQuery())).Count);
+        Assert.Equal(["tester@default"], page1[0].Recipients);
+    }
+
+    [Fact]
+    public async Task Feed_filters_by_agent_as_sender_or_recipient_thread_and_type()
+    {
+        var t = await BoardTeamAsync();
+        await t.SendAsync("dev-1", "tester", "handoff", type: MessageType.Handoff, thread: "login");
+        await t.SendAsync("tester", "dev-1", "bug", type: MessageType.Bug, thread: "login");
+        await t.SendAsync("tl", "dev-1", "status?", thread: "standup");
+        await t.SendAsync("human", "tl", "directive", type: MessageType.Directive);
+
+        Assert.Equal(["bug", "handoff"], (await FeedAsync(t, new MessageQuery { Agent = "tester" })).Select(m => m.Body));
+        Assert.Equal(["status?", "bug", "handoff"], (await FeedAsync(t, new MessageQuery { Agent = "dev-1" })).Select(m => m.Body));
+        Assert.Equal(["directive", "status?"], (await FeedAsync(t, new MessageQuery { Agent = "tl" })).Select(m => m.Body));
+        Assert.Equal(["directive"], (await FeedAsync(t, new MessageQuery { Agent = "human" })).Select(m => m.Body));
+        Assert.Equal(["bug", "handoff"], (await FeedAsync(t, new MessageQuery { Thread = "login" })).Select(m => m.Body));
+        Assert.Equal(["bug"], (await FeedAsync(t, new MessageQuery { Type = MessageType.Bug })).Select(m => m.Body));
+        Assert.Equal(["bug"], (await FeedAsync(t, new MessageQuery { Agent = "dev-1", Thread = "login", Type = MessageType.Bug })).Select(m => m.Body));
+        Assert.Empty(await FeedAsync(t, new MessageQuery { Agent = "ghost" }));
+    }
+
+    [Fact]
+    public async Task Feed_task_filter_matches_task_refs_and_the_comment_thread()
+    {
+        var t = await BoardTeamAsync();
+        var task = await t.Core.Tasks.CreateAsync(t["tl"], new CreateTaskRequest { Title = "Login", Assignee = "dev-1" }); // task message, ref T-1
+        await t.Core.Tasks.CreateAsync(t["tl"], new CreateTaskRequest { Title = "Other", Assignee = "dev-1" });             // ref T-2
+        await t.Core.Messaging.SendAsync(t["dev-1"], new SendMessageRequest
+        {
+            To = ["tester"], Type = MessageType.Handoff, Body = "ready", Refs = [new RefDto { Kind = RefKind.Task, Value = "T-1" }],
+        });
+        await t.Core.Messaging.SendAsync(t["dev-1"], new SendMessageRequest
+        {
+            To = ["tester"], Type = MessageType.Info, Body = "by id", Refs = [new RefDto { Kind = RefKind.Task, Value = task.Id }],
+        });
+        await t.Core.Comments.AddAsync(t["human"], "T-1", new AddCommentRequest { Body = "nice" });
+        await t.SendAsync("dev-1", "tester", "unrelated", thread: "T-1x");
+
+        var byNumber = await FeedAsync(t, new MessageQuery { Task = "T-1" });
+        var byId = await FeedAsync(t, new MessageQuery { Task = task.Id });
+
+        Assert.Equal(["[T-1 Login] nice", "by id", "ready", "You have been assigned T-1: Login"], byNumber.Select(m => m.Body));
+        Assert.Equal(byNumber.Select(m => m.Id), byId.Select(m => m.Id));
+        Assert.Equal(ErrorCodes.TaskNotFound,
+            (await Assert.ThrowsAsync<TeamException>(() => FeedAsync(t, new MessageQuery { Task = "T-99" }))).Code);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(201)]
+    public async Task Feed_limit_must_be_1_to_200(int limit)
+    {
+        var t = await BoardTeamAsync();
+
+        var ex = await Assert.ThrowsAsync<TeamException>(() => FeedAsync(t, new MessageQuery { Limit = limit }));
+
+        Assert.Equal(ErrorCodes.ValidationError, ex.Code);
+        Assert.Equal("limit", ex.Details!["field"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Feed_is_human_only_and_changes_no_receipt()
+    {
+        var t = await BoardTeamAsync();
+        var sent = await t.SendAsync("tl", "dev-1", "please start");
+
+        Assert.Equal(ErrorCodes.HumanOnly,
+            (await Assert.ThrowsAsync<TeamException>(() => FeedAsync(t, new MessageQuery(), who: "tl"))).Code);
+        Assert.Single(await FeedAsync(t, new MessageQuery()));
+        Assert.Single(await FeedAsync(t, new MessageQuery { Agent = "dev-1" }));
+
+        var receipt = Assert.Single((await t.Core.Messaging.GetAsync(t["human"], sent.Message.Id)).Receipts!);
+        Assert.Null(receipt.DeliveredAt);
+        Assert.Null(receipt.AckedAt);
+    }
 }

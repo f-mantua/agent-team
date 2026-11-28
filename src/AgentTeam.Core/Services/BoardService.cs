@@ -109,6 +109,10 @@ public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenServ
                 .Select(d => d!.DisplayNumber)],
         };
 
+    /// <summary>The project's message feed, newest first (data-model.md "Feed query"). Human only.</summary>
+    public Task<IReadOnlyList<MessageDto>> QueryMessagesAsync(Agent caller, MessageQuery query, CancellationToken ct = default) =>
+        throw new NotImplementedException();
+
     internal static void RequireHuman(Agent caller)
     {
         if (!caller.IsHuman)
