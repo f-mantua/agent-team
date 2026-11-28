@@ -31,6 +31,31 @@ public class ServeCommandTests
     }
 
     [Fact]
+    public async Task Stopping_serve_ends_a_pending_wait_quickly_with_server_unreachable()
+    {
+        using var dirs = new TempDirs();
+        var port = WaitCommandTests.ClosedPort();
+        using var cts = new CancellationTokenSource();
+        var serve = Cli.RunAsync(Cli.Offline(dirs), ["serve", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--data-dir", Path.Combine(dirs.Root, "data")], cts.Token);
+        var server = $"http://127.0.0.1:{port}";
+        await PollHealthAsync(server, serve);
+        await Cli.RunAsync(Cli.Offline(dirs), ["--server", server, "init", "--name", "shop"]);
+        Assert.Equal(0, (await Cli.RunAsync(Cli.Offline(dirs), ["join", "tester", "--role", "tester"])).ExitCode);
+        var wait = Cli.RunAsync(Cli.Offline(dirs), ["--as", "tester", "wait", "--timeout", "600"]);
+        await Task.Delay(500);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        cts.Cancel();
+        var served = await serve.WaitAsync(TimeSpan.FromSeconds(15));
+        var waited = await wait.WaitAsync(TimeSpan.FromSeconds(15));
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(6), watch.Elapsed.ToString());
+        Assert.Equal(0, served.ExitCode);
+        Assert.Equal(20, waited.ExitCode);
+        Assert.StartsWith("error[server_unreachable]", waited.Error);
+    }
+
+    [Fact]
     public async Task Serve_rejects_an_invalid_port()
     {
         using var dirs = new TempDirs();
