@@ -51,7 +51,7 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Board access + static page skeleton (needed by every story)**
 
-- [ ] T013 Test (red): `POST board/access` as human → 201 with token and url `…/board/{pid}#token=…`; the token authenticates as human; as an agent → 403 `human_only`; `DELETE board/access` revokes board tokens only (human CLI token still works), in tests/AgentTeam.Server.Tests/Rest/BoardAccessEndpointTests.cs
+- [x] T013 Test (red): `POST board/access` as human → 201 with token and url `…/board/{pid}#token=…`; the token authenticates as human; as an agent → 403 `human_only`; `DELETE board/access` revokes board tokens only (human CLI token still works), in tests/AgentTeam.Server.Tests/Rest/BoardAccessEndpointTests.cs
 - [ ] T014 Implement `BoardService.CreateAccessAsync/RevokeAccessAsync` (human-only check in Core) in src/AgentTeam.Core/Services/BoardService.cs, register in TeamCore, endpoints in src/AgentTeam.Server/Rest/BoardEndpoints.cs
 - [ ] T015 [P] Test (red): `GET /board/{pid}` returns text/html with no project data inside; `GET /board/assets/board.js` returns text/javascript; unknown asset 404; CSP, nosniff, no-referrer, no-cache headers present ([contracts/rest-api.md](contracts/rest-api.md) "Static board"), in tests/AgentTeam.Server.Tests/Board/StaticFilesTests.cs
 - [ ] T016 Implement embedded static file serving and headers in src/AgentTeam.Server/Board/BoardStaticFiles.cs; minimal src/AgentTeam.Server/Board/wwwroot/index.html, board.css, board.js (token from fragment → sessionStorage, `history.replaceState`), api.js (fetch with bearer, 401/403 → unauthorized state), sse.js (fetch-stream SSE parser with Last-Event-ID and backoff)
