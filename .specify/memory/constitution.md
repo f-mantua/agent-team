@@ -1,7 +1,7 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 → 1.1.0 (MINOR: modello di storage multi-progetto ampliato)
-- Principi modificati: nessuno
+- Version change: 1.1.0 → 1.2.0 (MINOR: principio IV rafforzato in TDD stretto)
+- Principi modificati: IV. Test-First e Contract Test → IV. TDD e Contract Test
 - Sezioni modificate: Vincoli Tecnici (storage unico per istanza, multi-progetto; config progetto)
 - Sezioni rimosse: nessuna
 - TODO differiti: nessuno
@@ -39,8 +39,13 @@ Il sistema MUST NOT dipendere da una specifica CLI di agente.
   (`team wait`) senza richiedere hook proprietari; gli hook sono ottimizzazioni opzionali.
 Razionale: l'obiettivo è far collaborare CLI eterogenee, non legarsi a un vendor.
 
-### IV. Test-First e Contract Test (NON-NEGOTIABLE)
-- Il Core MUST avere test unitari scritti prima o insieme all'implementazione.
+### IV. TDD e Contract Test (NON-NEGOTIABLE)
+- Lo sviluppo MUST seguire il TDD in senso stretto: per ogni comportamento si scrive prima un test
+  che fallisce (red), poi il codice minimo che lo fa passare (green), poi si rifattorizza
+  (refactor). Nessun codice di produzione senza un test rosso che lo richieda.
+- In `tasks.md` ogni task di implementazione MUST essere preceduto dal task del suo test; il test
+  MUST essere visto fallire prima di implementare.
+- I commit SHOULD rendere visibile il ciclo (test rosso → implementazione → refactor).
 - Ogni endpoint REST e ogni tool MCP MUST avere un contract test che ne verifica input/output.
 - Ogni scenario di team documentato (es. dev ↔ tester) MUST avere un test end-to-end.
 - Build e test MUST essere verdi prima di ogni merge su `main`.
@@ -116,4 +121,4 @@ proprietario del progetto, con aggiornamento della versione:
 - MINOR: nuovo principio o sezione, o ampliamento sostanziale;
 - PATCH: chiarimenti e correzioni non semantiche.
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 1.2.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28

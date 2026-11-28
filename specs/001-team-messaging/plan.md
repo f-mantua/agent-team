@@ -50,7 +50,7 @@ nessuna perdita di messaggi al riavvio; body ≤ 64 KB
 | I. Protocol-First | Envelope in `contracts/message.schema.json` con `protocolVersion`; da copiare in `docs/protocol/` come spec normativa nella fase Setup | ✅ |
 | II. Un Core, adapter sottili | Logica in `AgentTeam.Core`; REST/MCP/CLI mappano DTO ↔ servizi; unico writer = server | ✅ |
 | III. Agent-Agnostic | Ogni operazione = comando CLI + tool MCP; `team wait` senza hook; `TEAM.md` generico | ✅ |
-| IV. Test-First e Contract Test | Unit Core, contract test per ogni endpoint e tool, test parità REST/MCP/CLI, e2e scenari | ✅ |
+| IV. TDD e Contract Test | TDD stretto (red → green → refactor), unit Core, contract test per ogni endpoint e tool, test parità REST/MCP/CLI, e2e scenari | ✅ |
 | V. Local-First e Semplicità | SQLite locale, loopback, board `local`; GitHub solo come provider futuro dietro `ITaskBoard` | ✅ |
 | VI. Durabilità e Osservabilità | Messaggi append-only, receipt separati, ULID, idempotency key, tabella eventi + SSE | ✅ |
 | VII. Umano al Comando | `human` in ogni team, `directive` in testa all'inbox, `team watch`, sessioni agenti interattive | ✅ |
