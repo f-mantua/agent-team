@@ -1,0 +1,37 @@
+using AgentTeam.Core.Abstractions;
+using AgentTeam.Core.Domain;
+using AgentTeam.Core.Services;
+
+namespace AgentTeam.Core;
+
+/// <summary>
+/// Composizione del Core: un'istanza per processo server. Gli adapter (REST, MCP, CLI in-process)
+/// usano solo questi servizi.
+/// </summary>
+public sealed class TeamCore
+{
+    public TeamCore(ITeamStore store, TimeProvider? time = null)
+    {
+        Store = store;
+        Time = time ?? TimeProvider.System;
+        Ids = new UlidGenerator(Time);
+        Tokens = new TokenService();
+        Notifier = new InboxNotifier();
+        EventStream = new EventStream();
+        Events = new EventService(store, Time, Ids, EventStream);
+        Projects = new ProjectService(store, Time, Ids, Tokens, Events);
+        Agents = new AgentService(store, Time, Tokens, Notifier);
+        Teams = new TeamService(store, Agents);
+    }
+
+    public ITeamStore Store { get; }
+    public TimeProvider Time { get; }
+    public IIdGenerator Ids { get; }
+    public ITokenService Tokens { get; }
+    public IInboxNotifier Notifier { get; }
+    public EventStream EventStream { get; }
+    public EventService Events { get; }
+    public ProjectService Projects { get; }
+    public AgentService Agents { get; }
+    public TeamService Teams { get; }
+}
