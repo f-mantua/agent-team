@@ -188,8 +188,12 @@ a tutti i membri di `frontend`, e nessuno a membri di altri team.
 
 **Acceptance Scenarios**:
 
-1. **Given** due team, **When** un agente scrive a `@frontend`, **Then** ogni membro di
-   `frontend` riceve il messaggio, e nessun membro di altri team lo riceve.
+1. **Given** due team, **When** il lead di `backend` scrive a `@frontend`, **Then** ogni membro
+   di `frontend` riceve il messaggio, e nessun membro di altri team lo riceve.
+3. **Given** un agente con ruolo `dev`, **When** prova a scrivere a `@all` o a `@frontend`,
+   **Then** l'invio viene rifiutato con un errore che indica di scrivere al lead o all'umano.
+4. **Given** l'umano scrive a `@all`, **When** il messaggio viene inviato, **Then** lo ricevono
+   tutti gli agenti di tutti i team del progetto, e nessun agente di altri progetti.
 2. **Given** un agente indirizza solo `tester` senza team, **When** il mittente appartiene a
    `backend`, **Then** il messaggio è indirizzato a `tester@backend`.
 
@@ -271,7 +275,12 @@ contratto attraversi i progetti e che ogni progetto riporti la propria configura
 - **FR-006**: I tipi di messaggio MUST includere almeno: `task`, `status`, `handoff`, `bug`,
   `question`, `answer`, `contract`, `directive`, `ack`, `info`.
 - **FR-007**: I destinatari MUST poter essere un agente (`nome` o `nome@team`), un team intero
-  (`@team`) o il lead di un team (`lead@team`).
+  (`@team`), il lead di un team (`lead@team`), l'umano (`human`) o tutti gli agenti del progetto
+  (`@all`, escluso il mittente; mai agenti di altri progetti).
+- **FR-007a**: Gli indirizzi broadcast (`@all` e `@team`) MUST essere usabili solo dall'umano e
+  dagli agenti con ruolo `lead`; per gli altri ruoli l'invio MUST fallire con errore esplicito.
+  Gli altri agenti comunicano con il proprio lead, con l'umano o direttamente con singoli agenti.
+  `all`, `human` e `lead` sono nomi riservati e non possono essere usati per team o agenti.
 - **FR-008**: I messaggi MUST essere immutabili dopo l'invio; lo stato di lettura/conferma è
   tracciato separatamente per ciascun destinatario.
 - **FR-009**: Il sistema MUST garantire che ogni messaggio venga consegnato almeno una volta a

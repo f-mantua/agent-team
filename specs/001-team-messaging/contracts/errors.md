@@ -11,6 +11,8 @@ JSON su stdout.
 | `message_too_large` | 413 | 2 | body > 64 KB / contratto > 256 KB |
 | `unauthorized` | 401 | 3 | token mancante o non valido |
 | `forbidden_project` | 403 | 3 | token di un altro progetto |
+| `broadcast_forbidden` | 403 | 3 | `@all`/`@team` usato da un ruolo diverso da `human`/`lead` |
+| `reserved_name` | 400 | 2 | nome di team o agente riservato (`all`, `human`, `lead`) |
 | `not_joined` | 401 | 3 | sessione MCP non legata a un agente: chiamare `join` |
 | `project_not_found` | 404 | 4 | progetto inesistente / nessun `.team/config.json` trovato |
 | `recipient_not_found` | 404 | 4 | un indirizzo non risolve (details: indirizzi) |

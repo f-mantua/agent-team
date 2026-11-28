@@ -30,6 +30,7 @@ indicato.
 | Comando | REST |
 |---|---|
 | `team send <to>[,<to>...] "<testo>" [--type info] [--thread t] [--reply-to id] [--priority normal] [--ref kind:value[:pushed]]... [--key idem]` | `POST messages` |
+| `team send @all "<testo>" --type directive` | `POST messages` (solo `human` e `lead`) |
 | `team inbox [--all] [--limit 50]` | `GET inbox` |
 | `team ack <id>... \| --all` | `POST messages/ack` |
 | `team wait [--timeout 600]` | `GET inbox/wait` ripetuto; stampa i messaggi ed esce 0, o esce 10 al timeout |
