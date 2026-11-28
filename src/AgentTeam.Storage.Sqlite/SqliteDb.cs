@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace AgentTeam.Storage.Sqlite;
 
-/// <summary>Connessione e transazione di una sessione, con piccoli helper ADO.NET per i repository.</summary>
+/// <summary>A session's connection and transaction, with small ADO.NET helpers for the repositories.</summary>
 internal sealed class SqliteDb(SqliteConnection connection, SqliteTransaction transaction)
 {
     public async Task<int> ExecuteAsync(string sql, params (string Name, object? Value)[] parameters)
@@ -46,7 +46,7 @@ internal sealed class SqliteDb(SqliteConnection connection, SqliteTransaction tr
     }
 }
 
-/// <summary>Lettura delle colonne per nome.</summary>
+/// <summary>Reads columns by name.</summary>
 internal static class SqliteReaderExtensions
 {
     public static string Str(this SqliteDataReader r, string column) => r.GetString(r.GetOrdinal(column));

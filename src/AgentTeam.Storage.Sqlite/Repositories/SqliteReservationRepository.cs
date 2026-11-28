@@ -5,7 +5,7 @@ using static AgentTeam.Storage.Sqlite.SqliteValues;
 
 namespace AgentTeam.Storage.Sqlite.Repositories;
 
-/// <summary>Prenotazioni di file; attive se non rilasciate e non scadute.</summary>
+/// <summary>File reservations; active if neither released nor expired.</summary>
 internal sealed class SqliteReservationRepository(SqliteDb db) : IReservationRepository
 {
     private const string Columns = "project_id, id, agent, patterns, reason, expires_at, released_at, created_at";
@@ -27,7 +27,7 @@ internal sealed class SqliteReservationRepository(SqliteDb db) : IReservationRep
         db.FirstOrDefaultAsync($"SELECT {Columns} FROM file_reservations WHERE project_id = $p AND id = $id", Map,
             ("$p", projectId), ("$id", id));
 
-    // Le date a larghezza fissa in UTC si confrontano correttamente come testo.
+    // Fixed-width UTC dates compare correctly as text.
     public async Task<IReadOnlyList<FileReservation>> ListActiveAsync(string projectId, DateTimeOffset now) =>
         await db.QueryAsync($"""
             SELECT {Columns} FROM file_reservations

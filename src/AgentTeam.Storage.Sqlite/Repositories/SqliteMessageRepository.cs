@@ -6,7 +6,7 @@ using static AgentTeam.Storage.Sqlite.SqliteValues;
 
 namespace AgentTeam.Storage.Sqlite.Repositories;
 
-/// <summary>Messaggi (append-only) e ricevute per destinatario.</summary>
+/// <summary>Messages (append-only) and per-recipient receipts.</summary>
 internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
 {
     private const string Columns =

@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace AgentTeam.Storage.Sqlite.Tests;
 
-/// <summary>Il server usa SQLite in DataDir quando lo store in memoria non è richiesto.</summary>
+/// <summary>The server uses SQLite in DataDir when the in-memory store is not requested.</summary>
 public sealed class ServerStoreWiringTests : IDisposable
 {
     private readonly TempDataDir _dir = new();

@@ -71,7 +71,7 @@ public class NamesTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("con spazi")]
+    [InlineData("with spaces")]
     [InlineData("a/b")]
     public void Invalid_threads(string thread) =>
         Assert.Equal(ErrorCodes.ValidationError, CodeOf(() => Names.ValidateThread(thread)));

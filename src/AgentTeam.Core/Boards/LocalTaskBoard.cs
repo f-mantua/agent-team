@@ -4,7 +4,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Boards;
 
-/// <summary>Board locale: i task stanno nello store dell'istanza.</summary>
+/// <summary>Local board: tasks live in the instance's store.</summary>
 public sealed class LocalTaskBoard(ITeamStore store) : ITaskBoard
 {
     public BoardProvider Provider => BoardProvider.Local;
@@ -41,7 +41,7 @@ public sealed class LocalTaskBoard(ITeamStore store) : ITaskBoard
             return true;
         }, ct);
 
-    /// <summary>Accetta "T-12", "t-12" o "12".</summary>
+    /// <summary>Accepts "T-12", "t-12" or "12".</summary>
     public static bool TryParseNumber(string value, out int number)
     {
         var v = value.Trim();

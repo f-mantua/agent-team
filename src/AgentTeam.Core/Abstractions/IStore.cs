@@ -4,8 +4,8 @@ using AgentTeam.Core.Domain;
 namespace AgentTeam.Core.Abstractions;
 
 /// <summary>
-/// Accesso ai dati. Ogni <see cref="WriteAsync{T}"/> è una transazione atomica e serializzata
-/// rispetto alle altre scritture; se il delegato lancia, nessuna modifica viene applicata.
+/// Data access. Each <see cref="WriteAsync{T}"/> is an atomic transaction, serialized
+/// with respect to other writes; if the delegate throws, no change is applied.
 /// </summary>
 public interface ITeamStore
 {
@@ -25,13 +25,13 @@ public interface IStoreSession
     IEventRepository Events { get; }
 }
 
-/// <summary>Unica area senza ProjectId nei metodi di lettura: elenca e cerca progetti dell'istanza.</summary>
+/// <summary>The only area without ProjectId in read methods: lists and looks up the instance's projects.</summary>
 public interface IProjectRepository
 {
     Task InsertAsync(Project project);
     Task UpdateAsync(Project project);
     Task<Project?> GetAsync(string projectId);
-    /// <summary>Ricerca case-insensitive per nome.</summary>
+    /// <summary>Case-insensitive lookup by name.</summary>
     Task<Project?> FindByNameAsync(string name);
     Task<IReadOnlyList<Project>> ListAsync();
 }
@@ -50,16 +50,16 @@ public interface IAgentRepository
     Task UpdateAsync(Agent agent);
     Task<Agent?> GetAsync(string projectId, string name);
     Task<IReadOnlyList<Agent>> ListAsync(string projectId, string? team = null);
-    /// <summary>Registra un token di sessione in più per l'agente (MCP e CLI possono averne uno ciascuno).
-    /// Anche <see cref="InsertAsync"/> registra il TokenHash dell'agente come primo token.</summary>
+    /// <summary>Registers one more session token for the agent (MCP and CLI may each have one).
+    /// <see cref="InsertAsync"/> also registers the agent's TokenHash as the first token.</summary>
     Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at);
-    /// <summary>Revoca tutti i token di sessione dell'agente.</summary>
+    /// <summary>Revokes all of the agent's session tokens.</summary>
     Task RevokeTokensAsync(string projectId, string agent);
-    /// <summary>Agente a cui appartiene uno qualsiasi dei suoi token di sessione.</summary>
+    /// <summary>The agent that owns any one of its session tokens.</summary>
     Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash);
     /// <summary>
-    /// Solo per l'autenticazione: trova il progetto a cui appartiene un token, per distinguere
-    /// forbidden_project da unauthorized. Non restituisce dati dell'agente.
+    /// For authentication only: finds the project a token belongs to, to tell
+    /// forbidden_project from unauthorized. Returns no agent data.
     /// </summary>
     Task<string?> FindProjectOfTokenAsync(string tokenHash);
 }
@@ -68,20 +68,20 @@ public sealed record InboxItem(Message Message, Receipt Receipt);
 
 public interface IMessageRepository
 {
-    /// <summary>Inserisce il messaggio e una ricevuta vuota per ogni destinatario in Recipients.</summary>
+    /// <summary>Inserts the message and an empty receipt for each recipient in Recipients.</summary>
     Task InsertAsync(Message message);
     Task<Message?> GetAsync(string projectId, string messageId);
     Task<Message?> FindByIdempotencyKeyAsync(string projectId, string from, string idempotencyKey);
-    /// <summary>Messaggi destinati all'agente con la sua ricevuta (non ordinati: l'ordine lo decide il Core).</summary>
+    /// <summary>Messages addressed to the agent, with its receipt (unordered: the Core decides the order).</summary>
     Task<IReadOnlyList<InboxItem>> ListForRecipientAsync(string projectId, string agent, bool unackedOnly);
     Task<int> CountUnackedAsync(string projectId, string agent);
     Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at);
-    /// <summary>Restituisce gli id effettivamente confermati ora (esclusi quelli già confermati o non propri).</summary>
+    /// <summary>Returns the ids actually acknowledged now (excluding those already acknowledged or not owned).</summary>
     Task<IReadOnlyList<string>> AckAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at);
     Task<IReadOnlyList<Receipt>> GetReceiptsAsync(string projectId, string messageId);
-    /// <summary>Messaggi del thread in ordine di id.</summary>
+    /// <summary>Messages of the thread, in id order.</summary>
     Task<IReadOnlyList<Message>> ListThreadAsync(string projectId, string thread);
-    /// <summary>Messaggi che rispondono a un dato messaggio, in ordine di id.</summary>
+    /// <summary>Messages replying to a given message, in id order.</summary>
     Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId);
 }
 
@@ -91,7 +91,7 @@ public interface ITaskRepository
 {
     Task<int> NextNumberAsync(string projectId);
     Task InsertAsync(BoardTask task);
-    /// <summary>Aggiorna solo se la versione salvata è expectedVersion; restituisce false altrimenti.</summary>
+    /// <summary>Updates only if the stored version is expectedVersion; returns false otherwise.</summary>
     Task<bool> UpdateAsync(BoardTask task, int expectedVersion);
     Task<BoardTask?> GetAsync(string projectId, string taskId);
     Task<BoardTask?> GetByNumberAsync(string projectId, int number);
@@ -124,6 +124,6 @@ public interface IReservationRepository
 public interface IEventRepository
 {
     Task InsertAsync(TeamEvent teamEvent);
-    /// <summary>Eventi con id maggiore di afterId (tutti se null), in ordine di id.</summary>
+    /// <summary>Events with id greater than afterId (all if null), in id order.</summary>
     Task<IReadOnlyList<TeamEvent>> ListAsync(string projectId, string? afterId, int limit);
 }

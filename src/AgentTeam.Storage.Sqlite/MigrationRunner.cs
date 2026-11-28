@@ -5,21 +5,21 @@ using Microsoft.Data.Sqlite;
 namespace AgentTeam.Storage.Sqlite;
 
 /// <summary>
-/// Applica all'avvio le migrazioni embedded (Migrations/NNNN_nome.sql) non ancora registrate in
-/// schema_migrations, in un'unica transazione. Idempotente.
+/// At startup, applies the embedded migrations (Migrations/NNNN_name.sql) not yet recorded in
+/// schema_migrations, in a single transaction. Idempotent.
 /// </summary>
 public static class MigrationRunner
 {
     private const string ResourcePrefix = "AgentTeam.Storage.Sqlite.Migrations.";
 
-    /// <summary>Migrazioni disponibili in ordine di versione.</summary>
+    /// <summary>Available migrations, in version order.</summary>
     public static IReadOnlyList<(int Version, string Sql)> Available { get; } = Load();
 
-    /// <summary>Restituisce il numero di migrazioni applicate ora.</summary>
+    /// <summary>Returns the number of migrations applied now.</summary>
     public static int Apply(SqliteConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        // Transazione IMMEDIATE: due processi avviati insieme non applicano due volte la stessa migrazione.
+        // IMMEDIATE transaction: two processes started together do not apply the same migration twice.
         using var tx = connection.BeginTransaction(deferred: false);
         Execute(connection, tx, """
             CREATE TABLE IF NOT EXISTS schema_migrations (

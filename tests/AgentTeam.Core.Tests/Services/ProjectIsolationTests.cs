@@ -3,13 +3,13 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Tests.Services;
 
-/// <summary>SC-009: due progetti con team e agenti omonimi non si vedono mai.</summary>
+/// <summary>SC-009: two projects with same-named teams and agents never see each other.</summary>
 public class ProjectIsolationTests
 {
     private static async Task<(Team1 A, Team1 B)> TwinsAsync()
     {
         var a = await Team1.CreateAsync(("dev-1", "dev", "default"), ("tester", "tester", "default"));
-        // Secondo progetto nello stesso Core, con gli stessi nomi.
+        // Second project in the same Core, with the same names.
         var initB = await a.Core.Projects.InitAsync(new InitProjectRequest { Name = "twin" });
         var humanB = await a.Core.Agents.ResolveAsync(initB.Project.Id, initB.HumanToken);
         var dev = await a.Core.Agents.JoinAsync(initB.Project.Id, new JoinRequest { Name = "dev-1", Role = "dev" });
@@ -27,7 +27,7 @@ public class ProjectIsolationTests
     public async Task Messages_stay_in_their_project()
     {
         var (a, b) = await TwinsAsync();
-        var inA = (await a.SendAsync("dev-1", "tester", "solo A", thread: "login")).Message;
+        var inA = (await a.SendAsync("dev-1", "tester", "only A", thread: "login")).Message;
 
         Assert.Empty(await b.Core.Messaging.InboxAsync(b["tester"]));
         Assert.Empty(await b.Core.Messaging.GetThreadAsync(b["human"], "login"));

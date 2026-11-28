@@ -4,7 +4,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Domande con attesa della risposta (FR-013): question → answer con replyTo.</summary>
+/// <summary>Questions that wait for the answer (FR-013): question → answer with replyTo.</summary>
 public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxNotifier notifier, MessagingService messaging)
 {
     public const int MaxTimeoutSeconds = 120;
@@ -13,7 +13,7 @@ public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxN
     {
         if (request.TimeoutSeconds is < 1 or > MaxTimeoutSeconds)
         {
-            throw TeamException.Validation($"timeoutSeconds deve essere tra 1 e {MaxTimeoutSeconds}.", ("field", "timeoutSeconds"));
+            throw TeamException.Validation($"timeoutSeconds must be between 1 and {MaxTimeoutSeconds}.", ("field", "timeoutSeconds"));
         }
         var question = (await messaging.SendAsync(caller, new SendMessageRequest
         {
@@ -49,10 +49,10 @@ public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxN
     public async Task<MessageDto> AnswerAsync(Agent caller, string questionId, string body, CancellationToken ct = default)
     {
         var question = await store.ReadAsync(s => s.Messages.GetAsync(caller.ProjectId, questionId), ct)
-            ?? throw TeamException.NotFound(ErrorCodes.MessageNotFound, $"La domanda '{questionId}' non esiste.", ("questionId", questionId));
+            ?? throw TeamException.NotFound(ErrorCodes.MessageNotFound, $"Question '{questionId}' does not exist.", ("questionId", questionId));
         if (question.Type != MessageType.Question)
         {
-            throw TeamException.Validation($"Il messaggio '{questionId}' non è una domanda.", ("field", "questionId"));
+            throw TeamException.Validation($"Message '{questionId}' is not a question.", ("field", "questionId"));
         }
         return (await messaging.SendAsync(caller, new SendMessageRequest
         {

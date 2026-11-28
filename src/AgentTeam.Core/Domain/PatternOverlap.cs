@@ -3,8 +3,8 @@ using Microsoft.Extensions.FileSystemGlobbing;
 namespace AgentTeam.Core.Domain;
 
 /// <summary>
-/// Sovrapposizione conservativa tra pattern di file (research.md R10): può segnalare falsi
-/// conflitti, non deve mai mancarne di reali.
+/// Conservative overlap check between file patterns (research.md R10): it may report false
+/// conflicts, but must never miss real ones.
 /// </summary>
 public static class PatternOverlap
 {
@@ -43,7 +43,7 @@ public static class PatternOverlap
         return PrefixesCompatible(a, b);
     }
 
-    /// <summary>Il prefisso statico (fino al primo carattere jolly) di uno è prefisso dell'altro.</summary>
+    /// <summary>The static prefix (up to the first wildcard) of one is a prefix of the other.</summary>
     private static bool PrefixesCompatible(string a, string b)
     {
         var pa = StaticPrefix(a);
@@ -59,7 +59,7 @@ public static class PatternOverlap
             return pattern;
         }
         var prefix = pattern[..i];
-        // Si tronca all'ultima cartella completa: "src/auth/lo*" → "src/auth/".
+        // Truncate to the last complete folder: "src/auth/lo*" → "src/auth/".
         var slash = prefix.LastIndexOf('/');
         return slash < 0 ? "" : prefix[..(slash + 1)];
     }

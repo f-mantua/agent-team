@@ -3,8 +3,8 @@ using AgentTeam.Core.Abstractions;
 namespace AgentTeam.Core.Domain;
 
 /// <summary>
-/// Generatore ULID monotono: nello stesso millisecondo incrementa la parte casuale, così l'ordine
-/// lessicografico coincide con l'ordine di generazione (research.md R7).
+/// Monotonic ULID generator: within the same millisecond it increments the random part, so the
+/// lexicographic order matches the generation order (research.md R7).
 /// </summary>
 public sealed class UlidGenerator(TimeProvider time) : IIdGenerator
 {

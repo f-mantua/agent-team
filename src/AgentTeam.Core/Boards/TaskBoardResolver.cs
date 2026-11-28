@@ -5,12 +5,12 @@ using AgentTeam.Core.Services;
 
 namespace AgentTeam.Core.Boards;
 
-/// <summary>Sceglie la board del progetto in base al provider configurato (FR-037).</summary>
+/// <summary>Picks the project's board based on the configured provider (FR-037).</summary>
 public sealed class TaskBoardResolver(ITeamStore store)
 {
     private readonly LocalTaskBoard _local = new(store);
 
-    /// <summary>Provider disponibili in questa versione.</summary>
+    /// <summary>Providers available in this version.</summary>
     public static bool IsAvailable(BoardProvider provider) => provider == BoardProvider.Local;
 
     public async Task<ITaskBoard> ForProjectAsync(string projectId, CancellationToken ct = default)
@@ -19,7 +19,7 @@ public sealed class TaskBoardResolver(ITeamStore store)
         return project.BoardProvider switch
         {
             BoardProvider.Local => _local,
-            _ => throw TeamException.Validation($"La board '{project.BoardProvider}' non è disponibile in questa versione."),
+            _ => throw TeamException.Validation($"Board '{project.BoardProvider}' is not available in this version."),
         };
     }
 
@@ -28,7 +28,7 @@ public sealed class TaskBoardResolver(ITeamStore store)
         if (!IsAvailable(board.Provider))
         {
             throw TeamException.Validation(
-                $"La board '{board.Provider.ToString().ToLowerInvariant()}' non è ancora disponibile: in v1 usa 'local'.", ("field", "board.provider"));
+                $"Board '{board.Provider.ToString().ToLowerInvariant()}' is not available yet: in v1 use 'local'.", ("field", "board.provider"));
         }
     }
 }

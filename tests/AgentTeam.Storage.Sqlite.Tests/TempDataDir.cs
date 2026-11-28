@@ -1,6 +1,6 @@
 namespace AgentTeam.Storage.Sqlite.Tests;
 
-/// <summary>Cartella dati temporanea e univoca per un test, cancellata alla fine.</summary>
+/// <summary>A unique temporary data folder for one test, deleted at the end.</summary>
 public sealed class TempDataDir : IDisposable
 {
     public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "agent-team-tests", Guid.NewGuid().ToString("N"));
@@ -18,7 +18,7 @@ public sealed class TempDataDir : IDisposable
         }
         catch (IOException)
         {
-            // best effort: la cartella temporanea verrà ripulita dal sistema
+            // best effort: the temporary folder will be cleaned up by the system
         }
     }
 }

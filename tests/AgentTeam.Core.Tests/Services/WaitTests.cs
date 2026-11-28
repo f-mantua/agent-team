@@ -78,20 +78,20 @@ public class WaitOnlyForNewMessagesTests
     [Fact]
     public async Task Already_delivered_but_unacked_messages_do_not_wake_wait_again()
     {
-        // Un agente che dimentica l'ack non deve finire in loop: wait si sveglia solo per messaggi nuovi.
+        // An agent that forgets the ack must not end up in a loop: wait wakes up only for new messages.
         var t = await Team1.CreateAsync(("dev-1", "dev", "default"), ("tester", "tester", "default"));
-        var first = (await t.SendAsync("dev-1", "tester", "primo")).Message;
+        var first = (await t.SendAsync("dev-1", "tester", "first")).Message;
         Assert.Equal(first.Id, Assert.Single(await t.Core.Messaging.WaitAsync(t["tester"], TimeSpan.FromSeconds(30))).Id);
 
         var again = t.Core.Messaging.WaitAsync(t["tester"], TimeSpan.FromSeconds(30));
         await Task.Delay(100);
         Assert.False(again.IsCompleted);
 
-        var second = (await t.SendAsync("dev-1", "tester", "secondo")).Message;
+        var second = (await t.SendAsync("dev-1", "tester", "second")).Message;
         var woke = await again.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(second.Id, Assert.Single(woke).Id);
 
-        // Il primo resta comunque in inbox finché non viene confermato.
+        // The first one still stays in the inbox until it is acknowledged.
         Assert.Equal(2, (await t.Core.Messaging.InboxAsync(t["tester"])).Count);
     }
 

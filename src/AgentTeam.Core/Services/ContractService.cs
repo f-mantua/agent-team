@@ -5,7 +5,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Contratti condivisi con versioni e iscritti (data-model.md Contract, FR-021/022).</summary>
+/// <summary>Shared contracts with versions and subscribers (data-model.md Contract, FR-021/022).</summary>
 public sealed class ContractService(ITeamStore store, TimeProvider time, MessagingService messaging, EventService events)
 {
     public const int MaxContentBytes = 256 * 1024;
@@ -15,11 +15,11 @@ public sealed class ContractService(ITeamStore store, TimeProvider time, Messagi
         var contractName = ValidateName(name);
         if (Encoding.UTF8.GetByteCount(request.Content ?? "") > MaxContentBytes)
         {
-            throw TeamException.Of(ErrorCodes.MessageTooLarge, "Il contratto supera 256 KB.", ("field", "content"));
+            throw TeamException.Of(ErrorCodes.MessageTooLarge, "The contract exceeds 256 KB.", ("field", "content"));
         }
         if (string.IsNullOrWhiteSpace(request.Content))
         {
-            throw TeamException.Validation("Il contenuto del contratto è vuoto.", ("field", "content"));
+            throw TeamException.Validation("The contract's content is empty.", ("field", "content"));
         }
         var now = time.GetUtcNow();
         var (version, subscribers, recorded) = await store.WriteAsync(async s =>
@@ -50,7 +50,7 @@ public sealed class ContractService(ITeamStore store, TimeProvider time, Messagi
             {
                 To = targets,
                 Type = MessageType.Contract,
-                Body = $"Nuova versione del contratto {contractName}: v{version.Version - 1} → v{version.Version}{summary}",
+                Body = $"New version of contract {contractName}: v{version.Version - 1} → v{version.Version}{summary}",
                 Thread = $"contract-{contractName}",
                 Refs = [new RefDto { Kind = RefKind.Contract, Value = $"{contractName}@{version.Version}" }],
             }, ct);
@@ -111,7 +111,7 @@ public sealed class ContractService(ITeamStore store, TimeProvider time, Messagi
         var n = (name ?? "").Trim();
         if (!Names.IsValidTeamSegment(n))
         {
-            throw TeamException.Validation($"Nome contratto non valido: '{name}'. Usa 2-63 caratteri minuscoli, cifre o '-'.", ("field", "name"));
+            throw TeamException.Validation($"Invalid contract name: '{name}'. Use 2-63 lowercase letters, digits or '-'.", ("field", "name"));
         }
         return n;
     }
@@ -127,6 +127,6 @@ public sealed class ContractService(ITeamStore store, TimeProvider time, Messagi
     };
 
     private static TeamException NotFound(string name, int? version) => TeamException.NotFound(ErrorCodes.ContractNotFound,
-        version is null ? $"Il contratto '{name}' non esiste." : $"Il contratto '{name}' non ha la versione {version}.",
+        version is null ? $"Contract '{name}' does not exist." : $"Contract '{name}' has no version {version}.",
         ("name", name), ("version", version));
 }

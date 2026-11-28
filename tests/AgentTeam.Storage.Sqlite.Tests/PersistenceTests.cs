@@ -4,7 +4,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Storage.Sqlite.Tests;
 
-/// <summary>Chiudere e riaprire lo store sullo stesso file conserva tutti i dati (supporto a SC-003).</summary>
+/// <summary>Closing and reopening the store on the same file keeps all data (supports SC-003).</summary>
 public sealed class PersistenceTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 28, 10, 0, 0, 123, TimeSpan.Zero);
@@ -21,13 +21,13 @@ public sealed class PersistenceTests : IDisposable
         var agent = new Agent(p, "dev-1", "default", "dev", CliKind.Claude, "hash-1", AgentStatus.Busy,
             T0.AddMinutes(3), T0, T0.AddMinutes(9));
         var msg = new Message("01JDQ000000000000000000010", p, "dev-1@default", ["tester", "@default"], ["tester"],
-            MessageType.Bug, "login", null, Priority.Urgent, "corpo con àccenti",
-            [new MessageRef(RefKind.Commit, "abc123", null, "nota")], "k1", T0.AddTicks(1));
-        var task = new BoardTask("01JDQ000000000000000000020", p, 7, "Titolo", "desc", TaskState.Blocked, TaskState.Review,
+            MessageType.Bug, "login", null, Priority.Urgent, "body with àccénts",
+            [new MessageRef(RefKind.Commit, "abc123", null, "note")], "k1", T0.AddTicks(1));
+        var task = new BoardTask("01JDQ000000000000000000020", p, 7, "Title", "desc", TaskState.Blocked, TaskState.Review,
             "dev-1", "default", "human", ["01JDQ000000000000000000021"], [new MessageRef(RefKind.Pr, "12", null, null)],
             "42", "https://example.test/42", 3, T0, T0.AddHours(1));
         var dep = task with { Id = "01JDQ000000000000000000021", Number = 6, DependsOn = [], Status = TaskState.Todo, StatusBeforeBlocked = null };
-        var reservation = new FileReservation("01JDQ000000000000000000030", p, "dev-1", ["src/**", "docs/*.md"], "lavoro",
+        var reservation = new FileReservation("01JDQ000000000000000000030", p, "dev-1", ["src/**", "docs/*.md"], "work",
             T0.AddHours(2), null, T0);
         var ev = new TeamEvent("01JDQ000000000000000000040", p, T0, "dev-1", EventKinds.AgentJoined, "dev-1", """{"role":"dev"}""");
 
@@ -43,9 +43,9 @@ public sealed class PersistenceTests : IDisposable
                 await s.Messages.AckAsync(p, "tester", [msg.Id], T0.AddSeconds(2));
                 await s.Tasks.InsertAsync(dep);
                 await s.Tasks.InsertAsync(task);
-                await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(p, task.Id, T0, "human", TaskState.Review, TaskState.Blocked, "dev-1", "attesa"));
+                await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(p, task.Id, T0, "human", TaskState.Review, TaskState.Blocked, "dev-1", "waiting"));
                 await s.Contracts.InsertAsync(new Contract(p, "auth-lib", "dev-1", "Auth", 1, T0));
-                await s.Contracts.InsertVersionAsync(new ContractVersion(p, "auth-lib", 1, "contenuto", "prima", "dev-1", T0));
+                await s.Contracts.InsertVersionAsync(new ContractVersion(p, "auth-lib", 1, "content", "first", "dev-1", T0));
                 await s.Contracts.SubscribeAsync(p, "auth-lib", "tester", T0);
                 await s.Reservations.InsertAsync(reservation);
                 await s.Events.InsertAsync(ev);
@@ -74,10 +74,10 @@ public sealed class PersistenceTests : IDisposable
             Assert.Equal(task.DependsOn, gotTask.DependsOn);
             Assert.Equal(task.Refs, gotTask.Refs);
             Assert.Equal(task with { DependsOn = gotTask.DependsOn, Refs = gotTask.Refs }, gotTask);
-            Assert.Equal("attesa", Assert.Single(await s.Tasks.ListHistoryAsync(p, task.Id)).Reason);
+            Assert.Equal("waiting", Assert.Single(await s.Tasks.ListHistoryAsync(p, task.Id)).Reason);
             Assert.Equal(8, await s.Tasks.NextNumberAsync(p));
 
-            Assert.Equal("contenuto", (await s.Contracts.GetVersionAsync(p, "auth-lib", 1))!.Content);
+            Assert.Equal("content", (await s.Contracts.GetVersionAsync(p, "auth-lib", 1))!.Content);
             Assert.Equal(["tester"], await s.Contracts.ListSubscribersAsync(p, "auth-lib"));
 
             var gotReservation = Assert.Single(await s.Reservations.ListActiveAsync(p, T0.AddMinutes(1)));
@@ -115,7 +115,7 @@ public sealed class PersistenceTests : IDisposable
         await store.ReadAsync(s => s.Projects.ListAsync());
         await store.DisposeAsync();
 
-        // Su Windows un file ancora aperto non può essere cancellato; ovunque il -wal deve essere chiuso.
+        // On Windows a file still open cannot be deleted; everywhere the -wal must be closed.
         File.Delete(_dir.DatabasePath);
         Assert.False(File.Exists(_dir.DatabasePath));
         Assert.False(File.Exists(_dir.DatabasePath + "-wal"));

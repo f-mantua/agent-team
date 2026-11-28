@@ -7,7 +7,7 @@ using static AgentTeam.Storage.Sqlite.SqliteValues;
 
 namespace AgentTeam.Storage.Sqlite.Repositories;
 
-/// <summary>Task della board con dipendenze (tabella task_dependencies, in ordine) e storico.</summary>
+/// <summary>Board tasks with dependencies (task_dependencies table, ordered) and history.</summary>
 internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
 {
     private const string Columns =
@@ -29,8 +29,8 @@ internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
     }
 
     /// <summary>
-    /// Concorrenza ottimistica: la riga cambia solo se la versione salvata è expectedVersion
-    /// (con le scritture serializzate rende atomico il claim, data-model.md Task).
+    /// Optimistic concurrency: the row changes only if the stored version is expectedVersion
+    /// (together with serialized writes this makes the claim atomic, data-model.md Task).
     /// </summary>
     public async Task<bool> UpdateAsync(BoardTask task, int expectedVersion)
     {
@@ -141,7 +141,7 @@ internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
         ("$updated", Date(t.UpdatedAt)),
     ];
 
-    // DependsOn viene caricato a parte da task_dependencies.
+    // DependsOn is loaded separately from task_dependencies.
     private static BoardTask Map(SqliteDataReader r) => new(
         r.Str("id"), r.Str("project_id"), r.Int("number"), r.Str("title"), r.Str("description"),
         r.Enum<TaskState>("status"), r.EnumOrNull<TaskState>("status_before_blocked"), r.StrOrNull("assignee"),

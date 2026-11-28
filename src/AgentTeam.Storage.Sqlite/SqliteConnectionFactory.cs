@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace AgentTeam.Storage.Sqlite;
 
-/// <summary>Apre connessioni al file del database con i PRAGMA di research.md R6.</summary>
+/// <summary>Opens connections to the database file with the PRAGMAs from research.md R6.</summary>
 internal sealed class SqliteConnectionFactory(string databasePath)
 {
     private readonly string _connectionString = new SqliteConnectionStringBuilder
@@ -20,7 +20,7 @@ internal sealed class SqliteConnectionFactory(string databasePath)
         try
         {
             connection.Open();
-            // foreign_keys e busy_timeout valgono per connessione; journal_mode=WAL è persistente nel file.
+            // foreign_keys and busy_timeout apply per connection; journal_mode=WAL persists in the file.
             using var cmd = connection.CreateCommand();
             cmd.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
             cmd.ExecuteNonQuery();
@@ -40,11 +40,11 @@ internal sealed class SqliteConnectionFactory(string databasePath)
         var mode = (string?)cmd.ExecuteScalar();
         if (!string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException($"Impossibile attivare la modalità WAL su '{DatabasePath}' (modalità: {mode}).");
+            throw new InvalidOperationException($"Could not enable WAL mode on '{DatabasePath}' (mode: {mode}).");
         }
     }
 
-    /// <summary>Chiude le connessioni in pool verso questo file (rilascia il file e i file -wal/-shm).</summary>
+    /// <summary>Closes pooled connections to this file (releases the file and the -wal/-shm files).</summary>
     public void ClearPool()
     {
         using var connection = new SqliteConnection(_connectionString);

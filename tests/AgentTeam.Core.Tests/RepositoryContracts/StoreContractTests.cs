@@ -5,8 +5,8 @@ using AgentTeam.Core.Domain;
 namespace AgentTeam.Core.Tests.RepositoryContracts;
 
 /// <summary>
-/// Suite di contratto di <see cref="ITeamStore"/>: qualunque implementazione (in-memory, SQLite, ...)
-/// deve superarla. Le classi concrete forniscono solo <see cref="CreateStore"/>.
+/// Contract suite for <see cref="ITeamStore"/>: every implementation (in-memory, SQLite, ...)
+/// must pass it. Concrete classes only provide <see cref="CreateStore"/>.
 /// </summary>
 public abstract class StoreContractTests
 {
@@ -46,7 +46,7 @@ public abstract class StoreContractTests
         return (store, a, b);
     }
 
-    // ---------- Progetti ----------
+    // ---------- Projects ----------
 
     [Fact]
     public async Task Projects_insert_get_list_find_by_name_case_insensitive()
@@ -75,7 +75,7 @@ public abstract class StoreContractTests
         Assert.Equal("fede", got.BoardSettings["owner"]);
     }
 
-    // ---------- Team e agenti ----------
+    // ---------- Teams and agents ----------
 
     [Fact]
     public async Task Teams_are_scoped_by_project()
@@ -157,7 +157,7 @@ public abstract class StoreContractTests
         Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-b")))!.Name);
     }
 
-    // ---------- Messaggi e ricevute ----------
+    // ---------- Messages and receipts ----------
 
     [Fact]
     public async Task Messages_round_trip_with_receipts_per_recipient()
@@ -235,7 +235,7 @@ public abstract class StoreContractTests
     // ---------- Task ----------
 
     private BoardTask NewTask(string projectId, int number, string? assignee = null) =>
-        new(Id(), projectId, number, "Titolo " + number, "desc", TaskState.Todo, null, assignee, "default", "lead",
+        new(Id(), projectId, number, "Title " + number, "desc", TaskState.Todo, null, assignee, "default", "lead",
             [], [], "42", "https://github.com/x/y/issues/42", 1, T0, T0);
 
     [Fact]
@@ -277,7 +277,7 @@ public abstract class StoreContractTests
             await s.Tasks.InsertAsync(t1);
             await s.Tasks.InsertAsync(t2);
             await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0, "lead", null, TaskState.Todo, "dev-1", null));
-            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0.AddMinutes(1), "dev-1", TaskState.Todo, TaskState.Doing, "dev-1", "parto"));
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(a.Id, t1.Id, T0.AddMinutes(1), "dev-1", TaskState.Todo, TaskState.Doing, "dev-1", "starting"));
             return 0;
         });
 
@@ -286,10 +286,10 @@ public abstract class StoreContractTests
         Assert.Equal([t1.Id], (await store.ReadAsync(s => s.Tasks.GetAsync(a.Id, t2.Id)))!.DependsOn);
         var history = await store.ReadAsync(s => s.Tasks.ListHistoryAsync(a.Id, t1.Id));
         Assert.Equal([TaskState.Todo, TaskState.Doing], history.Select(h => h.ToStatus));
-        Assert.Equal("parto", history[1].Reason);
+        Assert.Equal("starting", history[1].Reason);
     }
 
-    // ---------- Contratti ----------
+    // ---------- Contracts ----------
 
     [Fact]
     public async Task Contracts_versions_and_subscribers()
@@ -316,7 +316,7 @@ public abstract class StoreContractTests
         Assert.Single(await store.ReadAsync(s => s.Contracts.ListAsync(a.Id)));
     }
 
-    // ---------- Prenotazioni ----------
+    // ---------- Reservations ----------
 
     [Fact]
     public async Task Reservations_active_filter()
@@ -340,7 +340,7 @@ public abstract class StoreContractTests
         Assert.NotNull((await store.ReadAsync(s => s.Reservations.GetAsync(a.Id, released.Id)))!.ReleasedAt);
     }
 
-    // ---------- Eventi ----------
+    // ---------- Events ----------
 
     [Fact]
     public async Task Events_are_listed_after_cursor_in_order()
@@ -363,7 +363,7 @@ public abstract class StoreContractTests
         Assert.Single(await store.ReadAsync(s => s.Events.ListAsync(a.Id, null, 1)));
     }
 
-    // ---------- Transazioni ----------
+    // ---------- Transactions ----------
 
     [Fact]
     public async Task Failed_write_applies_nothing()
@@ -385,7 +385,7 @@ public abstract class StoreContractTests
     public async Task Concurrent_writes_are_serialized()
     {
         var (store, a, _) = await TwoProjectsAsync();
-        // 50 scritture concorrenti "leggi il prossimo numero e inserisci": nessun numero duplicato.
+        // 50 concurrent "read the next number and insert" writes: no duplicate number.
         await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => store.WriteAsync(async s =>
         {
             var n = await s.Tasks.NextNumberAsync(a.Id);

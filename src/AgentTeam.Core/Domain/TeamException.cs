@@ -4,8 +4,8 @@ using AgentTeam.Contracts;
 namespace AgentTeam.Core.Domain;
 
 /// <summary>
-/// Errore di dominio con codice stabile (contracts/errors.md). I servizi del Core lo lanciano;
-/// gli adapter (REST, MCP, CLI) lo traducono nella propria forma.
+/// Domain error with a stable code (contracts/errors.md). Core services throw it;
+/// the adapters (REST, MCP, CLI) translate it into their own form.
 /// </summary>
 public sealed class TeamException : Exception
 {

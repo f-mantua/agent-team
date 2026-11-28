@@ -6,8 +6,8 @@ using AgentTeam.Core.Services;
 namespace AgentTeam.Core;
 
 /// <summary>
-/// Composizione del Core: un'istanza per processo server. Gli adapter (REST, MCP, CLI in-process)
-/// usano solo questi servizi.
+/// Core composition root: one instance per server process. The adapters (REST, MCP, in-process CLI)
+/// use only these services.
 /// </summary>
 public sealed class TeamCore
 {

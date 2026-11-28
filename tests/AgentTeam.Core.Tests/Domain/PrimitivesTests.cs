@@ -35,10 +35,10 @@ public class PrimitivesTests
     [Fact]
     public void TeamException_carries_code_message_and_details()
     {
-        var ex = TeamException.NotFound(ErrorCodes.AgentNotFound, "Agente 'x' non trovato", ("agent", "x"));
+        var ex = TeamException.NotFound(ErrorCodes.AgentNotFound, "Agent 'x' not found", ("agent", "x"));
 
         Assert.Equal(ErrorCodes.AgentNotFound, ex.Code);
-        Assert.Equal("Agente 'x' non trovato", ex.Message);
+        Assert.Equal("Agent 'x' not found", ex.Message);
         Assert.Equal("x", ex.Details!["agent"]!.GetValue<string>());
 
         var dto = ex.ToDto();

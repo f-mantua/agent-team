@@ -34,7 +34,7 @@ public class AgentServiceTests
     [Fact]
     public async Task Rejoin_resumes_with_a_new_token_and_keeps_the_previous_sessions_valid()
     {
-        // Un agente usa insieme MCP (join del tool) e CLI (team wait): ogni join apre una sessione in più.
+        // An agent uses MCP (the tool's join) and the CLI (team wait) together: each join opens one more session.
         var (h, pid) = await ProjectAsync();
         var first = await h.Core.Agents.JoinAsync(pid, Join("dev-1"));
 
@@ -106,7 +106,7 @@ public class AgentServiceTests
         var listed = Assert.Single(await h.Core.Agents.ListAsync(pid), a => a.Name == "dev-1");
         Assert.Equal(AgentStatus.Offline, listed.Status);
 
-        // Qualunque chiamata autenticata lo riporta attivo.
+        // Any authenticated call makes it active again.
         await h.Core.Agents.ResolveAsync(pid, res.Token);
         Assert.Equal(AgentStatus.Idle, Assert.Single(await h.Core.Agents.ListAsync(pid), a => a.Name == "dev-1").Status);
     }

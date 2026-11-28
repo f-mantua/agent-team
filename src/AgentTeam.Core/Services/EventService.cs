@@ -9,8 +9,8 @@ using AgentTeam.Core.Domain;
 namespace AgentTeam.Core.Services;
 
 /// <summary>
-/// Registro eventi (data-model.md Event). Gli eventi si scrivono dentro la transazione del chiamante
-/// e si pubblicano ai sottoscrittori solo dopo il commit, con <see cref="Publish"/>.
+/// Event log (data-model.md Event). Events are written inside the caller's transaction
+/// and published to subscribers only after the commit, with <see cref="Publish"/>.
 /// </summary>
 public sealed class EventService(ITeamStore store, TimeProvider time, IIdGenerator ids, EventStream sink)
 {
@@ -38,14 +38,14 @@ public sealed class EventService(ITeamStore store, TimeProvider time, IIdGenerat
     }
 
     /// <summary>
-    /// Flusso eventi filtrato (team watch, SSE): prima gli eventi già registrati dopo <paramref name="after"/>,
-    /// poi quelli nuovi in tempo reale, senza buchi né duplicati.
+    /// Filtered event stream (team watch, SSE): first the events already recorded after <paramref name="after"/>,
+    /// then new ones in real time, with no gaps or duplicates.
     /// </summary>
     public async IAsyncEnumerable<EventDto> StreamAsync(EventFilter filter, string? after,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var channel = Channel.CreateUnbounded<EventDto>(new UnboundedChannelOptions { SingleReader = true });
-        // Ci si iscrive prima di rileggere lo storico, così nessun evento cade nel mezzo.
+        // Subscribe before re-reading the history, so no event falls in between.
         using var subscription = sink.Subscribe(filter, e => channel.Writer.TryWrite(e));
 
         var last = after;

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace AgentTeam.Contracts;
 
-/// <summary>Opzioni JSON condivise da server, CLI e test: camelCase, enum come stringhe, null omessi.</summary>
+/// <summary>JSON options shared by server, CLI and tests: camelCase, enums as strings, nulls omitted.</summary>
 public static class TeamJson
 {
     public static JsonSerializerOptions Options { get; } = Create();
@@ -18,7 +18,7 @@ public static class TeamJson
         return options;
     }
 
-    /// <summary>Applica le stesse impostazioni a opzioni esistenti (es. quelle di ASP.NET Core).</summary>
+    /// <summary>Applies the same settings to existing options (e.g. ASP.NET Core's).</summary>
     public static void Configure(JsonSerializerOptions options)
     {
         options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;

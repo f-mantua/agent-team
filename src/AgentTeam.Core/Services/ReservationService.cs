@@ -5,7 +5,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Prenotazioni advisory di file (data-model.md FileReservation, FR-023).</summary>
+/// <summary>Advisory file reservations (data-model.md FileReservation, FR-023).</summary>
 public sealed class ReservationService(ITeamStore store, TimeProvider time, IIdGenerator ids, EventService events)
 {
     public const int DefaultTtlMinutes = 120;
@@ -16,12 +16,12 @@ public sealed class ReservationService(ITeamStore store, TimeProvider time, IIdG
         var patterns = (request.Patterns ?? []).Select(PatternOverlap.Normalize).Where(p => p.Length > 0).Distinct().ToList();
         if (patterns.Count is 0 or > 50)
         {
-            throw TeamException.Validation("Indica da 1 a 50 percorsi o pattern da prenotare.", ("field", "patterns"));
+            throw TeamException.Validation("Specify 1 to 50 paths or patterns to reserve.", ("field", "patterns"));
         }
         var ttl = request.TtlMinutes ?? DefaultTtlMinutes;
         if (ttl is < 1 or > MaxTtlMinutes)
         {
-            throw TeamException.Validation($"ttlMinutes deve essere tra 1 e {MaxTtlMinutes}.", ("field", "ttlMinutes"));
+            throw TeamException.Validation($"ttlMinutes must be between 1 and {MaxTtlMinutes}.", ("field", "ttlMinutes"));
         }
         var now = time.GetUtcNow();
 
@@ -31,7 +31,7 @@ public sealed class ReservationService(ITeamStore store, TimeProvider time, IIdG
             var clashing = others.Where(r => r.Patterns.Any(op => patterns.Any(p => PatternOverlap.Overlaps(p, op)))).ToList();
             if (clashing.Count > 0)
             {
-                // L'evento di conflitto si registra comunque, in una scrittura separata (sotto).
+                // The conflict event is recorded anyway, in a separate write (below).
                 return (null, (TeamEvent?)null, clashing);
             }
             var r = new FileReservation(ids.NewId(), caller.ProjectId, caller.Name, patterns, request.Reason, now.AddMinutes(ttl), null, now);
@@ -52,7 +52,7 @@ public sealed class ReservationService(ITeamStore store, TimeProvider time, IIdG
                 ["expiresAt"] = c.ExpiresAt.ToString("O"),
             })]);
             throw TeamException.Conflict(ErrorCodes.ReservationConflict,
-                $"File già prenotati da: {string.Join(", ", conflicts.Select(c => c.Agent).Distinct())}.", ("conflicts", list));
+                $"Files already reserved by: {string.Join(", ", conflicts.Select(c => c.Agent).Distinct())}.", ("conflicts", list));
         }
         events.Publish([recorded!]);
         return ToDto(reservation, now);
@@ -63,10 +63,10 @@ public sealed class ReservationService(ITeamStore store, TimeProvider time, IIdG
         var recorded = await store.WriteAsync(async s =>
         {
             var r = await s.Reservations.GetAsync(caller.ProjectId, id)
-                ?? throw TeamException.NotFound(ErrorCodes.ReservationNotFound, $"Prenotazione '{id}' non trovata.", ("reservationId", id));
+                ?? throw TeamException.NotFound(ErrorCodes.ReservationNotFound, $"Reservation '{id}' not found.", ("reservationId", id));
             if (r.Agent != caller.Name && !caller.IsHuman)
             {
-                throw TeamException.Of(ErrorCodes.Unauthorized, "Solo chi ha fatto la prenotazione o l'umano può rilasciarla.");
+                throw TeamException.Of(ErrorCodes.Unauthorized, "Only the reservation's owner or the human can release it.");
             }
             if (r.ReleasedAt is not null)
             {

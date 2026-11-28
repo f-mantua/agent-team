@@ -22,13 +22,13 @@ public sealed record SendMessageRequest
 
 public sealed record ReceiptDto
 {
-    /// <summary>Destinatario (valorizzato nella lista receipts vista dal mittente).</summary>
+    /// <summary>Recipient (set in the receipts list seen by the sender).</summary>
     public string? Agent { get; init; }
     public DateTimeOffset? DeliveredAt { get; init; }
     public DateTimeOffset? AckedAt { get; init; }
 }
 
-/// <summary>Busta del messaggio v1.0 (docs/protocol/message.schema.json).</summary>
+/// <summary>Message envelope v1.0 (docs/protocol/message.schema.json).</summary>
 public sealed record MessageDto
 {
     public required string Id { get; init; }
@@ -45,9 +45,9 @@ public sealed record MessageDto
     public IReadOnlyList<RefDto> Refs { get; init; } = [];
     public string? IdempotencyKey { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
-    /// <summary>Stato per il lettore (solo nelle letture di inbox).</summary>
+    /// <summary>State for the reader (inbox reads only).</summary>
     public ReceiptDto? Receipt { get; init; }
-    /// <summary>Stato per destinatario (solo per il mittente).</summary>
+    /// <summary>Per-recipient state (sender only).</summary>
     public IReadOnlyList<ReceiptDto>? Receipts { get; init; }
 }
 

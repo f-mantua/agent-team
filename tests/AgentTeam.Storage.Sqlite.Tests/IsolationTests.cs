@@ -5,9 +5,9 @@ using AgentTeam.Core.Domain;
 namespace AgentTeam.Storage.Sqlite.Tests;
 
 /// <summary>
-/// Isolamento tra progetti a livello di repository SQLite (T087, SC-009): due progetti con nomi
-/// identici di team, agenti, contratti, thread e numeri di task; ogni lettura e scrittura su A non
-/// vede né modifica B.
+/// Project isolation at the SQLite repository level (T087, SC-009): two projects with identical
+/// team, agent, contract and thread names and task numbers; every read and write on A neither
+/// sees nor modifies B.
 /// </summary>
 public sealed class IsolationTests : IDisposable
 {
@@ -25,7 +25,7 @@ public sealed class IsolationTests : IDisposable
         _dir.Dispose();
     }
 
-    // Stessi id "logici" nei due progetti: le chiavi includono project_id.
+    // Same "logical" ids in both projects: the keys include project_id.
     private const string MsgId = "01JDQ000000000000000000010";
     private const string TaskId = "01JDQ000000000000000000020";
     private const string ResId = "01JDQ000000000000000000030";
@@ -132,7 +132,7 @@ public sealed class IsolationTests : IDisposable
         await SeedAsync();
         var taskA = (await _store.ReadAsync(s => s.Tasks.GetAsync(A, TaskId)))!;
 
-        // Stesso id ma progetto diverso e versione già cambiata in B: nessun effetto incrociato.
+        // Same id but a different project, and the version already changed in B: no cross effect.
         Assert.True(await _store.WriteAsync(s => s.Tasks.UpdateAsync(taskA with { ProjectId = B, Title = "b2", Version = 2 }, 1)));
         Assert.False(await _store.WriteAsync(s => s.Tasks.UpdateAsync(taskA with { ProjectId = B, Title = "b3", Version = 3 }, 1)));
         Assert.Equal("task-alpha", (await _store.ReadAsync(s => s.Tasks.GetAsync(A, TaskId)))!.Title);

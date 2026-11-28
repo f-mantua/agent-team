@@ -5,7 +5,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Progetti dell'istanza: inizializzazione, lettura (data-model.md Project).</summary>
+/// <summary>Projects of the instance: initialization, reads (data-model.md Project).</summary>
 public sealed class ProjectService(ITeamStore store, TimeProvider time, IIdGenerator ids, ITokenService tokens, EventService events)
 {
     public async Task<InitProjectResponse> InitAsync(InitProjectRequest request, CancellationToken ct = default)
@@ -22,7 +22,7 @@ public sealed class ProjectService(ITeamStore store, TimeProvider time, IIdGener
             if (await s.Projects.FindByNameAsync(name) is not null)
             {
                 throw TeamException.Conflict(ErrorCodes.ProjectNameConflict,
-                    $"Esiste già un progetto chiamato '{name}' su questo server. Scegli un altro nome.",
+                    $"A project named '{name}' already exists on this server. Choose another name.",
                     ("name", name), ("suggestion", await SuggestNameAsync(s, name)));
             }
             var p = new Project(ids.NewId(), name, request.RootPath, board.Provider,
@@ -52,12 +52,12 @@ public sealed class ProjectService(ITeamStore store, TimeProvider time, IIdGener
         return [.. projects.Select(p => p.ToDto())];
     }
 
-    /// <summary>Cambia la board del progetto. Solo l'umano o un lead.</summary>
+    /// <summary>Changes the project's board. Human or a lead only.</summary>
     public async Task<ProjectDto> UpdateBoardAsync(Agent caller, BoardConfigDto board, CancellationToken ct = default)
     {
         if (!caller.IsHuman && caller.Role != Roles.Lead)
         {
-            throw TeamException.Of(ErrorCodes.Unauthorized, "Solo l'umano o un lead può cambiare la board del progetto.");
+            throw TeamException.Of(ErrorCodes.Unauthorized, "Only the human or a lead can change the project's board.");
         }
         TaskBoardResolver.EnsureAvailable(board);
         var updated = await store.WriteAsync(async s =>
@@ -75,7 +75,7 @@ public sealed class ProjectService(ITeamStore store, TimeProvider time, IIdGener
     }
 
     internal static TeamException NotFound(string projectId) =>
-        TeamException.NotFound(ErrorCodes.ProjectNotFound, $"Progetto '{projectId}' non trovato su questo server.",
+        TeamException.NotFound(ErrorCodes.ProjectNotFound, $"Project '{projectId}' not found on this server.",
             ("projectId", projectId));
 
     private static async Task<string> SuggestNameAsync(IStoreSession s, string name)

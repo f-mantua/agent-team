@@ -3,7 +3,7 @@ using AgentTeam.Core.Abstractions;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Segnala le nuove consegne a chi è in attesa, senza polling sul database (research.md R4).</summary>
+/// <summary>Signals new deliveries to waiters, without polling the database (research.md R4).</summary>
 public sealed class InboxNotifier : IInboxNotifier
 {
     private readonly ConcurrentDictionary<(string, string), Slot> _slots = new();

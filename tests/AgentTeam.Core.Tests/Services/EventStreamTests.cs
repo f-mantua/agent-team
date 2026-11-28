@@ -45,9 +45,9 @@ public class EventStreamTests
         var after = (await t.Core.Events.ListAsync(t.ProjectId, null, 1000))[^1].Id;
         var collect = CollectAsync(t.Core.Events.StreamAsync(new EventFilter(t.ProjectId, Agent: "tester", Type: "bug"), after, cts.Token), 1);
 
-        await t.SendAsync("dev-1", "dev-2", "non per tester", MessageType.Bug);
-        await t.SendAsync("dev-1", "tester", "info per tester");
-        var bug = (await t.SendAsync("dev-2", "tester", "bug per tester", MessageType.Bug)).Message;
+        await t.SendAsync("dev-1", "dev-2", "not for tester", MessageType.Bug);
+        await t.SendAsync("dev-1", "tester", "info for tester");
+        var bug = (await t.SendAsync("dev-2", "tester", "bug for tester", MessageType.Bug)).Message;
 
         Assert.Equal(bug.Id, Assert.Single(await collect).Message!.Id);
     }
@@ -57,7 +57,7 @@ public class EventStreamTests
     {
         var t = await Team1.CreateAsync(("dev-1", "dev", "default"), ("tester", "tester", "default"));
         var cursor = (await t.Core.Events.ListAsync(t.ProjectId, null, 1000))[^1].Id;
-        var past = (await t.SendAsync("dev-1", "tester", "passato")).Message;
+        var past = (await t.SendAsync("dev-1", "tester", "past")).Message;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
         var collect = CollectAsync(t.Core.Events.StreamAsync(new EventFilter(t.ProjectId, Type: "info"), cursor, cts.Token), 2);

@@ -1,6 +1,6 @@
 namespace AgentTeam.Contracts;
 
-/// <summary>Mappatura codice → status HTTP ed exit code della CLI (contracts/errors.md). Unica fonte.</summary>
+/// <summary>Maps code → HTTP status and CLI exit code (contracts/errors.md). Single source of truth.</summary>
 public static class ErrorCatalog
 {
     private static readonly Dictionary<string, (int Http, int Exit)> Map = new()

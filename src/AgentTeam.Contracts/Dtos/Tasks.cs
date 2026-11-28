@@ -25,7 +25,7 @@ public sealed record TaskHistoryEntryDto
 public sealed record TaskDto
 {
     public required string Id { get; init; }
-    /// <summary>Numero leggibile, es. "T-12".</summary>
+    /// <summary>Human-readable number, e.g. "T-12".</summary>
     public required string Number { get; init; }
     public required string Title { get; init; }
     public string Description { get; init; } = "";

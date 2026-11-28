@@ -2,7 +2,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Core.Domain;
 
-// Modelli di dominio immutabili (data-model.md). Ogni entità di progetto porta ProjectId.
+// Immutable domain models (data-model.md). Every project entity carries ProjectId.
 
 public sealed record Project(
     string Id,
@@ -21,13 +21,13 @@ public sealed record Agent(
     string Role,
     CliKind CliKind,
     string TokenHash,
-    /// <summary>Stato impostato esplicitamente (idle o busy); waiting/offline sono derivati.</summary>
+    /// <summary>Explicitly set status (idle or busy); waiting/offline are derived.</summary>
     AgentStatus ManualStatus,
     DateTimeOffset LastSeenAt,
     DateTimeOffset JoinedAt,
     DateTimeOffset? LeftAt)
 {
-    /// <summary>Indirizzo completo: nome@team, oppure "human" per l'umano.</summary>
+    /// <summary>Full address: name@team, or "human" for the human.</summary>
     public string Address => Role == Roles.Human ? Name : $"{Name}@{Team}";
     public bool IsHuman => Role == Roles.Human;
 }
@@ -49,7 +49,7 @@ public sealed record Message(
     string? IdempotencyKey,
     DateTimeOffset CreatedAt);
 
-/// <summary>Stato di consegna di un messaggio per un destinatario (data-model.md Receipt).</summary>
+/// <summary>Delivery state of a message for one recipient (data-model.md Receipt).</summary>
 public sealed record Receipt(
     string ProjectId,
     string MessageId,
@@ -64,7 +64,7 @@ public sealed record BoardTask(
     string Title,
     string Description,
     TaskState Status,
-    /// <summary>Stato prima del passaggio a blocked, per ripristinarlo.</summary>
+    /// <summary>Status before moving to blocked, so it can be restored.</summary>
     TaskState? StatusBeforeBlocked,
     string? Assignee,
     string? Team,

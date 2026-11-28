@@ -7,8 +7,8 @@ using AgentTeam.Core.Domain;
 namespace AgentTeam.Core.Services;
 
 /// <summary>
-/// Regole della task board (data-model.md Task): numerazione, transizioni, presa in carico atomica,
-/// notifiche. La persistenza è delegata all'<see cref="ITaskBoard"/> del progetto.
+/// Task board rules (data-model.md Task): numbering, transitions, atomic claim,
+/// notifications. Persistence is delegated to the project's <see cref="ITaskBoard"/>.
 /// </summary>
 public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerator ids, TaskBoardResolver boards,
     MessagingService messaging, EventService events)
@@ -27,11 +27,11 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         var title = (request.Title ?? "").Trim();
         if (title.Length is 0 or > 200)
         {
-            throw TeamException.Validation("Il titolo del task deve avere da 1 a 200 caratteri.", ("field", "title"));
+            throw TeamException.Validation("The task title must be 1 to 200 characters long.", ("field", "title"));
         }
         if (Encoding.UTF8.GetByteCount(request.Description ?? "") > MessagingService.MaxBodyBytes)
         {
-            throw TeamException.Of(ErrorCodes.MessageTooLarge, "La descrizione del task supera 64 KB.", ("field", "description"));
+            throw TeamException.Of(ErrorCodes.MessageTooLarge, "The task description exceeds 64 KB.", ("field", "description"));
         }
         var board = await boards.ForProjectAsync(caller.ProjectId, ct);
         var assignee = Normalize(request.Assignee);
@@ -41,12 +41,12 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
             if (assignee is not null)
             {
                 assigned = await s.Agents.GetAsync(caller.ProjectId, assignee)
-                    ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"L'agente '{assignee}' non esiste.", ("agent", assignee));
+                    ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agent '{assignee}' does not exist.", ("agent", assignee));
             }
             var teamName = Normalize(request.Team) ?? assigned?.Team ?? caller.Team;
             if (await s.Teams.GetAsync(caller.ProjectId, teamName) is null)
             {
-                throw TeamException.NotFound(ErrorCodes.TeamNotFound, $"Il team '{teamName}' non esiste.", ("team", teamName));
+                throw TeamException.NotFound(ErrorCodes.TeamNotFound, $"Team '{teamName}' does not exist.", ("team", teamName));
             }
             var deps = new List<string>();
             foreach (var d in request.DependsOn ?? [])
@@ -87,7 +87,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         return [.. (await board.ListAsync(caller.ProjectId, filter, ct)).Select(t => ToDto(t))];
     }
 
-    /// <summary>Presa in carico atomica di un task libero (FR-019): diventa doing con il chiamante assegnatario.</summary>
+    /// <summary>Atomic claim of an unassigned task (FR-019): it becomes doing, with the caller as assignee.</summary>
     public async Task<TaskDto> ClaimAsync(Agent caller, string idOrNumber, int? expectedVersion = null, CancellationToken ct = default)
     {
         var board = await boards.ForProjectAsync(caller.ProjectId, ct);
@@ -114,10 +114,10 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
 
     public async Task<TaskDto> AssignAsync(Agent caller, string idOrNumber, string assignee, CancellationToken ct = default)
     {
-        var name = Normalize(assignee) ?? throw TeamException.Validation("Indica l'assegnatario.", ("field", "assignee"));
+        var name = Normalize(assignee) ?? throw TeamException.Validation("Specify the assignee.", ("field", "assignee"));
         if (await store.ReadAsync(s => s.Agents.GetAsync(caller.ProjectId, name), ct) is null)
         {
-            throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"L'agente '{name}' non esiste.", ("agent", name));
+            throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agent '{name}' does not exist.", ("agent", name));
         }
         var board = await boards.ForProjectAsync(caller.ProjectId, ct);
         var task = await board.GetAsync(caller.ProjectId, idOrNumber, ct) ?? throw NotFound(idOrNumber);
@@ -148,7 +148,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         }
         if (to == TaskState.Blocked && reason is null)
         {
-            throw TeamException.Validation("Per bloccare un task indica il motivo (reason).", ("field", "reason"));
+            throw TeamException.Validation("To block a task, give the reason (reason).", ("field", "reason"));
         }
 
         var next = task with
@@ -173,7 +173,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         return ToDto(next);
     }
 
-    // ---------- interni ----------
+    // ---------- internals ----------
 
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
 
@@ -205,7 +205,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         {
             To = [task.Assignee],
             Type = MessageType.Task,
-            Body = $"Ti è stato assegnato {task.DisplayNumber}: {task.Title}",
+            Body = $"You have been assigned {task.DisplayNumber}: {task.Title}",
             Thread = task.DisplayNumber,
             Refs = [new RefDto { Kind = RefKind.Task, Value = task.DisplayNumber }],
         });
@@ -219,7 +219,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         {
             return;
         }
-        var what = task.Status == TaskState.Blocked ? $"è bloccato: {reason}" : "è pronto per la review";
+        var what = task.Status == TaskState.Blocked ? $"is blocked: {reason}" : "is ready for review";
         await messaging.SendAsync(caller, new SendMessageRequest
         {
             To = [to],
@@ -260,19 +260,19 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
     };
 
     private static TeamException NotFound(string id) =>
-        TeamException.NotFound(ErrorCodes.TaskNotFound, $"Task '{id}' non trovato.", ("task", id));
+        TeamException.NotFound(ErrorCodes.TaskNotFound, $"Task '{id}' not found.", ("task", id));
 
     private static TeamException Claimed(BoardTask t) =>
-        TeamException.Conflict(ErrorCodes.TaskAlreadyClaimed, $"{t.DisplayNumber} è già assegnato a '{t.Assignee}'.",
+        TeamException.Conflict(ErrorCodes.TaskAlreadyClaimed, $"{t.DisplayNumber} is already assigned to '{t.Assignee}'.",
             ("task", t.DisplayNumber), ("assignee", t.Assignee));
 
     private static TeamException Invalid(TaskState from, TaskState to) =>
         TeamException.Conflict(ErrorCodes.InvalidTransition,
-            $"Transizione non ammessa: {from.ToString().ToLowerInvariant()} → {to.ToString().ToLowerInvariant()}.",
+            $"Transition not allowed: {from.ToString().ToLowerInvariant()} → {to.ToString().ToLowerInvariant()}.",
             ("from", from.ToString().ToLowerInvariant()), ("to", to.ToString().ToLowerInvariant()));
 
     private static TeamException VersionConflict(BoardTask t) =>
         TeamException.Conflict(ErrorCodes.VersionConflict,
-            $"{t.DisplayNumber} è stato modificato nel frattempo (versione attuale {t.Version}): rileggilo e riprova.",
+            $"{t.DisplayNumber} was modified in the meantime (current version {t.Version}): re-read it and try again.",
             ("version", t.Version));
 }

@@ -16,7 +16,7 @@ public class MessagingSendTests
         {
             To = ["tester"],
             Type = MessageType.Handoff,
-            Body = "Login pronto",
+            Body = "Login ready",
             Thread = "login",
             Refs = [new RefDto { Kind = RefKind.Branch, Value = "feat/login", Pushed = true }],
         });
@@ -90,13 +90,13 @@ public class MessagingSendTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("con spazi")]
+    [InlineData("with spaces")]
     public async Task Invalid_thread_is_rejected(string thread)
     {
         var t = await DevTesterAsync();
         if (thread == "")
         {
-            // stringa vuota = thread non indicato
+            // empty string = no thread given
             Assert.NotNull((await t.SendAsync("dev-1", "tester", thread: thread)).Message.Thread);
             return;
         }
@@ -108,7 +108,7 @@ public class MessagingSendTests
     {
         var t = await DevTesterAsync();
         var first = await t.SendAsync("dev-1", "tester", key: "k1");
-        var second = await t.SendAsync("dev-1", "tester", body: "diverso", key: "k1");
+        var second = await t.SendAsync("dev-1", "tester", body: "different", key: "k1");
 
         Assert.False(second.Created);
         Assert.Equal(first.Message.Id, second.Message.Id);

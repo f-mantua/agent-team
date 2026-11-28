@@ -3,7 +3,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Conversioni dominio → DTO, condivise da tutti gli adapter (parità tra superfici).</summary>
+/// <summary>Domain → DTO conversions, shared by all adapters (parity across surfaces).</summary>
 public static class Mapping
 {
     public static ProjectDto ToDto(this Project p) => new()

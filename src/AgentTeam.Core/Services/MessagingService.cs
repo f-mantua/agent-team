@@ -8,8 +8,8 @@ namespace AgentTeam.Core.Services;
 public sealed record SendResult(MessageDto Message, bool Created);
 
 /// <summary>
-/// Messaggi: invio con risoluzione degli indirizzi, inbox, ack, attesa, thread
-/// (docs/protocol/v1.md §3–§6, data-model.md Message e Receipt).
+/// Messages: sending with address resolution, inbox, ack, wait, threads
+/// (docs/protocol/v1.md §3–§6, data-model.md Message and Receipt).
 /// </summary>
 public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGenerator ids, IInboxNotifier notifier, EventService events)
 {
@@ -38,16 +38,16 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
             {
                 var original = await s.Messages.GetAsync(caller.ProjectId, request.ReplyTo)
                     ?? throw TeamException.NotFound(ErrorCodes.MessageNotFound,
-                        $"Il messaggio '{request.ReplyTo}' indicato in replyTo non esiste.", ("replyTo", request.ReplyTo));
+                        $"Message '{request.ReplyTo}' given in replyTo does not exist.", ("replyTo", request.ReplyTo));
                 if (request.Type == MessageType.Answer && original.Type != MessageType.Question)
                 {
-                    throw TeamException.Validation("Un 'answer' deve rispondere (replyTo) a un messaggio di tipo 'question'.",
+                    throw TeamException.Validation("An 'answer' must reply (replyTo) to a message of type 'question'.",
                         ("field", "replyTo"));
                 }
             }
             else if (request.Type == MessageType.Answer)
             {
-                throw TeamException.Validation("Un 'answer' richiede replyTo con l'id della domanda.", ("field", "replyTo"));
+                throw TeamException.Validation("An 'answer' requires replyTo with the question's id.", ("field", "replyTo"));
             }
 
             var id = ids.NewId();
@@ -72,7 +72,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         return new SendResult(ToDto(outcome.Message, outcome.Agents), outcome.Created);
     }
 
-    /// <param name="ack">Se true conferma anche i messaggi restituiti (lettura + ack in un passo).</param>
+    /// <param name="ack">If true, also acknowledges the returned messages (read + ack in one step).</param>
     public Task<IReadOnlyList<MessageDto>> InboxAsync(Agent caller, bool unackedOnly = true, int limit = 50, bool ack = false,
         CancellationToken ct = default) =>
         ReadAsync(caller, unackedOnly, limit, ack, onlyNew: false, ct);
@@ -146,14 +146,14 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         var mine = receipts.FirstOrDefault(r => r.Agent == caller.Name);
         if (message is null || (!isSender && mine is null && !caller.IsHuman))
         {
-            throw TeamException.NotFound(ErrorCodes.MessageNotFound, $"Messaggio '{messageId}' non trovato.", ("messageId", messageId));
+            throw TeamException.NotFound(ErrorCodes.MessageNotFound, $"Message '{messageId}' not found.", ("messageId", messageId));
         }
         return ToDto(message, agents, forReader: mine, forSender: isSender || caller.IsHuman ? receipts : null);
     }
 
     /// <summary>
-    /// Attende finché arriva almeno un messaggio nuovo (mai consegnato prima) e restituisce solo quelli,
-    /// oppure scade il timeout (lista vuota). Non conferma nulla.
+    /// Waits until at least one new message (never delivered before) arrives and returns only those,
+    /// or until the timeout expires (empty list). Acknowledges nothing.
     /// </summary>
     public async Task<IReadOnlyList<MessageDto>> WaitAsync(Agent caller, TimeSpan timeout, CancellationToken ct = default)
     {
@@ -161,10 +161,10 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
         while (true)
         {
-            // Registrarsi prima di controllare evita di perdere un segnale arrivato nel frattempo.
+            // Registering before checking avoids losing a signal that arrives in the meantime.
             var signal = notifier.WaitForSignalAsync(caller.ProjectId, caller.Name, linked.Token);
-            // Si sveglia solo per messaggi mai consegnati: quelli già visti e non confermati restano in
-            // inbox ma non risvegliano di nuovo l'agente (niente loop se si dimentica l'ack).
+            // Wakes up only for never-delivered messages: those already seen but not acknowledged stay in
+            // the inbox but do not wake the agent again (no loop if the ack is forgotten).
             var fresh = await store.ReadAsync(async s =>
                 (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly: true)).Any(i => i.Receipt.DeliveredAt is null), ct);
             if (fresh)
@@ -192,26 +192,26 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         return [.. messages.Select(m => ToDto(m, agents))];
     }
 
-    // ---------- interni ----------
+    // ---------- internals ----------
 
     private static void Validate(SendMessageRequest r)
     {
         if (r.To is null || r.To.Count == 0)
         {
-            throw TeamException.Validation("Indica almeno un destinatario in 'to'.", ("field", "to"));
+            throw TeamException.Validation("Specify at least one recipient in 'to'.", ("field", "to"));
         }
         if (r.To.Count > MaxRecipients)
         {
-            throw TeamException.Validation($"Al massimo {MaxRecipients} destinatari.", ("field", "to"));
+            throw TeamException.Validation($"At most {MaxRecipients} recipients.", ("field", "to"));
         }
         if (r.Body is null)
         {
-            throw TeamException.Validation("Il campo 'body' è obbligatorio.", ("field", "body"));
+            throw TeamException.Validation("The 'body' field is required.", ("field", "body"));
         }
         if (Encoding.UTF8.GetByteCount(r.Body) > MaxBodyBytes)
         {
             throw TeamException.Of(ErrorCodes.MessageTooLarge,
-                "Il testo supera 64 KB: condividi i contenuti grandi con un riferimento a file o commit.", ("field", "body"));
+                "The text exceeds 64 KB: share large content via a reference to a file or commit.", ("field", "body"));
         }
         if (!string.IsNullOrWhiteSpace(r.Thread))
         {
@@ -220,18 +220,18 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         var refs = r.Refs ?? [];
         if (refs.Count > MaxRefs || refs.Any(x => string.IsNullOrEmpty(x.Value) || x.Value.Length > 2048 || x.Note?.Length > 500))
         {
-            throw TeamException.Validation("Riferimenti non validi: massimo 50, valore 1-2048 caratteri, nota ≤ 500.", ("field", "refs"));
+            throw TeamException.Validation("Invalid refs: at most 50, value 1-2048 characters, note ≤ 500.", ("field", "refs"));
         }
         if (r.IdempotencyKey?.Length > 128)
         {
-            throw TeamException.Validation("idempotencyKey: massimo 128 caratteri.", ("field", "idempotencyKey"));
+            throw TeamException.Validation("idempotencyKey: at most 128 characters.", ("field", "idempotencyKey"));
         }
     }
 
     private static async Task<Dictionary<string, Agent>> AgentsByNameAsync(IStoreSession s, string projectId) =>
         (await s.Agents.ListAsync(projectId)).ToDictionary(a => a.Name);
 
-    /// <summary>Risolve gli indirizzi in nomi di agenti (docs/protocol/v1.md §4).</summary>
+    /// <summary>Resolves addresses into agent names (docs/protocol/v1.md §4).</summary>
     private static async Task<IReadOnlyList<string>> ResolveAsync(IStoreSession s, Agent caller, IReadOnlyList<Address> addresses,
         Dictionary<string, Agent> agents)
     {
@@ -293,22 +293,22 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         if (missing.Count > 0)
         {
             throw TeamException.NotFound(ErrorCodes.RecipientNotFound,
-                $"Destinatari non trovati: {string.Join(", ", missing)}.",
+                $"Recipients not found: {string.Join(", ", missing)}.",
                 ("addresses", new System.Text.Json.Nodes.JsonArray([.. missing.Select(m => (System.Text.Json.Nodes.JsonNode?)m)])));
         }
         var distinct = result.Distinct().ToList();
         if (distinct.Count == 0)
         {
-            throw TeamException.Validation("Nessun destinatario: il messaggio non arriverebbe a nessuno.", ("field", "to"));
+            throw TeamException.Validation("No recipients: the message would reach no one.", ("field", "to"));
         }
         return distinct;
     }
 
-    // I broadcast raggiungono gli agenti attivi, non il mittente e non l'umano (che vede tutto con team watch).
+    // Broadcasts reach active agents, not the sender and not the human (who sees everything via team watch).
     private static bool IsBroadcastTarget(Agent x, Agent caller) => !x.IsHuman && x.Name != caller.Name && x.LeftAt is null;
 
     private static TeamException Forbidden(Address address) => TeamException.Of(ErrorCodes.BroadcastForbidden,
-        $"Non puoi scrivere a '{address}': puoi scrivere al tuo team; per gli altri team o per tutti scrivi al tuo lead o a 'human'.",
+        $"You cannot write to '{address}': you can write to your own team; for other teams or for everyone, write to your lead or to 'human'.",
         ("address", address.ToString()));
 
     private static MessageDto ToDto(Message m, Dictionary<string, Agent> agents, Receipt? forReader = null, IReadOnlyList<Receipt>? forSender = null) =>

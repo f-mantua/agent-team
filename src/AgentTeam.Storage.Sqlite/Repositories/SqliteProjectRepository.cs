@@ -24,7 +24,7 @@ internal sealed class SqliteProjectRepository(SqliteDb db) : IProjectRepository
     public Task<Project?> GetAsync(string projectId) =>
         db.FirstOrDefaultAsync($"SELECT {Columns} FROM projects WHERE id = $id", Map, ("$id", projectId));
 
-    // La colonna name è COLLATE NOCASE: il confronto è case-insensitive.
+    // The name column is COLLATE NOCASE: comparison is case-insensitive.
     public Task<Project?> FindByNameAsync(string name) =>
         db.FirstOrDefaultAsync($"SELECT {Columns} FROM projects WHERE name = $name", Map, ("$name", name));
 

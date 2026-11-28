@@ -3,7 +3,7 @@ using AgentTeam.Storage.Sqlite.Repositories;
 
 namespace AgentTeam.Storage.Sqlite;
 
-/// <summary>Repository di una sessione, tutti sulla stessa connessione e transazione.</summary>
+/// <summary>A session's repositories, all on the same connection and transaction.</summary>
 internal sealed class SqliteStoreSession(SqliteDb db) : IStoreSession
 {
     public IProjectRepository Projects { get; } = new SqliteProjectRepository(db);

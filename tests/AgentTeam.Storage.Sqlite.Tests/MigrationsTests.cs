@@ -6,7 +6,7 @@ public sealed class MigrationsTests : IDisposable
 {
     private readonly TempDataDir _dir = new();
 
-    // Tabelle di dominio di data-model.md: tutte devono avere project_id.
+    // Domain tables from data-model.md: all of them must have project_id.
     private static readonly string[] DomainTables =
     [
         "teams", "agents", "messages", "receipts", "tasks", "task_dependencies", "task_history",
@@ -65,7 +65,7 @@ public sealed class MigrationsTests : IDisposable
             Assert.Contains(table, tables);
             Assert.Contains("project_id", Strings(c, $"SELECT name FROM pragma_table_info('{table}')"));
         }
-        // Nessuna tabella di dominio dimenticata nell'elenco.
+        // No domain table missing from the list.
         Assert.Empty(tables.Except(DomainTables).Except(["projects", "schema_migrations"]));
     }
 

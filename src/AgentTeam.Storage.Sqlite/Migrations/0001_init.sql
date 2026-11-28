@@ -1,6 +1,6 @@
--- Schema iniziale (specs/001-team-messaging/data-model.md).
--- Ogni tabella di dominio ha project_id e ogni chiave univoca include project_id.
--- Date: testo ISO-8601 UTC a larghezza fissa (ordinabile). Liste/oggetti: JSON. Enum: stringhe camelCase.
+-- Initial schema (specs/001-team-messaging/data-model.md).
+-- Every domain table has project_id and every unique key includes project_id.
+-- Dates: fixed-width ISO-8601 UTC text (sortable). Lists/objects: JSON. Enums: camelCase strings.
 
 CREATE TABLE projects (
     id             TEXT NOT NULL PRIMARY KEY,
@@ -36,7 +36,7 @@ CREATE TABLE agents (
 CREATE INDEX ix_agents_token ON agents(token_hash);
 CREATE INDEX ix_agents_team ON agents(project_id, team);
 
--- Append-only: nessun UPDATE/DELETE dal codice.
+-- Append-only: no UPDATE/DELETE from code.
 CREATE TABLE messages (
     project_id       TEXT NOT NULL REFERENCES projects(id),
     id               TEXT NOT NULL,
@@ -126,7 +126,7 @@ CREATE TABLE contracts (
     PRIMARY KEY (project_id, name)
 );
 
--- Immutabili.
+-- Immutable.
 CREATE TABLE contract_versions (
     project_id   TEXT NOT NULL,
     name         TEXT NOT NULL,

@@ -4,7 +4,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Filtro della vista in tempo reale (FR-026).</summary>
+/// <summary>Filter for the live view (FR-026).</summary>
 public sealed record EventFilter(
     string ProjectId,
     string? Team = null,
@@ -12,7 +12,7 @@ public sealed record EventFilter(
     string? Thread = null,
     string? Type = null);
 
-/// <summary>Distribuisce gli eventi appena registrati ai sottoscrittori (team watch, SSE).</summary>
+/// <summary>Dispatches newly recorded events to subscribers (team watch, SSE).</summary>
 public sealed class EventStream : IEventSink
 {
     private readonly Lock _lock = new();

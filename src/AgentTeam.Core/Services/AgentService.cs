@@ -4,10 +4,10 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Agenti: join/ripresa, autenticazione, stato (data-model.md Agent, docs/protocol/v1.md §7).</summary>
+/// <summary>Agents: join/resume, authentication, status (data-model.md Agent, docs/protocol/v1.md §7).</summary>
 public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenService tokens, IInboxNotifier notifier, EventService events)
 {
-    /// <summary>Soglia oltre la quale un agente senza attività e senza attese aperte è offline.</summary>
+    /// <summary>Threshold beyond which an agent with no activity and no open waits is offline.</summary>
     public static readonly TimeSpan OfflineAfter = TimeSpan.FromMinutes(10);
 
     private static readonly TimeSpan TouchThrottle = TimeSpan.FromSeconds(5);
@@ -28,7 +28,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             if (await s.Teams.GetAsync(projectId, teamName) is null)
             {
                 throw TeamException.NotFound(ErrorCodes.TeamNotFound,
-                    $"Il team '{teamName}' non esiste. Crealo con 'team team create {teamName}'.", ("team", teamName));
+                    $"Team '{teamName}' does not exist. Create it with 'team team create {teamName}'.", ("team", teamName));
             }
             var existing = await s.Agents.GetAsync(projectId, name);
             Agent result;
@@ -37,10 +37,10 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
                 if (existing.Role != role || existing.Team != teamName)
                 {
                     throw TeamException.Conflict(ErrorCodes.AgentNameConflict,
-                        $"Il nome '{name}' è già usato nel progetto da un agente '{existing.Role}' del team '{existing.Team}'.",
+                        $"The name '{name}' is already used in the project by a '{existing.Role}' agent of team '{existing.Team}'.",
                         ("name", name), ("role", existing.Role), ("team", existing.Team));
                 }
-                // Ripresa: si aggiunge una sessione, quelle esistenti (es. MCP + CLI) restano valide.
+                // Resume: a session is added; existing ones (e.g. MCP + CLI) remain valid.
                 result = existing with
                 {
                     CliKind = request.CliKind,
@@ -66,14 +66,14 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
     }
 
     /// <summary>
-    /// Identifica l'agente dal token nel contesto del progetto e ne aggiorna l'ultima attività.
-    /// Token di un altro progetto → forbidden_project; token assente o sconosciuto → unauthorized.
+    /// Identifies the agent from the token in the project's context and updates its last activity.
+    /// Token of another project → forbidden_project; missing or unknown token → unauthorized.
     /// </summary>
     public async Task<Agent> ResolveAsync(string projectId, string? token, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(token))
         {
-            throw TeamException.Of(ErrorCodes.Unauthorized, "Token mancante: esegui 'team join' o il tool 'join'.");
+            throw TeamException.Of(ErrorCodes.Unauthorized, "Missing token: run 'team join' or the 'join' tool.");
         }
         var hash = tokens.Hash(token);
         var agent = await store.ReadAsync(async s =>
@@ -84,8 +84,8 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             {
                 var other = await s.Agents.FindProjectOfTokenAsync(hash);
                 throw other is not null
-                    ? TeamException.Of(ErrorCodes.ForbiddenProject, "Questo token appartiene a un altro progetto.")
-                    : TeamException.Of(ErrorCodes.Unauthorized, "Token non valido: esegui di nuovo 'team join'.");
+                    ? TeamException.Of(ErrorCodes.ForbiddenProject, "This token belongs to another project.")
+                    : TeamException.Of(ErrorCodes.Unauthorized, "Invalid token: run 'team join' again.");
             }
             return found;
         }, ct);
@@ -131,12 +131,12 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
     {
         if (status is not (AgentStatus.Idle or AgentStatus.Busy))
         {
-            throw TeamException.Validation("Lo stato si può impostare solo a 'idle' o 'busy'.", ("field", "status"));
+            throw TeamException.Validation("Status can only be set to 'idle' or 'busy'.", ("field", "status"));
         }
         var updated = await store.WriteAsync(async s =>
         {
             var current = await s.Agents.GetAsync(caller.ProjectId, caller.Name)
-                ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agente '{caller.Name}' non trovato.");
+                ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agent '{caller.Name}' not found.");
             var next = current with { ManualStatus = status, LastSeenAt = time.GetUtcNow() };
             await s.Agents.UpdateAsync(next);
             return next;
@@ -149,7 +149,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
         var recorded = await store.WriteAsync(async s =>
         {
             var current = await s.Agents.GetAsync(caller.ProjectId, caller.Name)
-                ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agente '{caller.Name}' non trovato.");
+                ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agent '{caller.Name}' not found.");
             await s.Agents.UpdateAsync(current with { LeftAt = time.GetUtcNow() });
             await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name);
             return await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.AgentLeft, caller.Name);

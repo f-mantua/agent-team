@@ -4,7 +4,7 @@ using AgentTeam.Core.Abstractions;
 
 namespace AgentTeam.Core.Services;
 
-/// <summary>Token opachi di 32 byte (base64url); il server salva solo l'hash SHA-256 (research.md R8).</summary>
+/// <summary>Opaque 32-byte tokens (base64url); the server stores only the SHA-256 hash (research.md R8).</summary>
 public sealed class TokenService : ITokenService
 {
     public string NewToken() => Base64Url(RandomNumberGenerator.GetBytes(32));

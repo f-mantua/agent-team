@@ -46,5 +46,5 @@ public sealed record ReservationDto
     public required bool Active { get; init; }
 }
 
-/// <summary>Elemento di details.conflicts per reservation_conflict.</summary>
+/// <summary>Item of details.conflicts for reservation_conflict.</summary>
 public sealed record ReservationConflictDto(string Agent, IReadOnlyList<string> Patterns, DateTimeOffset ExpiresAt);

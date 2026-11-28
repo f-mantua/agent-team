@@ -3,7 +3,7 @@ namespace AgentTeam.Core.Domain;
 public enum AddressKind { Agent, Team, TeamLead, Human, All }
 
 /// <summary>
-/// Indirizzo di un destinatario (docs/protocol/v1.md §4): nome | nome@team | @team | lead@team | human | @all.
+/// A recipient address (docs/protocol/v1.md §4): name | name@team | @team | lead@team | human | @all.
 /// </summary>
 public sealed record Address(AddressKind Kind, string? Name, string? Team)
 {
@@ -64,5 +64,5 @@ public sealed record Address(AddressKind Kind, string? Name, string? Team)
     };
 
     private static TeamException Invalid(string? raw) => TeamException.Validation(
-        $"Indirizzo non valido: '{raw}'. Usa nome, nome@team, @team, lead@team, human o @all.", ("address", raw));
+        $"Invalid address: '{raw}'. Use name, name@team, @team, lead@team, human or @all.", ("address", raw));
 }

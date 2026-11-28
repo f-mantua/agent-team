@@ -10,7 +10,7 @@ public class TaskClaimConcurrencyTests
     {
         var members = Enumerable.Range(1, 10).Select(i => ($"dev-{i}", "dev", "default")).ToArray();
         var t = await Team1.CreateAsync(members);
-        var task = await t.Core.Tasks.CreateAsync(t["human"], new CreateTaskRequest { Title = "Contesa" });
+        var task = await t.Core.Tasks.CreateAsync(t["human"], new CreateTaskRequest { Title = "Contended" });
 
         var attempts = members.Select(m => Task.Run(async () =>
         {

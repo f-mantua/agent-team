@@ -17,7 +17,7 @@ public class SerializationTests
         Type = MessageType.Handoff,
         Thread = "login",
         Priority = Priority.Normal,
-        Body = "Login pronto",
+        Body = "Login ready",
         Refs = [new RefDto { Kind = RefKind.Branch, Value = "feat/login", Pushed = true }],
         CreatedAt = new DateTimeOffset(2026, 11, 28, 10, 0, 0, TimeSpan.Zero),
         Receipt = new ReceiptDto { DeliveredAt = null, AckedAt = null },
@@ -33,7 +33,7 @@ public class SerializationTests
         Assert.Equal("normal", node["priority"]!.GetValue<string>());
         Assert.Equal("branch", node["refs"]![0]!["kind"]!.GetValue<string>());
         Assert.Equal("1.0", node["protocolVersion"]!.GetValue<string>());
-        Assert.False(node.ContainsKey("replyTo"), "i null non vanno serializzati");
+        Assert.False(node.ContainsKey("replyTo"), "nulls must not be serialized");
         Assert.False(node.ContainsKey("Type"));
     }
 

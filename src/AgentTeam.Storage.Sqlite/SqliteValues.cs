@@ -4,10 +4,10 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Storage.Sqlite;
 
-/// <summary>Conversioni tra valori di dominio e colonne SQLite (testo ISO-8601 UTC, enum camelCase, JSON).</summary>
+/// <summary>Conversions between domain values and SQLite columns (ISO-8601 UTC text, camelCase enums, JSON).</summary>
 internal static class SqliteValues
 {
-    // Larghezza fissa (7 decimali, 'Z'): round-trip esatto e confronto lessicografico = cronologico.
+    // Fixed width (7 decimals, 'Z'): exact round-trip, and lexicographic order = chronological order.
     private const string DateFormat = "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'";
 
     public static string Date(DateTimeOffset value) =>

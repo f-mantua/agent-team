@@ -11,11 +11,11 @@ public class QuestionTests
     public async Task Ask_returns_the_answer_when_it_arrives()
     {
         var t = await DevTesterAsync();
-        var ask = t.Core.Questions.AskAsync(t["human"], new AskRequest { To = "tester", Body = "a che punto sei?", TimeoutSeconds = 30 });
+        var ask = t.Core.Questions.AskAsync(t["human"], new AskRequest { To = "tester", Body = "how far along are you?", TimeoutSeconds = 30 });
 
         var question = Assert.Single(await t.Core.Messaging.InboxAsync(t["tester"]));
         Assert.Equal(MessageType.Question, question.Type);
-        var answer = await t.Core.Questions.AnswerAsync(t["tester"], question.Id, "test al 50%");
+        var answer = await t.Core.Questions.AnswerAsync(t["tester"], question.Id, "tests at 50%");
 
         var res = await ask.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.Equal(question.Id, res.Question.Id);
@@ -32,7 +32,7 @@ public class QuestionTests
         var t = await DevTesterAsync();
         var ask = t.Core.Questions.AskAsync(t["dev-1"], new AskRequest { To = "tester", Body = "q?", TimeoutSeconds = 30 });
         await Task.Delay(50);
-        await t.SendAsync("tester", "dev-1", "messaggio qualsiasi");
+        await t.SendAsync("tester", "dev-1", "any message");
         await Task.Delay(50);
         Assert.False(ask.IsCompleted);
 

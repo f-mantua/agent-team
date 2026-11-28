@@ -1,4 +1,4 @@
--- Più token di sessione per agente: un agente usa insieme MCP e CLI (team wait).
+-- Multiple session tokens per agent: an agent uses MCP and the CLI (team wait) together.
 CREATE TABLE agent_tokens (
     project_id  TEXT NOT NULL REFERENCES projects(id),
     agent       TEXT NOT NULL,

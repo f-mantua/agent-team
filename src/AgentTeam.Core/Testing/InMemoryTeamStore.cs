@@ -4,8 +4,8 @@ using AgentTeam.Core.Domain;
 namespace AgentTeam.Core.Testing;
 
 /// <summary>
-/// Store in memoria per test e sviluppo. Le scritture sono serializzate e lavorano su una copia
-/// dello stato che viene pubblicata solo se il delegato termina senza eccezioni.
+/// In-memory store for tests and development. Writes are serialized and work on a copy
+/// of the state that is published only if the delegate completes without exceptions.
 /// </summary>
 public sealed class InMemoryTeamStore : ITeamStore
 {
@@ -36,7 +36,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<string, Project> Projects { get; init; } = [];
         public Dictionary<(string, string), Team> Teams { get; init; } = [];
         public Dictionary<(string, string), Agent> Agents { get; init; } = [];
-        /// <summary>token hash → (progetto, agente)</summary>
+        /// <summary>token hash → (project, agent)</summary>
         public Dictionary<string, (string ProjectId, string Agent)> Tokens { get; init; } = [];
         public Dictionary<(string, string), Message> Messages { get; init; } = [];
         public Dictionary<(string, string, string), Receipt> Receipts { get; init; } = [];
@@ -81,7 +81,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         private static Task Done => Task.CompletedTask;
         private static Task<T> R<T>(T value) => Task.FromResult(value);
 
-        // Progetti
+        // Projects
         Task IProjectRepository.InsertAsync(Project project) { s.Projects.Add(project.Id, project); return Done; }
         Task IProjectRepository.UpdateAsync(Project project) { s.Projects[project.Id] = project; return Done; }
         Task<Project?> IProjectRepository.GetAsync(string projectId) => R(s.Projects.GetValueOrDefault(projectId));
@@ -90,14 +90,14 @@ public sealed class InMemoryTeamStore : ITeamStore
         Task<IReadOnlyList<Project>> IProjectRepository.ListAsync() =>
             R<IReadOnlyList<Project>>([.. s.Projects.Values.OrderBy(p => p.Id, StringComparer.Ordinal)]);
 
-        // Team
+        // Teams
         Task ITeamRepository.InsertAsync(Team team) { s.Teams.Add((team.ProjectId, team.Name), team); return Done; }
         Task ITeamRepository.UpdateAsync(Team team) { s.Teams[(team.ProjectId, team.Name)] = team; return Done; }
         Task<Team?> ITeamRepository.GetAsync(string projectId, string name) => R(s.Teams.GetValueOrDefault((projectId, name)));
         Task<IReadOnlyList<Team>> ITeamRepository.ListAsync(string projectId) =>
             R<IReadOnlyList<Team>>([.. s.Teams.Values.Where(t => t.ProjectId == projectId).OrderBy(t => t.Name, StringComparer.Ordinal)]);
 
-        // Agenti
+        // Agents
         Task IAgentRepository.InsertAsync(Agent agent)
         {
             s.Agents.Add((agent.ProjectId, agent.Name), agent);
@@ -128,7 +128,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
             R(s.Tokens.TryGetValue(tokenHash, out var t) ? t.ProjectId : null);
 
-        // Messaggi
+        // Messages
         Task IMessageRepository.InsertAsync(Message message)
         {
             s.Messages.Add((message.ProjectId, message.Id), message);
@@ -186,7 +186,7 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .Where(m => m.ProjectId == projectId && m.ReplyTo == messageId)
                 .OrderBy(m => m.Id, StringComparer.Ordinal)]);
 
-        // Task
+        // Tasks
         public Task<int> NextNumberAsync(string projectId) =>
             R(s.Tasks.Values.Where(t => t.ProjectId == projectId).Select(t => t.Number).DefaultIfEmpty(0).Max() + 1);
         Task ITaskRepository.InsertAsync(BoardTask task) { s.Tasks.Add((task.ProjectId, task.Id), task); return Done; }
@@ -213,7 +213,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Task<IReadOnlyList<TaskHistoryEntry>> ListHistoryAsync(string projectId, string taskId) =>
             R<IReadOnlyList<TaskHistoryEntry>>([.. s.TaskHistory.Where(h => h.ProjectId == projectId && h.TaskId == taskId)]);
 
-        // Contratti
+        // Contracts
         Task IContractRepository.InsertAsync(Contract contract) { s.Contracts.Add((contract.ProjectId, contract.Name), contract); return Done; }
         Task IContractRepository.UpdateAsync(Contract contract) { s.Contracts[(contract.ProjectId, contract.Name)] = contract; return Done; }
         Task<Contract?> IContractRepository.GetAsync(string projectId, string name) => R(s.Contracts.GetValueOrDefault((projectId, name)));
@@ -227,7 +227,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Task<IReadOnlyList<string>> ListSubscribersAsync(string projectId, string name) =>
             R<IReadOnlyList<string>>([.. s.Subscriptions.Keys.Where(k => k.Item1 == projectId && k.Item2 == name).Select(k => k.Item3).Order(StringComparer.Ordinal)]);
 
-        // Prenotazioni
+        // Reservations
         Task IReservationRepository.InsertAsync(FileReservation reservation) { s.Reservations.Add((reservation.ProjectId, reservation.Id), reservation); return Done; }
         Task IReservationRepository.UpdateAsync(FileReservation reservation) { s.Reservations[(reservation.ProjectId, reservation.Id)] = reservation; return Done; }
         Task<FileReservation?> IReservationRepository.GetAsync(string projectId, string id) => R(s.Reservations.GetValueOrDefault((projectId, id)));
@@ -236,7 +236,7 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .Where(r => r.ProjectId == projectId && r.IsActive(now))
                 .OrderBy(r => r.Id, StringComparer.Ordinal)]);
 
-        // Eventi
+        // Events
         Task IEventRepository.InsertAsync(TeamEvent teamEvent) { s.Events.Add(teamEvent); return Done; }
         Task<IReadOnlyList<TeamEvent>> IEventRepository.ListAsync(string projectId, string? afterId, int limit) =>
             R<IReadOnlyList<TeamEvent>>([.. s.Events

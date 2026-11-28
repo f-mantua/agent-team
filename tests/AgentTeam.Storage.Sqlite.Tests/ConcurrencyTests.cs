@@ -4,7 +4,7 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Storage.Sqlite.Tests;
 
-/// <summary>Claim atomico dei task (T099 su SQLite) e isolamento tra lettori e scrittore.</summary>
+/// <summary>Atomic task claim (T099 on SQLite) and isolation between readers and the writer.</summary>
 public sealed class ConcurrencyTests : IDisposable
 {
     private const string P = "01JDQ000000000000000000001";
@@ -21,7 +21,7 @@ public sealed class ConcurrencyTests : IDisposable
     }
 
     private static BoardTask FreeTask() =>
-        new("01JDQ000000000000000000020", P, 1, "Titolo", "desc", TaskState.Todo, null, null, "default", "lead",
+        new("01JDQ000000000000000000020", P, 1, "Title", "desc", TaskState.Todo, null, null, "default", "lead",
             [], [], null, null, 1, T0, T0);
 
     private async Task SeedAsync()

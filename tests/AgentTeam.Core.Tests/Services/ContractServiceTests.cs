@@ -16,7 +16,7 @@ public class ContractServiceTests
     {
         var t = await ChainAsync();
         var v1 = await PublishAsync(t, "lib-dev", "login(user, pwd): Token");
-        var v2 = await PublishAsync(t, "lib-dev", "login(user, pwd, otp): Token", "aggiunto otp");
+        var v2 = await PublishAsync(t, "lib-dev", "login(user, pwd, otp): Token", "added otp");
 
         Assert.Equal(1, v1.Version);
         Assert.Equal(2, v2.Version);

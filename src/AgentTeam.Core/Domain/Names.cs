@@ -3,7 +3,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Core.Domain;
 
-/// <summary>Regole sui nomi (docs/protocol/v1.md §2, data-model.md Project.name, Team.name, Agent.name, Agent.role).</summary>
+/// <summary>Naming rules (docs/protocol/v1.md §2, data-model.md Project.name, Team.name, Agent.name, Agent.role).</summary>
 public static partial class Names
 {
     public const string HumanAgent = "human";
@@ -35,7 +35,7 @@ public static partial class Names
         if (!ProjectOrTeamRegex().IsMatch(name ?? ""))
         {
             throw TeamException.Validation(
-                $"Nome progetto non valido: '{name}'. Usa 2-63 caratteri minuscoli, cifre o '-'.", ("field", "name"));
+                $"Invalid project name: '{name}'. Use 2-63 lowercase letters, digits or '-'.", ("field", "name"));
         }
     }
 
@@ -44,7 +44,7 @@ public static partial class Names
         if (!ProjectOrTeamRegex().IsMatch(name ?? ""))
         {
             throw TeamException.Validation(
-                $"Nome team non valido: '{name}'. Usa 2-63 caratteri minuscoli, cifre o '-'.", ("field", "team"));
+                $"Invalid team name: '{name}'. Use 2-63 lowercase letters, digits or '-'.", ("field", "team"));
         }
         ThrowIfReserved(name!, "team");
     }
@@ -54,21 +54,21 @@ public static partial class Names
         if (!AgentRegex().IsMatch(name ?? ""))
         {
             throw TeamException.Validation(
-                $"Nome agente non valido: '{name}'. Usa 1-63 caratteri minuscoli, cifre o '-'.", ("field", "name"));
+                $"Invalid agent name: '{name}'. Use 1-63 lowercase letters, digits or '-'.", ("field", "name"));
         }
-        ThrowIfReserved(name!, "agente");
+        ThrowIfReserved(name!, "agent");
     }
 
     public static void ValidateRole(string role)
     {
         if (role == Roles.Human)
         {
-            throw TeamException.Of(ErrorCodes.ReservedName, "Il ruolo 'human' è riservato all'umano.", ("field", "role"));
+            throw TeamException.Of(ErrorCodes.ReservedName, "The 'human' role is reserved for the human.", ("field", "role"));
         }
         if (!BuiltInRoles.Contains(role) && !RoleRegex().IsMatch(role ?? ""))
         {
             throw TeamException.Validation(
-                $"Ruolo non valido: '{role}'. Usa lead, dev, tester, reviewer o un nome minuscolo.", ("field", "role"));
+                $"Invalid role: '{role}'. Use lead, dev, tester, reviewer or a lowercase name.", ("field", "role"));
         }
     }
 
@@ -77,7 +77,7 @@ public static partial class Names
         if (!ThreadRegex().IsMatch(thread ?? ""))
         {
             throw TeamException.Validation(
-                $"Thread non valido: '{thread}'. Usa 1-80 caratteri tra lettere, cifre, '.', '_' e '-'.", ("field", "thread"));
+                $"Invalid thread: '{thread}'. Use 1-80 characters among letters, digits, '.', '_' and '-'.", ("field", "thread"));
         }
     }
 
@@ -86,7 +86,7 @@ public static partial class Names
         if (IsReserved(name))
         {
             throw TeamException.Of(ErrorCodes.ReservedName,
-                $"'{name}' è un nome riservato e non può essere usato per un {what}.", ("name", name));
+                $"'{name}' is a reserved name and cannot be used for a {what}.", ("name", name));
         }
     }
 }

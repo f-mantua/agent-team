@@ -5,7 +5,7 @@ namespace AgentTeam.Core.Tests.Services;
 
 public class TaskServiceTests
 {
-    // tl è il lead del team default
+    // tl is the lead of the default team
     private static async Task<Team1> BoardTeamAsync()
     {
         var t = await Team1.CreateAsync(("tl", "lead", "default"), ("dev-1", "dev", "default"), ("tester", "tester", "default"));
@@ -27,7 +27,7 @@ public class TaskServiceTests
         var t2 = await t.Core.Tasks.CreateAsync(t["tl"], new CreateTaskRequest
         {
             Title = "Logout",
-            Description = "dopo il login",
+            Description = "after login",
             DependsOn = [t1.Number],
             ExternalId = "42",
             ExternalUrl = "https://github.com/x/y/issues/42",
@@ -141,12 +141,12 @@ public class TaskServiceTests
         await t.Core.Messaging.AckAsync(t["tl"], [.. (await t.Core.Messaging.InboxAsync(t["tl"])).Select(m => m.Id)]);
 
         Assert.Equal(ErrorCodes.ValidationError, (await Assert.ThrowsAsync<TeamException>(() => MoveAsync(t, "dev-1", task.Number, TaskState.Blocked))).Code);
-        var blocked = await MoveAsync(t, "dev-1", task.Number, TaskState.Blocked, "manca l'API");
+        var blocked = await MoveAsync(t, "dev-1", task.Number, TaskState.Blocked, "login API missing");
         Assert.Equal(TaskState.Blocked, blocked.Status);
 
         var note = Assert.Single(await t.Core.Messaging.InboxAsync(t["tl"]));
         Assert.Equal(MessageType.Status, note.Type);
-        Assert.Contains("manca l'API", note.Body);
+        Assert.Contains("login API missing", note.Body);
 
         Assert.Equal(ErrorCodes.InvalidTransition, (await Assert.ThrowsAsync<TeamException>(() => MoveAsync(t, "dev-1", task.Number, TaskState.Review))).Code);
         Assert.Equal(TaskState.Doing, (await MoveAsync(t, "dev-1", task.Number, TaskState.Doing)).Status);

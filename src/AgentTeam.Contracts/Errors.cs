@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace AgentTeam.Contracts;
 
-/// <summary>Codici di errore stabili, comuni a REST, MCP e CLI (contracts/errors.md).</summary>
+/// <summary>Stable error codes, shared by REST, MCP and CLI (contracts/errors.md).</summary>
 public static class ErrorCodes
 {
     public const string ValidationError = "validation_error";
@@ -32,7 +32,7 @@ public static class ErrorCodes
     public const string InternalError = "internal_error";
 }
 
-/// <summary>Corpo d'errore unico: { code, message, details }.</summary>
+/// <summary>Single error body: { code, message, details }.</summary>
 public sealed record TeamErrorDto
 {
     public required string Code { get; init; }

@@ -5,7 +5,7 @@ using static AgentTeam.Storage.Sqlite.SqliteValues;
 
 namespace AgentTeam.Storage.Sqlite.Repositories;
 
-/// <summary>Contratti, versioni immutabili e iscrizioni.</summary>
+/// <summary>Contracts, immutable versions and subscriptions.</summary>
 internal sealed class SqliteContractRepository(SqliteDb db) : IContractRepository
 {
     private const string Columns = "project_id, name, owner, description, latest_version, created_at";
@@ -43,7 +43,7 @@ internal sealed class SqliteContractRepository(SqliteDb db) : IContractRepositor
                 r.StrOrNull("summary"), r.Str("published_by"), r.Date("published_at")),
             ("$p", projectId), ("$name", name), ("$version", version));
 
-    // Iscrizione idempotente: una seconda iscrizione mantiene la data originale.
+    // Idempotent subscription: a second subscription keeps the original date.
     public Task SubscribeAsync(string projectId, string name, string agent, DateTimeOffset at) =>
         db.ExecuteAsync("""
             INSERT OR IGNORE INTO contract_subscriptions (project_id, name, agent, subscribed_at)

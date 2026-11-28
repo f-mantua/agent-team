@@ -5,7 +5,7 @@ using static AgentTeam.Storage.Sqlite.SqliteValues;
 
 namespace AgentTeam.Storage.Sqlite.Repositories;
 
-/// <summary>Eventi append-only; l'id (ULID) dà l'ordine.</summary>
+/// <summary>Append-only events; the id (ULID) gives the order.</summary>
 internal sealed class SqliteEventRepository(SqliteDb db) : IEventRepository
 {
     public Task InsertAsync(TeamEvent teamEvent) =>

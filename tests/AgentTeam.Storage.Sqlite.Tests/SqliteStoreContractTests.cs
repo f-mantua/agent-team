@@ -3,7 +3,7 @@ using AgentTeam.Core.Tests.RepositoryContracts;
 
 namespace AgentTeam.Storage.Sqlite.Tests;
 
-/// <summary>Suite di contratto di ITeamStore (T020) contro SQLite su file temporaneo.</summary>
+/// <summary>ITeamStore contract suite (T020) against SQLite on a temporary file.</summary>
 public sealed class SqliteStoreContractTests : StoreContractTests, IDisposable
 {
     private readonly TempDataDir _dir = new();

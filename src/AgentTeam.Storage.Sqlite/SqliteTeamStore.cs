@@ -4,8 +4,8 @@ using Microsoft.Data.Sqlite;
 namespace AgentTeam.Storage.Sqlite;
 
 /// <summary>
-/// <see cref="ITeamStore"/> su SQLite (research.md R6): file &lt;dataDir&gt;/team.db in modalità WAL,
-/// una connessione di scrittura serializzata e letture concorrenti su connessioni separate.
+/// <see cref="ITeamStore"/> on SQLite (research.md R6): file &lt;dataDir&gt;/team.db in WAL mode,
+/// one serialized write connection and concurrent reads on separate connections.
 /// </summary>
 public sealed class SqliteTeamStore : ITeamStore, IAsyncDisposable, IDisposable
 {
@@ -37,7 +37,7 @@ public sealed class SqliteTeamStore : ITeamStore, IAsyncDisposable, IDisposable
 
     public string DatabasePath => _factory.DatabasePath;
 
-    /// <summary>Lettura su una connessione dedicata, in transazione differita (snapshot coerente in WAL).</summary>
+    /// <summary>Read on a dedicated connection, in a deferred transaction (consistent snapshot in WAL).</summary>
     public async Task<T> ReadAsync<T>(Func<IStoreSession, Task<T>> work, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(work);
@@ -50,7 +50,7 @@ public sealed class SqliteTeamStore : ITeamStore, IAsyncDisposable, IDisposable
         return result;
     }
 
-    /// <summary>Scrittura serializzata: una transazione IMMEDIATE sulla connessione di scrittura, annullata se il delegato lancia.</summary>
+    /// <summary>Serialized write: an IMMEDIATE transaction on the write connection, rolled back if the delegate throws.</summary>
     public async Task<T> WriteAsync<T>(Func<IStoreSession, Task<T>> work, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(work);
@@ -86,7 +86,7 @@ public sealed class SqliteTeamStore : ITeamStore, IAsyncDisposable, IDisposable
             return;
         }
         _disposed = true;
-        // Attende l'eventuale scrittura in corso; il semaforo non viene distrutto per non rompere chi è in coda.
+        // Waits for any write in progress; the semaphore is not disposed so as not to break queued callers.
         _writeLock.Wait();
         try
         {

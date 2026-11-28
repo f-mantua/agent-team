@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace AgentTeam.Contracts;
 
-/// <summary>Tipi di evento (data-model.md Event.kind).</summary>
+/// <summary>Event kinds (data-model.md Event.kind).</summary>
 public static class EventKinds
 {
     public const string ProjectInitialized = "project.initialized";
@@ -26,6 +26,6 @@ public sealed record EventDto
     public required string Kind { get; init; }
     public string? SubjectId { get; init; }
     public JsonObject? Data { get; init; }
-    /// <summary>Presente per message.sent.</summary>
+    /// <summary>Present for message.sent.</summary>
     public MessageDto? Message { get; init; }
 }

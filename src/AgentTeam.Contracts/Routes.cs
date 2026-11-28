@@ -1,6 +1,6 @@
 namespace AgentTeam.Contracts;
 
-/// <summary>Path REST v1 (contracts/rest-api.md). Base: <see cref="Base"/>.</summary>
+/// <summary>REST v1 paths (contracts/rest-api.md). Base: <see cref="Base"/>.</summary>
 public static class Routes
 {
     public const string Base = "/api/v1";
@@ -37,10 +37,10 @@ public static class Routes
     public const string Events = Project + "/events";
     public const string EventsStream = Events + "/stream";
 
-    /// <summary>Endpoint MCP per progetto.</summary>
+    /// <summary>Per-project MCP endpoint.</summary>
     public const string Mcp = "/mcp/{projectId}";
 
-    /// <summary>Sostituisce i parametri {nome} di un template di route.</summary>
+    /// <summary>Replaces the {name} parameters of a route template.</summary>
     public static string Fill(string template, params (string Name, string Value)[] values)
     {
         var result = template;
@@ -52,7 +52,7 @@ public static class Routes
     }
 }
 
-/// <summary>Nomi dei tool MCP (contracts/mcp-tools.md).</summary>
+/// <summary>MCP tool names (contracts/mcp-tools.md).</summary>
 public static class McpToolNames
 {
     public const string Join = "join";

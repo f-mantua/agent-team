@@ -2,23 +2,23 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Abstractions;
 
-/// <summary>Risveglia chi attende messaggi (research.md R4). In-process, nessun polling sul DB.</summary>
+/// <summary>Wakes up whoever is waiting for messages (research.md R4). In-process, no DB polling.</summary>
 public interface IInboxNotifier
 {
-    /// <summary>Task che si completa alla prossima consegna per l'agente (o alla cancellazione).</summary>
+    /// <summary>Task that completes on the next delivery to the agent (or on cancellation).</summary>
     Task WaitForSignalAsync(string projectId, string agent, CancellationToken ct);
     void Signal(string projectId, string agent);
-    /// <summary>Numero di attese aperte per l'agente (per lo stato "waiting").</summary>
+    /// <summary>Number of open waits for the agent (for the "waiting" status).</summary>
     int ActiveWaiters(string projectId, string agent);
 }
 
-/// <summary>Riceve gli eventi appena registrati (per la vista in tempo reale).</summary>
+/// <summary>Receives newly recorded events (for the live view).</summary>
 public interface IEventSink
 {
     void Publish(TeamEvent teamEvent);
 }
 
-/// <summary>Genera e verifica token di sessione degli agenti (research.md R8).</summary>
+/// <summary>Generates and verifies agent session tokens (research.md R8).</summary>
 public interface ITokenService
 {
     string NewToken();
@@ -26,8 +26,8 @@ public interface ITokenService
 }
 
 /// <summary>
-/// Board dei task di un progetto: dove vivono i task (provider: local in v1, github in v2).
-/// Le regole (transizioni, notifiche) stanno in TaskService; la board si occupa della persistenza.
+/// A project's task board: where tasks live (provider: local in v1, github in v2).
+/// The rules (transitions, notifications) live in TaskService; the board handles persistence.
 /// </summary>
 public interface ITaskBoard
 {
@@ -36,6 +36,6 @@ public interface ITaskBoard
     Task<BoardTask?> GetAsync(string projectId, string idOrNumber, CancellationToken ct);
     Task<IReadOnlyList<BoardTask>> ListAsync(string projectId, TaskFilter filter, CancellationToken ct);
     Task<IReadOnlyList<TaskHistoryEntry>> HistoryAsync(string projectId, string taskId, CancellationToken ct);
-    /// <summary>Salva la nuova versione se quella attuale è expectedVersion; altrimenti restituisce false.</summary>
+    /// <summary>Saves the new version if the current one is expectedVersion; otherwise returns false.</summary>
     Task<bool> UpdateAsync(BoardTask next, int expectedVersion, TaskHistoryEntry entry, CancellationToken ct);
 }
