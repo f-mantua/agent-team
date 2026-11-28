@@ -202,6 +202,9 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .Where(m => m.ProjectId == projectId && m.ReplyTo == messageId)
                 .OrderBy(m => m.Id, StringComparer.Ordinal)]);
 
+        public Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter) =>
+            throw new NotImplementedException();
+
         // Tasks
         public Task<int> NextNumberAsync(string projectId) =>
             R(s.Tasks.Values.Where(t => t.ProjectId == projectId).Select(t => t.Number).DefaultIfEmpty(0).Max() + 1);

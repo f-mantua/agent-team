@@ -290,6 +290,52 @@ public abstract class StoreContractTests
     }
 
     [Fact]
+    public async Task Message_query_filters_and_pages_newest_first()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var handoff = NewMessage(a.Id, "dev-1@default", ["tester"], thread: "login") with { Type = MessageType.Handoff };
+        var bug = NewMessage(a.Id, "tester@default", ["dev-1"], thread: "login") with { Type = MessageType.Bug };
+        var byRef = NewMessage(a.Id, "lead@default", ["dev-1", "tester"], thread: "standup") with
+        {
+            Refs = [new MessageRef(RefKind.Task, "T-3", null, null)],
+        };
+        var comment = NewMessage(a.Id, "human", ["dev-1"], thread: "task-T-3") with { Type = MessageType.Comment };
+        var otherRef = NewMessage(a.Id, "lead@default", ["dev-1"], thread: "x") with
+        {
+            Refs = [new MessageRef(RefKind.File, "T-3", null, null), new MessageRef(RefKind.Task, "T-30", null, null)],
+        };
+        var prefix = NewMessage(a.Id, "dev-10@default", ["dev-10"], thread: "y");
+        var otherProject = NewMessage(b.Id, "dev-1@default", ["tester"], thread: "login");
+        var all = new[] { handoff, bug, byRef, comment, otherRef, prefix, otherProject };
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in all)
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            return 0;
+        });
+
+        async Task<IEnumerable<string>> Q(MessageFilter f) => (await store.ReadAsync(s => s.Messages.QueryAsync(a.Id, f))).Select(m => m.Id);
+
+        Assert.Equal([prefix.Id, otherRef.Id, comment.Id, byRef.Id, bug.Id, handoff.Id], await Q(new MessageFilter()));
+        Assert.Equal([otherRef.Id, comment.Id, byRef.Id, bug.Id, handoff.Id], await Q(new MessageFilter(Agent: "dev-1", AgentAddress: "dev-1@default")));
+        Assert.Equal([byRef.Id, bug.Id, handoff.Id], await Q(new MessageFilter(Agent: "tester", AgentAddress: "tester@default")));
+        Assert.Equal([comment.Id], await Q(new MessageFilter(Agent: "human", AgentAddress: "human")));
+        Assert.Equal([bug.Id, handoff.Id], await Q(new MessageFilter(Thread: "login")));
+        Assert.Equal([bug.Id], await Q(new MessageFilter(Type: MessageType.Bug)));
+        Assert.Equal([comment.Id, byRef.Id], await Q(new MessageFilter(TaskRefs: ["T-3", "01JDQTASK"], TaskThread: "task-T-3")));
+        Assert.Equal([byRef.Id], await Q(new MessageFilter(TaskRefs: ["T-3"])));
+        Assert.Equal([bug.Id], await Q(new MessageFilter(Agent: "dev-1", AgentAddress: "dev-1@default", Thread: "login")));
+        Assert.Equal([comment.Id, byRef.Id], await Q(new MessageFilter(Before: otherRef.Id, Limit: 2)));
+        Assert.Equal([prefix.Id], await Q(new MessageFilter(Limit: 1)));
+        Assert.Equal([otherProject.Id], (await store.ReadAsync(s => s.Messages.QueryAsync(b.Id, new MessageFilter()))).Select(m => m.Id));
+
+        // Reading changes no receipt.
+        Assert.All(await store.ReadAsync(s => s.Messages.GetReceiptsAsync(a.Id, bug.Id)), r => Assert.Null(r.DeliveredAt));
+    }
+
+    [Fact]
     public async Task Threads_and_replies_are_ordered_and_scoped()
     {
         var (store, a, b) = await TwoProjectsAsync();

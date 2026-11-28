@@ -86,7 +86,27 @@ public interface IMessageRepository
     Task<IReadOnlyList<Message>> ListThreadAsync(string projectId, string thread);
     /// <summary>Messages replying to a given message, in id order.</summary>
     Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId);
+    /// <summary>The project's messages matching every given filter, newest (highest id) first. Reads only.</summary>
+    Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter);
 }
+
+/// <summary>
+/// Feed filters, already resolved by the Core (data-model.md "Feed query"); null = no filter.
+/// </summary>
+/// <param name="Agent">Agent name: matches messages it received (a receipt) or sent (from = <paramref name="AgentAddress"/>).</param>
+/// <param name="AgentAddress">The sender address of <paramref name="Agent"/> (name@team, or "human").</param>
+/// <param name="TaskRefs">Matches messages with a task ref whose value is one of these (e.g. "T-3" and the task id)...</param>
+/// <param name="TaskThread">...or in this thread (e.g. "task-T-3").</param>
+/// <param name="Before">Only messages with an id lower than this one.</param>
+public sealed record MessageFilter(
+    string? Agent = null,
+    string? AgentAddress = null,
+    string? Thread = null,
+    MessageType? Type = null,
+    IReadOnlyList<string>? TaskRefs = null,
+    string? TaskThread = null,
+    string? Before = null,
+    int Limit = 50);
 
 public sealed record TaskFilter(TaskState? Status = null, string? Assignee = null, string? Team = null);
 

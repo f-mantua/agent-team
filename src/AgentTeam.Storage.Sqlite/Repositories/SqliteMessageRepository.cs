@@ -111,6 +111,9 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
         await db.QueryAsync($"SELECT {Columns} FROM messages m WHERE m.project_id = $p AND m.reply_to = $id ORDER BY m.id",
             Map, ("$p", projectId), ("$id", messageId));
 
+    public Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter) =>
+        throw new NotImplementedException();
+
     private static Message Map(SqliteDataReader r) => new(
         r.Str("id"), r.Str("project_id"), r.Str("from_agent"), r.Json<List<string>>("to_raw"),
         r.Json<List<string>>("recipients"), r.Enum<MessageType>("type"), r.Str("thread"), r.StrOrNull("reply_to"),
