@@ -154,8 +154,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T073 [US2] [CLI] 🟢 `src/AgentTeam.Cli/Commands/QuestionCommands.cs`, `Commands/WatchCommand.cs`
 
 ### Integrazione
-- [ ] T074 [US2] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/HumanScenarioTests.cs`: watch vede tutto il traffico; directive prima nell'inbox; ask/answer
-- [ ] T075 [US2] [E2E] 🟢 Correzioni
+- [x] T074 [US2] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/HumanScenarioTests.cs`: watch vede tutto il traffico; directive prima nell'inbox; ask/answer
+- [x] T075 [US2] [E2E] 🟢 Correzioni
 
 ---
 
@@ -227,8 +227,8 @@ testano con i repository in-memory e un `FakeClock`.
 ### Track 🅲
 - [x] T107 [P] [US4] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TaskCommandsTests.cs`: `board`, `task add/show/claim/assign/move`
 - [x] T108 [US4] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TaskCommands.cs`
-- [ ] T109 [US4] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/LeadBoardScenarioTests.cs`: il lead crea 3 task, due agenti fanno claim concorrente, blocked notifica il lead
-- [ ] T110 [US4] [E2E] 🟢 Correzioni
+- [x] T109 [US4] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/LeadBoardScenarioTests.cs`: il lead crea 3 task, due agenti fanno claim concorrente, blocked notifica il lead
+- [x] T110 [US4] [E2E] 🟢 Correzioni
 
 ---
 
@@ -277,8 +277,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T132 [US7] [MCP] 🟢 Mappatura errore e descrizione del tool
 - [x] T133 [P] [US7] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TeamCommandsTests.cs`: `team create --lead`, `join --team`, `send @all` da human
 - [x] T134 [US7] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TeamCommands.cs`
-- [ ] T135 [US7] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiTeamScenarioTests.cs` (scenario di quickstart.md §6)
-- [ ] T136 [US7] [E2E] 🟢 Correzioni
+- [x] T135 [US7] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiTeamScenarioTests.cs` (scenario di quickstart.md §6)
+- [x] T136 [US7] [E2E] 🟢 Correzioni
 
 ---
 
