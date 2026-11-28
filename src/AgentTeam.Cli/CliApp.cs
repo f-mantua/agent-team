@@ -40,7 +40,7 @@ public static class CliApp
         root.SetAction(parse => new HelpAction().Invoke(parse));
 
         var factory = new CommandFactory(env, globals);
-        foreach (var command in AgentCommands.Build(factory).Concat(MessageCommands.Build(factory)))
+        foreach (var command in AgentCommands.Build(factory).Concat(MessageCommands.Build(factory)).Append(WaitCommand.Build(factory)))
         {
             root.Add(command);
         }
