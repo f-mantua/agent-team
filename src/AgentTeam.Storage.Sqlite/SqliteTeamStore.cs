@@ -37,11 +37,47 @@ public sealed class SqliteTeamStore : ITeamStore, IAsyncDisposable, IDisposable
 
     public string DatabasePath => _factory.DatabasePath;
 
-    public Task<T> ReadAsync<T>(Func<IStoreSession, Task<T>> work, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    /// <summary>Lettura su una connessione dedicata, in transazione differita (snapshot coerente in WAL).</summary>
+    public async Task<T> ReadAsync<T>(Func<IStoreSession, Task<T>> work, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
+        await using var connection = _factory.Open();
+        await using var tx = connection.BeginTransaction(deferred: true);
+        var result = await work(new SqliteStoreSession(new SqliteDb(connection, tx)));
+        await tx.CommitAsync(ct);
+        return result;
+    }
 
-    public Task<T> WriteAsync<T>(Func<IStoreSession, Task<T>> work, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+    /// <summary>Scrittura serializzata: una transazione IMMEDIATE sulla connessione di scrittura, annullata se il delegato lancia.</summary>
+    public async Task<T> WriteAsync<T>(Func<IStoreSession, Task<T>> work, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _writeLock.WaitAsync(ct);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            await using var tx = _writer.BeginTransaction(deferred: false);
+            T result;
+            try
+            {
+                result = await work(new SqliteStoreSession(new SqliteDb(_writer, tx)));
+            }
+            catch
+            {
+                await tx.RollbackAsync(CancellationToken.None);
+                throw;
+            }
+            await tx.CommitAsync(CancellationToken.None);
+            return result;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
 
     public void Dispose()
     {
@@ -50,9 +86,17 @@ public sealed class SqliteTeamStore : ITeamStore, IAsyncDisposable, IDisposable
             return;
         }
         _disposed = true;
-        _writer.Dispose();
-        _factory.ClearPool();
-        _writeLock.Dispose();
+        // Attende l'eventuale scrittura in corso; il semaforo non viene distrutto per non rompere chi è in coda.
+        _writeLock.Wait();
+        try
+        {
+            _writer.Dispose();
+            _factory.ClearPool();
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
     }
 
     public ValueTask DisposeAsync()

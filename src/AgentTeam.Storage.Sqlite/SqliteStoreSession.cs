@@ -1,0 +1,17 @@
+using AgentTeam.Core.Abstractions;
+using AgentTeam.Storage.Sqlite.Repositories;
+
+namespace AgentTeam.Storage.Sqlite;
+
+/// <summary>Repository di una sessione, tutti sulla stessa connessione e transazione.</summary>
+internal sealed class SqliteStoreSession(SqliteDb db) : IStoreSession
+{
+    public IProjectRepository Projects { get; } = new SqliteProjectRepository(db);
+    public ITeamRepository Teams { get; } = new SqliteTeamRepository(db);
+    public IAgentRepository Agents { get; } = new SqliteAgentRepository(db);
+    public IMessageRepository Messages { get; } = new SqliteMessageRepository(db);
+    public ITaskRepository Tasks => throw new NotImplementedException();
+    public IContractRepository Contracts => throw new NotImplementedException();
+    public IReservationRepository Reservations => throw new NotImplementedException();
+    public IEventRepository Events { get; } = new SqliteEventRepository(db);
+}
