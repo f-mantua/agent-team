@@ -12,7 +12,7 @@ Changes relative to `specs/001-team-messaging/data-model.md`. All new data is pr
 | `taskId` | ULID | existing task of the same project (`task_not_found` otherwise) |
 | `author` | agent name | the caller (`human` or an agent) |
 | `body` | string | 1 … 64 KB after trim (`validation_error` / `message_too_large`) |
-| `messageId` | ULID | the `comment` message created with it |
+| `messageId` | ULID? | the `comment` message created with it; null when no message is sent (see "Comment delivery") |
 | `createdAt` | UTC | server time |
 
 Immutable: no update or delete operation exists. Ordered by `id`.
@@ -26,7 +26,7 @@ CREATE TABLE task_comments (
     task_id     TEXT NOT NULL,
     author      TEXT NOT NULL,
     body        TEXT NOT NULL,
-    message_id  TEXT NOT NULL,
+    message_id  TEXT,          -- null when nobody had to be notified (human commenting alone)
     created_at  TEXT NOT NULL,
     PRIMARY KEY (project_id, id),
     FOREIGN KEY (project_id, task_id) REFERENCES tasks(project_id, id)
