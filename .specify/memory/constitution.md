@@ -1,10 +1,8 @@
 <!--
 Sync Impact Report
-- Version change: template → 1.0.0 (prima ratifica)
-- Principi definiti: I. Protocol-First · II. Un Core, adapter sottili · III. Agent-Agnostic ·
-  IV. Test-First e Contract Test · V. Local-First e Semplicità · VI. Durabilità e Osservabilità ·
-  VII. Umano al Comando
-- Sezioni aggiunte: Vincoli Tecnici, Flusso di Sviluppo, Governance
+- Version change: 1.0.0 → 1.1.0 (MINOR: modello di storage multi-progetto ampliato)
+- Principi modificati: nessuno
+- Sezioni modificate: Vincoli Tecnici (storage unico per istanza, multi-progetto; config progetto)
 - Sezioni rimosse: nessuna
 - TODO differiti: nessuno
 -->
@@ -50,8 +48,8 @@ Razionale: più agenti lavorano in parallelo su componenti diversi; i test sono 
 che impedisce di rompersi a vicenda.
 
 ### V. Local-First e Semplicità
-- La v1 MUST funzionare su una sola macchina senza servizi esterni: storage SQLite in un file,
-  server in ascolto solo su `127.0.0.1`.
+- La v1 MUST funzionare su una sola macchina senza servizi esterni: un database SQLite per
+  istanza del server (multi-progetto, progetti isolati), server in ascolto solo su `127.0.0.1`.
 - Le integrazioni esterne (GitHub Projects/Issues, ecc.) MUST essere moduli opzionali dietro
   interfacce del Core e MUST NOT essere richieste per il funzionamento base.
 - YAGNI: nessuna astrazione o feature senza uno scenario che la richieda.
@@ -80,8 +78,13 @@ Razionale: gli agenti sono collaboratori, l'umano resta responsabile delle decis
 - Piattaforma: .NET 10 (LTS), C# ultima versione, `Nullable` abilitato, `TreatWarningsAsErrors`.
 - Server: ASP.NET Core Minimal API; MCP tramite SDK ufficiale `ModelContextProtocol.AspNetCore`
   (trasporto HTTP) ospitato nello stesso processo dell'API.
-- Storage: SQLite (`Microsoft.Data.Sqlite`), modalità WAL, file `.team/team.db`; accesso dietro
-  un'interfaccia di repository nel Core.
+- Storage: un unico database per istanza del server, multi-progetto. v1: SQLite
+  (`Microsoft.Data.Sqlite`), modalità WAL, file `~/.agent-team/team.db`, creato al primo avvio con
+  migrazioni versionate. Accesso solo tramite interfacce di repository nel Core che MUST
+  richiedere il contesto di progetto in ogni operazione (nessuna query senza progetto), così da
+  poter passare a un motore server (es. Postgres) senza toccare il dominio.
+- Configurazione di progetto in `.team/config.json` nella cartella del progetto (committabile,
+  senza segreti); dati e segreti dell'istanza in `~/.agent-team/`.
 - CLI: `System.CommandLine`, distribuita come `dotnet tool` con comando `team`; output leggibile
   per umani e `--json` per agenti/script.
 - Test: xUnit; test di integrazione con `WebApplicationFactory`.
@@ -113,4 +116,4 @@ proprietario del progetto, con aggiornamento della versione:
 - MINOR: nuovo principio o sezione, o ampliamento sostanziale;
 - PATCH: chiarimenti e correzioni non semantiche.
 
-**Version**: 1.0.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 1.1.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28

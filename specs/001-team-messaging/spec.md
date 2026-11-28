@@ -13,7 +13,9 @@ chiunque; (2) dev e tester si passano il lavoro e i bug; (3) più dev in catena 
 frontend) si comunicano le firme; (4) più team che comunicano tra loro. Oggi l'esperimento usa un
 file condiviso con task in background e polling in Copilot: va standardizzato. Il sistema offre una
 CLI/API e un server di strumenti per agenti (MCP), storage locale leggero in un file, con possibili
-integrazioni future (es. board GitHub)."
+integrazioni future (es. board GitHub). Un unico server per macchina serve più progetti, ciascuno
+con la propria board come parametro di inizializzazione, in un unico database per istanza, con
+isolamento completo tra progetti."
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -193,6 +195,40 @@ a tutti i membri di `frontend`, e nessuno a membri di altri team.
 
 ---
 
+### User Story 8 - Più progetti sullo stesso server, board come parametro (Priority: P2)
+
+Sulla stessa macchina l'umano lavora a più progetti (es. `shop-backend` con 2 agenti e
+`app-mobile` con 3 agenti), tutti serviti dalla stessa istanza del server. All'inizializzazione di
+ogni progetto si indica dove si trova la sua board dei task (locale, o in futuro una board GitHub);
+gli agenti di quel progetto trovano i task lì senza doverlo sapere. I progetti sono completamente
+isolati: messaggi, task, contratti e membri di un progetto non sono mai visibili dall'altro.
+
+**Why this priority**: È l'uso reale quotidiano (più repository in parallelo) e la base per
+collegare in futuro ogni progetto alla propria board esterna.
+
+**Independent Test**: Inizializzare due progetti con lo stesso nome di team e agenti omonimi
+(`dev-1` in entrambi); scambiare messaggi in ciascuno e verificare che nessun messaggio, task o
+contratto attraversi i progetti e che ogni progetto riporti la propria configurazione di board.
+
+**Acceptance Scenarios**:
+
+1. **Given** una cartella di progetto senza configurazione, **When** l'umano esegue
+   l'inizializzazione indicando nome e board, **Then** il progetto riceve un identificativo
+   univoco generato, viene registrato sul server e la configurazione viene salvata nella cartella.
+2. **Given** un progetto già registrato con nome `shop`, **When** si inizializza un altro progetto
+   con lo stesso nome, **Then** l'operazione segnala il conflitto e propone un nome alternativo;
+   i due progetti restano distinti dal loro identificativo.
+3. **Given** due progetti attivi con agenti omonimi, **When** `dev-1` del primo invia a `tester`,
+   **Then** il messaggio arriva solo a `tester` del primo progetto.
+4. **Given** un agente avviato dentro la cartella di un progetto (o una sua sottocartella),
+   **When** usa comandi o strumenti senza indicare il progetto, **Then** opera automaticamente sul
+   progetto di quella cartella.
+5. **Given** un progetto configurato con board `local`, **When** un agente chiede i propri task,
+   **Then** li ottiene dalla board del progetto; cambiando il provider di board in configurazione
+   gli strumenti e i comandi usati dall'agente restano gli stessi.
+
+---
+
 ### Edge Cases
 
 - **Destinatario inesistente**: l'invio a un agente o team non registrato fallisce con errore
@@ -300,24 +336,59 @@ a tutti i membri di `frontend`, e nessuno a membri di altri team.
 
 **Durabilità, osservabilità, estendibilità**
 
-- **FR-029**: Tutti i dati (team, agenti, messaggi, stati di lettura, task, contratti, prenotazioni,
-  eventi) MUST persistere in un unico file locale e sopravvivere al riavvio del server.
+- **FR-029**: Tutti i dati di tutti i progetti (progetti, team, agenti, messaggi, stati di lettura,
+  task, contratti, prenotazioni, eventi) MUST persistere in un unico archivio per istanza del
+  server, creato automaticamente al primo avvio e aggiornato automaticamente tra versioni, e MUST
+  sopravvivere al riavvio del server.
 - **FR-030**: Ogni evento rilevante MUST essere registrato in un log consultabile in ordine
   cronologico.
 - **FR-031**: Task e messaggi MUST poter essere sincronizzati in futuro con sistemi esterni (es.
   board GitHub) tramite un punto di estensione, senza modificare il protocollo; nessuna
   integrazione esterna è inclusa in questa versione.
 
+**Progetti e board**
+
+- **FR-032**: Il sistema MUST permettere di inizializzare un progetto in una cartella indicando un
+  nome leggibile e la board dei task; l'inizializzazione genera un identificativo di progetto
+  univoco e immutabile e salva la configurazione (identificativo, nome, indirizzo del server,
+  board) in un file nella cartella, condivisibile in versionamento e privo di segreti.
+- **FR-033**: Il nome leggibile di un progetto MUST essere unico per istanza del server; un
+  conflitto di nome MUST essere segnalato con una proposta alternativa. L'identità del progetto è
+  sempre l'identificativo, mai il nome.
+- **FR-034**: Ogni dato (team, agente, messaggio, task, contratto, prenotazione, evento) MUST
+  appartenere a esattamente un progetto e MUST NOT essere leggibile o modificabile nel contesto di
+  un altro progetto; nomi di team e agenti sono unici solo all'interno del progetto.
+- **FR-035**: Comandi da terminale e strumenti per agenti MUST determinare il progetto in uso
+  automaticamente dalla cartella di lavoro (risalendo le cartelle fino alla configurazione) o da
+  un parametro esplicito; senza progetto determinabile MUST fallire con un errore esplicito.
+- **FR-036**: L'inizializzazione MUST generare per il progetto la configurazione per collegare le
+  CLI supportate agli strumenti del server già vincolata a quel progetto, e il file di istruzioni
+  per gli agenti con le informazioni sul progetto e sulla sua board.
+- **FR-037**: La board dei task MUST essere un parametro del progetto con un provider (`local` in
+  questa versione; `github` previsto) e le sue impostazioni; le operazioni sui task di agenti e
+  umano MUST essere identiche indipendentemente dal provider.
+- **FR-038**: Ogni task MUST poter riportare un identificativo e un link esterni (es. issue di una
+  board GitHub) per il collegamento con la board del provider.
+- **FR-039**: La registrazione di un agente MUST restituire un token di sessione legato a
+  progetto, team e agente, da usare nelle operazioni successive; un'operazione con un token di un
+  altro progetto MUST essere rifiutata.
+- **FR-040**: I riferimenti nei messaggi MUST poter indicare oggetti git condivisibili (branch,
+  commit, pull request, con indicazione se già pubblicati sul remoto) oltre ai percorsi locali.
+
 ### Key Entities
 
-- **Team**: gruppo di agenti con un nome univoco sulla macchina; ha un lead opzionale.
-- **Agent**: membro di un team; nome, ruolo, tipo di CLI, stato, ultima attività. Indirizzo
-  `nome@team`.
+- **Project**: contenitore isolato di tutto il resto; identificativo univoco generato, nome
+  leggibile unico sul server, cartella di origine, configurazione della board (provider e
+  impostazioni).
+- **Team**: gruppo di agenti con un nome univoco nel progetto; ha un lead opzionale.
+- **Agent**: membro di un team; nome, ruolo, tipo di CLI, stato, ultima attività, token di
+  sessione. Indirizzo `nome@team`, univoco nel progetto.
 - **Message**: busta immutabile del protocollo (vedi FR-005); appartiene a un thread.
 - **Thread**: conversazione identificata da un nome/ID che raggruppa messaggi correlati.
 - **Receipt**: stato di consegna di un messaggio per un singolo destinatario (consegnato, letto,
   confermato, con istanti).
-- **Task**: unità di lavoro sulla board; stato, assegnatario, dipendenze, storico.
+- **Task**: unità di lavoro sulla board del progetto; stato, assegnatario, dipendenze, storico,
+  identificativo/link esterno opzionale.
 - **Contract**: interfaccia pubblicata da un agente, con versioni e iscritti.
 - **FileReservation**: prenotazione advisory di percorsi con proprietario e scadenza.
 - **Event**: voce del log di audit (tipo, attore, istante, riferimento all'oggetto).
@@ -341,13 +412,24 @@ a tutti i membri di `frontend`, e nessuno a membri di altri team.
 - **SC-007**: Il sistema gestisce 20 agenti contemporanei su una macchina con le stesse
   prestazioni di SC-001.
 - **SC-008**: L'umano vede qualunque messaggio del team nella vista in tempo reale entro 2 secondi.
+- **SC-009**: Con due progetti attivi sullo stesso server, con team e agenti omonimi, zero
+  messaggi, task o contratti risultano visibili nel progetto sbagliato (verificato da test
+  automatici).
+- **SC-010**: Inizializzare un nuovo progetto e averlo pronto per il primo agente richiede un solo
+  comando e meno di 1 minuto.
 
 ## Assumptions
 
 - Tutte le sessioni girano sulla stessa macchina (incluso WSL); comunicazione multi-macchina fuori
-  scope per la v1.
-- Nessuna autenticazione nella v1: il server accetta connessioni solo locali; il protocollo
-  prevede un campo per un futuro token per agente.
+  scope per la v1. L'indirizzo del server è comunque configurabile per progetto, così da poter
+  spostare in futuro l'istanza su un server condiviso o in cloud senza cambiare il protocollo.
+- Coordinamento tra persone diverse: ogni persona ha i propri agenti e il proprio server locale;
+  il coordinamento tra persone (chi lavora a quale task) avviene sulla board condivisa (in futuro
+  GitHub) e sul repository git, non tramite messaggi tra agenti di persone diverse.
+- Nessuna autenticazione utente nella v1: il server accetta connessioni solo locali; il token di
+  sessione (FR-039) serve a identificare agente e progetto, non a proteggere da utenti malevoli.
+- Un'istanza del server = un archivio dati unico che contiene tutti i progetti; più istanze sulla
+  stessa macchina sono possibili su porte e cartelle dati diverse.
 - Le sessioni degli agenti restano interattive in terminali normali: l'umano può sempre entrarci
   direttamente; il sistema non gestisce l'avvio o la chiusura delle CLI degli agenti.
 - Il risveglio si basa sull'attesa in background (comando che termina all'arrivo di un messaggio);
