@@ -1,151 +1,151 @@
 # Research: Team Messaging v1
 
-Data: 2026-11-28. Ogni voce: **Decisione** · **Razionale** · **Alternative considerate**.
+Date: 2026-11-28. Each entry: **Decision** · **Rationale** · **Alternatives considered**.
 
-## R1. Runtime e versioni dei pacchetti
+## R1. Runtime and package versions
 
-- **Decisione**: .NET 10 (SDK 10.0.404, LTS). Pacchetti:
+- **Decision**: .NET 10 (SDK 10.0.404, LTS). Packages:
   `ModelContextProtocol.AspNetCore` 2.4.0, `Microsoft.Data.Sqlite` 10.0.15, `System.CommandLine`
   3.0.0, `Ulid` 1.4.1, `Microsoft.AspNetCore.Mvc.Testing` 10.0.15, `xunit.v3` 4.0.x,
-  `ModelContextProtocol` (client) 2.4.0 nei test MCP.
-- **Razionale**: LTS fino a fine 2028, richiesto dalla constitution. .NET 11 è uscito ma è STS.
-  Le versioni scelte sono pubblicate da almeno 2 settimane.
-- **Alternative**: .NET 11 (STS, ciclo di supporto breve); Dapper sopra SQLite (scartato: poche
-  query, ADO.NET diretto è sufficiente e senza dipendenze); EF Core (scartato: pesante, migrazioni
-  meno controllabili, overhead inutile per ~14 tabelle).
+  `ModelContextProtocol` (client) 2.4.0 in the MCP tests.
+- **Rationale**: LTS until the end of 2028, required by the constitution. .NET 11 is out but is STS.
+  The chosen versions have been published for at least 2 weeks.
+- **Alternatives**: .NET 11 (STS, short support cycle); Dapper on top of SQLite (rejected: few
+  queries, plain ADO.NET is enough and has no dependencies); EF Core (rejected: heavy, migrations
+  less controllable, needless overhead for ~14 tables).
 
-## R2. Ospitare MCP nello stesso processo dell'API
+## R2. Hosting MCP in the same process as the API
 
-- **Decisione**: `builder.Services.AddMcpServer().WithHttpTransport(o => o.SessionMode = Stateful)
-  .WithTools<...>()` e `app.MapMcp("/mcp/{projectId}")`.
-- **Razionale**: `MapMcp(pattern)` usa `MapGroup(pattern)`, quindi accetta parametri di route: il
-  progetto è nell'URL e ogni sessione MCP è vincolata a un progetto (FR-034/035). La modalità
-  **stateful** (il default dell'SDK è stateless) permette di legare la sessione MCP all'agente dopo
-  il tool `join`, così gli agenti non devono ripassare la propria identità a ogni chiamata.
-- **Fallback**: ogni tool accetta un parametro opzionale `agent` + `token`; se la sessione non è
-  legata (es. riavvio server) il tool risponde `not_joined` e l'agente richiama `join` (che fa
-  resume dello stesso nome e recupera l'inbox).
-- **Alternative**: server MCP stdio separato che chiama la REST (scartato: un processo in più per
-  sessione e una config diversa per CLI); progetto via header `X-Team-Project` (valido, tenuto come
-  alternativa: entrambe le CLI supportano header in `.mcp.json`).
+- **Decision**: `builder.Services.AddMcpServer().WithHttpTransport(o => o.SessionMode = Stateful)
+  .WithTools<...>()` and `app.MapMcp("/mcp/{projectId}")`.
+- **Rationale**: `MapMcp(pattern)` uses `MapGroup(pattern)`, so it accepts route parameters: the
+  project is in the URL and every MCP session is bound to a project (FR-034/035). **Stateful**
+  mode (the SDK default is stateless) allows binding the MCP session to the agent after the
+  `join` tool, so agents do not have to pass their identity again on every call.
+- **Fallback**: every tool accepts an optional `agent` + `token` parameter; if the session is not
+  bound (e.g. server restart) the tool responds `not_joined` and the agent calls `join` again
+  (which resumes the same name and recovers the inbox).
+- **Alternatives**: a separate stdio MCP server calling the REST API (rejected: one more process
+  per session and a different config per CLI); project via an `X-Team-Project` header (valid,
+  kept as an alternative: both CLIs support headers in `.mcp.json`).
 
-## R3. Configurazione MCP per le CLI
+## R3. MCP configuration for the CLIs
 
-- **Decisione**: `team init` scrive `.mcp.json` nella root del progetto:
+- **Decision**: `team init` writes `.mcp.json` in the project root:
   `{"mcpServers":{"agent-team":{"type":"http","url":"http://127.0.0.1:5199/mcp/<projectId>"}}}`.
-- **Razionale**: Copilot CLI 1.0.117 carica la config di workspace da `.mcp.json` o
-  `.github/mcp.json` (verificato con `copilot mcp --help`); Claude Code legge `.mcp.json`. Un solo
-  file per entrambe le CLI. Se il file esiste già, `init` unisce la voce `agent-team` senza toccare
-  le altre.
-- **Da verificare in implementazione**: che Copilot accetti esattamente lo stesso schema di Claude
-  (`type: "http"`); in caso contrario `init` scrive anche `.github/mcp.json` nel formato Copilot.
+- **Rationale**: Copilot CLI 1.0.117 loads the workspace config from `.mcp.json` or
+  `.github/mcp.json` (verified with `copilot mcp --help`); Claude Code reads `.mcp.json`. A single
+  file for both CLIs. If the file already exists, `init` merges the `agent-team` entry without
+  touching the others.
+- **To verify during implementation**: that Copilot accepts exactly the same schema as Claude
+  (`type: "http"`); otherwise `init` also writes `.github/mcp.json` in the Copilot format.
 
-## R4. Risveglio: `team wait` = long-poll HTTP
+## R4. Wake-up: `team wait` = HTTP long-poll
 
-- **Decisione**: endpoint `GET .../inbox/wait?timeoutSeconds=N` (N ≤ 120) che risponde appena c'è
-  almeno un messaggio non confermato, altrimenti `204` allo scadere. `team wait --timeout 600`
-  ripete i long-poll fino al timeout totale. Nel Core un `IInboxNotifier` in-process (un
-  `TaskCompletionSource` per agente, segnalato a ogni consegna) evita polling sul database.
-- **Razionale**: funziona con qualunque CLI che lanci un comando in background (FR-014/015), latenza
-  sub-secondo (SC-001), nessuna conferma implicita (FR-016): `wait` restituisce ma non fa ack.
-  Lo stesso long-poll funziona verso un server remoto (porta aperta per v3).
-- **Alternative**: polling del DB ogni N secondi (latenza e carico); SSE/WebSocket per `wait`
-  (inutile: il comando deve terminare per svegliare l'agente); notifiche MCP (le CLI non le
-  inoltrano al modello).
-- Nel tool MCP `wait_for_messages` il timeout massimo è 60 s (le CLI applicano timeout alle
-  chiamate tool); la documentazione per gli agenti raccomanda `team wait` in background.
+- **Decision**: endpoint `GET .../inbox/wait?timeoutSeconds=N` (N ≤ 120) that responds as soon as
+  there is at least one unacknowledged message, otherwise `204` when it expires.
+  `team wait --timeout 600` repeats the long-polls until the total timeout. In the Core an
+  in-process `IInboxNotifier` (one `TaskCompletionSource` per agent, signaled on every delivery)
+  avoids polling the database.
+- **Rationale**: works with any CLI that runs a command in the background (FR-014/015), sub-second
+  latency (SC-001), no implicit acknowledgement (FR-016): `wait` returns but does not ack.
+  The same long-poll works against a remote server (door open for v3).
+- **Alternatives**: polling the DB every N seconds (latency and load); SSE/WebSocket for `wait`
+  (pointless: the command must exit to wake the agent); MCP notifications (CLIs do not forward
+  them to the model).
+- In the `wait_for_messages` MCP tool the maximum timeout is 60 s (CLIs apply timeouts to tool
+  calls); the documentation for agents recommends `team wait` in the background.
 
-## R5. Vista in tempo reale (`team watch`)
+## R5. Real-time view (`team watch`)
 
-- **Decisione**: Server-Sent Events su `GET .../events/stream` con filtri (team, agent, thread,
-  type) e `Last-Event-ID` per riprendere.
-- **Razionale**: unidirezionale, nativo in ASP.NET Core 10 (`TypedResults.ServerSentEvents`),
-  facile da consumare dalla CLI. SC-008 (< 2 s).
+- **Decision**: Server-Sent Events on `GET .../events/stream` with filters (team, agent, thread,
+  type) and `Last-Event-ID` to resume.
+- **Rationale**: one-directional, native in ASP.NET Core 10 (`TypedResults.ServerSentEvents`),
+  easy to consume from the CLI. SC-008 (< 2 s).
 
-## R6. Storage: SQLite unico per istanza
+## R6. Storage: a single SQLite per instance
 
-- **Decisione**: `~/.agent-team/team.db` (override con `--data-dir` / `AGENT_TEAM_HOME`),
-  `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`. Migrazioni SQL embedded e numerate
-  (`0001_init.sql`, …) applicate all'avvio in una transazione, versione in tabella
-  `schema_migrations`. Una sola connessione di scrittura serializzata (`SemaphoreSlim`) + letture
-  concorrenti.
-- **Razionale**: il server è l'unico processo che scrive (constitution II); 20 agenti (SC-007)
-  generano un carico trascurabile per SQLite. Ogni tabella ha `project_id` e ogni metodo di
-  repository riceve un `ProjectId`: l'isolamento (FR-034, SC-009) è strutturale e coperto da test.
-- **Alternative**: un DB per progetto (scartato dall'utente: meno orientato al cloud); LiteDB
-  (meno standard, migrazione a Postgres più difficile).
+- **Decision**: `~/.agent-team/team.db` (override with `--data-dir` / `AGENT_TEAM_HOME`),
+  `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`. Embedded, numbered SQL migrations
+  (`0001_init.sql`, …) applied at startup in a transaction, version in the `schema_migrations`
+  table. A single serialized write connection (`SemaphoreSlim`) + concurrent reads.
+- **Rationale**: the server is the only process that writes (constitution II); 20 agents (SC-007)
+  generate a negligible load for SQLite. Every table has `project_id` and every repository method
+  receives a `ProjectId`: isolation (FR-034, SC-009) is structural and covered by tests.
+- **Alternatives**: one DB per project (rejected by the user: less cloud-oriented); LiteDB
+  (less standard, harder migration to Postgres).
 
-## R7. Identificativi e ordinamento
+## R7. Identifiers and ordering
 
-- **Decisione**: ULID per progetti, messaggi, task, eventi, prenotazioni (`Ulid` package),
-  serializzati come stringa di 26 caratteri. Ordine cronologico = ordine lessicografico.
-- **Razionale**: univoci senza coordinamento, ordinabili (FR-005), sicuri per multi-macchina (v3).
+- **Decision**: ULIDs for projects, messages, tasks, events, reservations (`Ulid` package),
+  serialized as a 26-character string. Chronological order = lexicographic order.
+- **Rationale**: unique without coordination, sortable (FR-005), safe for multiple machines (v3).
 
-## R8. Identità dell'agente e token
+## R8. Agent identity and tokens
 
-- **Decisione**: `join` restituisce un token opaco (32 byte random, base64url), salvato dal server
-  come hash SHA-256. La CLI salva i token in `~/.agent-team/credentials.json` indicizzati per
-  `projectId` + agente; i comandi usano `--as <agente>` o la variabile `TEAM_AGENT`. L'umano è
-  l'agente `human`, creato da `team init` con token salvato automaticamente. REST: header
+- **Decision**: `join` returns an opaque token (32 random bytes, base64url), stored by the server
+  as a SHA-256 hash. The CLI saves tokens in `~/.agent-team/credentials.json` indexed by
+  `projectId` + agent; commands use `--as <agent>` or the `TEAM_AGENT` variable. The human is
+  the `human` agent, created by `team init` with its token saved automatically. REST: header
   `Authorization: Bearer <token>`.
-- **Razionale**: più agenti lavorano nella stessa cartella (dev e tester nello stesso repo), quindi
-  la cartella identifica il progetto ma non l'agente. Il token è già nel protocollo per v3
-  (FR-039). Re-`join` con lo stesso nome dalla stessa macchina = resume (nuovo token, inbox
-  intatta); in v1 il resume è consentito sempre (nessuna autenticazione utente).
+- **Rationale**: several agents work in the same folder (dev and tester in the same repo), so
+  the folder identifies the project but not the agent. The token is already in the protocol for v3
+  (FR-039). Re-`join` with the same name from the same machine = resume (new token, inbox
+  intact); in v1 resume is always allowed (no user authentication).
 
-## R9. Rilevamento del progetto
+## R9. Project detection
 
-- **Decisione**: la CLI risale dalla cartella corrente fino a trovare `.team/config.json`
-  (come git con `.git`); override `--project <id|nome>`. Nell'MCP il progetto viene dall'URL.
-  `.team/config.json` è committabile; `team init` aggiunge al `.gitignore` del progetto solo le
-  eventuali voci locali (nessun segreto vive in `.team/`).
+- **Decision**: the CLI walks up from the current folder until it finds `.team/config.json`
+  (like git with `.git`); override `--project <id|name>`. In MCP the project comes from the URL.
+  `.team/config.json` is committable; `team init` adds to the project's `.gitignore` only any
+  local entries (no secret lives in `.team/`).
 
-## R10. Prenotazione file: rilevamento sovrapposizioni
+## R10. File reservations: overlap detection
 
-- **Decisione**: pattern stile glob relativi alla root del progetto. Due pattern si sovrappongono
-  se il prefisso statico (fino al primo carattere jolly) di uno è prefisso dell'altro, oppure se
-  uno dei due, senza jolly, corrisponde all'altro (`Microsoft.Extensions.FileSystemGlobbing`).
-  Scadenza di default 2 h, rinnovabile.
-- **Razionale**: conservativo (può segnalare falsi conflitti, mai mancarne di reali); advisory,
-  quindi un falso positivo costa poco.
+- **Decision**: glob-style patterns relative to the project root. Two patterns overlap if the
+  static prefix (up to the first wildcard character) of one is a prefix of the other, or if one
+  of the two, without wildcards, matches the other (`Microsoft.Extensions.FileSystemGlobbing`).
+  Default expiry 2 h, renewable.
+- **Rationale**: conservative (it may report false conflicts, never miss real ones); advisory,
+  so a false positive costs little.
 
-## R11. Errori uniformi tra superfici
+## R11. Uniform errors across surfaces
 
-- **Decisione**: il Core restituisce `Result<T>` con `TeamError(code, message, details)`; codici
-  stabili elencati in `contracts/errors.md`. REST → `application/problem+json` con `code`; MCP →
-  risultato tool `isError: true` con lo stesso JSON; CLI → messaggio su stderr e exit code mappato.
-- **Razionale**: SC-006 (stesso comportamento) diventa verificabile confrontando i codici.
+- **Decision**: the Core returns `Result<T>` with `TeamError(code, message, details)`; stable codes
+  listed in `contracts/errors.md`. REST → `application/problem+json` with `code`; MCP →
+  tool result `isError: true` with the same JSON; CLI → message on stderr and mapped exit code.
+- **Rationale**: SC-006 (same behavior) becomes verifiable by comparing codes.
 
-## R12. Avvio del server
+## R12. Starting the server
 
-- **Decisione**: `team serve` (in primo piano) avvia l'host ASP.NET Core in-process; porta default
-  5199 su `127.0.0.1`, configurabile in `~/.agent-team/server.json` o `--port`. Gli altri comandi,
-  se il server non risponde, falliscono in < 3 s con `server_unreachable` e il suggerimento
-  `team serve`. Avvio automatico in background rimandato.
-- **Razionale**: un solo strumento da installare (`dotnet tool install`), comportamento esplicito.
+- **Decision**: `team serve` (in the foreground) starts the ASP.NET Core host in-process; default
+  port 5199 on `127.0.0.1`, configurable in `~/.agent-team/server.json` or `--port`. The other
+  commands, if the server does not respond, fail in < 3 s with `server_unreachable` and the hint
+  `team serve`. Automatic background start postponed.
+- **Rationale**: a single tool to install (`dotnet tool install`), explicit behavior.
 
-## R13. Test end-to-end con agenti simulati
+## R13. End-to-end tests with simulated agents
 
-- **Decisione**: test E2E che lanciano il server con `WebApplicationFactory` (porta reale su
-  Kestrel per i test CLI) ed eseguono i comandi CLI in-process (`RootCommand.Parse(...).InvokeAsync`)
-  simulando dev e tester; test MCP con il client dell'SDK `ModelContextProtocol`. Verifica manuale
-  con Copilot CLI + Claude Code descritta in `quickstart.md` (SC-005).
+- **Decision**: E2E tests that start the server with `WebApplicationFactory` (real Kestrel port
+  for the CLI tests) and run the CLI commands in-process (`RootCommand.Parse(...).InvokeAsync`)
+  simulating dev and tester; MCP tests with the `ModelContextProtocol` SDK client. Manual
+  verification with Copilot CLI + Claude Code described in `quickstart.md` (SC-005).
 
-## Note di implementazione (Fase A)
+## Implementation notes (Phase A)
 
-- **R11 rivisto**: il Core segnala gli errori con `TeamException(code, message, details)` invece di
-  `Result<T>`; gli adapter la traducono (REST: middleware `ErrorMapping`; MCP: `isError`; CLI: exit
-  code). Mappatura HTTP/exit in `AgentTeam.Contracts.ErrorCatalog`, unica fonte.
-- **Orologio**: si usa `TimeProvider` di .NET (in test `FakeTimeProvider`) al posto di `IClock`.
-- **Storage**: un'unica astrazione `ITeamStore` con `ReadAsync`/`WriteAsync`; ogni `WriteAsync` è
-  una transazione serializzata (rende atomici claim e numerazione dei task).
-- **Broadcast**: `@team` e `@all` non includono l'umano (che vede tutto con `team watch`).
-- **Nomi**: nomi di agenti, team e indirizzi vengono normalizzati in minuscolo.
-- Gli endpoint REST di US1 e dei team sono stati scritti in Fase A per sbloccare il track CLI.
-- **Più sessioni per agente** (trovato dal test di parità): un join di ripresa aggiunge un token
-  senza revocare i precedenti (tabella `agent_tokens`, migrazione 0002), perché lo stesso agente usa
-  il `join` MCP e il token della CLI per `team wait`. `leave` li revoca tutti.
-- **R3 verificato (Copilot CLI 1.0.117)**: Copilot riconosce il `.mcp.json` generato da `team init`, ma
-  carica i server MCP di workspace solo se la cartella è fidata (`trustedFolders` in
-  `~/.copilot/config.json`, o approvazione all'avvio). Da documentare in README e TEAM.md.
-  Verifica con Claude Code e prova con agenti reali: ancora da fare (T082/T143).
+- **R11 revised**: the Core reports errors with `TeamException(code, message, details)` instead of
+  `Result<T>`; adapters translate it (REST: `ErrorMapping` middleware; MCP: `isError`; CLI: exit
+  code). HTTP/exit mapping in `AgentTeam.Contracts.ErrorCatalog`, the single source.
+- **Clock**: .NET's `TimeProvider` is used (in tests `FakeTimeProvider`) instead of `IClock`.
+- **Storage**: a single `ITeamStore` abstraction with `ReadAsync`/`WriteAsync`; every `WriteAsync`
+  is a serialized transaction (it makes claims and task numbering atomic).
+- **Broadcast**: `@team` and `@all` do not include the human (who sees everything with `team watch`).
+- **Names**: agent names, team names and addresses are normalized to lowercase.
+- The REST endpoints of US1 and of teams were written in Phase A to unblock the CLI track.
+- **Multiple sessions per agent** (found by the parity test): a resume join adds a token
+  without revoking the previous ones (`agent_tokens` table, migration 0002), because the same
+  agent uses the MCP `join` and the CLI token for `team wait`. `leave` revokes them all.
+- **R3 verified (Copilot CLI 1.0.117)**: Copilot recognizes the `.mcp.json` generated by
+  `team init`, but loads workspace MCP servers only if the folder is trusted (`trustedFolders` in
+  `~/.copilot/config.json`, or approval at startup). To be documented in README and TEAM.md.
+  Verification with Claude Code and a trial with real agents: still to do (T082/T143).

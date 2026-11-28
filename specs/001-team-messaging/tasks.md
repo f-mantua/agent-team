@@ -1,148 +1,148 @@
 ---
-description: "Task list per Team Messaging v1"
+description: "Task list for Team Messaging v1"
 ---
 
 # Tasks: Team Messaging v1
 
 **Input**: `specs/001-team-messaging/` — plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
 
-**Tests**: obbligatori, **TDD stretto** (constitution IV). Ogni coppia è `🔴 Test` → `🟢 Impl`:
-il test si scrive per primo, si esegue e **si vede fallire**, poi si scrive il codice minimo per
-farlo passare, poi refactor. Un task 🟢 non si inizia finché il suo 🔴 non è rosso.
+**Tests**: mandatory, **strict TDD** (constitution IV). Every pair is `🔴 Test` → `🟢 Impl`:
+the test is written first, run and **seen failing**, then the minimal code to make it pass is
+written, then refactor. A 🟢 task is not started until its 🔴 is red.
 
-## Formato: `- [ ] ID [P?] [Story?] [Corsia] Descrizione`
+## Format: `- [ ] ID [P?] [Story?] [Lane] Description`
 
-- **[P]**: parallelizzabile (file diversi, nessuna dipendenza da task incompleti)
-- **[USn]**: user story di spec.md
-- **Corsia** (chi lo fa, vedi plan.md "Piano di lavoro"):
-  - **[CORE]** Fase A, sessione unica: dominio e servizi in `src/AgentTeam.Core`
+- **[P]**: parallelizable (different files, no dependency on incomplete tasks)
+- **[USn]**: user story from spec.md
+- **Lane** (who does it, see plan.md "Work plan"):
+  - **[CORE]** Phase A, single session: domain and services in `src/AgentTeam.Core`
   - **[API]** Track 🅰: `src/AgentTeam.Storage.Sqlite`, `src/AgentTeam.Server/Rest`, `Server/Auth`
   - **[MCP]** Track 🅱: `src/AgentTeam.Server/Mcp`
   - **[CLI]** Track 🅲: `src/AgentTeam.Cli`
-  - **[E2E]** Fase C: `tests/AgentTeam.E2E.Tests`
+  - **[E2E]** Phase C: `tests/AgentTeam.E2E.Tests`
 
-Convenzione test: `tests/<Progetto>.Tests/<Area>/<Nome>Tests.cs`, xunit.v3. I servizi del Core si
-testano con i repository in-memory e un `FakeClock`.
+Test convention: `tests/<Project>.Tests/<Area>/<Name>Tests.cs`, xunit.v3. Core services are
+tested with the in-memory repositories and a `FakeClock`.
 
 ---
 
-## Phase 1: Setup (infrastruttura condivisa)
+## Phase 1: Setup (shared infrastructure)
 
-- [x] T001 Creare `AgentTeam.slnx` con i progetti `src/AgentTeam.Contracts`, `src/AgentTeam.Core`, `src/AgentTeam.Storage.Sqlite`, `src/AgentTeam.Server`, `src/AgentTeam.Cli` e i test `tests/AgentTeam.{Core,Storage.Sqlite,Server,Cli,E2E}.Tests` con i riferimenti del plan.md
+- [x] T001 Create `AgentTeam.slnx` with the projects `src/AgentTeam.Contracts`, `src/AgentTeam.Core`, `src/AgentTeam.Storage.Sqlite`, `src/AgentTeam.Server`, `src/AgentTeam.Cli` and the tests `tests/AgentTeam.{Core,Storage.Sqlite,Server,Cli,E2E}.Tests` with the references from plan.md
 - [x] T002 [P] `Directory.Build.props`: net10.0, `Nullable` enable, `TreatWarningsAsErrors`, `LangVersion` latest, `ImplicitUsings`
-- [x] T003 [P] `Directory.Packages.props` con le versioni di research.md R1 (gestione centralizzata dei pacchetti)
-- [x] T004 [P] `.editorconfig` + verifica `dotnet format --verify-no-changes`
-- [x] T005 [P] `scripts/check.sh`: `dotnet build -warnaserror && dotnet test` (gate di ogni merge)
-- [x] T006 [P] `docs/protocol/v1.md`: spec normativa del protocollo (envelope, indirizzi, tipi, regole broadcast, consegna, errori) derivata da `contracts/`; copiare `contracts/message.schema.json` in `docs/protocol/message.schema.json`
+- [x] T003 [P] `Directory.Packages.props` with the versions from research.md R1 (central package management)
+- [x] T004 [P] `.editorconfig` + check `dotnet format --verify-no-changes`
+- [x] T005 [P] `scripts/check.sh`: `dotnet build -warnaserror && dotnet test` (gate for every merge)
+- [x] T006 [P] `docs/protocol/v1.md`: normative protocol spec (envelope, addresses, types, broadcast rules, delivery, errors) derived from `contracts/`; copy `contracts/message.schema.json` to `docs/protocol/message.schema.json`
 
 ---
 
-## Phase 2: Foundational (prerequisiti bloccanti — Fase A)
+## Phase 2: Foundational (blocking prerequisites — Phase A)
 
-**⚠️ Nessuna user story può iniziare prima della fine di questa fase.**
+**⚠️ No user story can start before this phase is finished.**
 
 ### Contracts
 
-- [x] T007 [P] [CORE] Enum in `src/AgentTeam.Contracts/Enums.cs`: MessageType, Priority, AgentRole, CliKind, AgentStatus, TaskStatus, RefKind, BoardProvider (valori da data-model.md Message.type, Message.priority, Agent.role, Agent.cli_kind, Agent.status, Task.status, Ref.kind, Project.board_provider)
-- [x] T008 [P] [CORE] `src/AgentTeam.Contracts/Errors.cs`: costanti `ErrorCodes` e `TeamErrorDto{code,message,details}` da contracts/errors.md
-- [x] T009 [P] [CORE] DTO request/response di contracts/rest-api.md in `src/AgentTeam.Contracts/Dtos/` (un file per area: Projects, Agents, Messages, Tasks, Contracts, Reservations, Events)
-- [x] T010 [P] [CORE] `src/AgentTeam.Contracts/Routes.cs` (path REST) e `McpToolNames.cs` (nomi da contracts/mcp-tools.md)
-- [x] T011 [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Contracts/SerializationTests.cs`: JSON camelCase, enum come stringhe minuscole, round-trip di MessageDto; un MessageDto serializzato valida contro `docs/protocol/message.schema.json` (pacchetto test-only `JsonSchema.Net`)
-- [x] T012 [CORE] 🟢 `src/AgentTeam.Contracts/TeamJson.cs`: `JsonSerializerOptions` condivise che fanno passare T011
+- [x] T007 [P] [CORE] Enums in `src/AgentTeam.Contracts/Enums.cs`: MessageType, Priority, AgentRole, CliKind, AgentStatus, TaskStatus, RefKind, BoardProvider (values from data-model.md Message.type, Message.priority, Agent.role, Agent.cli_kind, Agent.status, Task.status, Ref.kind, Project.board_provider)
+- [x] T008 [P] [CORE] `src/AgentTeam.Contracts/Errors.cs`: `ErrorCodes` constants and `TeamErrorDto{code,message,details}` from contracts/errors.md
+- [x] T009 [P] [CORE] Request/response DTOs from contracts/rest-api.md in `src/AgentTeam.Contracts/Dtos/` (one file per area: Projects, Agents, Messages, Tasks, Contracts, Reservations, Events)
+- [x] T010 [P] [CORE] `src/AgentTeam.Contracts/Routes.cs` (REST paths) and `McpToolNames.cs` (names from contracts/mcp-tools.md)
+- [x] T011 [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Contracts/SerializationTests.cs`: camelCase JSON, enums as lowercase strings, MessageDto round-trip; a serialized MessageDto validates against `docs/protocol/message.schema.json` (test-only package `JsonSchema.Net`)
+- [x] T012 [CORE] 🟢 `src/AgentTeam.Contracts/TeamJson.cs`: shared `JsonSerializerOptions` that make T011 pass
 
-### Primitive del Core
+### Core primitives
 
-- [x] T013 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/PrimitivesTests.cs`: `Result<T>`/`TeamError`, generazione ULID ordinabile (`IIdGenerator`), `FakeClock`
+- [x] T013 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/PrimitivesTests.cs`: `Result<T>`/`TeamError`, sortable ULID generation (`IIdGenerator`), `FakeClock`
 - [x] T014 [CORE] 🟢 `src/AgentTeam.Core/Domain/Result.cs`, `Ids.cs`, `Abstractions/IClock.cs`, `IIdGenerator.cs`, `Testing/FakeClock.cs`
-- [x] T015 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/NamesTests.cs`: regex e riservati per data-model.md Project.name, Team.name, Agent.name, Agent.role (riservati `all`, `human`, `lead` → `reserved_name`)
+- [x] T015 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/NamesTests.cs`: regexes and reserved names for data-model.md Project.name, Team.name, Agent.name, Agent.role (reserved `all`, `human`, `lead` → `reserved_name`)
 - [x] T016 [CORE] 🟢 `src/AgentTeam.Core/Domain/Names.cs`
-- [x] T017 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/AddressTests.cs`: parsing di `nome`, `nome@team`, `@team`, `lead@team`, `human`, `@all`; indirizzi malformati → `validation_error` (data-model.md Message.to_raw)
+- [x] T017 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Domain/AddressTests.cs`: parsing of `name`, `name@team`, `@team`, `lead@team`, `human`, `@all`; malformed addresses → `validation_error` (data-model.md Message.to_raw)
 - [x] T018 [CORE] 🟢 `src/AgentTeam.Core/Domain/Address.cs`
-- [x] T019 [CORE] Interfacce in `src/AgentTeam.Core/Abstractions/`: `IProjectRepository`, `ITeamRepository`, `IAgentRepository`, `IMessageRepository`, `ITaskRepository`, `IContractRepository`, `IReservationRepository`, `IEventRepository`, `IUnitOfWork` (ogni metodo riceve `ProjectId`, eccetto `ListProjects`/`FindProjectByName`), `ITaskBoard`, `IInboxNotifier`, `IEventSink`, `ITokenService`
-- [x] T020 [CORE] 🔴 Suite astratta di contratto dei repository `tests/AgentTeam.Core.Tests/RepositoryContracts/*ContractTests.cs` (CRUD, unicità per progetto, transazioni) eseguita contro gli in-memory
-- [x] T021 [CORE] 🟢 Repository in-memory in `src/AgentTeam.Core/Testing/InMemory*.cs` che fanno passare T020
-- [x] T022 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TokenServiceTests.cs`: token 32 byte base64url, salvato come hash SHA-256 (data-model.md Agent.token_hash), verifica
+- [x] T019 [CORE] Interfaces in `src/AgentTeam.Core/Abstractions/`: `IProjectRepository`, `ITeamRepository`, `IAgentRepository`, `IMessageRepository`, `ITaskRepository`, `IContractRepository`, `IReservationRepository`, `IEventRepository`, `IUnitOfWork` (every method receives `ProjectId`, except `ListProjects`/`FindProjectByName`), `ITaskBoard`, `IInboxNotifier`, `IEventSink`, `ITokenService`
+- [x] T020 [CORE] 🔴 Abstract repository contract suite `tests/AgentTeam.Core.Tests/RepositoryContracts/*ContractTests.cs` (CRUD, per-project uniqueness, transactions) run against the in-memory ones
+- [x] T021 [CORE] 🟢 In-memory repositories in `src/AgentTeam.Core/Testing/InMemory*.cs` that make T020 pass
+- [x] T022 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TokenServiceTests.cs`: 32-byte base64url token, stored as a SHA-256 hash (data-model.md Agent.token_hash), verification
 - [x] T023 [CORE] 🟢 `src/AgentTeam.Core/Services/TokenService.cs`
-- [x] T024 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/EventServiceTests.cs`: registra eventi con kind di data-model.md Event.kind, ordine per id, `after` cursor
+- [x] T024 [P] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/EventServiceTests.cs`: records events with the kinds from data-model.md Event.kind, order by id, `after` cursor
 - [x] T025 [CORE] 🟢 `src/AgentTeam.Core/Services/EventService.cs`
-- [x] T026 [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectServiceInitTests.cs`: init crea progetto (id ULID, nome valido), team `default`, agente `human` e token; evento `project.initialized`
+- [x] T026 [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectServiceInitTests.cs`: init creates the project (ULID id, valid name), the `default` team, the `human` agent and its token; `project.initialized` event
 - [x] T027 [CORE] 🟢 `src/AgentTeam.Core/Services/ProjectService.cs` (Init, Get, List) (data-model.md Project.id, Project.name, Project.board_provider, Project.board_settings)
 
-### Host, storage, CLI, MCP: scheletri
+### Host, storage, CLI, MCP: skeletons
 
-- [x] T028 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/HealthTests.cs` (WebApplicationFactory): `GET /api/v1/health` → `{status, version, protocolVersion}`; un `TeamError` lanciato da un endpoint di prova diventa `problem+json` con `code` e status di contracts/errors.md
-- [x] T029 [API] 🟢 `src/AgentTeam.Server/ServerHost.cs` (DI, binding 127.0.0.1, porta configurabile), `Rest/ErrorMapping.cs`, `Rest/HealthEndpoints.cs`
-- [x] T030 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/AuthTests.cs`: bearer valido → AgentContext; mancante/non valido → `unauthorized`; token di altro progetto → `forbidden_project`
+- [x] T028 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/HealthTests.cs` (WebApplicationFactory): `GET /api/v1/health` → `{status, version, protocolVersion}`; a `TeamError` thrown by a test endpoint becomes `problem+json` with `code` and the status from contracts/errors.md
+- [x] T029 [API] 🟢 `src/AgentTeam.Server/ServerHost.cs` (DI, 127.0.0.1 binding, configurable port), `Rest/ErrorMapping.cs`, `Rest/HealthEndpoints.cs`
+- [x] T030 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/AuthTests.cs`: valid bearer → AgentContext; missing/invalid → `unauthorized`; token from another project → `forbidden_project`
 - [x] T031 [API] 🟢 `src/AgentTeam.Server/Auth/BearerAuth.cs`
-- [x] T032 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/ProjectsEndpointsTests.cs`: `POST /projects` → 201 con `humanToken`; `GET /projects`, `GET /projects/{pid}`
+- [x] T032 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/ProjectsEndpointsTests.cs`: `POST /projects` → 201 with `humanToken`; `GET /projects`, `GET /projects/{pid}`
 - [x] T033 [API] 🟢 `src/AgentTeam.Server/Rest/ProjectsEndpoints.cs`
-- [x] T034 [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/MigrationsTests.cs`: al primo avvio crea `team.db` in data-dir, WAL attivo, `schema_migrations` = 1, tutte le tabelle di data-model.md con `project_id`; secondo avvio idempotente
-- [x] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (schema completo di data-model.md), `SqliteProjectRepository.cs`; eseguire la suite T020 per i progetti contro SQLite
-- [x] T036 [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ConfigTests.cs`: ricerca di `.team/config.json` risalendo le cartelle; `credentials.json` scritto con permessi 600 e letto per `(projectId, agente)`; `--as`/`TEAM_AGENT`/default `human`; `team --version`
-- [x] T037 [CLI] 🟢 `src/AgentTeam.Cli/Program.cs`, `Config/ProjectConfig.cs`, `Config/CredentialStore.cs`, `Client/TeamApiClient.cs` (base), `Output/Printer.cs` (umano e `--json`)
-- [x] T038 [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpConnectionTests.cs` (client `ModelContextProtocol`): connessione a `/mcp/{projectId}` in sessione stateful; projectId inesistente → errore `project_not_found`
-- [x] T039 [MCP] 🟢 `src/AgentTeam.Server/Mcp/McpSetup.cs` (`AddMcpServer().WithHttpTransport(Stateful)`, `MapMcp("/mcp/{projectId}")`, risoluzione del progetto dalla route) e `Mcp/McpSession.cs` (legame sessione → agente)
+- [x] T034 [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/MigrationsTests.cs`: on first start creates `team.db` in data-dir, WAL active, `schema_migrations` = 1, all data-model.md tables with `project_id`; second start idempotent
+- [x] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (full data-model.md schema), `SqliteProjectRepository.cs`; run the T020 suite for projects against SQLite
+- [x] T036 [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ConfigTests.cs`: lookup of `.team/config.json` walking up the folders; `credentials.json` written with permissions 600 and read by `(projectId, agent)`; `--as`/`TEAM_AGENT`/default `human`; `team --version`
+- [x] T037 [CLI] 🟢 `src/AgentTeam.Cli/Program.cs`, `Config/ProjectConfig.cs`, `Config/CredentialStore.cs`, `Client/TeamApiClient.cs` (base), `Output/Printer.cs` (human and `--json`)
+- [x] T038 [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpConnectionTests.cs` (`ModelContextProtocol` client): connection to `/mcp/{projectId}` in a stateful session; nonexistent projectId → `project_not_found` error
+- [x] T039 [MCP] 🟢 `src/AgentTeam.Server/Mcp/McpSetup.cs` (`AddMcpServer().WithHttpTransport(Stateful)`, `MapMcp("/mcp/{projectId}")`, resolving the project from the route) and `Mcp/McpSession.cs` (session → agent binding)
 
-**Checkpoint (gate del plan)**: Contracts e interfacce del Core congelati, commit + tag `contracts-v1`.
+**Checkpoint (plan gate)**: Contracts and Core interfaces frozen, commit + tag `contracts-v1`.
 
 ---
 
-## Phase 3: User Story 1 — Passaggio di lavoro dev ↔ tester (P1) 🎯 MVP
+## Phase 3: User Story 1 — Dev ↔ tester work handoff (P1) 🎯 MVP
 
-**Goal**: due agenti si registrano, si scambiano handoff/bug, si risvegliano con `wait`, confermano.
-**Independent Test**: quickstart.md §3; 5 giri senza perdite né duplicati (SC-002).
+**Goal**: two agents register, exchange handoffs/bugs, wake up with `wait`, acknowledge.
+**Independent Test**: quickstart.md §3; 5 rounds with no losses or duplicates (SC-002).
 
 ### Core
-- [x] T040 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/AgentServiceTests.cs`: join nuovo; resume stesso nome/ruolo/team (nuovo token, inbox intatta); `agent_name_conflict` con ruolo/team diversi; nomi riservati; stato derivato `idle`/`busy`/`waiting`/`offline` dopo 10 min (FakeClock); leave; evento `agent.joined`
+- [x] T040 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/AgentServiceTests.cs`: new join; resume with same name/role/team (new token, inbox intact); `agent_name_conflict` with different role/team; reserved names; derived status `idle`/`busy`/`waiting`/`offline` after 10 min (FakeClock); leave; `agent.joined` event
 - [x] T041 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/AgentService.cs` (data-model.md Agent.name, Agent.role, Agent.cli_kind, Agent.status, Agent.last_seen_at)
-- [x] T042 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/MessagingSendTests.cs`: risoluzione `nome`/`nome@team`/`human`; `recipient_not_found` senza salvare nulla; destinatari duplicati collassati; body > 64 KB → `message_too_large`; `thread` default = id; `replyTo` dello stesso progetto; idempotency key → stesso messaggio; messaggio+receipt+evento in una transazione; notifier segnalato per ogni destinatario
+- [x] T042 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/MessagingSendTests.cs`: resolution of `name`/`name@team`/`human`; `recipient_not_found` without storing anything; duplicate recipients collapsed; body > 64 KB → `message_too_large`; `thread` default = id; `replyTo` from the same project; idempotency key → same message; message+receipt+event in one transaction; notifier signaled for every recipient
 - [x] T043 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/MessagingService.cs` (Send) (data-model.md Message.to_raw, Message.type, Message.thread, Message.reply_to, Message.priority, Message.body, Message.refs, Message.idempotency_key, Receipt)
-- [x] T044 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/InboxTests.cs`: ordine directive → urgent → high → normal → low → id; solo non confermati di default; `deliveredAt` impostato alla prima lettura; ack singolo e multiplo idempotente; il mittente vede le receipt
+- [x] T044 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/InboxTests.cs`: order directive → urgent → high → normal → low → id; only unacknowledged by default; `deliveredAt` set on first read; single and multiple ack, idempotent; the sender sees the receipts
 - [x] T045 [US1] [CORE] 🟢 Inbox, Ack, GetMessage in `MessagingService.cs` (data-model.md Receipt.delivered_at, Receipt.acked_at)
-- [x] T046 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/WaitTests.cs`: ritorno immediato se ci sono non confermati; sblocco all'arrivo di un messaggio entro 200 ms; timeout → vuoto; cancellazione senza ack; stato `waiting` durante l'attesa
-- [x] T047 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/InboxNotifier.cs` (TaskCompletionSource per agente) e `MessagingService.WaitAsync`
-- [x] T048 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ThreadTests.cs`: storia del thread in ordine cronologico, solo nel progetto
+- [x] T046 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/WaitTests.cs`: immediate return if there are unacknowledged messages; unblocks within 200 ms when a message arrives; timeout → empty; cancellation without ack; `waiting` status during the wait
+- [x] T047 [US1] [CORE] 🟢 `src/AgentTeam.Core/Services/InboxNotifier.cs` (TaskCompletionSource per agent) and `MessagingService.WaitAsync`
+- [x] T048 [US1] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ThreadTests.cs`: thread history in chronological order, within the project only
 - [x] T049 [US1] [CORE] 🟢 `MessagingService.GetThread`
 
 ### Track 🅰 Storage + REST
-- [x] T050 [P] [US1] [API] 🔴 Eseguire la suite T020 (team, agenti, messaggi, receipt, eventi) contro SQLite in `tests/AgentTeam.Storage.Sqlite.Tests/` → rossa
-- [x] T051 [US1] [API] 🟢 `src/AgentTeam.Storage.Sqlite/` `SqliteTeamRepository`, `SqliteAgentRepository`, `SqliteMessageRepository` (receipt incluse), `SqliteEventRepository`, `SqliteUnitOfWork` (writer serializzato, research.md R6)
+- [x] T050 [P] [US1] [API] 🔴 Run the T020 suite (teams, agents, messages, receipts, events) against SQLite in `tests/AgentTeam.Storage.Sqlite.Tests/` → red
+- [x] T051 [US1] [API] 🟢 `src/AgentTeam.Storage.Sqlite/` `SqliteTeamRepository`, `SqliteAgentRepository`, `SqliteMessageRepository` (receipts included), `SqliteEventRepository`, `SqliteUnitOfWork` (serialized writer, research.md R6)
 - [x] T052 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/AgentsEndpointsTests.cs`: join (resumed), agents, me, status, leave
 - [x] T053 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/AgentsEndpoints.cs`
-- [x] T054 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/MessagesEndpointsTests.cs`: send 201/200 idempotente, inbox, ack, get message, thread; `wait` → 200 entro 2 s dall'invio, 204 al timeout, `timeoutSeconds` fuori 1–120 → `validation_error`
+- [x] T054 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/MessagesEndpointsTests.cs`: send 201/200 idempotent, inbox, ack, get message, thread; `wait` → 200 within 2 s of sending, 204 on timeout, `timeoutSeconds` outside 1–120 → `validation_error`
 - [x] T055 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/MessagesEndpoints.cs`
 
 ### Track 🅱 MCP
-- [x] T056 [P] [US1] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/MessagingToolsTests.cs`: `join` lega la sessione; tool senza join → `not_joined`; `whoami`, `list_members`, `set_status`, `send_message`, `read_inbox`, `ack_messages`, `get_thread`; `wait_for_messages` (max 60 s)
+- [x] T056 [P] [US1] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/MessagingToolsTests.cs`: `join` binds the session; tool without join → `not_joined`; `whoami`, `list_members`, `set_status`, `send_message`, `read_inbox`, `ack_messages`, `get_thread`; `wait_for_messages` (max 60 s)
 - [x] T057 [US1] [MCP] 🟢 `src/AgentTeam.Server/Mcp/AgentTools.cs`, `Mcp/MessagingTools.cs`
 
 ### Track 🅲 CLI
-- [x] T058 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/MessagingCommandsTests.cs` (contro ServerHost di test): `join` salva il token; `send` con `--type`, `--thread`, `--reply-to`, `--priority`, `--ref kind:value[:pushed]`, `--key`; `inbox` in formato umano (contracts/cli.md) e `--json`; `ack <id>`/`--all`; `thread`; `members`, `busy`, `idle`, `leave`
+- [x] T058 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/MessagingCommandsTests.cs` (against a test ServerHost): `join` saves the token; `send` with `--type`, `--thread`, `--reply-to`, `--priority`, `--ref kind:value[:pushed]`, `--key`; `inbox` in human format (contracts/cli.md) and `--json`; `ack <id>`/`--all`; `thread`; `members`, `busy`, `idle`, `leave`
 - [x] T059 [US1] [CLI] 🟢 `src/AgentTeam.Cli/Commands/AgentCommands.cs`, `Commands/MessageCommands.cs`
-- [x] T060 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/WaitCommandTests.cs`: `wait` esce 0 e stampa i messaggi; exit 10 al timeout totale con long-poll ripetuti; server giù → exit 20 `server_unreachable` in < 3 s; nessun ack implicito
+- [x] T060 [P] [US1] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/WaitCommandTests.cs`: `wait` exits 0 and prints the messages; exit 10 at the total timeout with repeated long-polls; server down → exit 20 `server_unreachable` in < 3 s; no implicit ack
 - [x] T061 [US1] [CLI] 🟢 `src/AgentTeam.Cli/Commands/WaitCommand.cs`
 
-### Integrazione
-- [x] T062 [US1] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/DevTesterScenarioTests.cs`: server Kestrel reale + SQLite temporaneo, dev e tester via CLI, 5 giri handoff → bug → handoff, zero perdite/duplicati, ordine nel thread (SC-002)
-- [x] T063 [US1] [E2E] 🟢 Correggere ciò che T062 fa emergere
+### Integration
+- [x] T062 [US1] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/DevTesterScenarioTests.cs`: real Kestrel server + temporary SQLite, dev and tester via CLI, 5 rounds of handoff → bug → handoff, zero losses/duplicates, order within the thread (SC-002)
+- [x] T063 [US1] [E2E] 🟢 Fix whatever T062 brings up
 
-**Checkpoint**: MVP utilizzabile dal terminale.
+**Checkpoint**: MVP usable from the terminal.
 
 ---
 
-## Phase 4: User Story 2 — L'umano interviene (P1)
+## Phase 4: User Story 2 — The human steps in (P1)
 
-**Goal**: vista in tempo reale, direttive prioritarie, domande con risposta.
+**Goal**: real-time view, priority directives, questions with answers.
 **Independent Test**: quickstart.md §4.
 
 ### Core
-- [x] T064 [US2] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/QuestionTests.cs`: `ask` invia `question` e ritorna con l'`answer` (`replyTo` = id domanda) o al timeout; `answer` a un id che non è una domanda → `validation_error`
+- [x] T064 [US2] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/QuestionTests.cs`: `ask` sends a `question` and returns with the `answer` (`replyTo` = question id) or on timeout; `answer` to an id that is not a question → `validation_error`
 - [x] T065 [US2] [CORE] 🟢 `src/AgentTeam.Core/Services/QuestionService.cs`
-- [x] T066 [US2] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/EventStreamTests.cs`: sottoscrizione con filtri team/agent/thread/type; ripresa da `Last-Event-ID`; `message.sent` include il messaggio
-- [x] T067 [US2] [CORE] 🟢 `src/AgentTeam.Core/Services/EventStream.cs` (implementa `IEventSink` con canali per sottoscrittore)
+- [x] T066 [US2] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/EventStreamTests.cs`: subscription with team/agent/thread/type filters; resume from `Last-Event-ID`; `message.sent` includes the message
+- [x] T067 [US2] [CORE] 🟢 `src/AgentTeam.Core/Services/EventStream.cs` (implements `IEventSink` with per-subscriber channels)
 
 ### Track 🅰
-- [x] T068 [P] [US2] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/QuestionsAndEventsTests.cs`: `POST questions` 200/202; `GET events`; `GET events/stream` SSE riceve un messaggio entro 2 s (SC-008) e riprende con `Last-Event-ID`
+- [x] T068 [P] [US2] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/QuestionsAndEventsTests.cs`: `POST questions` 200/202; `GET events`; `GET events/stream` SSE receives a message within 2 s (SC-008) and resumes with `Last-Event-ID`
 - [x] T069 [US2] [API] 🟢 `src/AgentTeam.Server/Rest/QuestionsEndpoints.cs`, `Rest/EventsEndpoints.cs`
 
 ### Track 🅱
@@ -150,74 +150,74 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T071 [US2] [MCP] 🟢 `src/AgentTeam.Server/Mcp/QuestionTools.cs`
 
 ### Track 🅲
-- [x] T072 [P] [US2] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/HumanCommandsTests.cs`: identità default `human`; `send --type directive`; `ask --wait` stampa la risposta; `answer`; `watch` con filtri stampa gli eventi in streaming
+- [x] T072 [P] [US2] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/HumanCommandsTests.cs`: default identity `human`; `send --type directive`; `ask --wait` prints the answer; `answer`; `watch` with filters prints the events as a stream
 - [x] T073 [US2] [CLI] 🟢 `src/AgentTeam.Cli/Commands/QuestionCommands.cs`, `Commands/WatchCommand.cs`
 
-### Integrazione
-- [x] T074 [US2] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/HumanScenarioTests.cs`: watch vede tutto il traffico; directive prima nell'inbox; ask/answer
-- [x] T075 [US2] [E2E] 🟢 Correzioni
+### Integration
+- [x] T074 [US2] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/HumanScenarioTests.cs`: watch sees all traffic; directive first in the inbox; ask/answer
+- [x] T075 [US2] [E2E] 🟢 Fixes
 
 ---
 
-## Phase 5: User Story 3 — Strumenti nativi e parità (P1)
+## Phase 5: User Story 3 — Native tools and parity (P1)
 
-**Goal**: stesse operazioni e stessi errori da REST, MCP e CLI; collegamento automatico delle CLI.
-**Independent Test**: quickstart.md §8; test di parità (SC-006).
+**Goal**: same operations and same errors from REST, MCP and CLI; automatic connection of the CLIs.
+**Independent Test**: quickstart.md §8; parity tests (SC-006).
 
-- [x] T076 [US3] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/ToolCatalogTests.cs`: `tools/list` contiene tutti i nomi di `McpToolNames` con descrizione e schema dei parametri; parametro non valido (es. `type` inesistente) → `isError` con `validation_error` e niente salvato; le *server instructions* riassumono le regole di TEAM.md
-- [x] T077 [US3] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ServerInstructions.cs`, descrizioni dei tool, mappatura errori `Mcp/McpErrors.cs`
-- [x] T078 [US3] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/InitCommandTests.cs`: `init` crea `.team/config.json` (contracts/cli.md), `.mcp.json` con voce `agent-team` vincolata al progetto e merge senza toccare altre voci, `TEAM.md`; salva il token `human`
-- [x] T079 [US3] [CLI] 🟢 `src/AgentTeam.Cli/Commands/InitCommand.cs`, `Templates/TEAM.md` (regole: join, send a fine passo, inbox tra i passi, directive prima, `team wait` in background, rispondere all'umano e poi riprendere il ruolo, push prima di un handoff, broadcast solo al proprio team)
-- [x] T080 [US3] [E2E] 🔴 Test di parità `tests/AgentTeam.E2E.Tests/ParityTests.cs`: per ogni operazione di contracts/ (successo ed errore) confronto di risultato e `code` tra REST, MCP e CLI `--json`
-- [x] T081 [US3] [E2E] 🟢 Allineare le discrepanze trovate
-- [x] T082 [US3] Verifica manuale (research.md R3): Copilot CLI e Claude Code vedono `agent-team` da `.mcp.json`; se Copilot non accetta lo schema, aggiungere test + scrittura di `.github/mcp.json` in `InitCommand`
+- [x] T076 [US3] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/ToolCatalogTests.cs`: `tools/list` contains all the `McpToolNames` names with a description and parameter schema; invalid parameter (e.g. nonexistent `type`) → `isError` with `validation_error` and nothing stored; the *server instructions* summarize the TEAM.md rules
+- [x] T077 [US3] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ServerInstructions.cs`, tool descriptions, error mapping `Mcp/McpErrors.cs`
+- [x] T078 [US3] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/InitCommandTests.cs`: `init` creates `.team/config.json` (contracts/cli.md), `.mcp.json` with the `agent-team` entry bound to the project and merged without touching other entries, `TEAM.md`; saves the `human` token
+- [x] T079 [US3] [CLI] 🟢 `src/AgentTeam.Cli/Commands/InitCommand.cs`, `Templates/TEAM.md` (rules: join, send at the end of each step, inbox between steps, directives first, `team wait` in the background, answer the human and then resume the role, push before a handoff, broadcast only to your own team)
+- [x] T080 [US3] [E2E] 🔴 Parity test `tests/AgentTeam.E2E.Tests/ParityTests.cs`: for every operation in contracts/ (success and error) compare result and `code` across REST, MCP and CLI `--json`
+- [x] T081 [US3] [E2E] 🟢 Align the discrepancies found
+- [x] T082 [US3] Manual check (research.md R3): Copilot CLI and Claude Code see `agent-team` from `.mcp.json`; if Copilot does not accept the schema, add a test + writing of `.github/mcp.json` in `InitCommand`
 
 ---
 
-## Phase 6: User Story 8 — Più progetti, board come parametro (P2)
+## Phase 6: User Story 8 — Multiple projects, board as a parameter (P2)
 
-**Goal**: più progetti isolati sulla stessa istanza, board configurata all'init.
-**Independent Test**: quickstart.md §2 + isolamento (SC-009, SC-010).
+**Goal**: multiple isolated projects on the same instance, board configured at init.
+**Independent Test**: quickstart.md §2 + isolation (SC-009, SC-010).
 
 ### Core
-- [x] T083 [US8] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectIsolationTests.cs`: due progetti con team e agenti omonimi; ogni operazione di ogni servizio nel progetto A non vede né modifica dati di B
-- [x] T084 [US8] [CORE] 🟢 Correzioni nei servizi (contesto di progetto obbligatorio ovunque)
-- [x] T085 [US8] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectNamingAndBoardTests.cs`: nome duplicato (case-insensitive) → `project_name_conflict` con `suggestion`; cambio board; `ITaskBoard` risolto dal provider del progetto (`local`); provider sconosciuto → `validation_error`
+- [x] T083 [US8] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectIsolationTests.cs`: two projects with teams and agents of the same names; no operation of any service in project A sees or modifies data of B
+- [x] T084 [US8] [CORE] 🟢 Fixes in the services (project context mandatory everywhere)
+- [x] T085 [US8] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectNamingAndBoardTests.cs`: duplicate name (case-insensitive) → `project_name_conflict` with `suggestion`; board change; `ITaskBoard` resolved from the project's provider (`local`); unknown provider → `validation_error`
 - [x] T086 [US8] [CORE] 🟢 `ProjectService` (naming, UpdateBoard), `src/AgentTeam.Core/Boards/TaskBoardResolver.cs` (data-model.md Project.name, Project.board_provider, Project.board_settings)
 
 ### Track 🅰
-- [x] T087 [P] [US8] [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/IsolationTests.cs`: la stessa suite di T083 su SQLite (SC-009)
-- [x] T088 [US8] [API] 🟢 Correzioni nei repository SQLite
-- [x] T089 [P] [US8] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/ProjectBoardEndpointsTests.cs`: `409` con suggerimento; `PATCH board`; token di A su route di B → `forbidden_project`
-- [x] T090 [US8] [API] 🟢 `ProjectsEndpoints.cs` (board, conflitti)
+- [x] T087 [P] [US8] [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/IsolationTests.cs`: the same suite as T083 on SQLite (SC-009)
+- [x] T088 [US8] [API] 🟢 Fixes in the SQLite repositories
+- [x] T089 [P] [US8] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/ProjectBoardEndpointsTests.cs`: `409` with suggestion; `PATCH board`; A's token on B's route → `forbidden_project`
+- [x] T090 [US8] [API] 🟢 `ProjectsEndpoints.cs` (board, conflicts)
 
 ### Track 🅱
-- [x] T091 [P] [US8] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpIsolationTests.cs`: una sessione su `/mcp/A` non vede dati di B; join con token di B su `/mcp/A` rifiutato
-- [x] T092 [US8] [MCP] 🟢 Correzioni in `McpSetup.cs`/`McpSession.cs`
+- [x] T091 [P] [US8] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpIsolationTests.cs`: a session on `/mcp/A` does not see B's data; join with B's token on `/mcp/A` rejected
+- [x] T092 [US8] [MCP] 🟢 Fixes in `McpSetup.cs`/`McpSession.cs`
 
 ### Track 🅲
-- [x] T093 [P] [US8] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ProjectCommandsTests.cs`: `init --name --board local`; conflitto mostra il suggerimento; `projects`; `status`; `--project` override; fuori da un progetto → `project_not_found`; da sottocartella usa il progetto giusto
+- [x] T093 [P] [US8] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ProjectCommandsTests.cs`: `init --name --board local`; a conflict shows the suggestion; `projects`; `status`; `--project` override; outside a project → `project_not_found`; from a subfolder uses the right project
 - [x] T094 [US8] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ProjectCommands.cs`
-- [x] T095 [US8] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiProjectTests.cs`: due progetti con 2 e 3 agenti omonimi, traffico in parallelo, zero incroci; `init` < 1 min (SC-010)
-- [x] T096 [US8] [E2E] 🟢 Correzioni
+- [x] T095 [US8] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiProjectTests.cs`: two projects with 2 and 3 agents of the same names, traffic in parallel, zero crossovers; `init` < 1 min (SC-010)
+- [x] T096 [US8] [E2E] 🟢 Fixes
 
 ---
 
-## Phase 7: User Story 4 — Tech lead e task board (P2)
+## Phase 7: User Story 4 — Tech lead and task board (P2)
 
-**Goal**: task con stati, assegnazioni, presa in carico atomica, notifiche al lead.
-**Independent Test**: quickstart.md §5 (task).
+**Goal**: tasks with statuses, assignments, atomic claiming, notifications to the lead.
+**Independent Test**: quickstart.md §5 (tasks).
 
 ### Core
-- [x] T097 [US4] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TaskServiceTests.cs`: create con `number` progressivo `T-n`; assegnazione → messaggio `task`; dipendenze; `externalId`/`externalUrl`; transizioni ammesse e `invalid_transition` (diagramma in data-model.md Task); `blocked` senza motivo → `validation_error`; `blocked`/`review` → messaggio `status` al lead o a `human`; storico; `version_conflict`
+- [x] T097 [US4] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TaskServiceTests.cs`: create with sequential `number` `T-n`; assignment → `task` message; dependencies; `externalId`/`externalUrl`; allowed transitions and `invalid_transition` (diagram in data-model.md Task); `blocked` without reason → `validation_error`; `blocked`/`review` → `status` message to the lead or to `human`; history; `version_conflict`
 - [x] T098 [US4] [CORE] 🟢 `src/AgentTeam.Core/Services/TaskService.cs`, `src/AgentTeam.Core/Boards/LocalTaskBoard.cs` (data-model.md Task.number, Task.title, Task.description, Task.status, Task.assignee, Task.refs, Task.external_id, Task.external_url, Task.version)
-- [x] T099 [US4] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TaskClaimConcurrencyTests.cs`: 10 claim concorrenti sullo stesso task libero → uno vince, 9 `task_already_claimed` con `assignee`
-- [x] T100 [US4] [CORE] 🟢 Claim atomico nei repository in-memory e nel servizio
+- [x] T099 [US4] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/TaskClaimConcurrencyTests.cs`: 10 concurrent claims on the same free task → one wins, 9 `task_already_claimed` with `assignee`
+- [x] T100 [US4] [CORE] 🟢 Atomic claim in the in-memory repositories and in the service
 
 ### Track 🅰
-- [x] T101 [P] [US4] [API] 🔴 Suite T020 (task, dipendenze, storico) + T099 contro SQLite
+- [x] T101 [P] [US4] [API] 🔴 T020 suite (tasks, dependencies, history) + T099 against SQLite
 - [x] T102 [US4] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteTaskRepository.cs` (`UPDATE ... WHERE assignee IS NULL AND version = ?`)
-- [x] T103 [P] [US4] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TasksEndpointsTests.cs`: create, list con filtri, get per id e `T-n`, claim 409, assign, status
+- [x] T103 [P] [US4] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TasksEndpointsTests.cs`: create, list with filters, get by id and `T-n`, claim 409, assign, status
 - [x] T104 [US4] [API] 🟢 `src/AgentTeam.Server/Rest/TasksEndpoints.cs`
 
 ### Track 🅱
@@ -227,35 +227,35 @@ testano con i repository in-memory e un `FakeClock`.
 ### Track 🅲
 - [x] T107 [P] [US4] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TaskCommandsTests.cs`: `board`, `task add/show/claim/assign/move`
 - [x] T108 [US4] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TaskCommands.cs`
-- [x] T109 [US4] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/LeadBoardScenarioTests.cs`: il lead crea 3 task, due agenti fanno claim concorrente, blocked notifica il lead
-- [x] T110 [US4] [E2E] 🟢 Correzioni
+- [x] T109 [US4] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/LeadBoardScenarioTests.cs`: the lead creates 3 tasks, two agents claim concurrently, blocked notifies the lead
+- [x] T110 [US4] [E2E] 🟢 Fixes
 
 ---
 
-## Phase 8: User Story 5 — Contratti condivisi (P2)
+## Phase 8: User Story 5 — Shared contracts (P2)
 
-**Goal**: pubblicazione versionata e notifiche agli iscritti.
-**Independent Test**: quickstart.md §5 (contratti).
+**Goal**: versioned publishing and notifications to subscribers.
+**Independent Test**: quickstart.md §5 (contracts).
 
-- [x] T111 [US5] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ContractServiceTests.cs`: prima pubblicazione v1, poi v2; versioni vecchie leggibili e immutabili; > 256 KB → `message_too_large`; iscrizione/disiscrizione; a ogni versione messaggio `contract` agli iscritti (non all'autore) con `refs` `contract:nome@n`; `contract_not_found`
+- [x] T111 [US5] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ContractServiceTests.cs`: first publication v1, then v2; old versions readable and immutable; > 256 KB → `message_too_large`; subscribe/unsubscribe; on every version a `contract` message to subscribers (not to the author) with `refs` `contract:name@n`; `contract_not_found`
 - [x] T112 [US5] [CORE] 🟢 `src/AgentTeam.Core/Services/ContractService.cs` (data-model.md Contract, contract_versions.content, contract_subscriptions)
-- [x] T113 [P] [US5] [API] 🔴 Suite T020 (contratti) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ContractsEndpointsTests.cs`
+- [x] T113 [P] [US5] [API] 🔴 T020 suite (contracts) against SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ContractsEndpointsTests.cs`
 - [x] T114 [US5] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteContractRepository.cs`, `src/AgentTeam.Server/Rest/ContractsEndpoints.cs`
 - [x] T115 [P] [US5] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ContractToolsTests.cs`
 - [x] T116 [US5] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ContractTools.cs`
-- [x] T117 [P] [US5] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ContractCommandsTests.cs`: `contract publish <nome> <file>`, `show --version`, `list`, `subscribe`
+- [x] T117 [P] [US5] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ContractCommandsTests.cs`: `contract publish <name> <file>`, `show --version`, `list`, `subscribe`
 - [x] T118 [US5] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ContractCommands.cs`
 
 ---
 
-## Phase 9: User Story 6 — Prenotazione file (P3)
+## Phase 9: User Story 6 — File reservations (P3)
 
-**Goal**: prenotazioni advisory con conflitti espliciti.
-**Independent Test**: quickstart.md §5 (prenotazioni).
+**Goal**: advisory reservations with explicit conflicts.
+**Independent Test**: quickstart.md §5 (reservations).
 
-- [x] T119 [US6] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ReservationServiceTests.cs`: algoritmo di sovrapposizione di research.md R10 (casi: `src/auth/**` vs `src/auth/login.cs`, `src/a/**` vs `src/b/**`, pattern identici); scadenza default 120 min; rilascio solo proprietario o `human`; conflitto con `agent, patterns, expiresAt`; eventi
+- [x] T119 [US6] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ReservationServiceTests.cs`: overlap algorithm from research.md R10 (cases: `src/auth/**` vs `src/auth/login.cs`, `src/a/**` vs `src/b/**`, identical patterns); default expiry 120 min; release only by the owner or `human`; conflict with `agent, patterns, expiresAt`; events
 - [x] T120 [US6] [CORE] 🟢 `src/AgentTeam.Core/Services/ReservationService.cs`, `Domain/PatternOverlap.cs` (data-model.md FileReservation.patterns, FileReservation.expires_at, FileReservation.released_at)
-- [x] T121 [P] [US6] [API] 🔴 Suite T020 (prenotazioni) contro SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ReservationsEndpointsTests.cs`
+- [x] T121 [P] [US6] [API] 🔴 T020 suite (reservations) against SQLite + contract test `tests/AgentTeam.Server.Tests/Rest/ReservationsEndpointsTests.cs`
 - [x] T122 [US6] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteReservationRepository.cs`, `src/AgentTeam.Server/Rest/ReservationsEndpoints.cs`
 - [x] T123 [P] [US6] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ReservationToolsTests.cs`
 - [x] T124 [US6] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ReservationTools.cs`
@@ -264,72 +264,72 @@ testano con i repository in-memory e un `FakeClock`.
 
 ---
 
-## Phase 10: User Story 7 — Più team e broadcast (P3)
+## Phase 10: User Story 7 — Multiple teams and broadcast (P3)
 
-**Goal**: team multipli, `@team`, `lead@team`, `@all` con le regole di broadcast.
+**Goal**: multiple teams, `@team`, `lead@team`, `@all` with the broadcast rules.
 **Independent Test**: quickstart.md §6.
 
-- [x] T127 [US7] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/BroadcastTests.cs`: creazione team con lead; `@<proprio team>` consentito a tutti (escluso il mittente); `@<altro team>` e `@all` solo `human`/`lead`, altrimenti `broadcast_forbidden`; `lead@team` senza lead → `recipient_not_found`; `@all` copre tutti i team del progetto e nessun altro progetto
-- [x] T128 [US7] [CORE] 🟢 `src/AgentTeam.Core/Services/TeamService.cs`, regole broadcast in `MessagingService` (data-model.md Team.lead_agent, Message.to_raw)
-- [x] T129 [P] [US7] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TeamsEndpointsTests.cs` + `broadcast_forbidden` su `POST messages`
+- [x] T127 [US7] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/BroadcastTests.cs`: team creation with lead; `@<own team>` allowed for everyone (excluding the sender); `@<other team>` and `@all` only `human`/`lead`, otherwise `broadcast_forbidden`; `lead@team` without a lead → `recipient_not_found`; `@all` covers all teams of the project and no other project
+- [x] T128 [US7] [CORE] 🟢 `src/AgentTeam.Core/Services/TeamService.cs`, broadcast rules in `MessagingService` (data-model.md Team.lead_agent, Message.to_raw)
+- [x] T129 [P] [US7] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TeamsEndpointsTests.cs` + `broadcast_forbidden` on `POST messages`
 - [x] T130 [US7] [API] 🟢 `src/AgentTeam.Server/Rest/TeamsEndpoints.cs`
-- [x] T131 [P] [US7] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/BroadcastToolsTests.cs`: `send_message` a `@all` da dev → `broadcast_forbidden`
-- [x] T132 [US7] [MCP] 🟢 Mappatura errore e descrizione del tool
-- [x] T133 [P] [US7] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TeamCommandsTests.cs`: `team create --lead`, `join --team`, `send @all` da human
+- [x] T131 [P] [US7] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/BroadcastToolsTests.cs`: `send_message` to `@all` from a dev → `broadcast_forbidden`
+- [x] T132 [US7] [MCP] 🟢 Error mapping and tool description
+- [x] T133 [P] [US7] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TeamCommandsTests.cs`: `team create --lead`, `join --team`, `send @all` from human
 - [x] T134 [US7] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TeamCommands.cs`
-- [x] T135 [US7] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiTeamScenarioTests.cs` (scenario di quickstart.md §6)
-- [x] T136 [US7] [E2E] 🟢 Correzioni
+- [x] T135 [US7] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiTeamScenarioTests.cs` (scenario from quickstart.md §6)
+- [x] T136 [US7] [E2E] 🟢 Fixes
 
 ---
 
-## Phase 11: Polish & trasversali (Fase C)
+## Phase 11: Polish & cross-cutting (Phase C)
 
-- [x] T137 [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/RestartTests.cs`: arresto del server con un `wait` aperto → la CLI termina con errore recuperabile; al riavvio messaggi, task, contratti intatti (SC-003)
-- [x] T138 [E2E] 🟢 Correzioni (shutdown pulito dei long-poll)
-- [x] T139 [P] [E2E] 🔴 Test di carico `tests/AgentTeam.E2E.Tests/LoadTests.cs`: 20 agenti in attesa, consegna p95 < 2 s (SC-001, SC-007)
-- [x] T140 [E2E] 🟢 Ottimizzazioni se necessarie
-- [x] T141 [P] [CLI] `team serve` (opzioni `--port`, `--data-dir`) e packaging `dotnet pack` come tool `team`; test di installazione locale da `./nupkg`
-- [x] T142 [P] `README.md`: cos'è, installazione, quickstart breve, link a `docs/protocol/v1.md`
-- [ ] T143 Eseguire `quickstart.md` per intero, compresa la prova reale con Copilot CLI + Claude Code (SC-004, SC-005), e annotare gli esiti
-- [x] T144 Rimuovere il Sync Impact Report dalla constitution prima del merge su `main`
+- [x] T137 [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/RestartTests.cs`: stopping the server with an open `wait` → the CLI ends with a recoverable error; on restart messages, tasks, contracts intact (SC-003)
+- [x] T138 [E2E] 🟢 Fixes (clean shutdown of long-polls)
+- [x] T139 [P] [E2E] 🔴 Load test `tests/AgentTeam.E2E.Tests/LoadTests.cs`: 20 waiting agents, delivery p95 < 2 s (SC-001, SC-007)
+- [x] T140 [E2E] 🟢 Optimizations if needed
+- [x] T141 [P] [CLI] `team serve` (options `--port`, `--data-dir`) and `dotnet pack` packaging as the `team` tool; local install test from `./nupkg`
+- [x] T142 [P] `README.md`: what it is, installation, short quickstart, link to `docs/protocol/v1.md`
+- [ ] T143 Run `quickstart.md` in full, including the real trial with Copilot CLI + Claude Code (SC-004, SC-005), and record the outcomes
+- [x] T144 Remove the Sync Impact Report from the constitution before merging into `main`
 
 ---
 
 ## Dependencies & Execution Order
 
-### Corrispondenza con le fasi del plan
-- **Fase A (una sessione, sequenziale)**: Phase 1 → Phase 2 (T001–T039; T028–T039 possono andare ai track) → tutti i task **[CORE]** delle Phase 3–10 in ordine di story.
-- **Fase B (tre sessioni in parallelo, worktree separati)**: dopo il gate `contracts-v1`
-  - 🅰 `001-track-api`: tutti i task **[API]** in ordine di story
-  - 🅱 `001-track-mcp`: tutti i task **[MCP]** in ordine di story
-  - 🅲 `001-track-cli`: tutti i task **[CLI]** in ordine di story
-  - Un task di un track per la story N richiede i task [CORE] della story N completati.
-    Si può quindi avviare la Fase B appena è finito il Core di US1, mentre la Fase A continua
-    sulle story successive (pipeline).
-  - MCP e CLI lavorano con i repository in-memory finché 🅰 non ha unito SQLite.
-- **Fase C (sequenziale)**: merge 🅰 → 🅱 → 🅲, poi i task **[E2E]** e la Phase 11.
+### Mapping to the plan's phases
+- **Phase A (one session, sequential)**: Phase 1 → Phase 2 (T001–T039; T028–T039 can go to the tracks) → all **[CORE]** tasks of Phases 3–10 in story order.
+- **Phase B (three sessions in parallel, separate worktrees)**: after the `contracts-v1` gate
+  - 🅰 `001-track-api`: all **[API]** tasks in story order
+  - 🅱 `001-track-mcp`: all **[MCP]** tasks in story order
+  - 🅲 `001-track-cli`: all **[CLI]** tasks in story order
+  - A track task for story N requires the [CORE] tasks of story N to be completed.
+    Phase B can therefore start as soon as the US1 Core is finished, while Phase A continues
+    on the following stories (pipeline).
+  - MCP and CLI work with the in-memory repositories until 🅰 has merged SQLite.
+- **Phase C (sequential)**: merge 🅰 → 🅱 → 🅲, then the **[E2E]** tasks and Phase 11.
 
-### Dipendenze tra story
-- US1 è la base di tutte (agenti, messaggi).
-- US2, US3 dipendono da US1. US8 dipende da US1. US4 dipende da US1 e US8 (board).
-- US5, US6, US7 dipendono solo da US1.
+### Dependencies between stories
+- US1 is the base of all of them (agents, messages).
+- US2, US3 depend on US1. US8 depends on US1. US4 depends on US1 and US8 (board).
+- US5, US6, US7 depend only on US1.
 
-### Dentro ogni story
-🔴 test → 🟢 impl; Core → adapter (API/MCP/CLI) → E2E.
+### Within each story
+🔴 test → 🟢 impl; Core → adapters (API/MCP/CLI) → E2E.
 
 ## Parallel Example: User Story 1
 
 ```text
-# Dopo T040–T049 [CORE]:
-Sessione 🅰: T050 → T051, T052 → T053, T054 → T055
-Sessione 🅱: T056 → T057
-Sessione 🅲: T058 → T059, T060 → T061
-# Poi Fase C: T062 → T063
+# After T040–T049 [CORE]:
+Session 🅰: T050 → T051, T052 → T053, T054 → T055
+Session 🅱: T056 → T057
+Session 🅲: T058 → T059, T060 → T061
+# Then Phase C: T062 → T063
 ```
 
 ## Implementation Strategy
 
-1. **MVP**: Phase 1, Phase 2, Phase 3 (US1) → `team` dal terminale funziona per dev ↔ tester.
-2. Aggiungere US2 e US3 → uso reale con l'umano e con Copilot/Claude via MCP.
-3. US8 → più progetti; poi US4, US5, US6, US7.
-4. Ogni checkpoint: `scripts/check.sh` verde, commit, demo dal quickstart.
+1. **MVP**: Phase 1, Phase 2, Phase 3 (US1) → `team` from the terminal works for dev ↔ tester.
+2. Add US2 and US3 → real use with the human and with Copilot/Claude via MCP.
+3. US8 → multiple projects; then US4, US5, US6, US7.
+4. Every checkpoint: `scripts/check.sh` green, commit, demo from the quickstart.

@@ -1,4 +1,4 @@
-# Feature Specification: Team Messaging v1 — protocollo e strumenti di collaborazione tra agenti
+# Feature Specification: Team Messaging v1 — protocol and tooling for collaboration between agents
 
 **Feature Branch**: `001-team-messaging`
 
@@ -6,455 +6,453 @@
 
 **Status**: Draft
 
-**Input**: User description: "Protocollo di comunicazione tra agenti e framework multi-agente tra CLI
-diverse (GitHub Copilot CLI, Claude Code, ecc.). Sessioni separate si scambiano messaggi come un team
-reale: (1) un tech lead coordina agenti secondari in altre CLI e l'umano può intervenire su
-chiunque; (2) dev e tester si passano il lavoro e i bug; (3) più dev in catena (libreria → API →
-frontend) si comunicano le firme; (4) più team che comunicano tra loro. Oggi l'esperimento usa un
-file condiviso con task in background e polling in Copilot: va standardizzato. Il sistema offre una
-CLI/API e un server di strumenti per agenti (MCP), storage locale leggero in un file, con possibili
-integrazioni future (es. board GitHub). Un unico server per macchina serve più progetti, ciascuno
-con la propria board come parametro di inizializzazione, in un unico database per istanza, con
-isolamento completo tra progetti."
+**Input**: User description: "A communication protocol between agents and a multi-agent framework
+across different CLIs (GitHub Copilot CLI, Claude Code, etc.). Separate sessions exchange messages
+like a real team: (1) a tech lead coordinates secondary agents in other CLIs and the human can step
+in on anyone; (2) dev and tester pass work and bugs to each other; (3) several devs in a chain
+(library → API → frontend) communicate signatures to each other; (4) multiple teams communicating
+with each other. Today the experiment uses a shared file with background tasks and polling in
+Copilot: it needs to be standardized. The system offers a CLI/API and a tool server for agents
+(MCP), lightweight local storage in a file, with possible future integrations (e.g. a GitHub
+board). A single server per machine serves multiple projects, each with its own board as an
+initialization parameter, in a single database per instance, with complete isolation between
+projects."
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Passaggio di lavoro dev ↔ tester (Priority: P1)
+### User Story 1 - Dev ↔ tester work handoff (Priority: P1)
 
-Due sessioni di agenti, in due terminali distinti, si uniscono allo stesso team con i ruoli `dev`
-e `tester`. Il dev finisce un lavoro e invia al tester un messaggio di consegna (handoff) con i
-riferimenti (branch, file). Il tester, che era in attesa, viene risvegliato dall'arrivo del
-messaggio, testa, e risponde con un messaggio di tipo bug nello stesso thread. Il dev, a sua volta
-in attesa, riceve il bug, lo corregge e riconsegna. Il ciclo continua finché il tester conferma.
+Two agent sessions, in two separate terminals, join the same team with the roles `dev` and
+`tester`. The dev finishes a piece of work and sends the tester a handoff message with the
+references (branch, files). The tester, which was waiting, is woken up by the arrival of the
+message, tests, and replies with a bug message in the same thread. The dev, in turn waiting,
+receives the bug, fixes it and hands it over again. The cycle continues until the tester confirms.
 
-**Why this priority**: È il ciclo minimo che sostituisce l'esperimento attuale (file condiviso +
-polling) e dimostra il valore del protocollo: identità, invio, ricezione, attesa, conferma.
+**Why this priority**: It is the minimal cycle that replaces the current experiment (shared file +
+polling) and demonstrates the value of the protocol: identity, sending, receiving, waiting,
+acknowledgement.
 
-**Independent Test**: Avviare due sessioni, registrarle, eseguire tre giri handoff → bug → handoff
-→ conferma usando solo i comandi da terminale, e verificare che ogni messaggio arrivi una volta,
-nell'ordine, nello stesso thread, senza intervento umano.
+**Independent Test**: Start two sessions, register them, run three rounds of handoff → bug → handoff
+→ confirmation using only the terminal commands, and verify that each message arrives once, in
+order, in the same thread, with no human intervention.
 
 **Acceptance Scenarios**:
 
-1. **Given** un team vuoto, **When** un agente si registra come `dev-1` con ruolo `dev`,
-   **Then** compare nell'elenco dei membri del team con ruolo, tipo di CLI e stato.
-2. **Given** `tester` in attesa di messaggi, **When** `dev-1` gli invia un handoff,
-   **Then** l'attesa del tester termina entro 2 secondi restituendo il messaggio completo
-   (mittente, tipo, thread, testo, riferimenti).
-3. **Given** un messaggio ricevuto, **When** il destinatario lo conferma (ack), **Then** il
-   messaggio non compare più tra i non letti e il mittente può vedere che è stato confermato.
-4. **Given** un messaggio non confermato, **When** il destinatario rilegge la propria inbox,
-   **Then** il messaggio è ancora presente (nessun messaggio si perde).
-5. **Given** un thread `login` con più messaggi, **When** un agente chiede la storia del thread,
-   **Then** riceve tutti i messaggi in ordine cronologico.
+1. **Given** an empty team, **When** an agent registers as `dev-1` with role `dev`,
+   **Then** it appears in the team's member list with role, CLI type and status.
+2. **Given** `tester` waiting for messages, **When** `dev-1` sends it a handoff,
+   **Then** the tester's wait ends within 2 seconds, returning the complete message
+   (sender, type, thread, text, references).
+3. **Given** a received message, **When** the recipient acknowledges it (ack), **Then** the
+   message no longer appears among the unread ones and the sender can see that it was acknowledged.
+4. **Given** an unacknowledged message, **When** the recipient reads its inbox again,
+   **Then** the message is still there (no message is lost).
+5. **Given** a `login` thread with several messages, **When** an agent asks for the thread's history,
+   **Then** it receives all the messages in chronological order.
 
 ---
 
-### User Story 2 - L'umano interviene su qualunque agente (Priority: P1)
+### User Story 2 - The human steps in on any agent (Priority: P1)
 
-L'utente umano, da un proprio terminale, vede in tempo reale tutto il traffico del team, scrive a
-un singolo agente o a tutto il team, invia direttive prioritarie e fa domande attendendo la
-risposta. In qualsiasi momento può anche entrare direttamente nella sessione di un agente (in
-attesa o al lavoro) e parlarci, senza rompere la collaborazione del team.
+The human user, from their own terminal, sees all of the team's traffic in real time, writes to a
+single agent or to the whole team, sends priority directives and asks questions while waiting for
+the answer. At any moment they can also step directly into an agent's session (waiting or
+working) and talk to it, without breaking the team's collaboration.
 
-**Why this priority**: Il controllo umano è un principio della constitution; senza di esso il team
-di agenti non è governabile.
+**Why this priority**: Human control is a principle of the constitution; without it the team of
+agents cannot be governed.
 
-**Independent Test**: Con due agenti attivi, l'umano invia una direttiva a `dev-1` e una domanda a
-`tester`; verificare che la direttiva venga presentata come prioritaria, che la risposta alla
-domanda arrivi all'umano, e che la vista in tempo reale mostri tutti i messaggi scambiati.
+**Independent Test**: With two active agents, the human sends a directive to `dev-1` and a question
+to `tester`; verify that the directive is presented as a priority, that the answer to the question
+reaches the human, and that the real-time view shows all the messages exchanged.
 
 **Acceptance Scenarios**:
 
-1. **Given** un team attivo, **When** l'umano apre la vista del traffico, **Then** vede ogni nuovo
-   messaggio del team entro 2 secondi dall'invio.
-2. **Given** `dev-1` ha messaggi normali non letti, **When** l'umano gli invia una `directive`,
-   **Then** alla successiva lettura dell'inbox la direttiva viene presentata per prima.
-3. **Given** l'umano invia una domanda a `tester` chiedendo di attendere la risposta, **When** il
-   tester risponde nel thread, **Then** l'umano riceve la risposta senza dover controllare a mano.
-4. **Given** un agente sta aspettando messaggi in background, **When** l'umano scrive direttamente
-   nella sessione di quell'agente, **Then** l'agente risponde all'umano e l'attesa dei messaggi
-   del team non va persa (può essere ripresa senza perdere messaggi).
+1. **Given** an active team, **When** the human opens the traffic view, **Then** they see every new
+   team message within 2 seconds of it being sent.
+2. **Given** `dev-1` has unread normal messages, **When** the human sends it a `directive`,
+   **Then** on the next inbox read the directive is presented first.
+3. **Given** the human sends a question to `tester` asking to wait for the answer, **When** the
+   tester answers in the thread, **Then** the human receives the answer without having to check manually.
+4. **Given** an agent is waiting for messages in the background, **When** the human writes directly
+   in that agent's session, **Then** the agent answers the human and waiting for team messages
+   is not lost (it can be resumed without losing messages).
 
 ---
 
-### User Story 3 - Gli agenti usano gli strumenti nativi della propria CLI (Priority: P1)
+### User Story 3 - Agents use their own CLI's native tools (Priority: P1)
 
-Ogni agente può eseguire tutte le operazioni del protocollo sia tramite comandi da terminale sia
-tramite strumenti nativi esposti dal server secondo lo standard di tool per agenti (MCP), senza
-dover conoscere la sintassi dei comandi. Le due vie producono esattamente lo stesso risultato.
+Every agent can perform all protocol operations both through terminal commands and through native
+tools exposed by the server according to the agent tool standard (MCP), without having to know the
+command syntax. The two routes produce exactly the same result.
 
-**Why this priority**: È ciò che rende il sistema indipendente dalla CLI (Copilot, Claude Code,
-altre) e riduce gli errori di formato degli agenti.
+**Why this priority**: It is what makes the system independent of the CLI (Copilot, Claude Code,
+others) and reduces agents' formatting errors.
 
-**Independent Test**: Collegare una sessione Copilot e una sessione Claude Code al server come
-strumenti; far inviare un messaggio dall'una all'altra tramite strumenti e verificare che lo stesso
-messaggio sia visibile e identico anche via comando da terminale.
+**Independent Test**: Connect a Copilot session and a Claude Code session to the server as tools;
+have one send a message to the other through the tools and verify that the same message is also
+visible and identical via terminal command.
 
 **Acceptance Scenarios**:
 
-1. **Given** un agente collegato agli strumenti del server, **When** elenca gli strumenti
-   disponibili, **Then** trova almeno registrazione, invio, lettura inbox, ack, attesa, task e
-   contratti, ciascuno con descrizione dei parametri.
-2. **Given** un invio fatto via strumento, **When** il destinatario legge via comando da
-   terminale, **Then** vede lo stesso messaggio con gli stessi campi.
-3. **Given** un parametro non valido (es. tipo di messaggio inesistente), **When** l'agente invoca
-   lo strumento, **Then** riceve un errore esplicito che spiega cosa correggere e nulla viene salvato.
+1. **Given** an agent connected to the server's tools, **When** it lists the available tools,
+   **Then** it finds at least registration, sending, inbox reading, ack, waiting, tasks and
+   contracts, each with a description of its parameters.
+2. **Given** a message sent via tool, **When** the recipient reads via terminal command,
+   **Then** it sees the same message with the same fields.
+3. **Given** an invalid parameter (e.g. a nonexistent message type), **When** the agent invokes
+   the tool, **Then** it receives an explicit error explaining what to fix and nothing is stored.
 
 ---
 
-### User Story 4 - Il tech lead coordina il team con una task board (Priority: P2)
+### User Story 4 - The tech lead coordinates the team with a task board (Priority: P2)
 
-Un agente con ruolo `lead` scompone il lavoro in task sulla board condivisa e li assegna ai membri
-(o li lascia liberi da prendere). Gli agenti prendono un task, ne aggiornano lo stato e segnalano
-blocchi; il lead e l'umano vedono l'avanzamento complessivo.
+An agent with role `lead` breaks the work down into tasks on the shared board and assigns them to
+members (or leaves them free to be taken). Agents take a task, update its status and report
+blockers; the lead and the human see the overall progress.
 
-**Why this priority**: Abilita lo scenario "tech lead + agenti secondari" e dà struttura al lavoro
-oltre ai semplici messaggi.
+**Why this priority**: It enables the "tech lead + secondary agents" scenario and gives structure to
+the work beyond simple messages.
 
-**Independent Test**: Il lead crea tre task, ne assegna uno a `dev-1`, due agenti provano a
-prendere contemporaneamente lo stesso task libero; verificare che uno solo lo ottenga e che la
-board mostri stati e assegnatari corretti.
+**Independent Test**: The lead creates three tasks, assigns one to `dev-1`, two agents try to take
+the same free task at the same time; verify that only one gets it and that the board shows correct
+statuses and assignees.
 
 **Acceptance Scenarios**:
 
-1. **Given** il lead crea un task assegnato a `dev-1`, **When** il task viene creato, **Then**
-   `dev-1` riceve automaticamente un messaggio di tipo `task` che lo riferisce.
-2. **Given** un task libero, **When** due agenti lo prendono contemporaneamente, **Then**
-   esattamente uno ne diventa assegnatario e l'altro riceve un rifiuto esplicito.
-3. **Given** un task in corso, **When** l'assegnatario lo porta a `blocked` con una motivazione,
-   **Then** il lead riceve una notifica con la motivazione.
-4. **Given** la board, **When** l'umano o il lead la consultano, **Then** vedono tutti i task con
-   stato (`todo`, `doing`, `review`, `done`, `blocked`), assegnatario e ultimo aggiornamento.
+1. **Given** the lead creates a task assigned to `dev-1`, **When** the task is created, **Then**
+   `dev-1` automatically receives a `task` message referencing it.
+2. **Given** a free task, **When** two agents take it at the same time, **Then**
+   exactly one becomes its assignee and the other receives an explicit refusal.
+3. **Given** a task in progress, **When** the assignee moves it to `blocked` with a reason,
+   **Then** the lead receives a notification with the reason.
+4. **Given** the board, **When** the human or the lead look at it, **Then** they see all tasks with
+   status (`todo`, `doing`, `review`, `done`, `blocked`), assignee and last update.
 
 ---
 
-### User Story 5 - Contratti condivisi tra dev in catena (Priority: P2)
+### User Story 5 - Shared contracts between chained devs (Priority: P2)
 
-Il dev della libreria pubblica il contratto (firme, interfacce) della propria componente. Il dev
-dell'API e il dev del frontend si iscrivono a quel contratto: leggono sempre la versione corrente
-e vengono avvisati quando cambia, con indicazione di cosa è cambiato.
+The library dev publishes the contract (signatures, interfaces) of their component. The API dev
+and the frontend dev subscribe to that contract: they always read the current version and are
+notified when it changes, with an indication of what changed.
 
-**Why this priority**: Abilita lo scenario "libreria → API → frontend" senza che gli agenti
-debbano chiedersi continuamente le firme.
+**Why this priority**: It enables the "library → API → frontend" scenario without agents having
+to keep asking each other for signatures.
 
-**Independent Test**: Pubblicare il contratto `auth-lib` v1, iscrivere due agenti, pubblicare la v2;
-verificare che entrambi ricevano una notifica con il riferimento alla nuova versione e che la v1
-resti consultabile.
+**Independent Test**: Publish the `auth-lib` contract v1, subscribe two agents, publish v2;
+verify that both receive a notification referencing the new version and that v1 remains
+readable.
 
 **Acceptance Scenarios**:
 
-1. **Given** un agente pubblica il contratto `auth-lib`, **When** un altro agente lo richiede,
-   **Then** ottiene il contenuto dell'ultima versione, l'autore e la data.
-2. **Given** due agenti iscritti a `auth-lib`, **When** l'autore ne pubblica una nuova versione,
-   **Then** entrambi ricevono un messaggio di tipo `contract` con versione vecchia e nuova.
-3. **Given** più versioni di un contratto, **When** un agente chiede una versione precedente,
-   **Then** la ottiene invariata.
+1. **Given** an agent publishes the `auth-lib` contract, **When** another agent requests it,
+   **Then** it gets the content of the latest version, the author and the date.
+2. **Given** two agents subscribed to `auth-lib`, **When** the author publishes a new version,
+   **Then** both receive a `contract` message with the old and new versions.
+3. **Given** several versions of a contract, **When** an agent asks for a previous version,
+   **Then** it gets it unchanged.
 
 ---
 
-### User Story 6 - Prenotazione dei file per evitare conflitti (Priority: P3)
+### User Story 6 - File reservations to avoid conflicts (Priority: P3)
 
-Un agente dichiara di stare modificando un insieme di file (prenotazione advisory). Gli altri
-agenti che provano a prenotare file sovrapposti vengono avvisati di chi li sta già usando.
+An agent declares that it is modifying a set of files (advisory reservation). Other agents that
+try to reserve overlapping files are told who is already using them.
 
-**Why this priority**: Riduce i conflitti quando più agenti lavorano sullo stesso repository, ma
-il lavoro su branch separati già mitiga il problema.
+**Why this priority**: It reduces conflicts when several agents work on the same repository, but
+working on separate branches already mitigates the problem.
 
-**Independent Test**: `dev-1` prenota `src/auth/**`; `dev-2` prova a prenotare `src/auth/login.ts`
-e riceve un avviso con il nome di `dev-1`; dopo il rilascio la prenotazione di `dev-2` riesce.
+**Independent Test**: `dev-1` reserves `src/auth/**`; `dev-2` tries to reserve `src/auth/login.ts`
+and receives a warning with the name `dev-1`; after the release, `dev-2`'s reservation succeeds.
 
 **Acceptance Scenarios**:
 
-1. **Given** una prenotazione attiva di `dev-1`, **When** `dev-2` prenota file sovrapposti,
-   **Then** riceve un conflitto che indica proprietario e scadenza della prenotazione.
-2. **Given** una prenotazione scaduta o rilasciata, **When** un altro agente prenota gli stessi
-   file, **Then** la prenotazione riesce.
+1. **Given** an active reservation by `dev-1`, **When** `dev-2` reserves overlapping files,
+   **Then** it receives a conflict stating the owner and expiry of the reservation.
+2. **Given** an expired or released reservation, **When** another agent reserves the same
+   files, **Then** the reservation succeeds.
 
 ---
 
-### User Story 7 - Più team che comunicano (Priority: P3)
+### User Story 7 - Multiple teams communicating (Priority: P3)
 
-Sulla stessa macchina esistono più team (es. `backend` e `frontend`). Ogni agente è indirizzabile
-come `nome@team`; si può scrivere a un intero team (broadcast) o al suo lead. I messaggi tra team
-diversi sono possibili solo con indirizzo esplicito del team destinatario.
+On the same machine there are multiple teams (e.g. `backend` and `frontend`). Every agent is
+addressable as `name@team`; you can write to an entire team (broadcast) or to its lead. Messages
+between different teams are possible only with the explicit address of the recipient team.
 
-**Why this priority**: Abilita lo scenario "team di team"; il routing avanzato (gerarchie, gateway
-automatici) è rimandato a versioni successive.
+**Why this priority**: It enables the "team of teams" scenario; advanced routing (hierarchies,
+automatic gateways) is deferred to later versions.
 
-**Independent Test**: Creare due team con un lead ciascuno; il lead di `backend` scrive a
-`lead@frontend` e a `@frontend`; verificare che il primo messaggio arrivi solo al lead e il secondo
-a tutti i membri di `frontend`, e nessuno a membri di altri team.
+**Independent Test**: Create two teams with a lead each; the `backend` lead writes to
+`lead@frontend` and to `@frontend`; verify that the first message reaches only the lead and the
+second all members of `frontend`, and none reaches members of other teams.
 
 **Acceptance Scenarios**:
 
-1. **Given** due team, **When** il lead di `backend` scrive a `@frontend`, **Then** ogni membro
-   di `frontend` riceve il messaggio, e nessun membro di altri team lo riceve.
-3. **Given** un agente con ruolo `dev` del team `backend`, **When** prova a scrivere a `@all` o
-   a `@frontend`, **Then** l'invio viene rifiutato con un errore che indica di scrivere al lead o
-   all'umano; **When** scrive a `@backend`, **Then** lo ricevono tutti gli altri membri di `backend`.
-4. **Given** l'umano scrive a `@all`, **When** il messaggio viene inviato, **Then** lo ricevono
-   tutti gli agenti di tutti i team del progetto, e nessun agente di altri progetti.
-2. **Given** un agente indirizza solo `tester` senza team, **When** il mittente appartiene a
-   `backend`, **Then** il messaggio è indirizzato a `tester@backend`.
+1. **Given** two teams, **When** the `backend` lead writes to `@frontend`, **Then** every member
+   of `frontend` receives the message, and no member of other teams receives it.
+3. **Given** an agent with role `dev` in the `backend` team, **When** it tries to write to `@all` or
+   to `@frontend`, **Then** the send is rejected with an error telling it to write to the lead or
+   to the human; **When** it writes to `@backend`, **Then** all the other members of `backend` receive it.
+4. **Given** the human writes to `@all`, **When** the message is sent, **Then** all agents of all
+   teams in the project receive it, and no agent of other projects does.
+2. **Given** an agent addresses only `tester` without a team, **When** the sender belongs to
+   `backend`, **Then** the message is addressed to `tester@backend`.
 
 ---
 
-### User Story 8 - Più progetti sullo stesso server, board come parametro (Priority: P2)
+### User Story 8 - Multiple projects on the same server, board as a parameter (Priority: P2)
 
-Sulla stessa macchina l'umano lavora a più progetti (es. `shop-backend` con 2 agenti e
-`app-mobile` con 3 agenti), tutti serviti dalla stessa istanza del server. All'inizializzazione di
-ogni progetto si indica dove si trova la sua board dei task (locale, o in futuro una board GitHub);
-gli agenti di quel progetto trovano i task lì senza doverlo sapere. I progetti sono completamente
-isolati: messaggi, task, contratti e membri di un progetto non sono mai visibili dall'altro.
+On the same machine the human works on several projects (e.g. `shop-backend` with 2 agents and
+`app-mobile` with 3 agents), all served by the same server instance. When each project is
+initialized, you specify where its task board is (local, or in the future a GitHub board);
+that project's agents find the tasks there without needing to know. Projects are completely
+isolated: messages, tasks, contracts and members of one project are never visible from another.
 
-**Why this priority**: È l'uso reale quotidiano (più repository in parallelo) e la base per
-collegare in futuro ogni progetto alla propria board esterna.
+**Why this priority**: It is the real everyday usage (several repositories in parallel) and the
+basis for connecting each project to its own external board in the future.
 
-**Independent Test**: Inizializzare due progetti con lo stesso nome di team e agenti omonimi
-(`dev-1` in entrambi); scambiare messaggi in ciascuno e verificare che nessun messaggio, task o
-contratto attraversi i progetti e che ogni progetto riporti la propria configurazione di board.
+**Independent Test**: Initialize two projects with the same team name and agents with the same
+names (`dev-1` in both); exchange messages in each and verify that no message, task or contract
+crosses projects and that each project reports its own board configuration.
 
 **Acceptance Scenarios**:
 
-1. **Given** una cartella di progetto senza configurazione, **When** l'umano esegue
-   l'inizializzazione indicando nome e board, **Then** il progetto riceve un identificativo
-   univoco generato, viene registrato sul server e la configurazione viene salvata nella cartella.
-2. **Given** un progetto già registrato con nome `shop`, **When** si inizializza un altro progetto
-   con lo stesso nome, **Then** l'operazione segnala il conflitto e propone un nome alternativo;
-   i due progetti restano distinti dal loro identificativo.
-3. **Given** due progetti attivi con agenti omonimi, **When** `dev-1` del primo invia a `tester`,
-   **Then** il messaggio arriva solo a `tester` del primo progetto.
-4. **Given** un agente avviato dentro la cartella di un progetto (o una sua sottocartella),
-   **When** usa comandi o strumenti senza indicare il progetto, **Then** opera automaticamente sul
-   progetto di quella cartella.
-5. **Given** un progetto configurato con board `local`, **When** un agente chiede i propri task,
-   **Then** li ottiene dalla board del progetto; cambiando il provider di board in configurazione
-   gli strumenti e i comandi usati dall'agente restano gli stessi.
+1. **Given** a project folder without configuration, **When** the human runs the
+   initialization specifying name and board, **Then** the project receives a generated unique
+   identifier, is registered on the server and the configuration is saved in the folder.
+2. **Given** a project already registered with the name `shop`, **When** another project is
+   initialized with the same name, **Then** the operation reports the conflict and proposes an
+   alternative name; the two projects remain distinct by their identifier.
+3. **Given** two active projects with agents of the same name, **When** `dev-1` of the first sends
+   to `tester`, **Then** the message reaches only `tester` of the first project.
+4. **Given** an agent started inside a project folder (or one of its subfolders),
+   **When** it uses commands or tools without specifying the project, **Then** it automatically
+   operates on that folder's project.
+5. **Given** a project configured with the `local` board, **When** an agent asks for its tasks,
+   **Then** it gets them from the project's board; changing the board provider in the configuration,
+   the tools and commands used by the agent stay the same.
 
 ---
 
 ### Edge Cases
 
-- **Destinatario inesistente**: l'invio a un agente o team non registrato fallisce con errore
-  esplicito; nessun messaggio viene salvato.
-- **Destinatario offline**: il messaggio viene comunque accodato e consegnato alla sua prossima
-  lettura o attesa; il mittente vede lo stato "non ancora letto".
-- **Invio duplicato** (stesso messaggio reinviato dopo un errore di rete): con la stessa chiave di
-  idempotenza il messaggio viene salvato una sola volta.
-- **Attesa senza messaggi**: l'attesa termina allo scadere del timeout indicato con un esito
-  "nessun messaggio" distinguibile da un errore.
-- **Server non in esecuzione**: comandi e strumenti restituiscono un errore chiaro con
-  l'indicazione di come avviarlo, senza bloccarsi indefinitamente.
-- **Riavvio del server**: nessun messaggio, task o contratto viene perso; le attese in corso
-  terminano con errore recuperabile e possono essere rilanciate.
-- **Nome già in uso**: la registrazione con un nome già attivo nel team fallisce, a meno che si
-  tratti della stessa sessione che si ri-registra (ripresa dopo crash), che recupera la propria inbox.
-- **Messaggio troppo grande**: testi oltre 64 KB vengono rifiutati invitando a usare riferimenti
-  a file.
-- **Agente inattivo**: un agente che non dà segni di vita oltre la soglia configurata viene
-  mostrato come `offline` senza rimuoverlo né perderne i messaggi.
+- **Nonexistent recipient**: sending to an unregistered agent or team fails with an explicit
+  error; no message is stored.
+- **Offline recipient**: the message is queued anyway and delivered on its next read or wait;
+  the sender sees the status "not yet read".
+- **Duplicate send** (the same message re-sent after a network error): with the same idempotency
+  key the message is stored only once.
+- **Wait with no messages**: the wait ends when the given timeout expires, with a
+  "no messages" outcome distinguishable from an error.
+- **Server not running**: commands and tools return a clear error saying how to start it,
+  without hanging indefinitely.
+- **Server restart**: no message, task or contract is lost; ongoing waits end with a recoverable
+  error and can be restarted.
+- **Name already in use**: registering with a name already active in the team fails, unless it
+  is the same session registering again (resume after a crash), which recovers its own inbox.
+- **Message too large**: texts over 64 KB are rejected, suggesting the use of file references.
+- **Inactive agent**: an agent that shows no sign of life beyond the configured threshold is
+  shown as `offline` without being removed or losing its messages.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-**Identità e team**
+**Identity and teams**
 
-- **FR-001**: Il sistema MUST permettere a una sessione di registrarsi in un team con nome, ruolo
-  (`lead`, `dev`, `tester`, `reviewer`, `human` o personalizzato) e tipo di CLI.
-- **FR-002**: Il sistema MUST mantenere per ogni agente uno stato (`idle`, `busy`, `waiting`,
-  `offline`) e l'istante dell'ultima attività.
-- **FR-003**: Il sistema MUST permettere di elencare team e membri con ruolo e stato.
-- **FR-004**: L'umano MUST essere rappresentato come membro speciale `human` presente in ogni team.
+- **FR-001**: The system MUST allow a session to register in a team with a name, a role
+  (`lead`, `dev`, `tester`, `reviewer`, `human` or custom) and a CLI type.
+- **FR-002**: The system MUST keep a status for every agent (`idle`, `busy`, `waiting`,
+  `offline`) and the time of its last activity.
+- **FR-003**: The system MUST allow listing teams and members with role and status.
+- **FR-004**: The human MUST be represented as the special member `human` present in every team.
 
-**Messaggi**
+**Messages**
 
-- **FR-005**: Ogni messaggio MUST contenere: identificativo univoco ordinabile, versione del
-  protocollo, mittente, uno o più destinatari, tipo, thread, eventuale messaggio a cui risponde,
-  priorità, testo, riferimenti (file, commit, URL, task, contratti), istante di invio.
-- **FR-006**: I tipi di messaggio MUST includere almeno: `task`, `status`, `handoff`, `bug`,
+- **FR-005**: Every message MUST contain: a unique sortable identifier, the protocol version,
+  sender, one or more recipients, type, thread, the message it replies to if any, priority,
+  text, references (files, commits, URLs, tasks, contracts), send time.
+- **FR-006**: Message types MUST include at least: `task`, `status`, `handoff`, `bug`,
   `question`, `answer`, `contract`, `directive`, `ack`, `info`.
-- **FR-007**: I destinatari MUST poter essere un agente (`nome` o `nome@team`), un team intero
-  (`@team`), il lead di un team (`lead@team`), l'umano (`human`) o tutti gli agenti del progetto
-  (`@all`, escluso il mittente; mai agenti di altri progetti).
-- **FR-007a**: `@all` e il broadcast a un team diverso dal proprio MUST essere usabili solo
-  dall'umano e dagli agenti con ruolo `lead`. Tutti gli agenti possono scrivere al proprio team
-  (`@<mio-team>`). Negli altri casi l'invio MUST fallire con errore esplicito; per comunicare
-  fuori dal proprio team un agente scrive al proprio lead, all'umano o a singoli agenti.
-  `all`, `human` e `lead` sono nomi riservati e non possono essere usati per team o agenti.
-- **FR-008**: I messaggi MUST essere immutabili dopo l'invio; lo stato di lettura/conferma è
-  tracciato separatamente per ciascun destinatario.
-- **FR-009**: Il sistema MUST garantire che ogni messaggio venga consegnato almeno una volta a
-  ogni destinatario e resti visibile come non letto finché non viene confermato.
-- **FR-010**: L'invio MUST accettare una chiave di idempotenza opzionale che impedisce duplicati.
-- **FR-011**: La lettura dell'inbox MUST restituire prima le `directive`, poi gli altri messaggi per
-  priorità e ordine di arrivo.
-- **FR-012**: Il sistema MUST permettere di consultare la storia completa di un thread.
-- **FR-013**: Un agente MUST poter inviare una `question` e attendere la relativa `answer` con un
-  timeout.
+- **FR-007**: Recipients MUST be able to be an agent (`name` or `name@team`), an entire team
+  (`@team`), a team's lead (`lead@team`), the human (`human`) or all agents in the project
+  (`@all`, excluding the sender; never agents of other projects).
+- **FR-007a**: `@all` and broadcasting to a team other than one's own MUST be usable only by the
+  human and by agents with role `lead`. All agents can write to their own team
+  (`@<my-team>`). In other cases the send MUST fail with an explicit error; to communicate
+  outside its own team an agent writes to its lead, to the human or to individual agents.
+  `all`, `human` and `lead` are reserved names and cannot be used for teams or agents.
+- **FR-008**: Messages MUST be immutable after sending; read/acknowledgement state is tracked
+  separately for each recipient.
+- **FR-009**: The system MUST guarantee that every message is delivered at least once to every
+  recipient and stays visible as unread until it is acknowledged.
+- **FR-010**: Sending MUST accept an optional idempotency key that prevents duplicates.
+- **FR-011**: Reading the inbox MUST return `directive` messages first, then the other messages by
+  priority and order of arrival.
+- **FR-012**: The system MUST allow viewing the complete history of a thread.
+- **FR-013**: An agent MUST be able to send a `question` and wait for the corresponding `answer`
+  with a timeout.
 
-**Attesa e risveglio**
+**Waiting and wake-up**
 
-- **FR-014**: Un agente MUST poter attendere nuovi messaggi con un'operazione che termina appena
-  arriva almeno un messaggio non letto, oppure allo scadere di un timeout configurabile.
-- **FR-015**: L'attesa MUST essere eseguibile come processo in background da qualunque CLI in
-  grado di lanciare comandi da terminale, senza richiedere integrazioni specifiche della CLI.
-- **FR-016**: L'interruzione di un'attesa MUST NOT causare la perdita o la conferma implicita di
-  messaggi.
+- **FR-014**: An agent MUST be able to wait for new messages with an operation that ends as soon
+  as at least one unread message arrives, or when a configurable timeout expires.
+- **FR-015**: Waiting MUST be runnable as a background process from any CLI able to run terminal
+  commands, without requiring CLI-specific integrations.
+- **FR-016**: Interrupting a wait MUST NOT cause messages to be lost or implicitly acknowledged.
 
 **Task board**
 
-- **FR-017**: Il sistema MUST permettere di creare task con titolo, descrizione, assegnatario
-  opzionale, dipendenze opzionali da altri task e riferimenti.
-- **FR-018**: Gli stati di un task MUST essere `todo`, `doing`, `review`, `done`, `blocked`, con
-  storico dei cambi di stato (chi, quando, motivazione).
-- **FR-019**: La presa in carico di un task libero MUST essere atomica: con richieste concorrenti
-  un solo agente la ottiene.
-- **FR-020**: Assegnazioni e passaggi a `blocked` o `review` MUST generare automaticamente
-  messaggi verso l'assegnatario o il lead del team.
+- **FR-017**: The system MUST allow creating tasks with a title, a description, an optional
+  assignee, optional dependencies on other tasks and references.
+- **FR-018**: Task statuses MUST be `todo`, `doing`, `review`, `done`, `blocked`, with a
+  history of status changes (who, when, reason).
+- **FR-019**: Claiming a free task MUST be atomic: with concurrent requests only one agent
+  gets it.
+- **FR-020**: Assignments and transitions to `blocked` or `review` MUST automatically generate
+  messages to the assignee or the team's lead.
 
-**Contratti**
+**Contracts**
 
-- **FR-021**: Un agente MUST poter pubblicare un contratto con nome, contenuto testuale e
-  descrizione; ogni pubblicazione crea una nuova versione numerata, le precedenti restano leggibili.
-- **FR-022**: Gli agenti MUST potersi iscrivere a un contratto e ricevere un messaggio `contract`
-  a ogni nuova versione.
+- **FR-021**: An agent MUST be able to publish a contract with a name, textual content and a
+  description; every publication creates a new numbered version, previous ones remain readable.
+- **FR-022**: Agents MUST be able to subscribe to a contract and receive a `contract` message
+  on every new version.
 
-**Prenotazione file**
+**File reservations**
 
-- **FR-023**: Un agente MUST poter prenotare in modo advisory un insieme di percorsi/pattern con
-  scadenza, rilasciarli, e ricevere un conflitto esplicito su sovrapposizioni con prenotazioni
-  attive di altri.
+- **FR-023**: An agent MUST be able to reserve, in an advisory way, a set of paths/patterns with
+  an expiry, release them, and receive an explicit conflict on overlaps with other agents' active
+  reservations.
 
-**Superfici di accesso**
+**Access surfaces**
 
-- **FR-024**: Tutte le operazioni MUST essere disponibili tramite comandi da terminale, tramite
-  interfaccia di programmazione HTTP locale e tramite strumenti nativi per agenti (MCP), con lo
-  stesso comportamento e gli stessi errori.
-- **FR-025**: I comandi da terminale MUST offrire output leggibile per l'umano e output strutturato
-  (JSON) per agenti e script.
-- **FR-026**: L'umano MUST disporre di una vista in tempo reale di tutto il traffico, filtrabile per
-  team, agente, thread e tipo.
+- **FR-024**: All operations MUST be available through terminal commands, through a local HTTP
+  programming interface and through native agent tools (MCP), with the same behavior and the
+  same errors.
+- **FR-025**: Terminal commands MUST offer human-readable output and structured output (JSON)
+  for agents and scripts.
+- **FR-026**: The human MUST have a real-time view of all traffic, filterable by team, agent,
+  thread and type.
 
-**Istruzioni per gli agenti**
+**Instructions for agents**
 
-- **FR-027**: Il progetto MUST fornire un file di istruzioni standard che un agente legge per
-  unirsi a un team: chi è, chi sono i membri, come comunicare, quando attendere, priorità delle
-  direttive, comportamento quando l'umano gli parla direttamente.
-- **FR-028**: Il sistema MUST fornire un comando che genera la configurazione necessaria per
-  collegare una CLI supportata (almeno Copilot CLI e Claude Code) agli strumenti del server.
+- **FR-027**: The project MUST provide a standard instructions file that an agent reads to join a
+  team: who it is, who the members are, how to communicate, when to wait, priority of directives,
+  behavior when the human talks to it directly.
+- **FR-028**: The system MUST provide a command that generates the configuration needed to
+  connect a supported CLI (at least Copilot CLI and Claude Code) to the server's tools.
 
-**Durabilità, osservabilità, estendibilità**
+**Durability, observability, extensibility**
 
-- **FR-029**: Tutti i dati di tutti i progetti (progetti, team, agenti, messaggi, stati di lettura,
-  task, contratti, prenotazioni, eventi) MUST persistere in un unico archivio per istanza del
-  server, creato automaticamente al primo avvio e aggiornato automaticamente tra versioni, e MUST
-  sopravvivere al riavvio del server.
-- **FR-030**: Ogni evento rilevante MUST essere registrato in un log consultabile in ordine
-  cronologico.
-- **FR-031**: Task e messaggi MUST poter essere sincronizzati in futuro con sistemi esterni (es.
-  board GitHub) tramite un punto di estensione, senza modificare il protocollo; nessuna
-  integrazione esterna è inclusa in questa versione.
+- **FR-029**: All data of all projects (projects, teams, agents, messages, read states,
+  tasks, contracts, reservations, events) MUST persist in a single store per server instance,
+  created automatically on first start and upgraded automatically between versions, and MUST
+  survive a server restart.
+- **FR-030**: Every relevant event MUST be recorded in a log viewable in chronological order.
+- **FR-031**: Tasks and messages MUST be able to be synchronized in the future with external
+  systems (e.g. a GitHub board) through an extension point, without changing the protocol; no
+  external integration is included in this version.
 
-**Progetti e board**
+**Projects and boards**
 
-- **FR-032**: Il sistema MUST permettere di inizializzare un progetto in una cartella indicando un
-  nome leggibile e la board dei task; l'inizializzazione genera un identificativo di progetto
-  univoco e immutabile e salva la configurazione (identificativo, nome, indirizzo del server,
-  board) in un file nella cartella, condivisibile in versionamento e privo di segreti.
-- **FR-033**: Il nome leggibile di un progetto MUST essere unico per istanza del server; un
-  conflitto di nome MUST essere segnalato con una proposta alternativa. L'identità del progetto è
-  sempre l'identificativo, mai il nome.
-- **FR-034**: Ogni dato (team, agente, messaggio, task, contratto, prenotazione, evento) MUST
-  appartenere a esattamente un progetto e MUST NOT essere leggibile o modificabile nel contesto di
-  un altro progetto; nomi di team e agenti sono unici solo all'interno del progetto.
-- **FR-035**: Comandi da terminale e strumenti per agenti MUST determinare il progetto in uso
-  automaticamente dalla cartella di lavoro (risalendo le cartelle fino alla configurazione) o da
-  un parametro esplicito; senza progetto determinabile MUST fallire con un errore esplicito.
-- **FR-036**: L'inizializzazione MUST generare per il progetto la configurazione per collegare le
-  CLI supportate agli strumenti del server già vincolata a quel progetto, e il file di istruzioni
-  per gli agenti con le informazioni sul progetto e sulla sua board.
-- **FR-037**: La board dei task MUST essere un parametro del progetto con un provider (`local` in
-  questa versione; `github` previsto) e le sue impostazioni; le operazioni sui task di agenti e
-  umano MUST essere identiche indipendentemente dal provider.
-- **FR-038**: Ogni task MUST poter riportare un identificativo e un link esterni (es. issue di una
-  board GitHub) per il collegamento con la board del provider.
-- **FR-039**: La registrazione di un agente MUST restituire un token di sessione legato a
-  progetto, team e agente, da usare nelle operazioni successive; un'operazione con un token di un
-  altro progetto MUST essere rifiutata.
-- **FR-040**: I riferimenti nei messaggi MUST poter indicare oggetti git condivisibili (branch,
-  commit, pull request, con indicazione se già pubblicati sul remoto) oltre ai percorsi locali.
+- **FR-032**: The system MUST allow initializing a project in a folder by specifying a readable
+  name and the task board; initialization generates a unique and immutable project identifier and
+  saves the configuration (identifier, name, server address, board) in a file in the folder,
+  shareable under version control and free of secrets.
+- **FR-033**: A project's readable name MUST be unique per server instance; a name conflict MUST
+  be reported with an alternative suggestion. The project's identity is always the identifier,
+  never the name.
+- **FR-034**: Every piece of data (team, agent, message, task, contract, reservation, event) MUST
+  belong to exactly one project and MUST NOT be readable or modifiable in the context of another
+  project; team and agent names are unique only within the project.
+- **FR-035**: Terminal commands and agent tools MUST determine the project in use automatically
+  from the working folder (walking up the folders to the configuration) or from an explicit
+  parameter; with no determinable project they MUST fail with an explicit error.
+- **FR-036**: Initialization MUST generate, for the project, the configuration to connect the
+  supported CLIs to the server's tools already bound to that project, and the instructions file
+  for agents with information about the project and its board.
+- **FR-037**: The task board MUST be a project parameter with a provider (`local` in this
+  version; `github` planned) and its settings; agents' and the human's task operations MUST be
+  identical regardless of the provider.
+- **FR-038**: Every task MUST be able to carry an external identifier and link (e.g. an issue on
+  a GitHub board) to connect it with the provider's board.
+- **FR-039**: Registering an agent MUST return a session token bound to project, team and agent,
+  to be used in subsequent operations; an operation with a token from another project MUST be
+  rejected.
+- **FR-040**: References in messages MUST be able to point to shareable git objects (branch,
+  commit, pull request, indicating whether already published on the remote) in addition to local
+  paths.
 
 ### Key Entities
 
-- **Project**: contenitore isolato di tutto il resto; identificativo univoco generato, nome
-  leggibile unico sul server, cartella di origine, configurazione della board (provider e
-  impostazioni).
-- **Team**: gruppo di agenti con un nome univoco nel progetto; ha un lead opzionale.
-- **Agent**: membro di un team; nome, ruolo, tipo di CLI, stato, ultima attività, token di
-  sessione. Indirizzo `nome@team`, univoco nel progetto.
-- **Message**: busta immutabile del protocollo (vedi FR-005); appartiene a un thread.
-- **Thread**: conversazione identificata da un nome/ID che raggruppa messaggi correlati.
-- **Receipt**: stato di consegna di un messaggio per un singolo destinatario (consegnato, letto,
-  confermato, con istanti).
-- **Task**: unità di lavoro sulla board del progetto; stato, assegnatario, dipendenze, storico,
-  identificativo/link esterno opzionale.
-- **Contract**: interfaccia pubblicata da un agente, con versioni e iscritti.
-- **FileReservation**: prenotazione advisory di percorsi con proprietario e scadenza.
-- **Event**: voce del log di audit (tipo, attore, istante, riferimento all'oggetto).
+- **Project**: isolated container of everything else; generated unique identifier, readable name
+  unique on the server, source folder, board configuration (provider and settings).
+- **Team**: a group of agents with a name unique in the project; has an optional lead.
+- **Agent**: a team member; name, role, CLI type, status, last activity, session token.
+  Address `name@team`, unique in the project.
+- **Message**: the protocol's immutable envelope (see FR-005); belongs to a thread.
+- **Thread**: a conversation identified by a name/ID that groups related messages.
+- **Receipt**: a message's delivery state for a single recipient (delivered, read,
+  acknowledged, with timestamps).
+- **Task**: a unit of work on the project board; status, assignee, dependencies, history,
+  optional external identifier/link.
+- **Contract**: an interface published by an agent, with versions and subscribers.
+- **FileReservation**: an advisory reservation of paths with owner and expiry.
+- **Event**: an audit log entry (type, actor, time, reference to the object).
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Un agente in attesa riceve un nuovo messaggio entro 2 secondi dall'invio nel 95% dei
-  casi su una singola macchina.
-- **SC-002**: Lo scenario dev ↔ tester completa 5 giri consecutivi handoff → bug → handoff senza
-  intervento umano e con zero messaggi persi o duplicati.
-- **SC-003**: Dopo un riavvio del server durante uno scenario attivo, il 100% dei messaggi, task e
-  contratti è ancora presente e lo scenario riprende senza perdite.
-- **SC-004**: Una nuova sessione di agente si unisce a un team esistente e invia il primo messaggio
-  in meno di 2 minuti seguendo solo il file di istruzioni.
-- **SC-005**: Almeno due CLI di agenti diverse (Copilot CLI e Claude Code) collaborano nello stesso
-  team completando lo scenario dev ↔ tester.
-- **SC-006**: Per ogni operazione, il risultato ottenuto da comando, interfaccia HTTP e strumento
-  per agenti è identico (verificato da test automatici sul 100% delle operazioni).
-- **SC-007**: Il sistema gestisce 20 agenti contemporanei su una macchina con le stesse
-  prestazioni di SC-001.
-- **SC-008**: L'umano vede qualunque messaggio del team nella vista in tempo reale entro 2 secondi.
-- **SC-009**: Con due progetti attivi sullo stesso server, con team e agenti omonimi, zero
-  messaggi, task o contratti risultano visibili nel progetto sbagliato (verificato da test
-  automatici).
-- **SC-010**: Inizializzare un nuovo progetto e averlo pronto per il primo agente richiede un solo
-  comando e meno di 1 minuto.
+- **SC-001**: A waiting agent receives a new message within 2 seconds of sending in 95% of
+  cases on a single machine.
+- **SC-002**: The dev ↔ tester scenario completes 5 consecutive rounds of handoff → bug → handoff
+  with no human intervention and zero lost or duplicated messages.
+- **SC-003**: After a server restart during an active scenario, 100% of messages, tasks and
+  contracts are still present and the scenario resumes without losses.
+- **SC-004**: A new agent session joins an existing team and sends its first message
+  in less than 2 minutes by following only the instructions file.
+- **SC-005**: At least two different agent CLIs (Copilot CLI and Claude Code) collaborate in the
+  same team, completing the dev ↔ tester scenario.
+- **SC-006**: For every operation, the result obtained from the command, the HTTP interface and
+  the agent tool is identical (verified by automated tests on 100% of operations).
+- **SC-007**: The system handles 20 concurrent agents on one machine with the same
+  performance as SC-001.
+- **SC-008**: The human sees any team message in the real-time view within 2 seconds.
+- **SC-009**: With two active projects on the same server, with teams and agents of the same
+  names, zero messages, tasks or contracts are visible in the wrong project (verified by
+  automated tests).
+- **SC-010**: Initializing a new project and having it ready for the first agent takes a single
+  command and less than 1 minute.
 
 ## Assumptions
 
-- Tutte le sessioni girano sulla stessa macchina (incluso WSL); comunicazione multi-macchina fuori
-  scope per la v1. L'indirizzo del server è comunque configurabile per progetto, così da poter
-  spostare in futuro l'istanza su un server condiviso o in cloud senza cambiare il protocollo.
-- Roadmap: **v1** (questa spec) solo locale, board `local`; **v2** board GitHub come provider;
-  **v3** agenti su macchine diverse che comunicano tra loro (server condiviso o federato). La v1
-  MUST NOT precludere v2 e v3: indirizzo del server configurabile, token di sessione nel
-  protocollo, storage dietro interfacce, riferimenti git condivisibili, provider di board
-  sostituibile.
-- Coordinamento tra persone diverse in v1/v2: ogni persona ha i propri agenti e il proprio server
-  locale; chi lavora a quale task si coordina sulla board condivisa e sul repository git. La
-  messaggistica tra agenti di macchine diverse è prevista in v3.
-- Nessuna autenticazione utente nella v1: il server accetta connessioni solo locali; il token di
-  sessione (FR-039) serve a identificare agente e progetto, non a proteggere da utenti malevoli.
-- Un'istanza del server = un archivio dati unico che contiene tutti i progetti; più istanze sulla
-  stessa macchina sono possibili su porte e cartelle dati diverse.
-- Le sessioni degli agenti restano interattive in terminali normali: l'umano può sempre entrarci
-  direttamente; il sistema non gestisce l'avvio o la chiusura delle CLI degli agenti.
-- Il risveglio si basa sull'attesa in background (comando che termina all'arrivo di un messaggio);
-  hook specifici delle singole CLI sono ottimizzazioni future.
-- Lo standard di strumenti per agenti adottato è MCP, supportato da Copilot CLI e Claude Code.
-- Contratti e messaggi contengono testo; file binari e artefatti grandi si condividono tramite
-  riferimenti a percorsi nel repository.
-- Retention: i dati si conservano indefinitamente nel file locale; pulizia/archiviazione fuori scope.
-- Integrazioni con GitHub (Projects, Issues) e altri sistemi sono fuori scope, ma previste dal
-  punto di estensione (FR-031).
-- Il formato dell'esperimento file-based esistente dell'utente può essere importato o ignorato;
-  non è richiesta compatibilità retroattiva.
+- All sessions run on the same machine (including WSL); multi-machine communication is out of
+  scope for v1. The server address is configurable per project anyway, so that the instance can
+  later be moved to a shared or cloud server without changing the protocol.
+- Roadmap: **v1** (this spec) local only, `local` board; **v2** GitHub board as a provider;
+  **v3** agents on different machines communicating with each other (shared or federated server).
+  v1 MUST NOT preclude v2 and v3: configurable server address, session token in the protocol,
+  storage behind interfaces, shareable git references, replaceable board provider.
+- Coordination between different people in v1/v2: each person has their own agents and their own
+  local server; who works on which task is coordinated on the shared board and the git
+  repository. Messaging between agents on different machines is planned for v3.
+- No user authentication in v1: the server accepts local connections only; the session token
+  (FR-039) identifies agent and project, it does not protect against malicious users.
+- One server instance = a single data store containing all projects; multiple instances on the
+  same machine are possible on different ports and data folders.
+- Agent sessions remain interactive in normal terminals: the human can always step into them
+  directly; the system does not manage starting or closing the agents' CLIs.
+- Wake-up is based on background waiting (a command that exits when a message arrives);
+  CLI-specific hooks are future optimizations.
+- The agent tool standard adopted is MCP, supported by Copilot CLI and Claude Code.
+- Contracts and messages contain text; binary files and large artifacts are shared through
+  references to paths in the repository.
+- Retention: data is kept indefinitely in the local file; cleanup/archiving is out of scope.
+- Integrations with GitHub (Projects, Issues) and other systems are out of scope, but provided for
+  by the extension point (FR-031).
+- The format of the user's existing file-based experiment can be imported or ignored;
+  no backward compatibility is required.
