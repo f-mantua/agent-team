@@ -139,6 +139,12 @@ public sealed class TeamApiClient : IDisposable
     public Task<TaskDto> MoveTaskAsync(string projectId, string task, UpdateTaskStatusRequest request, CancellationToken ct) =>
         PostAsync<TaskDto>(T(Routes.TaskStatus, projectId, task), request, ct);
 
+    public Task<TaskCommentDto> AddCommentAsync(string projectId, string task, string body, CancellationToken ct) =>
+        PostAsync<TaskCommentDto>(T(Routes.TaskComments, projectId, task), new AddCommentRequest { Body = body }, ct);
+
+    public Task<List<TaskCommentDto>> ListCommentsAsync(string projectId, string task, CancellationToken ct) =>
+        GetAsync<List<TaskCommentDto>>(T(Routes.TaskComments, projectId, task), ct);
+
     // ---------- web board ----------
 
     public async Task<BoardAccessDto> CreateBoardAccessAsync(string projectId, CancellationToken ct)

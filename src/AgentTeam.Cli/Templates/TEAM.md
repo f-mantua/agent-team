@@ -151,3 +151,16 @@ touch them; write to that agent or pick other work.
 To see who is around: `team --as <name> members`. To re-read a conversation:
 `team --as <name> thread <thread>`. Add `--json` to any command if you need structured
 output.
+
+## 11. Task comments
+
+A message of type `comment` is a remark on a task you are involved in (you are its assignee, the
+lead of its team or you commented on it before). Read the task's comments, act on them, then reply
+on the task itself:
+
+```sh
+team --as <name> task comments <T-n>            # [HH:mm] author: text, oldest first
+team --as <name> task comment <T-n> "<text>"    # notifies the assignee, the lead and earlier commenters
+```
+
+Through MCP the same tools are `list_comments` and `add_comment`.

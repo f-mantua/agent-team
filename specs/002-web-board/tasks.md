@@ -107,8 +107,8 @@ test task, and the test MUST be seen failing (red) before implementing.
 - [x] T039 [US3] Implement src/AgentTeam.Server/Rest/CommentEndpoints.cs
 - [x] T040 [P] [US3] MCP contract test (red): `add_comment`, `list_comments` schemas/descriptions and results; server instructions mention `comment`, in tests/AgentTeam.Server.Tests/Mcp/CommentToolTests.cs and ToolCatalogTests.cs
 - [x] T041 [US3] Implement src/AgentTeam.Server/Mcp/CommentTools.cs and the new rule in ServerInstructions.cs; update specs/001-team-messaging/contracts/mcp-tools.md tool count references if any
-- [ ] T042 [P] [US3] CLI test (red): `team task comment T-3 "…"` prints recipients; `team task comments T-3` lists `[HH:mm] author: text`; `--json` variants, in tests/AgentTeam.Cli.Tests/TaskCommentCommandTests.cs
-- [ ] T043 [US3] Implement in src/AgentTeam.Cli/Commands/TaskCommands.cs and TeamApiClient; add the "Task comments" section to src/AgentTeam.Cli/Templates/TEAM.md
+- [x] T042 [P] [US3] CLI test (red): `team task comment T-3 "…"` prints recipients; `team task comments T-3` lists `[HH:mm] author: text`; `--json` variants, in tests/AgentTeam.Cli.Tests/TaskCommentCommandTests.cs
+- [x] T043 [US3] Implement in src/AgentTeam.Cli/Commands/TaskCommands.cs and TeamApiClient; add the "Task comments" section to src/AgentTeam.Cli/Templates/TEAM.md
 - [ ] T044 [P] [US3] E2E test (red): human comments via CLI on dev-1's task while dev-1 waits → wait returns the `comment`; dev-1 replies via MCP; human receives the reply; REST, MCP and CLI list the same two comments (parity), in tests/AgentTeam.E2E.Tests/CommentScenarioTests.cs
 - [ ] T045 [US3] Make T044 green (fix any surface gap)
 
