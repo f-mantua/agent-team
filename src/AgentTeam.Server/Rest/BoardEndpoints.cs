@@ -22,5 +22,7 @@ public static class BoardEndpoints
             await core.Board.RevokeAccessAsync(http.Caller(), ct);
             return TypedResults.NoContent();
         });
+        project.MapGet("/board/view", (HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Board.GetViewAsync(http.Caller(), ct));
     }
 }
