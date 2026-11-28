@@ -102,6 +102,8 @@ public partial class StaticFilesTests
         Assert.Contains("/board/view", board, StringComparison.Ordinal);
         Assert.Contains("openStream(", board, StringComparison.Ordinal);
         Assert.Contains("lastEventId", board, StringComparison.Ordinal);
+        // board/view exists on the server (T024): no fallback to the project alone.
+        Assert.DoesNotContain("api.get('')", board, StringComparison.Ordinal);
     }
 
     [Fact]

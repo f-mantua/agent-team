@@ -66,12 +66,12 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Goal**: kanban of all tasks, updated live. **Independent test**: open the board, claim/move a task from the CLI, card changes column within 3 s without reload.
 
-- [ ] T019 [P] [US1] Test (red): TaskDto carries `statusChangedAt` = time of last status change and `blockedReason` only while blocked (data-model.md Task.statusChangedAt, Task.blockedReason), in tests/AgentTeam.Core.Tests/TaskServiceTests.cs
-- [ ] T020 [US1] Implement the two fields in src/AgentTeam.Core/Services/TaskService.cs / Mapping.cs (and repository read of the history needed)
-- [ ] T021 [P] [US1] Test (red): `BoardService.GetViewAsync` returns all tasks with `openDependencies` (only not-done dependencies, as T-n), teams with leads, `lastEventId`; non-human caller → `human_only`, in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
-- [ ] T022 [US1] Implement tasks/teams part of `GetViewAsync` (single store read) in src/AgentTeam.Core/Services/BoardService.cs
-- [ ] T023 [P] [US1] Contract test (red): `GET board/view` shape per data-model.md BoardView, 403 for agents, in tests/AgentTeam.Server.Tests/Rest/BoardViewEndpointTests.cs
-- [ ] T024 [US1] Implement `GET board/view` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
+- [x] T019 [P] [US1] Test (red): TaskDto carries `statusChangedAt` = time of last status change and `blockedReason` only while blocked (data-model.md Task.statusChangedAt, Task.blockedReason), in tests/AgentTeam.Core.Tests/TaskServiceTests.cs
+- [x] T020 [US1] Implement the two fields in src/AgentTeam.Core/Services/TaskService.cs / Mapping.cs (and repository read of the history needed)
+- [x] T021 [P] [US1] Test (red): `BoardService.GetViewAsync` returns all tasks with `openDependencies` (only not-done dependencies, as T-n), teams with leads, `lastEventId`; non-human caller → `human_only`, in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
+- [x] T022 [US1] Implement tasks/teams part of `GetViewAsync` (single store read) in src/AgentTeam.Core/Services/BoardService.cs
+- [x] T023 [P] [US1] Contract test (red): `GET board/view` shape per data-model.md BoardView, 403 for agents, in tests/AgentTeam.Server.Tests/Rest/BoardViewEndpointTests.cs
+- [x] T024 [US1] Implement `GET board/view` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
 - [x] T025 [P] [US1] CLI test (red): `team board --web` as human calls board/access, prints the url, invokes the injected browser opener; `--no-open` does not open; `--revoke` calls DELETE; as an agent exits 3 `human_only`; opener failure still prints the link, in tests/AgentTeam.Cli.Tests/BoardWebCommandTests.cs
 - [x] T026 [US1] Implement `--web/--no-open/--revoke` on `team board` in src/AgentTeam.Cli/Commands/BoardWebCommand.cs (+ TaskCommands registration), browser opener (xdg-open / wslview / cmd.exe start / open / start) in src/AgentTeam.Cli/CliEnvironment.cs and src/AgentTeam.Cli/Client/TeamApiClient.cs
 - [ ] T027 [P] [US1] Browser test (red): five columns (`column-{status}`), cards with number/title/assignee/`card-age`/`card-blocked`/`card-deps` per [contracts/board-ui.md](contracts/board-ui.md); claiming a task via REST moves its card to doing within 3 s; filters team/assignee and "hide done" work, in tests/AgentTeam.Board.Tests/KanbanTests.cs
@@ -85,9 +85,9 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Goal**: team panel with status, current task, reservations, unread count, attention highlight. **Independent test**: one agent waiting, another with unread messages and no wait → panel shows waiting / unread + highlight.
 
-- [ ] T029 [P] [US2] Test (red): view agents (human excluded) with `currentTasks` (assigned tasks in doing), active `reservations`, `unackedCount`, `needsAttention`/`attentionReason` = offline | unread_not_waiting (data-model.md BoardAgentDto.*); reading the view does not change any receipt (FR-027), in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
-- [ ] T030 [US2] Implement the agents part of `GetViewAsync` (unacked counts per agent via repository query) in src/AgentTeam.Core/Services/BoardService.cs, src/AgentTeam.Core/Abstractions/IStore.cs, Sqlite repositories, InMemoryTeamStore
-- [ ] T031 [P] [US2] Storage test (red): unacked count per agent query on SQLite matches in-memory store, in tests/AgentTeam.Storage.Sqlite.Tests/MessageQueryTests.cs
+- [x] T029 [P] [US2] Test (red): view agents (human excluded) with `currentTasks` (assigned tasks in doing), active `reservations`, `unackedCount`, `needsAttention`/`attentionReason` = offline | unread_not_waiting (data-model.md BoardAgentDto.*); reading the view does not change any receipt (FR-027), in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
+- [x] T030 [US2] Implement the agents part of `GetViewAsync` (unacked counts per agent via repository query) in src/AgentTeam.Core/Services/BoardService.cs, src/AgentTeam.Core/Abstractions/IStore.cs, Sqlite repositories, InMemoryTeamStore
+- [x] T031 [P] [US2] Storage test (red): unacked count per agent query on SQLite matches in-memory store, in tests/AgentTeam.Storage.Sqlite.Tests/MessageQueryTests.cs
 - [ ] T032 [P] [US2] Browser test (red): `agent-{name}` rows with `agent-status`, current task, reservations, `agent-unread`; agent with unread and not waiting gets `attention`; status changes (wait start, claim, reservation) appear within 3 s (5 s refresh for waiting/offline), in tests/AgentTeam.Board.Tests/TeamPanelTests.cs
 - [ ] T033 [US2] Implement team panel and throttled view refresh in src/AgentTeam.Server/Board/wwwroot/team.js, board.js, board.css
 
@@ -99,14 +99,14 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Goal**: comments stored, delivered as `comment` messages, listable, from REST/MCP/CLI/page. **Independent test**: human comments from CLI → assignee's wait returns; reply via MCP; both listed in order everywhere.
 
-- [ ] T034 [P] [US3] Test (red): `CommentService.AddAsync` stores the comment (data-model.md TaskComment.body limits, TaskComment.taskId must exist → `task_not_found`), sends one `comment` message with thread `task-T-n`, ref `task:T-n`, body prefixed `[T-n title]`, to recipients per data-model.md "Comment delivery" (assignee, team lead, earlier commenters, minus author, dedup, human fallback, none when human alone), records `task.commented`; all in one write (failure stores nothing), in tests/AgentTeam.Core.Tests/CommentServiceTests.cs
-- [ ] T035 [P] [US3] Test (red): `ListAsync` chronological; comments immutable (no update/delete API); accepts T-n or id, in tests/AgentTeam.Core.Tests/CommentServiceTests.cs
-- [ ] T036 [US3] Implement `ICommentRepository` in src/AgentTeam.Core/Abstractions/IStore.cs, SQLite + in-memory implementations, and src/AgentTeam.Core/Services/CommentService.cs (reusing MessagingService's send path for delivery and notifier wake-up)
-- [ ] T037 [P] [US3] Storage test (red): comments persist across restart and list in order, in tests/AgentTeam.Storage.Sqlite.Tests/CommentRepositoryTests.cs
-- [ ] T038 [P] [US3] Contract test (red): `POST/GET tasks/{id}/comments` per [contracts/rest-api.md](contracts/rest-api.md) incl. 404 `task_not_found`, 400 empty, 413 too large, in tests/AgentTeam.Server.Tests/Rest/CommentEndpointTests.cs
-- [ ] T039 [US3] Implement src/AgentTeam.Server/Rest/CommentEndpoints.cs
-- [ ] T040 [P] [US3] MCP contract test (red): `add_comment`, `list_comments` schemas/descriptions and results; server instructions mention `comment`, in tests/AgentTeam.Server.Tests/Mcp/CommentToolTests.cs and ToolCatalogTests.cs
-- [ ] T041 [US3] Implement src/AgentTeam.Server/Mcp/CommentTools.cs and the new rule in ServerInstructions.cs; update specs/001-team-messaging/contracts/mcp-tools.md tool count references if any
+- [x] T034 [P] [US3] Test (red): `CommentService.AddAsync` stores the comment (data-model.md TaskComment.body limits, TaskComment.taskId must exist → `task_not_found`), sends one `comment` message with thread `task-T-n`, ref `task:T-n`, body prefixed `[T-n title]`, to recipients per data-model.md "Comment delivery" (assignee, team lead, earlier commenters, minus author, dedup, human fallback, none when human alone), records `task.commented`; all in one write (failure stores nothing), in tests/AgentTeam.Core.Tests/CommentServiceTests.cs
+- [x] T035 [P] [US3] Test (red): `ListAsync` chronological; comments immutable (no update/delete API); accepts T-n or id, in tests/AgentTeam.Core.Tests/CommentServiceTests.cs
+- [x] T036 [US3] Implement `ICommentRepository` in src/AgentTeam.Core/Abstractions/IStore.cs, SQLite + in-memory implementations, and src/AgentTeam.Core/Services/CommentService.cs (reusing MessagingService's send path for delivery and notifier wake-up)
+- [x] T037 [P] [US3] Storage test (red): comments persist across restart and list in order, in tests/AgentTeam.Storage.Sqlite.Tests/CommentRepositoryTests.cs
+- [x] T038 [P] [US3] Contract test (red): `POST/GET tasks/{id}/comments` per [contracts/rest-api.md](contracts/rest-api.md) incl. 404 `task_not_found`, 400 empty, 413 too large, in tests/AgentTeam.Server.Tests/Rest/CommentEndpointTests.cs
+- [x] T039 [US3] Implement src/AgentTeam.Server/Rest/CommentEndpoints.cs
+- [x] T040 [P] [US3] MCP contract test (red): `add_comment`, `list_comments` schemas/descriptions and results; server instructions mention `comment`, in tests/AgentTeam.Server.Tests/Mcp/CommentToolTests.cs and ToolCatalogTests.cs
+- [x] T041 [US3] Implement src/AgentTeam.Server/Mcp/CommentTools.cs and the new rule in ServerInstructions.cs; update specs/001-team-messaging/contracts/mcp-tools.md tool count references if any
 - [ ] T042 [P] [US3] CLI test (red): `team task comment T-3 "…"` prints recipients; `team task comments T-3` lists `[HH:mm] author: text`; `--json` variants, in tests/AgentTeam.Cli.Tests/TaskCommentCommandTests.cs
 - [ ] T043 [US3] Implement in src/AgentTeam.Cli/Commands/TaskCommands.cs and TeamApiClient; add the "Task comments" section to src/AgentTeam.Cli/Templates/TEAM.md
 - [ ] T044 [P] [US3] E2E test (red): human comments via CLI on dev-1's task while dev-1 waits → wait returns the `comment`; dev-1 replies via MCP; human receives the reply; REST, MCP and CLI list the same two comments (parity), in tests/AgentTeam.E2E.Tests/CommentScenarioTests.cs
@@ -120,11 +120,11 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 **Goal**: filterable feed, newest first, paged, live. **Independent test**: messages appear live; filter on one agent keeps only its messages including new ones.
 
-- [ ] T046 [P] [US4] Test (red): `BoardService.QueryMessagesAsync` (data-model.md "Feed query": agent as sender or recipient, thread, type, task by ref or thread, before, limit 1–200) newest first; agents → `human_only`; no receipt changes, in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
-- [ ] T047 [US4] Implement the message query in IStore (`IMessageRepository.QueryAsync`), SQLite (indexed, parameterized) and in-memory stores, and BoardService
-- [ ] T048 [P] [US4] Storage test (red): query filters and paging on SQLite equal in-memory results; 10,000 messages page in < 200 ms, in tests/AgentTeam.Storage.Sqlite.Tests/MessageQueryTests.cs
-- [ ] T049 [P] [US4] Contract test (red): `GET messages` filters, paging, limit validation, 403 for agents, in tests/AgentTeam.Server.Tests/Rest/MessagesFeedEndpointTests.cs
-- [ ] T050 [US4] Implement `GET messages` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
+- [x] T046 [P] [US4] Test (red): `BoardService.QueryMessagesAsync` (data-model.md "Feed query": agent as sender or recipient, thread, type, task by ref or thread, before, limit 1–200) newest first; agents → `human_only`; no receipt changes, in tests/AgentTeam.Core.Tests/BoardServiceTests.cs
+- [x] T047 [US4] Implement the message query in IStore (`IMessageRepository.QueryAsync`), SQLite (indexed, parameterized) and in-memory stores, and BoardService
+- [x] T048 [P] [US4] Storage test (red): query filters and paging on SQLite equal in-memory results; 10,000 messages page in < 200 ms, in tests/AgentTeam.Storage.Sqlite.Tests/MessageQueryTests.cs
+- [x] T049 [P] [US4] Contract test (red): `GET messages` filters, paging, limit validation, 403 for agents, in tests/AgentTeam.Server.Tests/Rest/MessagesFeedEndpointTests.cs
+- [x] T050 [US4] Implement `GET messages` in src/AgentTeam.Server/Rest/BoardEndpoints.cs
 - [ ] T051 [P] [US4] Browser test (red): feed rows `msg-{id}` newest first with sender/recipients/type/thread/text; new message appears within 3 s; filters by agent/thread/type apply to later messages; `feed-more` loads older; no duplicates after reconnect; hostile body `<img src=x onerror=…>` shown literally and not executed (SC-008), in tests/AgentTeam.Board.Tests/FeedTests.cs
 - [ ] T052 [US4] Implement src/AgentTeam.Server/Board/wwwroot/feed.js (+ board.css), dedup by message id
 

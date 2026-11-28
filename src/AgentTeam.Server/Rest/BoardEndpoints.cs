@@ -1,5 +1,6 @@
 using AgentTeam.Contracts;
 using AgentTeam.Core;
+using AgentTeam.Core.Domain;
 using AgentTeam.Server.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,5 +23,26 @@ public static class BoardEndpoints
             await core.Board.RevokeAccessAsync(http.Caller(), ct);
             return TypedResults.NoContent();
         });
+        project.MapGet("/board/view", (HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Board.GetViewAsync(http.Caller(), ct));
+        // Same path as POST messages (send): GET is the human's feed.
+        project.MapGet("/messages", (string? agent, string? thread, string? type, string? task, string? before, int? limit,
+            HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Board.QueryMessagesAsync(http.Caller(), new MessageQuery
+            {
+                Agent = agent,
+                Thread = thread,
+                Type = ParseType(type),
+                Task = task,
+                Before = before,
+                Limit = limit ?? MessageQuery.DefaultLimit,
+            }, ct));
     }
+
+    private static MessageType? ParseType(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null
+        : Enum.TryParse<MessageType>(value.Trim(), ignoreCase: true, out var t) && Enum.IsDefined(t) && !char.IsDigit(value.Trim()[0]) ? t
+        : throw TeamException.Validation(
+            $"Invalid type: '{value}'. Use {string.Join(", ", Enum.GetNames<MessageType>().Select(n => n.ToLowerInvariant()))}.",
+            ("field", "type"));
 }

@@ -30,6 +30,9 @@ public sealed class LocalTaskBoard(ITeamStore store) : ITaskBoard
     public Task<IReadOnlyList<TaskHistoryEntry>> HistoryAsync(string projectId, string taskId, CancellationToken ct) =>
         store.ReadAsync(s => s.Tasks.ListHistoryAsync(projectId, taskId), ct);
 
+    public Task<IReadOnlyDictionary<string, TaskHistoryEntry>> LastStatusChangesAsync(string projectId, CancellationToken ct) =>
+        store.ReadAsync(s => s.Tasks.ListLastStatusChangesAsync(projectId), ct);
+
     public Task<bool> UpdateAsync(BoardTask next, int expectedVersion, TaskHistoryEntry entry, CancellationToken ct) =>
         store.WriteAsync(async s =>
         {

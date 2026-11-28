@@ -101,7 +101,22 @@ public sealed record TaskHistoryEntry(
     TaskState? FromStatus,
     TaskState ToStatus,
     string? Assignee,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>True for the creation entry and for every entry that moved the task to another status.</summary>
+    public bool IsStatusChange => FromStatus is null || FromStatus != ToStatus;
+}
+
+/// <summary>An immutable remark on a task (specs/002-web-board/data-model.md TaskComment).</summary>
+public sealed record TaskComment(
+    string ProjectId,
+    string Id,
+    string TaskId,
+    string Author,
+    string Body,
+    /// <summary>The `comment` message created with it; null when nobody had to be notified.</summary>
+    string? MessageId,
+    DateTimeOffset CreatedAt);
 
 public sealed record Contract(
     string ProjectId,

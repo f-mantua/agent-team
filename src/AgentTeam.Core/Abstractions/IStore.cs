@@ -23,6 +23,7 @@ public interface IStoreSession
     IContractRepository Contracts { get; }
     IReservationRepository Reservations { get; }
     IEventRepository Events { get; }
+    ICommentRepository Comments { get; }
 }
 
 /// <summary>The only area without ProjectId in read methods: lists and looks up the instance's projects.</summary>
@@ -75,6 +76,8 @@ public interface IMessageRepository
     /// <summary>Messages addressed to the agent, with its receipt (unordered: the Core decides the order).</summary>
     Task<IReadOnlyList<InboxItem>> ListForRecipientAsync(string projectId, string agent, bool unackedOnly);
     Task<int> CountUnackedAsync(string projectId, string agent);
+    /// <summary>Unacknowledged receipts per agent of the project (agents with none are left out).</summary>
+    Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId);
     Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at);
     /// <summary>Returns the ids actually acknowledged now (excluding those already acknowledged or not owned).</summary>
     Task<IReadOnlyList<string>> AckAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at);
@@ -83,7 +86,27 @@ public interface IMessageRepository
     Task<IReadOnlyList<Message>> ListThreadAsync(string projectId, string thread);
     /// <summary>Messages replying to a given message, in id order.</summary>
     Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId);
+    /// <summary>The project's messages matching every given filter, newest (highest id) first. Reads only.</summary>
+    Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter);
 }
+
+/// <summary>
+/// Feed filters, already resolved by the Core (data-model.md "Feed query"); null = no filter.
+/// </summary>
+/// <param name="Agent">Agent name: matches messages it received (a receipt) or sent (from = <paramref name="AgentAddress"/>).</param>
+/// <param name="AgentAddress">The sender address of <paramref name="Agent"/> (name@team, or "human").</param>
+/// <param name="TaskRefs">Matches messages with a task ref whose value is one of these (e.g. "T-3" and the task id)...</param>
+/// <param name="TaskThread">...or in this thread (e.g. "task-T-3").</param>
+/// <param name="Before">Only messages with an id lower than this one.</param>
+public sealed record MessageFilter(
+    string? Agent = null,
+    string? AgentAddress = null,
+    string? Thread = null,
+    MessageType? Type = null,
+    IReadOnlyList<string>? TaskRefs = null,
+    string? TaskThread = null,
+    string? Before = null,
+    int Limit = 50);
 
 public sealed record TaskFilter(TaskState? Status = null, string? Assignee = null, string? Team = null);
 
@@ -98,6 +121,11 @@ public interface ITaskRepository
     Task<IReadOnlyList<BoardTask>> ListAsync(string projectId, TaskFilter filter);
     Task AddHistoryAsync(TaskHistoryEntry entry);
     Task<IReadOnlyList<TaskHistoryEntry>> ListHistoryAsync(string projectId, string taskId);
+    /// <summary>
+    /// For each task of the project, its last history entry that changed the status (creation included),
+    /// keyed by task id (data-model.md Task.statusChangedAt, Task.blockedReason).
+    /// </summary>
+    Task<IReadOnlyDictionary<string, TaskHistoryEntry>> ListLastStatusChangesAsync(string projectId);
 }
 
 public interface IContractRepository
@@ -121,9 +149,19 @@ public interface IReservationRepository
     Task<IReadOnlyList<FileReservation>> ListActiveAsync(string projectId, DateTimeOffset now);
 }
 
+/// <summary>Task comments: append-only (no update or delete), ordered by id.</summary>
+public interface ICommentRepository
+{
+    Task InsertAsync(TaskComment comment);
+    /// <summary>Comments of the task, in id (= chronological) order.</summary>
+    Task<IReadOnlyList<TaskComment>> ListAsync(string projectId, string taskId);
+}
+
 public interface IEventRepository
 {
     Task InsertAsync(TeamEvent teamEvent);
     /// <summary>Events with id greater than afterId (all if null), in id order.</summary>
     Task<IReadOnlyList<TeamEvent>> ListAsync(string projectId, string? afterId, int limit);
+    /// <summary>Id of the project's latest event (null if none).</summary>
+    Task<string?> LastIdAsync(string projectId);
 }

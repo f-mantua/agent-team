@@ -60,6 +60,14 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
             "SELECT COUNT(*) FROM receipts WHERE project_id = $p AND agent = $agent AND acked_at IS NULL",
             ("$p", projectId), ("$agent", agent)), System.Globalization.CultureInfo.InvariantCulture);
 
+    public async Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId) =>
+        (await db.QueryAsync("""
+            SELECT agent, COUNT(*) AS unacked FROM receipts
+            WHERE project_id = $p AND acked_at IS NULL
+            GROUP BY agent
+            """, r => (Agent: r.Str("agent"), Count: r.Int("unacked")), ("$p", projectId)))
+            .ToDictionary(x => x.Agent, x => x.Count, StringComparer.Ordinal);
+
     public async Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at)
     {
         foreach (var id in messageIds.Distinct(StringComparer.Ordinal))
@@ -102,6 +110,35 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
     public async Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId) =>
         await db.QueryAsync($"SELECT {Columns} FROM messages m WHERE m.project_id = $p AND m.reply_to = $id ORDER BY m.id",
             Map, ("$p", projectId), ("$id", messageId));
+
+    /// <summary>
+    /// Newest first along the primary key (project_id, id); the agent filter uses the receipts primary key,
+    /// task refs are matched inside the refs JSON.
+    /// </summary>
+    public async Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        var byTask = filter.TaskRefs is not null || filter.TaskThread is not null;
+        return await db.QueryAsync($"""
+            SELECT {Columns} FROM messages m
+            WHERE m.project_id = $p
+                AND ($agent IS NULL OR m.from_agent = $address OR EXISTS (
+                    SELECT 1 FROM receipts r WHERE r.project_id = m.project_id AND r.message_id = m.id AND r.agent = $agent))
+                AND ($thread IS NULL OR m.thread = $thread)
+                AND ($type IS NULL OR m.type = $type)
+                AND ($byTask = 0 OR m.thread = $taskThread OR EXISTS (
+                    SELECT 1 FROM json_each(m.refs) j
+                    WHERE json_extract(j.value, '$.kind') = 'task'
+                        AND json_extract(j.value, '$.value') IN (SELECT value FROM json_each($taskRefs))))
+                AND ($before IS NULL OR m.id < $before)
+            ORDER BY m.id DESC
+            LIMIT $limit
+            """, Map,
+            ("$p", projectId), ("$agent", filter.Agent), ("$address", filter.AgentAddress ?? filter.Agent),
+            ("$thread", filter.Thread), ("$type", EnumOrNull(filter.Type)), ("$byTask", byTask ? 1 : 0),
+            ("$taskThread", filter.TaskThread), ("$taskRefs", Json(filter.TaskRefs ?? [])), ("$before", filter.Before),
+            ("$limit", Math.Max(filter.Limit, 0)));
+    }
 
     private static Message Map(SqliteDataReader r) => new(
         r.Str("id"), r.Str("project_id"), r.Str("from_agent"), r.Json<List<string>>("to_raw"),
