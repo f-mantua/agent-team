@@ -30,6 +30,8 @@ public static class CliApp
         return await parse.InvokeAsync(config, ct);
     }
 
+    public static Command BuildRoot(CliEnvironment env) => BuildRoot(env, new GlobalOptions());
+
     private static RootCommand BuildRoot(CliEnvironment env, GlobalOptions globals)
     {
         var root = new RootCommand("team: collaborazione tra agenti AI di CLI diverse (Agent Team).");

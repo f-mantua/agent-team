@@ -99,6 +99,22 @@ public class ConfigTests
     }
 
     [Fact]
+    public async Task Help_names_the_program_team_whatever_the_executable_name()
+    {
+        // L'eseguibile installato si chiama `team` come il sottocomando `team team create`:
+        // il comando radice non deve prendere il nome dall'eseguibile (collisione nel parser).
+        using var dirs = new TempDirs();
+
+        var root = await Cli.RunAsync(Cli.Offline(dirs), ["--help"]);
+        var sub = await Cli.RunAsync(Cli.Offline(dirs), ["team", "create", "--help"]);
+
+        Assert.Equal(0, root.ExitCode);
+        Assert.Contains("  team [command] [options]", root.Out);
+        Assert.Contains("  team team create <nome> [options]", sub.Out);
+        Assert.NotEqual("team", CliApp.BuildRoot(Cli.Offline(dirs)).Name);
+    }
+
+    [Fact]
     public async Task Outside_a_project_errors_with_project_not_found_and_suggests_init()
     {
         using var dirs = new TempDirs();
