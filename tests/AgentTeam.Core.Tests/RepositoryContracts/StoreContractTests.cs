@@ -476,6 +476,36 @@ public abstract class StoreContractTests
         Assert.Empty(await store.ReadAsync(s => s.Comments.ListAsync(a.Id, "nope")));
     }
 
+    [Fact]
+    public async Task Comment_counts_are_grouped_by_task_and_scoped_by_project()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var t1 = NewTask(a.Id, 1);
+        var t2 = NewTask(a.Id, 2);
+        var t3 = NewTask(a.Id, 3);
+        var other = NewTask(b.Id, 1) with { Id = t1.Id };
+        await store.WriteAsync(async s =>
+        {
+            foreach (var t in new[] { t1, t2, t3, other })
+            {
+                await s.Tasks.InsertAsync(t);
+            }
+            await s.Comments.InsertAsync(new TaskComment(a.Id, Id(), t1.Id, "human", "one", null, T0));
+            await s.Comments.InsertAsync(new TaskComment(a.Id, Id(), t1.Id, "dev-1", "two", null, T0));
+            await s.Comments.InsertAsync(new TaskComment(a.Id, Id(), t1.Id, "human", "three", null, T0));
+            await s.Comments.InsertAsync(new TaskComment(a.Id, Id(), t2.Id, "dev-1", "four", null, T0));
+            await s.Comments.InsertAsync(new TaskComment(b.Id, Id(), other.Id, "x", "other project", null, T0));
+            return 0;
+        });
+
+        var counts = await store.ReadAsync(s => s.Comments.CountByTaskAsync(a.Id));
+
+        Assert.Equal(2, counts.Count); // tasks without comments are left out
+        Assert.Equal(3, counts[t1.Id]);
+        Assert.Equal(1, counts[t2.Id]);
+        Assert.Equal(1, (await store.ReadAsync(s => s.Comments.CountByTaskAsync(b.Id)))[other.Id]);
+    }
+
     // ---------- Contracts ----------
 
     [Fact]

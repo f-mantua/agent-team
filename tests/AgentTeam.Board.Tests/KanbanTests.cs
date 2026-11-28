@@ -152,6 +152,28 @@ public sealed class KanbanTests(BoardFixture board) : IClassFixture<BoardFixture
     }
 
     [Fact]
+    public async Task A_card_shows_its_comment_count_only_when_commented_and_updates_live()
+    {
+        var project = await board.SeedProjectAsync("kanban-comments");
+        var seed = new ProjectSeed(board, project);
+        await seed.JoinAsync("dev-1");
+        var commented = await seed.CreateTaskAsync("Discussed", assignee: "dev-1");
+        var quiet = await seed.CreateTaskAsync("Quiet");
+        await seed.CommentAsync(seed.Human, commented.Number, "first");
+        await seed.CommentAsync(seed.Human, commented.Number, "second");
+        var page = await board.OpenBoardAsync(project);
+
+        await Expect(page.GetByTestId($"card-{commented.Number}").GetByTestId("card-comments")).ToHaveTextAsync("💬 2");
+        await Expect(page.GetByTestId($"card-{quiet.Number}")).ToBeVisibleAsync();
+        await Expect(page.GetByTestId($"card-{quiet.Number}").GetByTestId("card-comments")).ToHaveCountAsync(0);
+        await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live");
+
+        await seed.CommentAsync(seed.Human, quiet.Number, "now with a remark");
+
+        await Expect(page.GetByTestId($"card-{quiet.Number}").GetByTestId("card-comments")).ToHaveTextAsync("💬 1", new() { Timeout = 3000 });
+    }
+
+    [Fact]
     public async Task Hostile_task_titles_are_shown_as_text()
     {
         var project = await board.SeedProjectAsync("kanban-hostile");

@@ -41,6 +41,7 @@ public class BoardViewEndpointTests
         Assert.NotNull(schema["statusChangedAt"]);
         Assert.Empty(schema["openDependencies"]!.AsArray());
         Assert.Equal("T-1", Assert.Single(tasks[1]!["openDependencies"]!.AsArray())!.GetValue<string>());
+        Assert.Equal(0, schema["commentCount"]!.GetValue<int>());
         var agent = Assert.Single(json["agents"]!.AsArray())!; // human excluded
         Assert.Equal("dev-1", agent["name"]!.GetValue<string>());
         Assert.Equal("dev-1@default", agent["address"]!.GetValue<string>());
@@ -58,6 +59,12 @@ public class BoardViewEndpointTests
         Assert.Equal(1, row["unackedCount"]!.GetValue<int>());
         Assert.True(row["needsAttention"]!.GetValue<bool>());
         Assert.Equal("unread_not_waiting", row["attentionReason"]!.GetValue<string>());
+
+        (await human.PostJsonAsync(Api.P(Routes.TaskComments, pid, ("taskId", "T-1")), new AddCommentRequest { Body = "why?" }))
+            .EnsureSuccessStatusCode();
+        var commented = JsonNode.Parse(await human.GetStringAsync(Api.P(Routes.BoardView, pid), TestContext.Current.CancellationToken))!;
+        Assert.Equal(1, commented["tasks"]![0]!["commentCount"]!.GetValue<int>());
+        Assert.Equal(0, commented["tasks"]![1]!["commentCount"]!.GetValue<int>());
 
         var typed = await (await human.GetAsync(Api.P(Routes.BoardView, pid), TestContext.Current.CancellationToken)).ReadAsync<BoardViewDto>();
         Assert.Equal(["T-1", "T-2"], typed.Tasks.Select(t => t.Number));

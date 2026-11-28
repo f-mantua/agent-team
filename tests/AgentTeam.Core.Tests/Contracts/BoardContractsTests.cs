@@ -27,6 +27,7 @@ public class BoardContractsTests
                     Id = "t", Number = "T-3", Title = "Login", Status = TaskState.Blocked, CreatedBy = "human", Version = 1,
                     CreatedAt = T0, UpdatedAt = T0, StatusChangedAt = T0.AddMinutes(5), BlockedReason = "waits for API",
                     OpenDependencies = ["T-2"],
+                    CommentCount = 4,
                 },
             ],
             Agents =
@@ -52,6 +53,7 @@ public class BoardContractsTests
         Assert.Equal("waits for API", (string?)task["blockedReason"]);
         Assert.NotNull(task["statusChangedAt"]);
         Assert.Equal("T-2", (string?)task["openDependencies"]![0]);
+        Assert.Equal(4, (int?)task["commentCount"]);
         var agent = json["agents"]![0]!.AsObject();
         Assert.Equal("dev-1", (string?)agent["name"]);
         Assert.Equal("T-3", (string?)agent["currentTasks"]![0]);

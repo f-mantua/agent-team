@@ -66,6 +66,21 @@ public class BoardServiceTests
     }
 
     [Fact]
+    public async Task Each_task_has_its_comment_count()
+    {
+        var t = await BoardTeamAsync();
+        var t1 = await AddAsync(t, "Login");
+        var t2 = await AddAsync(t, "Header");
+        await t.Core.Comments.AddAsync(t["human"], t1.Number, new AddCommentRequest { Body = "one" });
+        await t.Core.Comments.AddAsync(t["dev-1"], t1.Number, new AddCommentRequest { Body = "two" });
+
+        var view = await t.Core.Board.GetViewAsync(t["human"]);
+
+        Assert.Equal(2, view.Tasks.Single(x => x.Number == t1.Number).CommentCount);
+        Assert.Equal(0, view.Tasks.Single(x => x.Number == t2.Number).CommentCount);
+    }
+
+    [Fact]
     public async Task Only_the_human_can_read_the_view()
     {
         var t = await BoardTeamAsync();
