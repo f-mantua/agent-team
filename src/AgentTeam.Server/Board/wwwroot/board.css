@@ -281,3 +281,68 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badge.status-offline { color: var(--bad); }
 
 .empty { margin: 0.25rem 0; color: var(--muted); font-size: 0.85rem; }
+
+/* ---------- feed ---------- */
+
+.messages { list-style: none; margin: 0; padding: 0; }
+
+.msg {
+  padding: 0.45rem 0.25rem 0.45rem 0.6rem;
+  border-top: 1px solid var(--border);
+  border-left: 3px solid transparent;
+}
+
+.msg:first-child { border-top: none; }
+.msg.type-directive { border-left-color: var(--accent); background: var(--info-bg); }
+.msg.type-bug { border-left-color: var(--bad); background: var(--bad-bg); }
+.msg.type-comment { border-left-color: var(--live); background: var(--ok-bg); }
+
+.msg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.msg-time { font-variant-numeric: tabular-nums; }
+.msg-from { font-weight: 600; color: var(--text); }
+.msg-to { color: var(--text); }
+.msg-thread { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.75rem; }
+.msg-thread::before { content: "#"; }
+
+.msg-body {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-body.collapsed { max-height: 7.2em; overflow: hidden; }
+
+.badge.type-directive { color: var(--accent); }
+.badge.type-bug { color: var(--bad); }
+.badge.type-comment { color: var(--live); }
+.badge.type-handoff, .badge.type-question { color: var(--warn); }
+.badge.priority-high, .badge.priority-urgent { color: #fff; background: var(--bad); border-color: var(--bad); }
+.badge.priority-low { color: var(--muted); }
+
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+button.more, .button {
+  margin-top: 0.5rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sunken);
+  cursor: pointer;
+}
+
+button.more:hover, .button:hover { border-color: var(--accent); }

@@ -6,6 +6,7 @@
 // All data is rendered with textContent (CSP, research.md R8).
 
 import { UnauthorizedError, createApi } from './api.js';
+import { createFeed } from './feed.js';
 import { createKanban } from './kanban.js';
 import { openStream } from './sse.js';
 import { createTeam } from './team.js';
@@ -76,6 +77,16 @@ async function start() {
   }
   const api = createApi(projectId, token);
 
+  /** Runs a call; 401/403 switch the whole page to `unauthorized`. Other errors are returned as null. */
+  async function guarded(call) {
+    try {
+      return await call();
+    } catch (error) {
+      if (error instanceof UnauthorizedError) setConnection('unauthorized');
+      return null;
+    }
+  }
+
   const kanban = createKanban(
     document.querySelector('[data-testid="kanban"]'),
     {
@@ -86,6 +97,7 @@ async function start() {
   );
 
   const team = createTeam(document.querySelector('[data-testid="team"]'));
+  const feed = createFeed(document.querySelector('[data-testid="feed"]'), api, guarded);
 
   let view;
   function showView(next) {
@@ -94,16 +106,7 @@ async function start() {
     document.title = `${view.project.name} · Agent Team board`;
     kanban.setView(view);
     team.setView(view);
-  }
-
-  /** Runs a call; 401/403 switch the whole page to `unauthorized`. Other errors are returned as null. */
-  async function guarded(call) {
-    try {
-      return await call();
-    } catch (error) {
-      if (error instanceof UnauthorizedError) setConnection('unauthorized');
-      return null;
-    }
+    feed.setAgents(view.agents.map((a) => a.name));
   }
 
   // Board view: initial load with retry, then a refresh every 5 s and (throttled) after relevant events.
@@ -156,6 +159,8 @@ async function start() {
     if ((event.kind === 'task.created' || event.kind === 'task.updated') && event.subjectId) applyTask(event.subjectId);
     if (VIEW_EVENTS.test(event.kind)) scheduleRefresh();
   });
+
+  await feed.start();
 
   let stream = null;
   stream = openStream({
