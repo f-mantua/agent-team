@@ -182,6 +182,23 @@ public abstract class StoreContractTests
     }
 
     [Fact]
+    public async Task Messages_keep_the_protocol_version_they_were_stored_with()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var old = NewMessage(a.Id, "dev-1@default", ["tester"]) with { ProtocolVersion = "1.0" };
+        var fresh = NewMessage(a.Id, "dev-1@default", ["tester"]);
+        await store.WriteAsync(async s =>
+        {
+            await s.Messages.InsertAsync(old);
+            await s.Messages.InsertAsync(fresh);
+            return 0;
+        });
+
+        Assert.Equal("1.0", (await store.ReadAsync(s => s.Messages.GetAsync(a.Id, old.Id)))!.ProtocolVersion);
+        Assert.Equal(Protocol.Version, (await store.ReadAsync(s => s.Messages.GetAsync(a.Id, fresh.Id)))!.ProtocolVersion);
+    }
+
+    [Fact]
     public async Task Inbox_delivery_and_ack()
     {
         var (store, a, _) = await TwoProjectsAsync();
