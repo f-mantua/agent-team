@@ -90,7 +90,7 @@ public static class McpToolNames
     public const string ReserveFiles = "reserve_files";
     public const string ReleaseFiles = "release_files";
     public const string ListReservations = "list_reservations";
-    // 002: added to All together with their implementation (tasks.md T041).
+    // 002: task comments.
     public const string AddComment = "add_comment";
     public const string ListComments = "list_comments";
 
@@ -99,6 +99,6 @@ public static class McpToolNames
         Join, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
         GetThread, Ask, Answer, ListTasks, GetTask, CreateTask, ClaimTask, AssignTask, UpdateTaskStatus,
         PublishContract, GetContract, ListContracts, SubscribeContract, ReserveFiles, ReleaseFiles,
-        ListReservations,
+        ListReservations, AddComment, ListComments,
     ];
 }
