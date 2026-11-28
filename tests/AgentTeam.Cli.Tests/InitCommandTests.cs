@@ -85,6 +85,11 @@ public class InitCommandTests
         Assert.Contains("reserve", text);
         Assert.Contains("release", text);
         Assert.Contains("answer", text);
+        Assert.Contains("## 11. Task comments", text);
+        Assert.Contains("task comments <T-n>", text);
+        Assert.Contains("task comment <T-n> \"<text>\"", text);
+        Assert.Contains("list_comments", text);
+        Assert.Contains("add_comment", text);
     }
 
     [Fact]
