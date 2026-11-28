@@ -1,11 +1,3 @@
-<!--
-Sync Impact Report
-- Version change: 1.1.0 → 1.2.0 (MINOR: principio IV rafforzato in TDD stretto)
-- Principi modificati: IV. Test-First e Contract Test → IV. TDD e Contract Test
-- Sezioni modificate: Vincoli Tecnici (storage unico per istanza, multi-progetto; config progetto)
-- Sezioni rimosse: nessuna
-- TODO differiti: nessuno
--->
 # Agent Team Constitution
 
 Agent Team è un protocollo e un framework per far collaborare sessioni di agenti AI che girano in

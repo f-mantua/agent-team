@@ -170,7 +170,7 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T079 [US3] [CLI] 🟢 `src/AgentTeam.Cli/Commands/InitCommand.cs`, `Templates/TEAM.md` (regole: join, send a fine passo, inbox tra i passi, directive prima, `team wait` in background, rispondere all'umano e poi riprendere il ruolo, push prima di un handoff, broadcast solo al proprio team)
 - [x] T080 [US3] [E2E] 🔴 Test di parità `tests/AgentTeam.E2E.Tests/ParityTests.cs`: per ogni operazione di contracts/ (successo ed errore) confronto di risultato e `code` tra REST, MCP e CLI `--json`
 - [x] T081 [US3] [E2E] 🟢 Allineare le discrepanze trovate
-- [ ] T082 [US3] Verifica manuale (research.md R3): Copilot CLI e Claude Code vedono `agent-team` da `.mcp.json`; se Copilot non accetta lo schema, aggiungere test + scrittura di `.github/mcp.json` in `InitCommand`
+- [x] T082 [US3] Verifica manuale (research.md R3): Copilot CLI e Claude Code vedono `agent-team` da `.mcp.json`; se Copilot non accetta lo schema, aggiungere test + scrittura di `.github/mcp.json` in `InitCommand`
 
 ---
 
@@ -289,9 +289,9 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T139 [P] [E2E] 🔴 Test di carico `tests/AgentTeam.E2E.Tests/LoadTests.cs`: 20 agenti in attesa, consegna p95 < 2 s (SC-001, SC-007)
 - [x] T140 [E2E] 🟢 Ottimizzazioni se necessarie
 - [x] T141 [P] [CLI] `team serve` (opzioni `--port`, `--data-dir`) e packaging `dotnet pack` come tool `team`; test di installazione locale da `./nupkg`
-- [ ] T142 [P] `README.md`: cos'è, installazione, quickstart breve, link a `docs/protocol/v1.md`
+- [x] T142 [P] `README.md`: cos'è, installazione, quickstart breve, link a `docs/protocol/v1.md`
 - [ ] T143 Eseguire `quickstart.md` per intero, compresa la prova reale con Copilot CLI + Claude Code (SC-004, SC-005), e annotare gli esiti
-- [ ] T144 Rimuovere il Sync Impact Report dalla constitution prima del merge su `main`
+- [x] T144 Rimuovere il Sync Impact Report dalla constitution prima del merge su `main`
 
 ---
 
