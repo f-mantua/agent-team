@@ -1,5 +1,6 @@
 using AgentTeam.Contracts;
 using AgentTeam.Core.Abstractions;
+using AgentTeam.Core.Boards;
 using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
@@ -12,6 +13,7 @@ public sealed class ProjectService(ITeamStore store, TimeProvider time, IIdGener
         var name = (request.Name ?? "").Trim().ToLowerInvariant();
         Names.ValidateProject(name);
         var board = request.Board ?? new BoardConfigDto();
+        TaskBoardResolver.EnsureAvailable(board);
         var now = time.GetUtcNow();
         var humanToken = tokens.NewToken();
 
@@ -48,6 +50,28 @@ public sealed class ProjectService(ITeamStore store, TimeProvider time, IIdGener
     {
         var projects = await store.ReadAsync(s => s.Projects.ListAsync(), ct);
         return [.. projects.Select(p => p.ToDto())];
+    }
+
+    /// <summary>Cambia la board del progetto. Solo l'umano o un lead.</summary>
+    public async Task<ProjectDto> UpdateBoardAsync(Agent caller, BoardConfigDto board, CancellationToken ct = default)
+    {
+        if (!caller.IsHuman && caller.Role != Roles.Lead)
+        {
+            throw TeamException.Of(ErrorCodes.Unauthorized, "Solo l'umano o un lead può cambiare la board del progetto.");
+        }
+        TaskBoardResolver.EnsureAvailable(board);
+        var updated = await store.WriteAsync(async s =>
+        {
+            var current = await s.Projects.GetAsync(caller.ProjectId) ?? throw NotFound(caller.ProjectId);
+            var next = current with
+            {
+                BoardProvider = board.Provider,
+                BoardSettings = board.Settings ?? new Dictionary<string, string>(),
+            };
+            await s.Projects.UpdateAsync(next);
+            return next;
+        }, ct);
+        return updated.ToDto();
     }
 
     internal static TeamException NotFound(string projectId) =>

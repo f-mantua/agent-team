@@ -40,6 +40,8 @@ public sealed class Team1
     public AgentTeam.Core.Domain.Agent this[string name] => Agents[name];
 
     /// <summary>Crea un progetto con human e gli agenti indicati come (nome, ruolo, team).</summary>
+    public static Team1 Wrap(CoreHarness h, string projectId, Dictionary<string, AgentTeam.Core.Domain.Agent> agents) => new(h, projectId, agents);
+
     public static async Task<Team1> CreateAsync(params (string Name, string Role, string Team)[] members)
     {
         var h = new CoreHarness();

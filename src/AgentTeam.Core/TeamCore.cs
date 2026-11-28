@@ -1,4 +1,5 @@
 using AgentTeam.Core.Abstractions;
+using AgentTeam.Core.Boards;
 using AgentTeam.Core.Domain;
 using AgentTeam.Core.Services;
 
@@ -20,6 +21,7 @@ public sealed class TeamCore
         EventStream = new EventStream();
         Events = new EventService(store, Time, Ids, EventStream);
         Projects = new ProjectService(store, Time, Ids, Tokens, Events);
+        Boards = new TaskBoardResolver(store);
         Agents = new AgentService(store, Time, Tokens, Notifier, Events);
         Teams = new TeamService(store, Time, Agents);
         Messaging = new MessagingService(store, Time, Ids, Notifier, Events);
@@ -34,6 +36,7 @@ public sealed class TeamCore
     public EventStream EventStream { get; }
     public EventService Events { get; }
     public ProjectService Projects { get; }
+    public TaskBoardResolver Boards { get; }
     public AgentService Agents { get; }
     public TeamService Teams { get; }
     public MessagingService Messaging { get; }

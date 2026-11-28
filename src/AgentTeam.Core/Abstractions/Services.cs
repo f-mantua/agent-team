@@ -25,8 +25,17 @@ public interface ITokenService
     string Hash(string token);
 }
 
-/// <summary>Board dei task di un progetto (provider: local in v1, github in v2).</summary>
+/// <summary>
+/// Board dei task di un progetto: dove vivono i task (provider: local in v1, github in v2).
+/// Le regole (transizioni, notifiche) stanno in TaskService; la board si occupa della persistenza.
+/// </summary>
 public interface ITaskBoard
 {
     Contracts.BoardProvider Provider { get; }
+    Task<BoardTask> CreateAsync(BoardTask draft, TaskHistoryEntry created, CancellationToken ct);
+    Task<BoardTask?> GetAsync(string projectId, string idOrNumber, CancellationToken ct);
+    Task<IReadOnlyList<BoardTask>> ListAsync(string projectId, TaskFilter filter, CancellationToken ct);
+    Task<IReadOnlyList<TaskHistoryEntry>> HistoryAsync(string projectId, string taskId, CancellationToken ct);
+    /// <summary>Salva la nuova versione se quella attuale è expectedVersion; altrimenti restituisce false.</summary>
+    Task<bool> UpdateAsync(BoardTask next, int expectedVersion, TaskHistoryEntry entry, CancellationToken ct);
 }

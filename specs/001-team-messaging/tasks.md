@@ -180,10 +180,10 @@ testano con i repository in-memory e un `FakeClock`.
 **Independent Test**: quickstart.md §2 + isolamento (SC-009, SC-010).
 
 ### Core
-- [ ] T083 [US8] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectIsolationTests.cs`: due progetti con team e agenti omonimi; ogni operazione di ogni servizio nel progetto A non vede né modifica dati di B
-- [ ] T084 [US8] [CORE] 🟢 Correzioni nei servizi (contesto di progetto obbligatorio ovunque)
-- [ ] T085 [US8] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectNamingAndBoardTests.cs`: nome duplicato (case-insensitive) → `project_name_conflict` con `suggestion`; cambio board; `ITaskBoard` risolto dal provider del progetto (`local`); provider sconosciuto → `validation_error`
-- [ ] T086 [US8] [CORE] 🟢 `ProjectService` (naming, UpdateBoard), `src/AgentTeam.Core/Boards/TaskBoardResolver.cs` (data-model.md Project.name, Project.board_provider, Project.board_settings)
+- [x] T083 [US8] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectIsolationTests.cs`: due progetti con team e agenti omonimi; ogni operazione di ogni servizio nel progetto A non vede né modifica dati di B
+- [x] T084 [US8] [CORE] 🟢 Correzioni nei servizi (contesto di progetto obbligatorio ovunque)
+- [x] T085 [US8] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/ProjectNamingAndBoardTests.cs`: nome duplicato (case-insensitive) → `project_name_conflict` con `suggestion`; cambio board; `ITaskBoard` risolto dal provider del progetto (`local`); provider sconosciuto → `validation_error`
+- [x] T086 [US8] [CORE] 🟢 `ProjectService` (naming, UpdateBoard), `src/AgentTeam.Core/Boards/TaskBoardResolver.cs` (data-model.md Project.name, Project.board_provider, Project.board_settings)
 
 ### Track 🅰
 - [ ] T087 [P] [US8] [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/IsolationTests.cs`: la stessa suite di T083 su SQLite (SC-009)
