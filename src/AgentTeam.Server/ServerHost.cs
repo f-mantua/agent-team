@@ -46,6 +46,11 @@ public static class ServerHost
         ProjectsEndpoints.MapAuthenticated(project);
         AgentsEndpoints.MapAuthenticated(project);
         MessagesEndpoints.MapAuthenticated(project);
+        QuestionsEndpoints.MapAuthenticated(project);
+        EventsEndpoints.MapAuthenticated(project);
+        TasksEndpoints.MapAuthenticated(project);
+        ContractsEndpoints.MapAuthenticated(project);
+        ReservationsEndpoints.MapAuthenticated(project);
         return app;
     }
 

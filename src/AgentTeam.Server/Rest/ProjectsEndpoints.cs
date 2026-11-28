@@ -1,5 +1,6 @@
 using AgentTeam.Contracts;
 using AgentTeam.Core;
+using AgentTeam.Server.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -23,5 +24,7 @@ public static class ProjectsEndpoints
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
         project.MapGet("", (string projectId, TeamCore core, CancellationToken ct) => core.Projects.GetAsync(projectId, ct));
+        project.MapPatch("/board", (BoardConfigDto board, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Projects.UpdateBoardAsync(http.Caller(), board, ct));
     }
 }

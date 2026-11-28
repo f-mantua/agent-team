@@ -142,8 +142,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T067 [US2] [CORE] 🟢 `src/AgentTeam.Core/Services/EventStream.cs` (implementa `IEventSink` con canali per sottoscrittore)
 
 ### Track 🅰
-- [ ] T068 [P] [US2] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/QuestionsAndEventsTests.cs`: `POST questions` 200/202; `GET events`; `GET events/stream` SSE riceve un messaggio entro 2 s (SC-008) e riprende con `Last-Event-ID`
-- [ ] T069 [US2] [API] 🟢 `src/AgentTeam.Server/Rest/QuestionsEndpoints.cs`, `Rest/EventsEndpoints.cs`
+- [x] T068 [P] [US2] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/QuestionsAndEventsTests.cs`: `POST questions` 200/202; `GET events`; `GET events/stream` SSE riceve un messaggio entro 2 s (SC-008) e riprende con `Last-Event-ID`
+- [x] T069 [US2] [API] 🟢 `src/AgentTeam.Server/Rest/QuestionsEndpoints.cs`, `Rest/EventsEndpoints.cs`
 
 ### Track 🅱
 - [ ] T070 [P] [US2] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/QuestionToolsTests.cs`: `ask` (≤ 60 s), `answer`
@@ -188,8 +188,8 @@ testano con i repository in-memory e un `FakeClock`.
 ### Track 🅰
 - [ ] T087 [P] [US8] [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/IsolationTests.cs`: la stessa suite di T083 su SQLite (SC-009)
 - [ ] T088 [US8] [API] 🟢 Correzioni nei repository SQLite
-- [ ] T089 [P] [US8] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/ProjectBoardEndpointsTests.cs`: `409` con suggerimento; `PATCH board`; token di A su route di B → `forbidden_project`
-- [ ] T090 [US8] [API] 🟢 `ProjectsEndpoints.cs` (board, conflitti)
+- [x] T089 [P] [US8] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/ProjectBoardEndpointsTests.cs`: `409` con suggerimento; `PATCH board`; token di A su route di B → `forbidden_project`
+- [x] T090 [US8] [API] 🟢 `ProjectsEndpoints.cs` (board, conflitti)
 
 ### Track 🅱
 - [ ] T091 [P] [US8] [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpIsolationTests.cs`: una sessione su `/mcp/A` non vede dati di B; join con token di B su `/mcp/A` rifiutato
@@ -217,8 +217,8 @@ testano con i repository in-memory e un `FakeClock`.
 ### Track 🅰
 - [ ] T101 [P] [US4] [API] 🔴 Suite T020 (task, dipendenze, storico) + T099 contro SQLite
 - [ ] T102 [US4] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteTaskRepository.cs` (`UPDATE ... WHERE assignee IS NULL AND version = ?`)
-- [ ] T103 [P] [US4] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TasksEndpointsTests.cs`: create, list con filtri, get per id e `T-n`, claim 409, assign, status
-- [ ] T104 [US4] [API] 🟢 `src/AgentTeam.Server/Rest/TasksEndpoints.cs`
+- [x] T103 [P] [US4] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TasksEndpointsTests.cs`: create, list con filtri, get per id e `T-n`, claim 409, assign, status
+- [x] T104 [US4] [API] 🟢 `src/AgentTeam.Server/Rest/TasksEndpoints.cs`
 
 ### Track 🅱
 - [ ] T105 [P] [US4] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/TaskToolsTests.cs`: `list_tasks`, `get_task`, `create_task`, `claim_task`, `assign_task`, `update_task_status`
