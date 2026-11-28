@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using AgentTeam.Contracts;
 using AgentTeam.Core.Domain;
 using AgentTeam.Core.Services;
+using AgentTeam.Core.Tests.Contracts;
 using Json.Schema;
 
 namespace AgentTeam.Core.Tests;
@@ -10,8 +11,7 @@ namespace AgentTeam.Core.Tests;
 /// <summary>Protocol 1.1 (docs/protocol/v1.md §3, §9; specs/002-web-board/contracts/protocol-1.1.md).</summary>
 public class ProtocolTests
 {
-    private static readonly JsonSchema Schema =
-        JsonSchema.FromFile(Path.Combine(AppContext.BaseDirectory, "message.schema.json"));
+    private static JsonSchema Schema => ProtocolSchema.Message;
 
     private static JsonObject CommentMessage(string protocolVersion) => new()
     {

@@ -11,7 +11,7 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
 {
     private const string Columns =
         "m.project_id, m.id, m.from_agent, m.to_raw, m.recipients, m.type, m.thread, m.reply_to, m.priority, " +
-        "m.body, m.refs, m.idempotency_key, m.created_at";
+        "m.body, m.refs, m.idempotency_key, m.created_at, m.protocol_version";
 
     private const string ReceiptColumns = "r.project_id, r.message_id, r.agent, r.delivered_at, r.acked_at";
 
@@ -22,7 +22,7 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
                 reply_to, priority, body, refs, idempotency_key, created_at)
             VALUES ($p, $id, $pv, $from, $to, $recipients, $type, $thread, $reply, $priority, $body, $refs, $key, $created)
             """,
-            ("$p", message.ProjectId), ("$id", message.Id), ("$pv", Protocol.Version), ("$from", message.From),
+            ("$p", message.ProjectId), ("$id", message.Id), ("$pv", message.ProtocolVersion), ("$from", message.From),
             ("$to", Json(message.ToRaw)), ("$recipients", Json(message.Recipients)), ("$type", Enum(message.Type)),
             ("$thread", message.Thread), ("$reply", message.ReplyTo), ("$priority", Enum(message.Priority)),
             ("$body", message.Body), ("$refs", Json(message.Refs)), ("$key", message.IdempotencyKey),
@@ -107,7 +107,10 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
         r.Str("id"), r.Str("project_id"), r.Str("from_agent"), r.Json<List<string>>("to_raw"),
         r.Json<List<string>>("recipients"), r.Enum<MessageType>("type"), r.Str("thread"), r.StrOrNull("reply_to"),
         r.Enum<Priority>("priority"), r.Str("body"), r.Json<List<MessageRef>>("refs"), r.StrOrNull("idempotency_key"),
-        r.Date("created_at"));
+        r.Date("created_at"))
+    {
+        ProtocolVersion = r.Str("protocol_version"),
+    };
 
     private static Receipt MapReceipt(SqliteDataReader r) => new(
         r.Str("project_id"), r.Str("message_id"), r.Str("agent"), r.DateOrNull("delivered_at"), r.DateOrNull("acked_at"));

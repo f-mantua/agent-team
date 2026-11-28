@@ -32,7 +32,7 @@ public class SerializationTests
         Assert.Equal("handoff", node["type"]!.GetValue<string>());
         Assert.Equal("normal", node["priority"]!.GetValue<string>());
         Assert.Equal("branch", node["refs"]![0]!["kind"]!.GetValue<string>());
-        Assert.Equal("1.0", node["protocolVersion"]!.GetValue<string>());
+        Assert.Equal("1.1", node["protocolVersion"]!.GetValue<string>());
         Assert.False(node.ContainsKey("replyTo"), "nulls must not be serialized");
         Assert.False(node.ContainsKey("Type"));
     }
@@ -61,7 +61,7 @@ public class SerializationTests
     [Fact]
     public void Serialized_message_validates_against_protocol_schema()
     {
-        var schema = JsonSchema.FromFile(Path.Combine(AppContext.BaseDirectory, "message.schema.json"));
+        var schema = ProtocolSchema.Message;
         var json = JsonSerializer.Serialize(SampleMessage(), TeamJson.Options);
 
         var result = schema.Evaluate(JsonDocument.Parse(json).RootElement,

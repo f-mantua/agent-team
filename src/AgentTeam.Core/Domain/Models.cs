@@ -47,7 +47,11 @@ public sealed record Message(
     string Body,
     IReadOnlyList<MessageRef> Refs,
     string? IdempotencyKey,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt)
+{
+    /// <summary>Version the message was created with; stored messages keep theirs (protocol §9).</summary>
+    public string ProtocolVersion { get; init; } = Protocol.Version;
+}
 
 /// <summary>Delivery state of a message for one recipient (data-model.md Receipt).</summary>
 public sealed record Receipt(

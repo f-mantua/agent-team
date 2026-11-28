@@ -26,6 +26,7 @@ public static class Mapping
     public static MessageDto ToDto(this Message m, Receipt? forReader = null, IReadOnlyList<Receipt>? forSender = null) => new()
     {
         Id = m.Id,
+        ProtocolVersion = m.ProtocolVersion,
         ProjectId = m.ProjectId,
         From = m.From,
         To = m.ToRaw,

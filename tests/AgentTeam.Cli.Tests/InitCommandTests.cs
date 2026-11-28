@@ -19,7 +19,7 @@ public class InitCommandTests
         Assert.Equal("shop", (string?)config["name"]);
         Assert.Equal("http://127.0.0.1:5199", (string?)config["server"]);
         Assert.Equal("local", (string?)config["board"]!["provider"]);
-        Assert.Equal("1.0", (string?)config["protocolVersion"]);
+        Assert.Equal("1.1", (string?)config["protocolVersion"]);
         Assert.NotNull(new CredentialStore(h.Dirs.DataDir).Get(pid, "human"));
         Assert.Contains("shop", res.Out);
         Assert.Equal(0, (await h.RunAsync("members")).ExitCode);

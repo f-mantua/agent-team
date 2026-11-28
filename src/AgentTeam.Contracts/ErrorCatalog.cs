@@ -12,6 +12,7 @@ public static class ErrorCatalog
         [ErrorCodes.NotJoined] = (401, 3),
         [ErrorCodes.ForbiddenProject] = (403, 3),
         [ErrorCodes.BroadcastForbidden] = (403, 3),
+        [ErrorCodes.HumanOnly] = (403, 3),
         [ErrorCodes.ProjectNotFound] = (404, 4),
         [ErrorCodes.RecipientNotFound] = (404, 4),
         [ErrorCodes.TeamNotFound] = (404, 4),

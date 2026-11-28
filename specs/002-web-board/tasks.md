@@ -35,7 +35,7 @@ test task, and the test MUST be seen failing (red) before implementing.
 
 - [x] T004 Apply [contracts/protocol-1.1.md](contracts/protocol-1.1.md) to docs/protocol/v1.md and docs/protocol/message.schema.json (and its copy in specs/001-team-messaging/contracts/); add `human_only` to specs/001-team-messaging/contracts/errors.md
 - [x] T005 [P] Test: protocol version is "1.1", `MessageType.Comment` serializes as `comment`, schema accepts a `comment` message and protocolVersion 1.0/1.1, `human_only` maps to 403/exit 3, in tests/AgentTeam.Core.Tests/ProtocolTests.cs and tests/AgentTeam.Server.Tests/ErrorCatalogTests.cs
-- [ ] T006 Implement: `Protocol.Version = "1.1"`, `MessageType.Comment` in src/AgentTeam.Contracts/Enums.cs; `ErrorCodes.HumanOnly` + catalog entry in src/AgentTeam.Contracts/Errors.cs and ErrorCatalog.cs; update existing tests that hard-code "1.0" for new messages
+- [x] T006 Implement: `Protocol.Version = "1.1"`, `MessageType.Comment` in src/AgentTeam.Contracts/Enums.cs; `ErrorCodes.HumanOnly` + catalog entry in src/AgentTeam.Contracts/Errors.cs and ErrorCatalog.cs; update existing tests that hard-code "1.0" for new messages
 
 **Shared contracts (before parallel work)**
 
