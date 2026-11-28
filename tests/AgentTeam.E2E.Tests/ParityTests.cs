@@ -181,4 +181,67 @@ public class ParityTests : IAsyncLifetime
         Assert.StartsWith(JsonSerializer.Deserialize<List<MessageDto>>(rest.Body, TeamJson.Options)!
             .Single(m => m.Type == MessageType.Directive).Id, ids[0]);
     }
+
+    // ---------- task comments (002) ----------
+
+    [Fact]
+    public async Task Comment_produces_the_same_comment_from_every_surface()
+    {
+        var rest = await RestAsync(_rest.PostAsJsonAsync(P(Routes.TaskComments, ("taskId", _claimed.Number)),
+            new AddCommentRequest { Body = "parity" }, TeamJson.Options));
+        var mcp = await McpAsync(McpToolNames.AddComment, new { task = _claimed.Number, body = "parity" });
+        var cli = await CliAsync("task", "comment", _claimed.Number, "parity");
+        Same("ok", rest, mcp, cli);
+
+        var comments = new[] { rest, mcp, cli }.Select(r => JsonSerializer.Deserialize<TaskCommentDto>(r.Body, TeamJson.Options)!).ToList();
+        Assert.Equal(3, comments.Select(c => c.Id).Distinct().Count());
+        Assert.All(comments, c => Assert.NotNull(c.MessageId));
+        Assert.All(comments, c => Assert.Equal(["dev-2@default"], c.Recipients));
+        Assert.Single(comments.Select(c => JsonSerializer.Serialize(c with { Id = "", MessageId = null, CreatedAt = default }, TeamJson.Options)).Distinct());
+    }
+
+    [Fact]
+    public async Task Comments_are_the_same_list_everywhere()
+    {
+        await _h.TeamAsync(_dir, "--as", "human", "task", "comment", _claimed.Number, "one");
+        await _h.TeamAsync(_dir, "--as", "dev-2", "task", "comment", _claimed.Number, "two");
+        var rest = await RestAsync(_rest.GetAsync(P(Routes.TaskComments, ("taskId", _claimed.Number))));
+        var mcp = await McpAsync(McpToolNames.ListComments, new { task = _claimed.Number });
+        var cli = await CliAsync("task", "comments", _claimed.Number);
+        Same("ok", rest, mcp, cli);
+
+        var lists = new[] { rest, mcp, cli }
+            .Select(r => JsonSerializer.Serialize(JsonSerializer.Deserialize<List<TaskCommentDto>>(r.Body, TeamJson.Options), TeamJson.Options))
+            .ToList();
+        Assert.Single(lists.Distinct());
+        Assert.Equal(["one", "two"], JsonSerializer.Deserialize<List<TaskCommentDto>>(rest.Body, TeamJson.Options)!.Select(c => c.Body));
+    }
+
+    [Fact]
+    public async Task Comment_on_a_missing_task_everywhere() => Same(ErrorCodes.TaskNotFound,
+        await RestAsync(_rest.PostAsJsonAsync(P(Routes.TaskComments, ("taskId", "T-99")), new AddCommentRequest { Body = "x" }, TeamJson.Options)),
+        await McpAsync(McpToolNames.AddComment, new { task = "T-99", body = "x" }),
+        await CliAsync("task", "comment", "T-99", "x"));
+
+    [Fact]
+    public async Task Empty_comment_is_the_same_validation_error_everywhere() => Same(ErrorCodes.ValidationError,
+        await RestAsync(_rest.PostAsJsonAsync(P(Routes.TaskComments, ("taskId", _claimed.Number)), new AddCommentRequest { Body = "  " }, TeamJson.Options)),
+        await McpAsync(McpToolNames.AddComment, new { task = _claimed.Number, body = "  " }),
+        await CliAsync("task", "comment", _claimed.Number, "  "));
+
+    [Fact]
+    public async Task Comment_too_large_everywhere()
+    {
+        var big = new string('x', 70_000);
+        Same(ErrorCodes.MessageTooLarge,
+            await RestAsync(_rest.PostAsJsonAsync(P(Routes.TaskComments, ("taskId", _claimed.Number)), new AddCommentRequest { Body = big }, TeamJson.Options)),
+            await McpAsync(McpToolNames.AddComment, new { task = _claimed.Number, body = big }),
+            await CliAsync("task", "comment", _claimed.Number, big));
+    }
+
+    [Fact]
+    public async Task Listing_comments_of_a_missing_task_everywhere() => Same(ErrorCodes.TaskNotFound,
+        await RestAsync(_rest.GetAsync(P(Routes.TaskComments, ("taskId", "T-99")))),
+        await McpAsync(McpToolNames.ListComments, new { task = "T-99" }),
+        await CliAsync("task", "comments", "T-99"));
 }
