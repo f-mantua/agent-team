@@ -150,8 +150,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T071 [US2] [MCP] 🟢 `src/AgentTeam.Server/Mcp/QuestionTools.cs`
 
 ### Track 🅲
-- [ ] T072 [P] [US2] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/HumanCommandsTests.cs`: identità default `human`; `send --type directive`; `ask --wait` stampa la risposta; `answer`; `watch` con filtri stampa gli eventi in streaming
-- [ ] T073 [US2] [CLI] 🟢 `src/AgentTeam.Cli/Commands/QuestionCommands.cs`, `Commands/WatchCommand.cs`
+- [x] T072 [P] [US2] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/HumanCommandsTests.cs`: identità default `human`; `send --type directive`; `ask --wait` stampa la risposta; `answer`; `watch` con filtri stampa gli eventi in streaming
+- [x] T073 [US2] [CLI] 🟢 `src/AgentTeam.Cli/Commands/QuestionCommands.cs`, `Commands/WatchCommand.cs`
 
 ### Integrazione
 - [ ] T074 [US2] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/HumanScenarioTests.cs`: watch vede tutto il traffico; directive prima nell'inbox; ask/answer
@@ -225,8 +225,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T106 [US4] [MCP] 🟢 `src/AgentTeam.Server/Mcp/TaskTools.cs`
 
 ### Track 🅲
-- [ ] T107 [P] [US4] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TaskCommandsTests.cs`: `board`, `task add/show/claim/assign/move`
-- [ ] T108 [US4] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TaskCommands.cs`
+- [x] T107 [P] [US4] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/TaskCommandsTests.cs`: `board`, `task add/show/claim/assign/move`
+- [x] T108 [US4] [CLI] 🟢 `src/AgentTeam.Cli/Commands/TaskCommands.cs`
 - [ ] T109 [US4] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/LeadBoardScenarioTests.cs`: il lead crea 3 task, due agenti fanno claim concorrente, blocked notifica il lead
 - [ ] T110 [US4] [E2E] 🟢 Correzioni
 
@@ -243,8 +243,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T114 [US5] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteContractRepository.cs`, `src/AgentTeam.Server/Rest/ContractsEndpoints.cs`
 - [x] T115 [P] [US5] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ContractToolsTests.cs`
 - [x] T116 [US5] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ContractTools.cs`
-- [ ] T117 [P] [US5] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ContractCommandsTests.cs`: `contract publish <nome> <file>`, `show --version`, `list`, `subscribe`
-- [ ] T118 [US5] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ContractCommands.cs`
+- [x] T117 [P] [US5] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ContractCommandsTests.cs`: `contract publish <nome> <file>`, `show --version`, `list`, `subscribe`
+- [x] T118 [US5] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ContractCommands.cs`
 
 ---
 
@@ -259,8 +259,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T122 [US6] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteReservationRepository.cs`, `src/AgentTeam.Server/Rest/ReservationsEndpoints.cs`
 - [x] T123 [P] [US6] [MCP] 🔴 Contract test `tests/AgentTeam.Server.Tests/Mcp/ReservationToolsTests.cs`
 - [x] T124 [US6] [MCP] 🟢 `src/AgentTeam.Server/Mcp/ReservationTools.cs`
-- [ ] T125 [P] [US6] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ReservationCommandsTests.cs`: `reserve`, `release`, `reservations`
-- [ ] T126 [US6] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ReservationCommands.cs`
+- [x] T125 [P] [US6] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ReservationCommandsTests.cs`: `reserve`, `release`, `reservations`
+- [x] T126 [US6] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ReservationCommands.cs`
 
 ---
 
