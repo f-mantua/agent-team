@@ -123,8 +123,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T061 [US1] [CLI] 🟢 `src/AgentTeam.Cli/Commands/WaitCommand.cs`
 
 ### Integrazione
-- [ ] T062 [US1] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/DevTesterScenarioTests.cs`: server Kestrel reale + SQLite temporaneo, dev e tester via CLI, 5 giri handoff → bug → handoff, zero perdite/duplicati, ordine nel thread (SC-002)
-- [ ] T063 [US1] [E2E] 🟢 Correggere ciò che T062 fa emergere
+- [x] T062 [US1] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/DevTesterScenarioTests.cs`: server Kestrel reale + SQLite temporaneo, dev e tester via CLI, 5 giri handoff → bug → handoff, zero perdite/duplicati, ordine nel thread (SC-002)
+- [x] T063 [US1] [E2E] 🟢 Correggere ciò che T062 fa emergere
 
 **Checkpoint**: MVP utilizzabile dal terminale.
 
@@ -198,8 +198,8 @@ testano con i repository in-memory e un `FakeClock`.
 ### Track 🅲
 - [x] T093 [P] [US8] [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ProjectCommandsTests.cs`: `init --name --board local`; conflitto mostra il suggerimento; `projects`; `status`; `--project` override; fuori da un progetto → `project_not_found`; da sottocartella usa il progetto giusto
 - [x] T094 [US8] [CLI] 🟢 `src/AgentTeam.Cli/Commands/ProjectCommands.cs`
-- [ ] T095 [US8] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiProjectTests.cs`: due progetti con 2 e 3 agenti omonimi, traffico in parallelo, zero incroci; `init` < 1 min (SC-010)
-- [ ] T096 [US8] [E2E] 🟢 Correzioni
+- [x] T095 [US8] [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/MultiProjectTests.cs`: due progetti con 2 e 3 agenti omonimi, traffico in parallelo, zero incroci; `init` < 1 min (SC-010)
+- [x] T096 [US8] [E2E] 🟢 Correzioni
 
 ---
 
@@ -284,10 +284,10 @@ testano con i repository in-memory e un `FakeClock`.
 
 ## Phase 11: Polish & trasversali (Fase C)
 
-- [ ] T137 [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/RestartTests.cs`: arresto del server con un `wait` aperto → la CLI termina con errore recuperabile; al riavvio messaggi, task, contratti intatti (SC-003)
-- [ ] T138 [E2E] 🟢 Correzioni (shutdown pulito dei long-poll)
-- [ ] T139 [P] [E2E] 🔴 Test di carico `tests/AgentTeam.E2E.Tests/LoadTests.cs`: 20 agenti in attesa, consegna p95 < 2 s (SC-001, SC-007)
-- [ ] T140 [E2E] 🟢 Ottimizzazioni se necessarie
+- [x] T137 [E2E] 🔴 Test `tests/AgentTeam.E2E.Tests/RestartTests.cs`: arresto del server con un `wait` aperto → la CLI termina con errore recuperabile; al riavvio messaggi, task, contratti intatti (SC-003)
+- [x] T138 [E2E] 🟢 Correzioni (shutdown pulito dei long-poll)
+- [x] T139 [P] [E2E] 🔴 Test di carico `tests/AgentTeam.E2E.Tests/LoadTests.cs`: 20 agenti in attesa, consegna p95 < 2 s (SC-001, SC-007)
+- [x] T140 [E2E] 🟢 Ottimizzazioni se necessarie
 - [x] T141 [P] [CLI] `team serve` (opzioni `--port`, `--data-dir`) e packaging `dotnet pack` come tool `team`; test di installazione locale da `./nupkg`
 - [ ] T142 [P] `README.md`: cos'è, installazione, quickstart breve, link a `docs/protocol/v1.md`
 - [ ] T143 Eseguire `quickstart.md` per intero, compresa la prova reale con Copilot CLI + Claude Code (SC-004, SC-005), e annotare gli esiti

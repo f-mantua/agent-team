@@ -3,5 +3,6 @@
     <ProjectReference Include="../../src/AgentTeam.Cli/AgentTeam.Cli.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 </Project>

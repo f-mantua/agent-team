@@ -1,0 +1,135 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Text.Json;
+using AgentTeam.Cli;
+using AgentTeam.Contracts;
+using AgentTeam.Server;
+using Microsoft.AspNetCore.Builder;
+
+namespace AgentTeam.E2E.Tests;
+
+public sealed record Run(int ExitCode, string Out, string Error)
+{
+    public T Json<T>()
+    {
+        Assert.True(ExitCode == 0, $"exit {ExitCode}: {Error}{Out}");
+        return JsonSerializer.Deserialize<T>(Out, TeamJson.Options)!;
+    }
+}
+
+/// <summary>
+/// Stack reale: server Kestrel su 127.0.0.1 con SQLite in una cartella temporanea, e CLI `team`
+/// eseguita in-process con HTTP vero. Il server si può arrestare e riavviare sugli stessi dati.
+/// </summary>
+public sealed class E2EHarness : IAsyncDisposable
+{
+    private WebApplication? _app;
+
+    private E2EHarness()
+    {
+        Root = Directory.CreateTempSubdirectory("agent-team-e2e-").FullName;
+        Home = Directory.CreateDirectory(Path.Combine(Root, "home")).FullName;
+        DataDir = Directory.CreateDirectory(Path.Combine(Root, "data")).FullName;
+        Port = FreePort();
+    }
+
+    public string Root { get; }
+    public string Home { get; }
+    public string DataDir { get; }
+    public int Port { get; }
+    public string ServerUrl => $"http://127.0.0.1:{Port}";
+
+    public static async Task<E2EHarness> StartAsync()
+    {
+        var h = new E2EHarness();
+        await h.StartServerAsync();
+        return h;
+    }
+
+    public async Task StartServerAsync()
+    {
+        _app = ServerHost.Build(new ServerOptions { Port = Port, DataDir = DataDir });
+        await _app.StartAsync();
+    }
+
+    public async Task StopServerAsync()
+    {
+        if (_app is not null)
+        {
+            await _app.StopAsync();
+            await _app.DisposeAsync();
+            _app = null;
+        }
+    }
+
+    public string NewProjectDir(string name) => Directory.CreateDirectory(Path.Combine(Root, name)).FullName;
+
+    public CliEnvironment Env(string cwd) => new()
+    {
+        CurrentDirectory = cwd,
+        UserHome = Home,
+        Variables = new Dictionary<string, string?> { [CliEnvironment.HomeVariable] = Path.Combine(Home, ".agent-team") },
+        MaxWaitPerCall = TimeSpan.FromSeconds(5),
+    };
+
+    public async Task<Run> TeamAsync(string cwd, params string[] args)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var exit = await CliApp.RunAsync(args, Env(cwd) with { Out = output, Error = error });
+        return new Run(exit, output.ToString(), error.ToString());
+    }
+
+    /// <summary>team init + join degli agenti indicati come (nome, ruolo).</summary>
+    public async Task<string> InitProjectAsync(string dir, string name, params (string Name, string Role)[] agents)
+    {
+        var init = await TeamAsync(dir, "--server", ServerUrl, "init", "--name", name);
+        Assert.True(init.ExitCode == 0, init.Error + init.Out);
+        foreach (var (agent, role) in agents)
+        {
+            var join = await TeamAsync(dir, "join", agent, "--role", role, "--cli", "copilot");
+            Assert.True(join.ExitCode == 0, join.Error);
+        }
+        var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dir, ".team", "config.json")));
+        return config.RootElement.GetProperty("projectId").GetString()!;
+    }
+
+    public HttpClient Http(string? token = null)
+    {
+        var http = new HttpClient { BaseAddress = new Uri(ServerUrl) };
+        if (token is not null)
+        {
+            http.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        }
+        return http;
+    }
+
+    public string Token(string projectId, string agent)
+    {
+        var creds = JsonDocument.Parse(File.ReadAllText(Path.Combine(Home, ".agent-team", "credentials.json")));
+        return creds.RootElement.GetProperty(projectId).GetProperty(agent).GetString()!;
+    }
+
+    public static async Task<T> ReadAsync<T>(HttpResponseMessage res) => (await res.Content.ReadFromJsonAsync<T>(TeamJson.Options))!;
+
+    private static int FreePort()
+    {
+        using var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        return ((IPEndPoint)l.LocalEndpoint).Port;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopServerAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try
+        {
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+}
