@@ -31,9 +31,9 @@
 
 ## Notes
 
-- MCP, interfaccia HTTP locale, comandi da terminale, output JSON e storage in un unico file locale
-  sono citati perché sono **requisiti di prodotto espliciti dell'utente** (superfici di accesso e
-  vincolo local-first), non scelte implementative. Linguaggio, framework e motore di storage
-  restano demandati al piano (constitution: .NET 10, SQLite).
-- Validazione eseguita in 1 iterazione, nessun marker di chiarimento necessario.
-- Pronta per `/speckit-clarify` (opzionale) o `/speckit-plan`.
+- MCP, a local HTTP interface, terminal commands, JSON output and storage in a single local file
+  are mentioned because they are **explicit product requirements from the user** (access surfaces
+  and the local-first constraint), not implementation choices. Language, framework and storage
+  engine are left to the plan (constitution: .NET 10, SQLite).
+- Validation run in 1 iteration, no clarification markers needed.
+- Ready for `/speckit-clarify` (optional) or `/speckit-plan`.
