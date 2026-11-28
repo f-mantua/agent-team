@@ -136,10 +136,10 @@ testano con i repository in-memory e un `FakeClock`.
 **Independent Test**: quickstart.md §4.
 
 ### Core
-- [ ] T064 [US2] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/QuestionTests.cs`: `ask` invia `question` e ritorna con l'`answer` (`replyTo` = id domanda) o al timeout; `answer` a un id che non è una domanda → `validation_error`
-- [ ] T065 [US2] [CORE] 🟢 `src/AgentTeam.Core/Services/QuestionService.cs`
-- [ ] T066 [US2] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/EventStreamTests.cs`: sottoscrizione con filtri team/agent/thread/type; ripresa da `Last-Event-ID`; `message.sent` include il messaggio
-- [ ] T067 [US2] [CORE] 🟢 `src/AgentTeam.Core/Services/EventStream.cs` (implementa `IEventSink` con canali per sottoscrittore)
+- [x] T064 [US2] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/QuestionTests.cs`: `ask` invia `question` e ritorna con l'`answer` (`replyTo` = id domanda) o al timeout; `answer` a un id che non è una domanda → `validation_error`
+- [x] T065 [US2] [CORE] 🟢 `src/AgentTeam.Core/Services/QuestionService.cs`
+- [x] T066 [US2] [CORE] 🔴 Test `tests/AgentTeam.Core.Tests/Services/EventStreamTests.cs`: sottoscrizione con filtri team/agent/thread/type; ripresa da `Last-Event-ID`; `message.sent` include il messaggio
+- [x] T067 [US2] [CORE] 🟢 `src/AgentTeam.Core/Services/EventStream.cs` (implementa `IEventSink` con canali per sottoscrittore)
 
 ### Track 🅰
 - [ ] T068 [P] [US2] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/QuestionsAndEventsTests.cs`: `POST questions` 200/202; `GET events`; `GET events/stream` SSE riceve un messaggio entro 2 s (SC-008) e riprende con `Last-Event-ID`
