@@ -1,0 +1,120 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using AgentTeam.Cli.Config;
+using AgentTeam.Contracts;
+
+namespace AgentTeam.Cli.Tests;
+
+public class WaitCommandTests
+{
+    [Fact]
+    public async Task Wait_returns_when_a_message_arrives_and_does_not_ack()
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.JoinAsync("tester", "tester");
+
+        var wait = h.RunAsync("--as", "tester", "wait", "--timeout", "30");
+        await Task.Delay(200);
+        Assert.False(wait.IsCompleted);
+        await h.RunAsync("send", "tester", "Login pronto", "--type", "handoff", "--thread", "login");
+        var res = await wait.WaitAsync(TimeSpan.FromSeconds(10));
+        var inbox = (await h.RunAsync("--as", "tester", "inbox", "--json")).Json<List<MessageDto>>();
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Contains("handoff", res.Out);
+        Assert.Contains("Login pronto", res.Out);
+        Assert.Single(inbox);
+    }
+
+    [Fact]
+    public async Task Wait_returns_pending_messages_immediately_as_json()
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.JoinAsync("tester", "tester");
+        await h.RunAsync("send", "tester", "già qui");
+
+        var messages = (await h.RunAsync("--as", "tester", "wait", "--json")).Json<List<MessageDto>>();
+
+        Assert.Equal("già qui", Assert.Single(messages).Body);
+    }
+
+    [Fact]
+    public async Task Wait_repeats_long_polls_until_total_timeout_then_exits_10()
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.JoinAsync("tester", "tester");
+        var counter = new CountingHandler(h.Handler);
+        var env = h.Environment() with { HttpHandler = counter, MaxWaitPerCall = TimeSpan.FromSeconds(1) };
+
+        var watch = Stopwatch.StartNew();
+        var res = await Cli.RunAsync(env, ["--as", "tester", "wait", "--timeout", "2"]);
+
+        Assert.Equal(10, res.ExitCode);
+        Assert.StartsWith("error[wait_timeout]", res.Error);
+        Assert.True(watch.Elapsed >= TimeSpan.FromSeconds(1.9), watch.Elapsed.ToString());
+        Assert.Equal(2, counter.Count(r => r.RequestUri!.AbsolutePath.EndsWith("/inbox/wait", StringComparison.Ordinal)));
+        Assert.All(counter.Requests, r => Assert.Contains("timeoutSeconds=1", r.RequestUri!.Query, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Server_down_fails_with_server_unreachable_within_3_seconds()
+    {
+        using var dirs = new TempDirs();
+        var port = ClosedPort();
+        new ProjectConfig { ProjectId = "01PID", Name = "shop", Server = $"http://127.0.0.1:{port}" }.Save(dirs.Project);
+        new CredentialStore(dirs.DataDir).Save("01PID", "tester", "tok");
+
+        var watch = Stopwatch.StartNew();
+        var res = await Cli.RunAsync(Cli.Offline(dirs), ["--as", "tester", "wait", "--timeout", "600"]);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
+        Assert.Equal(20, res.ExitCode);
+        Assert.StartsWith("error[server_unreachable]", res.Error);
+        Assert.Contains("team serve", res.Error);
+    }
+
+    [Fact]
+    public async Task Wait_rejects_a_non_positive_timeout()
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+
+        var res = await h.RunAsync("wait", "--timeout", "0");
+
+        Assert.Equal(2, res.ExitCode);
+    }
+
+    internal static int ClosedPort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private sealed class CountingHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public List<HttpRequestMessage> Requests { get; } = [];
+
+        public int Count(Func<HttpRequestMessage, bool> predicate) => Requests.Count(predicate);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            lock (Requests)
+            {
+                Requests.Add(request);
+            }
+            return base.SendAsync(request, cancellationToken);
+        }
+
+        // L'handler interno è del TestServer: lo dispone l'harness.
+        protected override void Dispose(bool disposing)
+        {
+        }
+    }
+}
