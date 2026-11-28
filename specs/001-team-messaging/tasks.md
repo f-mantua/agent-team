@@ -76,8 +76,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T031 [API] 🟢 `src/AgentTeam.Server/Auth/BearerAuth.cs`
 - [x] T032 [API] 🔴 Test `tests/AgentTeam.Server.Tests/Rest/ProjectsEndpointsTests.cs`: `POST /projects` → 201 con `humanToken`; `GET /projects`, `GET /projects/{pid}`
 - [x] T033 [API] 🟢 `src/AgentTeam.Server/Rest/ProjectsEndpoints.cs`
-- [ ] T034 [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/MigrationsTests.cs`: al primo avvio crea `team.db` in data-dir, WAL attivo, `schema_migrations` = 1, tutte le tabelle di data-model.md con `project_id`; secondo avvio idempotente
-- [ ] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (schema completo di data-model.md), `SqliteProjectRepository.cs`; eseguire la suite T020 per i progetti contro SQLite
+- [x] T034 [API] 🔴 Test `tests/AgentTeam.Storage.Sqlite.Tests/MigrationsTests.cs`: al primo avvio crea `team.db` in data-dir, WAL attivo, `schema_migrations` = 1, tutte le tabelle di data-model.md con `project_id`; secondo avvio idempotente
+- [x] T035 [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteConnectionFactory.cs`, `MigrationRunner.cs`, `Migrations/0001_init.sql` (schema completo di data-model.md), `SqliteProjectRepository.cs`; eseguire la suite T020 per i progetti contro SQLite
 - [ ] T036 [CLI] 🔴 Test `tests/AgentTeam.Cli.Tests/ConfigTests.cs`: ricerca di `.team/config.json` risalendo le cartelle; `credentials.json` scritto con permessi 600 e letto per `(projectId, agente)`; `--as`/`TEAM_AGENT`/default `human`; `team --version`
 - [ ] T037 [CLI] 🟢 `src/AgentTeam.Cli/Program.cs`, `Config/ProjectConfig.cs`, `Config/CredentialStore.cs`, `Client/TeamApiClient.cs` (base), `Output/Printer.cs` (umano e `--json`)
 - [ ] T038 [MCP] 🔴 Test `tests/AgentTeam.Server.Tests/Mcp/McpConnectionTests.cs` (client `ModelContextProtocol`): connessione a `/mcp/{projectId}` in sessione stateful; projectId inesistente → errore `project_not_found`
@@ -105,8 +105,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [x] T049 [US1] [CORE] 🟢 `MessagingService.GetThread`
 
 ### Track 🅰 Storage + REST
-- [ ] T050 [P] [US1] [API] 🔴 Eseguire la suite T020 (team, agenti, messaggi, receipt, eventi) contro SQLite in `tests/AgentTeam.Storage.Sqlite.Tests/` → rossa
-- [ ] T051 [US1] [API] 🟢 `src/AgentTeam.Storage.Sqlite/` `SqliteTeamRepository`, `SqliteAgentRepository`, `SqliteMessageRepository` (receipt incluse), `SqliteEventRepository`, `SqliteUnitOfWork` (writer serializzato, research.md R6)
+- [x] T050 [P] [US1] [API] 🔴 Eseguire la suite T020 (team, agenti, messaggi, receipt, eventi) contro SQLite in `tests/AgentTeam.Storage.Sqlite.Tests/` → rossa
+- [x] T051 [US1] [API] 🟢 `src/AgentTeam.Storage.Sqlite/` `SqliteTeamRepository`, `SqliteAgentRepository`, `SqliteMessageRepository` (receipt incluse), `SqliteEventRepository`, `SqliteUnitOfWork` (writer serializzato, research.md R6)
 - [x] T052 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/AgentsEndpointsTests.cs`: join (resumed), agents, me, status, leave
 - [x] T053 [US1] [API] 🟢 `src/AgentTeam.Server/Rest/AgentsEndpoints.cs`
 - [x] T054 [P] [US1] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/MessagesEndpointsTests.cs`: send 201/200 idempotente, inbox, ack, get message, thread; `wait` → 200 entro 2 s dall'invio, 204 al timeout, `timeoutSeconds` fuori 1–120 → `validation_error`
@@ -215,8 +215,8 @@ testano con i repository in-memory e un `FakeClock`.
 - [ ] T100 [US4] [CORE] 🟢 Claim atomico nei repository in-memory e nel servizio
 
 ### Track 🅰
-- [ ] T101 [P] [US4] [API] 🔴 Suite T020 (task, dipendenze, storico) + T099 contro SQLite
-- [ ] T102 [US4] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteTaskRepository.cs` (`UPDATE ... WHERE assignee IS NULL AND version = ?`)
+- [x] T101 [P] [US4] [API] 🔴 Suite T020 (task, dipendenze, storico) + T099 contro SQLite
+- [x] T102 [US4] [API] 🟢 `src/AgentTeam.Storage.Sqlite/SqliteTaskRepository.cs` (`UPDATE ... WHERE assignee IS NULL AND version = ?`)
 - [ ] T103 [P] [US4] [API] 🔴 Contract test `tests/AgentTeam.Server.Tests/Rest/TasksEndpointsTests.cs`: create, list con filtri, get per id e `T-n`, claim 409, assign, status
 - [ ] T104 [US4] [API] 🟢 `src/AgentTeam.Server/Rest/TasksEndpoints.cs`
 
