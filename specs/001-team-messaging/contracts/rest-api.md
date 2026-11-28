@@ -20,6 +20,7 @@ tutti gli endpoint `projects/{projectId}/...` tranne `join`. Il token determina 
 |---|---|---|---|
 | POST | `/projects/{pid}/teams` | `{name, lead?}` → `201 TeamDto` | |
 | GET | `/projects/{pid}/teams` | → `TeamDto[]` (con membri e stato) | |
+| PUT | `/projects/{pid}/teams/{team}/lead` | `SetTeamLeadRequest{lead}` → `TeamDto` | solo `human` o un `lead`; `lead: null` lo rimuove |
 | POST | `/projects/{pid}/agents/join` | `JoinRequest{name, team?, role, cliKind}` → `JoinResponse{agent, token, resumed}` | senza auth; resume se nome esiste con stesso ruolo/team |
 | GET | `/projects/{pid}/agents` | `?team=` → `AgentDto[]` | |
 | GET | `/projects/{pid}/agents/me` | → `AgentDto` | |
@@ -32,7 +33,7 @@ tutti gli endpoint `projects/{projectId}/...` tranne `join`. Il token determina 
 |---|---|---|---|
 | POST | `/projects/{pid}/messages` | `SendMessageRequest{to[], type, body, thread?, replyTo?, priority?, refs?, idempotencyKey?}` → `201 MessageDto` | `200` + stesso messaggio se idempotencyKey già visto |
 | GET | `/projects/{pid}/inbox` | `?unackedOnly=true&limit=50` → `MessageDto[]` (con `receipt`) | ordine FR-011; marca `deliveredAt` |
-| GET | `/projects/{pid}/inbox/wait` | `?timeoutSeconds=60` (1–120) → `200 MessageDto[]` \| `204` | long-poll; nessun ack implicito |
+| GET | `/projects/{pid}/inbox/wait` | `?timeoutSeconds=60` (1–120) → `200 MessageDto[]` \| `204` | long-poll; nessun ack implicito; `503 server_unreachable` se il server si arresta durante l'attesa |
 | POST | `/projects/{pid}/messages/{id}/ack` | → `204` | idempotente |
 | POST | `/projects/{pid}/messages/ack` | `{ids[]}` → `204` | |
 | GET | `/projects/{pid}/messages/{id}` | → `MessageDto` (+ `receipts[]` se mittente) | |

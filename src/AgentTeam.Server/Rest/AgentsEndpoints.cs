@@ -31,6 +31,8 @@ public static class AgentsEndpoints
         });
 
         project.MapGet("/teams", (string projectId, TeamCore core, CancellationToken ct) => core.Teams.ListAsync(projectId, ct));
+        project.MapPut("/teams/{team}/lead", (string team, SetTeamLeadRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Teams.SetLeadAsync(http.Caller(), team, request.Lead, ct));
         project.MapPost("/teams", async (string projectId, CreateTeamRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
         {
             var team = await core.Teams.CreateAsync(http.Caller(), request, ct);

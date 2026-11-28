@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Hosting;
 
 namespace AgentTeam.Server.Rest;
 
@@ -28,14 +29,15 @@ public static class MessagesEndpoints
             core.Messaging.InboxAsync(http.Caller(), unackedOnly ?? true, limit ?? 50, ct));
 
         project.MapGet("/inbox/wait", async Task<Results<Ok<IReadOnlyList<MessageDto>>, NoContent>> (
-            int? timeoutSeconds, HttpContext http, TeamCore core, CancellationToken ct) =>
+            int? timeoutSeconds, HttpContext http, TeamCore core, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {
             var seconds = timeoutSeconds ?? 60;
             if (seconds is < 1 or > MaxWaitSeconds)
             {
                 throw TeamException.Validation($"timeoutSeconds deve essere tra 1 e {MaxWaitSeconds}.", ("field", "timeoutSeconds"));
             }
-            var messages = await core.Messaging.WaitAsync(http.Caller(), TimeSpan.FromSeconds(seconds), ct);
+            var messages = await Shutdown.GuardAsync(lifetime, ct,
+                token => core.Messaging.WaitAsync(http.Caller(), TimeSpan.FromSeconds(seconds), token));
             return messages.Count == 0 ? TypedResults.NoContent() : TypedResults.Ok(messages);
         });
 

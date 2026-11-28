@@ -9,6 +9,7 @@ public static class Routes
     public const string Project = Projects + "/{projectId}";
     public const string ProjectBoard = Project + "/board";
     public const string Teams = Project + "/teams";
+    public const string TeamLead = Teams + "/{team}/lead";
     public const string Agents = Project + "/agents";
     public const string Join = Agents + "/join";
     public const string Me = Agents + "/me";

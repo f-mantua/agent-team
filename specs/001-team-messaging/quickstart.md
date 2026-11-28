@@ -14,6 +14,8 @@ dotnet pack src/AgentTeam.Cli -o ./nupkg
 dotnet tool install -g AgentTeam.Cli --add-source ./nupkg
 team --version
 ```
+Se .NET è installato in `~/.dotnet` (non di sistema), il tool globale richiede
+`export DOTNET_ROOT=$HOME/.dotnet` e `~/.dotnet/tools` nel `PATH`.
 Atteso: build senza warning, tutti i test verdi.
 
 ## 2. Avvio server e due progetti (US8, SC-009, SC-010)
@@ -53,11 +55,11 @@ team --as tester inbox ; team --as tester answer <questionId> "test al 50%"
 
 ## 5. Task board, contratti, prenotazioni (US4, US5, US6)
 ```bash
-team join lead --role lead && team team create default --lead lead   # o lead impostato da init
-team --as lead task add "Implementa login" --assign dev-1  # atteso: dev-1 riceve messaggio task
-team --as lead task add "Logout"
+team join tl --role lead && team team lead default tl                # imposta il lead del team default
+team --as tl task add "Implementa login" --assign dev-1  # atteso: dev-1 riceve messaggio task
+team --as tl task add "Logout"
 team --as dev-1 task claim T-2 & team --as tester task claim T-2     # atteso: uno solo vince
-team --as dev-1 task move T-1 blocked --reason "manca API"           # atteso: lead notificato
+team --as dev-1 task move T-1 blocked --reason "manca API"           # atteso: tl (lead) notificato
 echo "login(user, pwd): Token" > /tmp/auth.md
 team --as tester contract subscribe auth-lib
 team --as dev-1 contract publish auth-lib /tmp/auth.md               # v1

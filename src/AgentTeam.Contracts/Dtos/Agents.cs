@@ -38,3 +38,6 @@ public sealed record AgentDto
 public sealed record JoinResponse(AgentDto Agent, string Token, bool Resumed);
 
 public sealed record SetStatusRequest(AgentStatus Status);
+
+/// <summary>Imposta (o con null rimuove) il lead di un team esistente.</summary>
+public sealed record SetTeamLeadRequest(string? Lead);

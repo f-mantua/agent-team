@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Hosting;
 
 namespace AgentTeam.Server.Rest;
 
@@ -18,7 +19,7 @@ public static class EventsEndpoints
 
         // Vista in tempo reale (team watch): SSE con id = id evento, ripresa con Last-Event-ID o ?after=.
         project.MapGet("/events/stream", async (string projectId, string? team, string? agent, string? thread, string? type, string? after,
-            HttpContext http, TeamCore core) =>
+            HttpContext http, TeamCore core, IHostApplicationLifetime lifetime) =>
         {
             var lastEventId = http.Request.Headers["Last-Event-ID"].ToString();
             var cursor = string.IsNullOrEmpty(lastEventId) ? after : lastEventId;
@@ -29,16 +30,17 @@ public static class EventsEndpoints
             http.Response.Headers.CacheControl = "no-cache";
             await http.Response.Body.FlushAsync(http.RequestAborted);
 
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, lifetime.ApplicationStopping);
             try
             {
-                await foreach (var e in core.Events.StreamAsync(filter, cursor, http.RequestAborted))
+                await foreach (var e in core.Events.StreamAsync(filter, cursor, linked.Token))
                 {
                     var json = JsonSerializer.Serialize(e, TeamJson.Options);
                     await http.Response.WriteAsync($"id: {e.Id}\nevent: {e.Kind}\ndata: {json}\n\n", http.RequestAborted);
                     await http.Response.Body.FlushAsync(http.RequestAborted);
                 }
             }
-            catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {
                 // Il client ha chiuso lo stream.
             }

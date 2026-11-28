@@ -33,6 +33,12 @@ public sealed class TeamService(ITeamStore store, TimeProvider time, AgentServic
     /// <summary>Imposta il lead di un team; l'agente indicato deve esistere nel progetto.</summary>
     public async Task<TeamDto> SetLeadAsync(Agent caller, string team, string? lead, CancellationToken ct = default)
     {
+        if (!caller.IsHuman && caller.Role != Roles.Lead)
+        {
+            throw TeamException.Of(ErrorCodes.Unauthorized, "Solo l'umano o un lead può cambiare il lead di un team.");
+        }
+        team = team.Trim().ToLowerInvariant();
+        lead = string.IsNullOrWhiteSpace(lead) ? null : lead.Trim().ToLowerInvariant();
         await store.WriteAsync(async s =>
         {
             var current = await s.Teams.GetAsync(caller.ProjectId, team)
