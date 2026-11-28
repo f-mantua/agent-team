@@ -43,6 +43,7 @@ public static class CliApp
         var factory = new CommandFactory(env, globals);
         Command[] commands =
         [
+            ServeCommand.Build(factory),
             InitCommand.Build(factory),
             .. ProjectCommands.Build(factory),
             .. AgentCommands.Build(factory),
