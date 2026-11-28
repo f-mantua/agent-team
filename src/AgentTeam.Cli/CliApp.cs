@@ -18,7 +18,8 @@ public static class CliApp
     {
         var globals = new GlobalOptions();
         var root = BuildRoot(env, globals);
-        var parse = root.Parse(args);
+        // Niente response file: "@all" e "@team" sono indirizzi, non file da espandere.
+        var parse = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
         if (parse.Errors.Count > 0)
         {
             var context = new CommandContext(parse, env, globals);
@@ -47,6 +48,7 @@ public static class CliApp
             .. AgentCommands.Build(factory),
             .. MessageCommands.Build(factory),
             WaitCommand.Build(factory),
+            TeamCommands.Build(factory),
         ];
         foreach (var command in commands)
         {
