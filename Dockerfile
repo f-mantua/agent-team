@@ -9,7 +9,7 @@ COPY src/ src/
 # Framework-dependent and portable: one output for amd64 and arm64 (SQLite native libraries for both included).
 RUN dotnet publish src/AgentTeam.Cli -c Release -o /app -nologo -p:PackAsTool=false -p:Version=$VERSION -p:DebugType=none
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 ARG VERSION=0.0.0-local
 LABEL org.opencontainers.image.title="Agent Team server" \
       org.opencontainers.image.description="Server (REST + MCP + web board) for teams of AI agents from different CLIs" \
