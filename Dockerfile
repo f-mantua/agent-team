@@ -1,7 +1,7 @@
 # Agent Team server (specs/003 R7). The CLI is not meant to run here: install `team` on the host.
 #   docker compose up -d                       (see compose.yaml)
 #   docker build -t agent-team --build-arg VERSION=0.2.0 .
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG VERSION=0.0.0-local
 WORKDIR /src
 COPY Directory.Build.props Directory.Packages.props global.json* ./
