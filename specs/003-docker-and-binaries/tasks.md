@@ -45,7 +45,7 @@ its failing test.
 
 ## Phase 8: Polish
 
-- [ ] T019 `./scripts/check.sh`, `--dist`, `--docker` (when Docker is available) green; quickstart walk-through
+- [x] T019 `./scripts/check.sh`, `--dist`, `--docker` green (2026-11-29, Docker Engine on WSL); quickstart walk-through: compose up, health, existing database migrated into the volume, board live
 
 ## Dependencies
 
