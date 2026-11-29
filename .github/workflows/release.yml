@@ -166,6 +166,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ needs.version.outputs.version }}
           push: ${{ needs.version.outputs.publish == 'true' }}
+          sbom: true      # software bill of materials attached to the image
           tags: ${{ steps.tags.outputs.tags }}
       - if: needs.version.outputs.publish == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

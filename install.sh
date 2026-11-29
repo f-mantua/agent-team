@@ -75,9 +75,6 @@ actual="$(sha256 "$tmp")"
 [ "$expected" = "$actual" ] || fail "checksum mismatch for $asset (expected $expected, got $actual); nothing was installed."
 
 chmod +x "$tmp"
-if [ "$os" = osx ] && command -v xattr >/dev/null 2>&1; then
-    xattr -d com.apple.quarantine "$tmp" 2>/dev/null || true
-fi
 mv -f "$tmp" "$dir/team"
 
 installed="$("$dir/team" --version 2>/dev/null || echo "$version")"
