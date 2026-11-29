@@ -172,13 +172,13 @@ public class CommentServiceTests
         var t = await TeamWithTaskAsync();
 
         var ex = await Assert.ThrowsAsync<TeamException>(() =>
-            CommentAsync(t, "human", "T-1", new string('x', MessagingService.MaxBodyBytes + 1)));
+            CommentAsync(t, "human", "T-1", new string('x', MessageRules.MaxBodyBytes + 1)));
         Assert.Equal(ErrorCodes.MessageTooLarge, ex.Code);
         Assert.Empty(await t.Core.Comments.ListAsync(t["human"], "T-1"));
 
         // Exactly at the limit is accepted, although the delivered message also carries the "[T-1 Login] " prefix.
-        var max = await CommentAsync(t, "human", "T-1", new string('x', MessagingService.MaxBodyBytes));
-        Assert.Equal(MessagingService.MaxBodyBytes, max.Body.Length);
+        var max = await CommentAsync(t, "human", "T-1", new string('x', MessageRules.MaxBodyBytes));
+        Assert.Equal(MessageRules.MaxBodyBytes, max.Body.Length);
     }
 
     [Fact]

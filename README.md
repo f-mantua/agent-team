@@ -41,7 +41,9 @@ The script downloads the executable for your system from the
 `SHA256SUMS` and, if the folder is not on your PATH, prints the line to add (it never edits your
 profile). A given version: `… | sh -s -- 0.2.0`. To upgrade, run it again. Supported: linux-x64,
 linux-arm64 (glibc), osx-x64, osx-arm64, win-x64. The executables are not signed yet: on Windows
-SmartScreen may ask for "More info → Run anyway".
+SmartScreen may ask for "More info → Run anyway". Every executable and image carries a build
+provenance attestation: `gh attestation verify team-linux-x64 --repo f-mantua/agent-team` (or
+`oci://ghcr.io/f-mantua/agent-team:<version>`) proves it was built by this repository's release workflow.
 
 ### 2. The server
 
@@ -205,7 +207,8 @@ Opening the board never marks messages as read for the agents. Write actions oth
 
 Releases: pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml` (tests, five executables +
 `SHA256SUMS` on the GitHub release, multi-arch image on GHCR). The first time, make the GHCR
-package public in its settings.
+package public in its settings. Workflows use Actions pinned by commit SHA; Dependabot
+(`.github/dependabot.yml`) proposes weekly updates of Actions, NuGet packages and base images.
 
 Browser tests (`tests/AgentTeam.Board.Tests`) are reported as skipped by the default run.
 `--browser` installs Playwright's Chromium once and makes a browser that cannot start a failure.

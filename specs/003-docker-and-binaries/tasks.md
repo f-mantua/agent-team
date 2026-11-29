@@ -30,7 +30,7 @@ its failing test.
 
 ## Phase 5: User Story 2 — Docker (P1)
 
-- [ ] T013 [US2] (written; to run with Docker available) Gated test `DockerTests`: build image; run with a random host port bound on 127.0.0.1; health healthy < 10 s; user not root; `team health` inside; create a project via REST, recreate the container with the same volume, project still there; stop < 6 s
+- [x] T013 [US2] (green in CI: release workflow, job `test`, `check.sh --docker`) Gated test `DockerTests`: build image; run with a random host port bound on 127.0.0.1; health healthy < 10 s; user not root; `team health` inside; create a project via REST, recreate the container with the same volume, project still there; stop < 6 s
 - [x] T014 [US2] `Dockerfile`, `.dockerignore`, `compose.yaml`
 
 ## Phase 6: User Story 4 — release automation (P2)
@@ -60,6 +60,6 @@ T017–T019.
 - [x] T023 browser opener: only a link to the project's board on the same server
 - [x] T024 README: trust model of `join` (no token) stated correctly
 - [x] T025 D1 `EnumText` (one enum parser; REST no longer accepts numbers), D2 `RequireProjectAsync` as a store-session extension, D3 `BoardService` → `WebBoardService`
-- [ ] T026 A07 `join` secret per project (needed before exposing the server beyond loopback; with the phone/LAN feature)
-- [ ] T027 A01 decide whether `/events` may carry message bodies for agents (today: yes, unlike `GET messages`)
-- [ ] T028 A03/A08 Actions pinned by SHA, Dependabot, build provenance attestations; D4 split `MessagingService`
+- [ ] T026 A07 `join` secret per project — deferred to the LAN/phone feature: on a single-user machine only code already running as the user can reach the server, and it can read the credentials anyway; the risk is real only once the server is shared
+- [x] T027 A01 decided: messages are visible to the whole project and kept as its history (protocol §6b, TEAM.md: no secrets in messages); test `Any_project_member_can_read_a_thread_it_was_not_addressed_in`
+- [x] T028 A03/A08 Actions pinned by commit SHA, `.github/dependabot.yml` (Actions, NuGet, Docker), build provenance attestations for executables and image; D4 `MessageRules` and `AddressResolver` split out of `MessagingService`

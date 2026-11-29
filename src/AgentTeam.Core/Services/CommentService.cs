@@ -27,7 +27,7 @@ public sealed class CommentService(ITeamStore store, TimeProvider time, IIdGener
         {
             throw TeamException.Validation("The comment is empty: write some text.", ("field", "body"));
         }
-        if (Encoding.UTF8.GetByteCount(body) > MessagingService.MaxBodyBytes)
+        if (Encoding.UTF8.GetByteCount(body) > MessageRules.MaxBodyBytes)
         {
             throw TeamException.Of(ErrorCodes.MessageTooLarge,
                 "The comment exceeds 64 KB: share large content via a reference to a file or commit.", ("field", "body"));

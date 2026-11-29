@@ -1,4 +1,3 @@
-using System.Text;
 using AgentTeam.Contracts;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Domain;
@@ -8,18 +7,14 @@ namespace AgentTeam.Core.Services;
 public sealed record SendResult(MessageDto Message, bool Created);
 
 /// <summary>
-/// Messages: sending with address resolution, inbox, ack, wait, threads
-/// (docs/protocol/v1.md §3–§6, data-model.md Message and Receipt).
+/// Messages: sending, inbox, ack, wait, threads (docs/protocol/v1.md §3–§6, data-model.md Message and Receipt).
+/// Envelope rules are in <see cref="MessageRules"/>, address resolution in <see cref="AddressResolver"/>.
 /// </summary>
 public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGenerator ids, IInboxNotifier notifier, EventService events)
 {
-    public const int MaxBodyBytes = 64 * 1024;
-    public const int MaxRecipients = 50;
-    public const int MaxRefs = 50;
-
     public async Task<SendResult> SendAsync(Agent caller, SendMessageRequest request, CancellationToken ct = default)
     {
-        Validate(request);
+        MessageRules.Validate(request);
         var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
 
         var outcome = await store.WriteAsync(async s =>
@@ -51,7 +46,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         var thread = string.IsNullOrWhiteSpace(request.Thread) ? null : request.Thread.Trim();
         var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
         var agents = await AgentsByNameAsync(s, caller.ProjectId);
-        var recipients = await ResolveAsync(s, caller, [.. request.To.Select(Address.Parse)], agents);
+        var recipients = await AddressResolver.ResolveAsync(s, caller, [.. request.To.Select(Address.Parse)], agents);
 
         if (request.ReplyTo is not null)
         {
@@ -212,122 +207,8 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
 
     // ---------- internals ----------
 
-    private static void Validate(SendMessageRequest r)
-    {
-        if (r.To is null || r.To.Count == 0)
-        {
-            throw TeamException.Validation("Specify at least one recipient in 'to'.", ("field", "to"));
-        }
-        if (r.To.Count > MaxRecipients)
-        {
-            throw TeamException.Validation($"At most {MaxRecipients} recipients.", ("field", "to"));
-        }
-        if (r.Body is null)
-        {
-            throw TeamException.Validation("The 'body' field is required.", ("field", "body"));
-        }
-        if (Encoding.UTF8.GetByteCount(r.Body) > MaxBodyBytes)
-        {
-            throw TeamException.Of(ErrorCodes.MessageTooLarge,
-                "The text exceeds 64 KB: share large content via a reference to a file or commit.", ("field", "body"));
-        }
-        if (!string.IsNullOrWhiteSpace(r.Thread))
-        {
-            Names.ValidateThread(r.Thread.Trim());
-        }
-        var refs = r.Refs ?? [];
-        if (refs.Count > MaxRefs || refs.Any(x => string.IsNullOrEmpty(x.Value) || x.Value.Length > 2048 || x.Note?.Length > 500))
-        {
-            throw TeamException.Validation("Invalid refs: at most 50, value 1-2048 characters, note ≤ 500.", ("field", "refs"));
-        }
-        if (r.IdempotencyKey?.Length > 128)
-        {
-            throw TeamException.Validation("idempotencyKey: at most 128 characters.", ("field", "idempotencyKey"));
-        }
-    }
-
     private static async Task<Dictionary<string, Agent>> AgentsByNameAsync(IStoreSession s, string projectId) =>
         (await s.Agents.ListAsync(projectId)).ToDictionary(a => a.Name);
-
-    /// <summary>Resolves addresses into agent names (docs/protocol/v1.md §4).</summary>
-    private static async Task<IReadOnlyList<string>> ResolveAsync(IStoreSession s, Agent caller, IReadOnlyList<Address> addresses,
-        Dictionary<string, Agent> agents)
-    {
-        var result = new List<string>();
-        var missing = new List<string>();
-        var canBroadcastAnywhere = caller.IsHuman || caller.Role == Roles.Lead;
-
-        foreach (var address in addresses)
-        {
-            switch (address.Kind)
-            {
-                case AddressKind.Human:
-                    result.Add(Names.HumanAgent);
-                    break;
-                case AddressKind.Agent:
-                    if (agents.TryGetValue(address.Name!, out var a) && !a.IsHuman && (address.Team is null || a.Team == address.Team))
-                    {
-                        result.Add(a.Name);
-                    }
-                    else
-                    {
-                        missing.Add(address.ToString());
-                    }
-                    break;
-                case AddressKind.TeamLead:
-                    var leadTeam = await s.Teams.GetAsync(caller.ProjectId, address.Team!);
-                    if (leadTeam?.Lead is { } lead && agents.ContainsKey(lead))
-                    {
-                        result.Add(lead);
-                    }
-                    else
-                    {
-                        missing.Add(address.ToString());
-                    }
-                    break;
-                case AddressKind.Team:
-                    var team = await s.Teams.GetAsync(caller.ProjectId, address.Team!);
-                    if (team is null)
-                    {
-                        missing.Add(address.ToString());
-                        break;
-                    }
-                    if (team.Name != caller.Team && !canBroadcastAnywhere)
-                    {
-                        throw Forbidden(address);
-                    }
-                    result.AddRange(agents.Values.Where(x => x.Team == team.Name && IsBroadcastTarget(x, caller)).Select(x => x.Name));
-                    break;
-                case AddressKind.All:
-                    if (!canBroadcastAnywhere)
-                    {
-                        throw Forbidden(address);
-                    }
-                    result.AddRange(agents.Values.Where(x => IsBroadcastTarget(x, caller)).Select(x => x.Name));
-                    break;
-            }
-        }
-
-        if (missing.Count > 0)
-        {
-            throw TeamException.NotFound(ErrorCodes.RecipientNotFound,
-                $"Recipients not found: {string.Join(", ", missing)}.",
-                ("addresses", new System.Text.Json.Nodes.JsonArray([.. missing.Select(m => (System.Text.Json.Nodes.JsonNode?)m)])));
-        }
-        var distinct = result.Distinct().ToList();
-        if (distinct.Count == 0)
-        {
-            throw TeamException.Validation("No recipients: the message would reach no one.", ("field", "to"));
-        }
-        return distinct;
-    }
-
-    // Broadcasts reach active agents, not the sender and not the human (who sees everything via team watch).
-    private static bool IsBroadcastTarget(Agent x, Agent caller) => !x.IsHuman && x.Name != caller.Name && x.LeftAt is null;
-
-    private static TeamException Forbidden(Address address) => TeamException.Of(ErrorCodes.BroadcastForbidden,
-        $"You cannot write to '{address}': you can write to your own team; for other teams or for everyone, write to your lead or to 'human'.",
-        ("address", address.ToString()));
 
     internal static MessageDto ToDto(Message m, Dictionary<string, Agent> agents, Receipt? forReader = null, IReadOnlyList<Receipt>? forSender = null) =>
         m.ToDto(forReader, forSender) with

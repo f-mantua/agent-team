@@ -29,7 +29,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         {
             throw TeamException.Validation("The task title must be 1 to 200 characters long.", ("field", "title"));
         }
-        if (Encoding.UTF8.GetByteCount(request.Description ?? "") > MessagingService.MaxBodyBytes)
+        if (Encoding.UTF8.GetByteCount(request.Description ?? "") > MessageRules.MaxBodyBytes)
         {
             throw TeamException.Of(ErrorCodes.MessageTooLarge, "The task description exceeds 64 KB.", ("field", "description"));
         }

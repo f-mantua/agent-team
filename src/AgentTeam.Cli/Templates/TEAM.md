@@ -44,6 +44,8 @@ the folder identifies the project, not the agent). Alternatively, set `TEAM_AGEN
    ```
    Useful types: `status`, `handoff`, `bug`, `question`, `answer`, `info`. Use `--thread` to keep
    a conversation together and `--reply-to <id>` to reply to a specific message.
+   Messages are **not private**: everyone in the project (and the human) can read them, and they are
+   kept as the project's history. Never put secrets (tokens, passwords, keys) in a message.
 4. Signal your status with `team --as <name> busy` while you work and `team --as <name> idle` when
    you are done.
 
