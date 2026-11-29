@@ -20,8 +20,8 @@ public class BoardAccessEndpointTests
         Assert.False(string.IsNullOrWhiteSpace(access.Token));
         Assert.NotEqual(init.HumanToken, access.Token);
         Assert.Equal($"http://localhost/board/{pid}#token={access.Token}", access.Url);
-        var me = await app.ClientWithToken(access.Token).GetAsync(Api.P(Routes.Me, pid));
-        Assert.Equal("human", (await me.ReadAsync<AgentDto>()).Name);
+        var view = await app.ClientWithToken(access.Token).GetAsync(Api.P(Routes.BoardView, pid));
+        Assert.Equal(200, (int)view.StatusCode);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class BoardAccessEndpointTests
         Assert.Equal(204, (int)res.StatusCode);
         foreach (var token in new[] { a.Token, b.Token })
         {
-            await HttpAssert.ErrorAsync(await app.ClientWithToken(token).GetAsync(Api.P(Routes.Me, pid)), 401, ErrorCodes.Unauthorized);
+            await HttpAssert.ErrorAsync(await app.ClientWithToken(token).GetAsync(Api.P(Routes.BoardView, pid)), 401, ErrorCodes.Unauthorized);
         }
         Assert.Equal("human", (await (await human.GetAsync(Api.P(Routes.Me, pid))).ReadAsync<AgentDto>()).Name);
     }

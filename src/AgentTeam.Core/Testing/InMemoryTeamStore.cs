@@ -38,7 +38,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string), Team> Teams { get; init; } = [];
         public Dictionary<(string, string), Agent> Agents { get; init; } = [];
         /// <summary>token hash → (project, agent, kind)</summary>
-        public Dictionary<string, (string ProjectId, string Agent, TokenKind Kind)> Tokens { get; init; } = [];
+        public Dictionary<string, (string ProjectId, string Agent, TokenKind Kind, DateTimeOffset At)> Tokens { get; init; } = [];
         public Dictionary<(string, string), Message> Messages { get; init; } = [];
         public Dictionary<(string, string, string), Receipt> Receipts { get; init; } = [];
         public Dictionary<(string, string), BoardTask> Tasks { get; init; } = [];
@@ -116,12 +116,12 @@ public sealed class InMemoryTeamStore : ITeamStore
         Task IAgentRepository.InsertAsync(Agent agent)
         {
             s.Agents.Add((agent.ProjectId, agent.Name), agent);
-            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session);
+            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session, agent.JoinedAt);
             return Done;
         }
         public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session)
         {
-            s.Tokens[tokenHash] = (projectId, agent, kind);
+            s.Tokens[tokenHash] = (projectId, agent, kind, at);
             return Done;
         }
         public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null)
@@ -140,8 +140,9 @@ public sealed class InMemoryTeamStore : ITeamStore
             R<IReadOnlyList<Agent>>([.. s.Agents.Values
                 .Where(a => a.ProjectId == projectId && (team is null || a.Team == team))
                 .OrderBy(a => a.Name, StringComparer.Ordinal)]);
-        public Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash) =>
-            R(s.Tokens.TryGetValue(tokenHash, out var t) && t.ProjectId == projectId ? s.Agents.GetValueOrDefault((projectId, t.Agent)) : null);
+        public Task<TokenMatch?> FindByTokenHashAsync(string projectId, string tokenHash) =>
+            R(s.Tokens.TryGetValue(tokenHash, out var t) && t.ProjectId == projectId && s.Agents.TryGetValue((projectId, t.Agent), out var a)
+                ? new TokenMatch(a, t.Kind, t.At) : null);
         public Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
             R(s.Tokens.TryGetValue(tokenHash, out var t) ? t.ProjectId : null);
 

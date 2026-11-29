@@ -44,6 +44,8 @@ public sealed class TokenRepositoryTests : IDisposable
         }
 
         await using var reopened = new SqliteTeamStore(_dir.Path);
-        Assert.Equal("human", (await reopened.ReadAsync(s => s.Agents.FindByTokenHashAsync(P, "tok-board")))!.Name);
+        var board = (await reopened.ReadAsync(s => s.Agents.FindByTokenHashAsync(P, "tok-board")))!;
+        Assert.Equal("human", board.Agent.Name);
+        Assert.Equal(AgentTeam.Core.Domain.TokenKind.Board, board.Kind);
     }
 }

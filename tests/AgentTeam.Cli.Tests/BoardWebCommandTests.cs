@@ -198,7 +198,7 @@ public class BoardWebCommandTests
     {
         var token = url[(url.IndexOf("#token=", StringComparison.Ordinal) + "#token=".Length)..];
         using var http = new HttpClient(h.Handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
-        using var req = new HttpRequestMessage(HttpMethod.Get, Routes.Fill(Routes.Tasks, ("projectId", pid)));
+        using var req = new HttpRequestMessage(HttpMethod.Get, Routes.Fill(Routes.BoardView, ("projectId", pid)));
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var res = await http.SendAsync(req);
         return res.StatusCode;

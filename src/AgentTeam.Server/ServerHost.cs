@@ -41,6 +41,7 @@ public static class ServerHost
 
         var app = builder.Build();
         app.UseMiddleware<ErrorMapping>();
+        app.UseMiddleware<Security.HostGuard>();
 
         HealthEndpoints.Map(app);
         BoardStaticFiles.Map(app);

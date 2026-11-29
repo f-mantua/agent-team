@@ -19,9 +19,9 @@ public sealed class TestApp : IAsyncDisposable
     public WebApplication App { get; }
     public HttpClient Client { get; }
 
-    public static async Task<TestApp> StartAsync(Action<WebApplication>? configure = null)
+    public static async Task<TestApp> StartAsync(Action<WebApplication>? configure = null, string host = ServerOptions.DefaultHost)
     {
-        var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), UseInMemoryStore = true });
+        var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), UseInMemoryStore = true, Host = host });
         configure?.Invoke(app);
         await app.StartAsync();
         return new TestApp(app);

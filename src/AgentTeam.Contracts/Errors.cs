@@ -12,6 +12,7 @@ public static class ErrorCodes
     public const string ForbiddenProject = "forbidden_project";
     public const string BroadcastForbidden = "broadcast_forbidden";
     public const string HumanOnly = "human_only";
+    public const string ForbiddenOrigin = "forbidden_origin";
     public const string NotJoined = "not_joined";
     public const string ProjectNotFound = "project_not_found";
     public const string RecipientNotFound = "recipient_not_found";

@@ -126,7 +126,7 @@ public abstract class StoreContractTests
         Assert.Null(reloaded.LeftAt);
 
         Assert.Equal("fe-1", Assert.Single(await store.ReadAsync(s => s.Agents.ListAsync(a.Id, "frontend"))).Name);
-        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-a")))!.Name);
+        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-a")))!.Agent.Name);
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-a")));
         Assert.Equal(a.Id, await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("tok-a")));
         Assert.Null(await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("nope")));
@@ -144,8 +144,8 @@ public abstract class StoreContractTests
             return 0;
         });
 
-        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")))!.Name);
-        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-mcp")))!.Name);
+        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")))!.Agent.Name);
+        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-mcp")))!.Agent.Name);
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-mcp")));
         Assert.Equal(a.Id, await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("tok-mcp")));
 
@@ -154,7 +154,7 @@ public abstract class StoreContractTests
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")));
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-mcp")));
         Assert.Null(await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("tok-mcp")));
-        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-b")))!.Name);
+        Assert.Equal("dev-1", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-b")))!.Agent.Name);
     }
 
     [Fact]
@@ -169,14 +169,14 @@ public abstract class StoreContractTests
             await s.Agents.AddTokenAsync(a.Id, "human", "tok-cli", T0);
             return 0;
         });
-        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-1")))!.Name);
+        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-1")))!.Agent.Name);
 
         await store.WriteAsync(async s => { await s.Agents.RevokeTokensAsync(a.Id, "human", TokenKind.Board); return 0; });
 
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-1")));
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-2")));
-        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-session")))!.Name);
-        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")))!.Name);
+        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-session")))!.Agent.Name);
+        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")))!.Agent.Name);
 
         await store.WriteAsync(async s =>
         {
@@ -187,7 +187,7 @@ public abstract class StoreContractTests
 
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-session")));
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")));
-        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-3")))!.Name);
+        Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-3")))!.Agent.Name);
     }
 
     // ---------- Messages and receipts ----------

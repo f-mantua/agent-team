@@ -57,7 +57,7 @@ public interface IAgentRepository
     /// <summary>Revokes the agent's tokens of the given kind (all of them if null).</summary>
     Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null);
     /// <summary>The agent that owns any one of its session tokens.</summary>
-    Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash);
+    Task<TokenMatch?> FindByTokenHashAsync(string projectId, string tokenHash);
     /// <summary>
     /// For authentication only: finds the project a token belongs to, to tell
     /// forbidden_project from unauthorized. Returns no agent data.

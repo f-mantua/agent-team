@@ -24,7 +24,7 @@ public static class BoardEndpoints
             return TypedResults.NoContent();
         });
         project.MapGet("/board/view", (HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Board.GetViewAsync(http.Caller(), ct));
+            core.Board.GetViewAsync(http.Caller(), ct)).AllowBoardLink();
         // Same path as POST messages (send): GET is the human's feed.
         project.MapGet("/messages", (string? agent, string? thread, string? type, string? task, string? before, int? limit,
             HttpContext http, TeamCore core, CancellationToken ct) =>
@@ -36,7 +36,7 @@ public static class BoardEndpoints
                 Task = task,
                 Before = before,
                 Limit = limit ?? MessageQuery.DefaultLimit,
-            }, ct));
+            }, ct)).AllowBoardLink();
     }
 
     private static MessageType? ParseType(string? value) =>

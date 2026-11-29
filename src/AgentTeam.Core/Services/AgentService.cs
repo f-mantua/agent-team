@@ -69,14 +69,21 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
     /// Identifies the agent from the token in the project's context and updates its last activity.
     /// Token of another project → forbidden_project; missing or unknown token → unauthorized.
     /// </summary>
-    public async Task<Agent> ResolveAsync(string projectId, string? token, CancellationToken ct = default)
+    public async Task<Agent> ResolveAsync(string projectId, string? token, CancellationToken ct = default) =>
+        (await ResolveCallerAsync(projectId, token, ct)).Agent;
+
+    /// <summary>
+    /// Like <see cref="ResolveAsync"/>, with the kind of token used; a board token older than
+    /// <see cref="BoardService.LinkLifetime"/> is refused (unauthorized).
+    /// </summary>
+    public async Task<Caller> ResolveCallerAsync(string projectId, string? token, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(token))
         {
             throw TeamException.Of(ErrorCodes.Unauthorized, "Missing token: run 'team join' or the 'join' tool.");
         }
         var hash = tokens.Hash(token);
-        var agent = await store.ReadAsync(async s =>
+        var match = await store.ReadAsync(async s =>
         {
             await RequireProjectAsync(s, projectId);
             var found = await s.Agents.FindByTokenHashAsync(projectId, hash);
@@ -89,6 +96,12 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             }
             return found;
         }, ct);
+        if (match.Kind == TokenKind.Board && time.GetUtcNow() - match.CreatedAt > BoardService.LinkLifetime)
+        {
+            throw TeamException.Of(ErrorCodes.Unauthorized,
+                "This board link has expired: run 'team board --web' in the project folder to get a new one.");
+        }
+        var agent = match.Agent;
 
         var now = time.GetUtcNow();
         if (now - agent.LastSeenAt >= TouchThrottle)
@@ -105,7 +118,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
                 return 0;
             }, ct);
         }
-        return agent;
+        return new Caller(agent, match.Kind);
     }
 
     public async Task<AgentDto> AuthenticateAsync(string projectId, string token, CancellationToken ct = default) =>

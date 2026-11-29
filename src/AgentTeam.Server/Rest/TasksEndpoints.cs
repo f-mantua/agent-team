@@ -20,7 +20,7 @@ public static class TasksEndpoints
         project.MapGet("/tasks", (string? status, string? assignee, string? team, bool? mine, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Tasks.ListAsync(http.Caller(), ParseStatus(status), assignee, team, mine ?? false, ct));
         project.MapGet("/tasks/{taskId}", (string taskId, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Tasks.GetAsync(http.Caller(), taskId, ct));
+            core.Tasks.GetAsync(http.Caller(), taskId, ct)).AllowBoardLink();
         project.MapPost("/tasks/{taskId}/claim", (string taskId, ClaimTaskRequest? request, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Tasks.ClaimAsync(http.Caller(), taskId, request?.ExpectedVersion, ct));
         project.MapPost("/tasks/{taskId}/assign", (string taskId, AssignTaskRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>

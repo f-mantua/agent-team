@@ -53,12 +53,13 @@ internal sealed class SqliteAgentRepository(SqliteDb db) : IAgentRepository
             ORDER BY name
             """, Map, ("$p", projectId), ("$team", team));
 
-    public Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash) =>
+    public Task<TokenMatch?> FindByTokenHashAsync(string projectId, string tokenHash) =>
         db.FirstOrDefaultAsync($"""
-            SELECT {Prefixed} FROM agents a
+            SELECT {Prefixed}, t.kind AS token_kind, t.created_at AS token_created_at FROM agents a
             JOIN agent_tokens t ON t.project_id = a.project_id AND t.agent = a.name
             WHERE a.project_id = $p AND t.token_hash = $token LIMIT 1
-            """, Map, ("$p", projectId), ("$token", tokenHash));
+            """, r => new TokenMatch(Map(r), r.Enum<TokenKind>("token_kind"), r.Date("token_created_at")),
+            ("$p", projectId), ("$token", tokenHash));
 
     public async Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
         (string?)await db.ScalarAsync("SELECT project_id FROM agent_tokens WHERE token_hash = $token LIMIT 1", ("$token", tokenHash));

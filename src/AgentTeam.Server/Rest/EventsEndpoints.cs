@@ -1,3 +1,4 @@
+using AgentTeam.Server.Auth;
 using System.Text.Json;
 using AgentTeam.Contracts;
 using AgentTeam.Core;
@@ -44,6 +45,6 @@ public static class EventsEndpoints
             {
                 // The client closed the stream.
             }
-        });
+        }).AllowBoardLink();
     }
 }

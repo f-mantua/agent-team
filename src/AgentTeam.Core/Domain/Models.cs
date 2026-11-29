@@ -33,6 +33,12 @@ public sealed record Agent(
 }
 
 /// <summary>Kind of an agent token (data-model.md AgentToken.kind).</summary>
+/// <summary>The agent a token belongs to, with the token's kind and creation time.</summary>
+public sealed record TokenMatch(Agent Agent, TokenKind Kind, DateTimeOffset CreatedAt);
+
+/// <summary>An authenticated caller: the agent and the kind of token it used.</summary>
+public sealed record Caller(Agent Agent, TokenKind Kind);
+
 public enum TokenKind
 {
     /// <summary>From join: the agent's CLI or MCP session.</summary>

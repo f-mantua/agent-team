@@ -9,6 +9,9 @@ namespace AgentTeam.Core.Services;
 public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenService tokens, AgentService agents,
     TaskBoardResolver boards)
 {
+    /// <summary>How long a board link stays valid (protocol §7); `team board --web` makes a new one.</summary>
+    public static readonly TimeSpan LinkLifetime = TimeSpan.FromHours(24);
+
     /// <summary>
     /// A new revocable board token for the human (kind board, research.md R2) and the link that carries it in the
     /// fragment: <paramref name="serverUrl"/>/board/{projectId}#token=….
