@@ -13,6 +13,7 @@ JSON on stdout.
 | `forbidden_project` | 403 | 3 | token from another project |
 | `broadcast_forbidden` | 403 | 3 | `@all` or `@<other team>` used by a role other than `human`/`lead` |
 | `human_only` | 403 | 3 | board/feed operation called with a token that is not the human's (since protocol 1.1, specs/002-web-board) |
+| `forbidden_origin` | 403 | 3 | request addressed to a host other than loopback/the configured address, or from another web origin (DNS rebinding protection, protocol §7b; server 0.2) |
 | `reserved_name` | 400 | 2 | reserved team or agent name (`all`, `human`, `lead`) |
 | `not_joined` | 401 | 3 | MCP session not bound to an agent: call `join` |
 | `project_not_found` | 404 | 4 | nonexistent project / no `.team/config.json` found |

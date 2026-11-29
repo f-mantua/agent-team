@@ -70,8 +70,13 @@ that way, some endpoints need no token and traffic is plain HTTP.
 | `~/.agent-team/credentials.json` | your computer | **never**: your human token and the agents' CLI tokens (readable by you only) |
 | `team.db` | `~/.agent-team` or the Docker volume | **never**: messages, tasks, comments |
 
-A project id alone grants nothing: every read or write needs a token, and the server is reachable
-from your computer only.
+The project id in `.team/config.json` is not a secret, and it does not need to be **as long as the
+server is reachable from your computer only** (the default, also with the compose file): `join`
+needs no token, so anyone who can reach the server and knows the id can join the project or resume
+an agent. The server also refuses requests addressed to other host names and requests from other
+web sites (DNS rebinding protection), and board links work only for the board and expire after 24
+hours. Do not expose the server to your network yet (`--host`, `-p 5199:5199`): a later version
+adds what that needs.
 
 ### From source (contributors)
 
