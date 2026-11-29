@@ -45,6 +45,13 @@ SmartScreen may ask for "More info → Run anyway". Every executable and image c
 provenance attestation: `gh attestation verify team-linux-x64 --repo f-mantua/agent-team` (or
 `oci://ghcr.io/f-mantua/agent-team:<version>`) proves it was built by this repository's release workflow.
 
+Prefer to read a script before running it? Download, read, then run:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/f-mantua/agent-team/main/install.sh
+less install.sh && sh install.sh
+```
+
 ### 2. The server
 
 **With Docker** (recommended: it runs in the background and restarts by itself):
@@ -78,7 +85,8 @@ needs no token, so anyone who can reach the server and knows the id can join the
 an agent. The server also refuses requests addressed to other host names and requests from other
 web sites (DNS rebinding protection), and board links work only for the board and expire after 24
 hours. Do not expose the server to your network yet (`--host`, `-p 5199:5199`): a later version
-adds what that needs.
+adds what that needs. What Agent Team protects, and what it does not (agents run with your account),
+is in [SECURITY.md](SECURITY.md).
 
 ### From source (contributors)
 
@@ -137,7 +145,7 @@ Without MCP, agents can still use the `team` CLI alone (every operation exists i
 
 ```bash
 team join dev-1 --role dev --cli copilot             # the agent joins the team
-team --as dev-1 send tester "Login ready" --type handoff --ref branch:feat/login:pushed
+team --as dev-1 send tester "Login ready" --type handoff --ref branch:feat/login --ref commit:<sha>
 team --as tester wait --timeout 600                  # in the background: exits when new messages arrive
 team --as tester inbox --ack                         # read and acknowledge
 team send dev-1 "logout first" --type directive      # you (human): priority order
