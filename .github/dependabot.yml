@@ -1,5 +1,8 @@
 # Weekly update proposals (pull requests; nothing merges by itself): GitHub Actions (pinned by SHA),
 # NuGet packages and the Docker base images.
+# The project targets .NET 10: a new .NET major version (SDK/runtime images and the packages released
+# with it) is a deliberate upgrade, not a Dependabot bump, so those majors are ignored; minor and
+# patch updates (security fixes included) still come.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -16,7 +19,17 @@ updates:
     groups:
       nuget:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Data.Sqlite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
