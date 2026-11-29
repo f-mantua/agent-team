@@ -5,8 +5,9 @@ together as a team, coordinated by a local server and by the human (`human`). Th
 apply to any CLI: read them in full before you start.
 
 - Project: `{{PROJECT_NAME}}` (id `{{PROJECT_ID}}`)
-- Server: `{{SERVER}}` (if it does not respond, ask the human to run `team serve`; **do not start
-  it yourself**: the server belongs to the whole team and would die with your session)
+- Server: `{{SERVER}}` (check it with `team health`; if it does not respond, ask the human to start
+  it with `docker compose up -d` or `team serve` in a terminal of their own; **do not start it
+  yourself**: the server belongs to the whole team and would die with your session)
 - Task board: `{{BOARD}}` (the configuration is in `.team/config.json`)
 
 ## 1. Who you are and how to join

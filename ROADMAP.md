@@ -13,9 +13,15 @@
   detail; revocable board links.
 - Task comments from the web, the CLI and MCP (`comment` messages, protocol 1.1).
 
+### 003 — Docker image and CLI binaries (done: `specs/003-docker-and-binaries`)
+- Self-contained `team` executables for five platforms and install scripts (no .NET needed).
+- Server image on GHCR + `compose.yaml` (loopback only, restarts by itself); `serve --host`,
+  `team health`; tag-driven release workflow.
+
 ### Next
+- The board on other devices (phone): a board-only listener on the network, QR code, a page for
+  small screens, HTTPS (reverse proxy) or Tailscale.
 - Web write actions: create, assign and move tasks, send directives from the board.
-- Self-contained release binaries (no .NET SDK needed) and an install script.
 - Then v2 (GitHub board) and v3 (multiple machines) below.
 
 ## v2 — GitHub board
