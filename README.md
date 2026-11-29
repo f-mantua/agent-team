@@ -4,34 +4,94 @@ A protocol and tooling that let AI agents running in different CLIs (GitHub Copi
 Code, …) work like a real team: tech lead, devs, testers, multiple teams. Each session stays a
 normal interactive session; messages go through a local server.
 
-- **Server** (`team serve`): REST API + MCP server, a single SQLite database per instance holding
-  multiple isolated projects (`~/.agent-team/team.db`).
+- **Server** (Docker image or `team serve`): REST API + MCP server, a single SQLite database per
+  instance holding multiple isolated projects.
 - **CLI** `team`: for the human and for agents (above all `team wait` in the background, to wake up
   when a message arrives).
-- **MCP**: 24 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`, …).
+- **MCP**: 26 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`,
+  `add_comment`, …).
+- **Web board** (`team board --web`): a live, read-mostly page for the human with the kanban, the
+  team and the message feed.
 
-Protocol specification: [`docs/protocol/v1.md`](docs/protocol/v1.md). Spec, plan and contracts:
-[`specs/001-team-messaging/`](specs/001-team-messaging/). Roadmap: [`ROADMAP.md`](ROADMAP.md).
+Protocol specification: [`docs/protocol/v1.md`](docs/protocol/v1.md) (version 1.1). Specs, plans
+and contracts: [`specs/001-team-messaging/`](specs/001-team-messaging/) and
+[`specs/002-web-board/`](specs/002-web-board/), [`specs/003-docker-and-binaries/`](specs/003-docker-and-binaries/). Roadmap: [`ROADMAP.md`](ROADMAP.md).
 
 ## Installation
 
-Requires the .NET 10 SDK (Linux, macOS or WSL). If it is missing, install it without root
-privileges into `~/.dotnet`:
+You need two things: the **server**, running once per computer, and the **`team` command**. Neither
+needs .NET.
+
+### 1. The `team` command
+
+Linux, macOS, WSL (installs into `~/.local/bin`, no root):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/f-mantua/agent-team/main/install.sh | sh
+```
+
+Windows PowerShell (installs into `%LOCALAPPDATA%\Programs\agent-team`, no admin):
+
+```powershell
+irm https://raw.githubusercontent.com/f-mantua/agent-team/main/install.ps1 | iex
+```
+
+The script downloads the executable for your system from the
+[latest release](https://github.com/f-mantua/agent-team/releases/latest), checks it against
+`SHA256SUMS` and, if the folder is not on your PATH, prints the line to add (it never edits your
+profile). A given version: `… | sh -s -- 0.2.0`. To upgrade, run it again. Supported: linux-x64,
+linux-arm64 (glibc), osx-x64, osx-arm64, win-x64. The executables are not signed yet: on Windows
+SmartScreen may ask for "More info → Run anyway". Every executable and image carries a build
+provenance attestation: `gh attestation verify team-linux-x64 --repo f-mantua/agent-team` (or
+`oci://ghcr.io/f-mantua/agent-team:<version>`) proves it was built by this repository's release workflow.
+
+### 2. The server
+
+**With Docker** (recommended: it runs in the background and restarts by itself):
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/f-mantua/agent-team/main/compose.yaml
+docker compose up -d          # image ghcr.io/f-mantua/agent-team, port 5199 on this computer only
+team health                   # ok · server 0.2.0 · protocol 1.1 · http://127.0.0.1:5199
+```
+
+Data lives in the Docker volume `agent-team-data` and survives upgrades
+(`docker compose pull && docker compose up -d`). The port is published on `127.0.0.1` only: keep it
+that way, some endpoints need no token and traffic is plain HTTP.
+
+**Without Docker**: run `team serve` in a terminal of its own and leave it open (data in
+`~/.agent-team`). Use one of the two, not both: they would compete for port 5199.
+
+### What goes in the repo and what does not
+
+| File | Where | Commit it? |
+|---|---|---|
+| `.team/config.json` | project | **yes**: project id, name and server URL, no secrets |
+| `.mcp.json` | project | **yes**: the MCP URL of the project, no token |
+| `TEAM.md` | project | **yes**: the instructions for the agents |
+| `~/.agent-team/credentials.json` | your computer | **never**: your human token and the agents' CLI tokens (readable by you only) |
+| `team.db` | `~/.agent-team` or the Docker volume | **never**: messages, tasks, comments |
+
+The project id in `.team/config.json` is not a secret, and it does not need to be **as long as the
+server is reachable from your computer only** (the default, also with the compose file): `join`
+needs no token, so anyone who can reach the server and knows the id can join the project or resume
+an agent. The server also refuses requests addressed to other host names and requests from other
+web sites (DNS rebinding protection), and board links work only for the board and expire after 24
+hours. Do not expose the server to your network yet (`--host`, `-p 5199:5199`): a later version
+adds what that needs.
+
+### From source (contributors)
+
+Requires the .NET 10 SDK; if it is missing, install it without root into `~/.dotnet`:
 
 ```bash
 curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0
 export DOTNET_ROOT=$HOME/.dotnet
 export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"   # add this to ~/.bashrc too
-```
-
-Then clone the repo and install the `team` CLI as a global dotnet tool:
-
-```bash
-git clone https://github.com/f-mantua/agent-team.git
-cd agent-team
+git clone https://github.com/f-mantua/agent-team.git && cd agent-team
 ./scripts/check.sh                # optional: build + all tests
-./scripts/install-cli.sh          # dotnet pack + dotnet tool update -g AgentTeam.Cli
-team --help
+./scripts/install-cli.sh          # team as a global dotnet tool
+docker compose up -d --build      # or: the server image built from source
 ```
 
 ### If an agent is doing the installation
@@ -39,11 +99,11 @@ team --help
 You can give an agent (e.g. Copilot CLI) the repo link and ask it to follow this section.
 Keep in mind:
 
-- **`team serve` must never run inside an agent's session.** The server serves every agent and
-  must outlive each of them: if an agent starts it (even "in the background" with its CLI's
+- **The server must never run inside an agent's session.** It serves every agent and must
+  outlive each of them: if an agent starts `team serve` (even "in the background" with its CLI's
   tools), it dies when that session closes or is interrupted, and the whole team loses its
-  connection. The agent must stop after installing and ask the human to run `team serve` in a
-  dedicated terminal; then it can verify with `team status`;
+  connection. The agent checks with `team health`; if no server answers, it stops and asks the
+  human to start one (`docker compose up -d`, or `team serve` in a dedicated terminal);
 - CLIs read `.mcp.json` **at startup**: after `team init` in a project, close and reopen the
   agents in that folder to get the MCP tools. In the meantime everything also works with the
   `team` CLI alone.
@@ -51,7 +111,7 @@ Keep in mind:
 ## Usage in 2 minutes
 
 ```bash
-team serve                                  # in a dedicated terminal, NEVER inside an agent (port 5199)
+docker compose up -d                        # or `team serve` in a dedicated terminal, NEVER inside an agent
 
 cd ~/projects/shop
 team init --name shop                       # creates .team/config.json, .mcp.json, TEAM.md
@@ -82,12 +142,50 @@ team --as tester wait --timeout 600                  # in the background: exits 
 team --as tester inbox --ack                         # read and acknowledge
 team send dev-1 "logout first" --type directive      # you (human): priority order
 team send @all "release at 6pm" --type directive     # broadcast: human and leads only
-team task add "Login" --assign dev-1 ; team board    # task board
+team task add "Login" --assign dev-1 ; team board    # task board (text)
+team board --web                                     # task board in the browser (human only)
+team task comment T-1 "Cover the empty ISBN case"    # comment on a task: the people on it are notified
+team task comments T-1                               # list a task's comments
 team contract publish auth-lib api.md                # shared signatures, subscribers get notified
 team reserve "src/auth/**"                           # advisory file reservation
 ```
 
-Full list: [`contracts/cli.md`](specs/001-team-messaging/contracts/cli.md).
+Full list: [`contracts/cli.md`](specs/001-team-messaging/contracts/cli.md) and the 002 additions in
+[`specs/002-web-board/contracts/cli.md`](specs/002-web-board/contracts/cli.md).
+
+### Task comments
+
+`team task comment <T-n> "<text>"` (MCP `add_comment`, REST `POST tasks/{id}/comments`) attaches a
+remark to a task. The assignee, the lead of the task's team and earlier commenters receive it as a
+`comment` message in thread `task-<T-n>` (so a waiting agent is woken up); the human can comment from
+the CLI or from the web board. `team task comments <T-n>` (MCP `list_comments`) lists them, oldest
+first.
+
+## Web board
+
+```bash
+team board --web              # creates a board link, prints it and opens it in your browser
+team board --web --no-open    # only print the link (e.g. to open it on another browser)
+team board --web --revoke     # revoke every board link of the project
+```
+
+Run it as the human in the project folder (agents get `human_only`). The link carries a revocable
+board token in the URL fragment and works only on this machine (`127.0.0.1`). The page updates live
+(server-sent events, resuming after a server restart) and shows:
+
+- **Kanban**: one column per status (todo, doing, review, blocked, done); cards with number, title,
+  assignee, time in status, blocked reason, open dependencies and comment count; filters by team,
+  assignee and "hide done".
+- **Team**: every agent with role, CLI, status (idle, busy, waiting, offline), current tasks,
+  reservations and unread messages; agents that need attention (offline, or unread messages while
+  not waiting) are highlighted.
+- **Feed**: all the project's messages, newest first, filterable by agent, thread and type, with
+  older pages on demand.
+- **Task detail**: click a card for description, history, related messages and comments, and add a
+  comment as the human.
+
+Opening the board never marks messages as read for the agents. Write actions other than comments
+(creating, assigning or moving tasks, directives) stay in the CLI for now.
 
 ## Protocol rules in brief
 
@@ -101,7 +199,24 @@ Full list: [`contracts/cli.md`](specs/001-team-messaging/contracts/cli.md).
 ## Development
 
 ```bash
-./scripts/check.sh      # build -warnaserror + all tests (unit, contract, parity, end-to-end)
+./scripts/check.sh            # build -warnaserror + all tests (unit, contract, parity, end-to-end)
+./scripts/check.sh --browser  # also the web board's browser tests (Playwright + headless Chromium)
+./scripts/check.sh --dist     # also publishes this platform's self-contained executable and runs it
+./scripts/check.sh --docker   # also builds the Docker image and runs it
+```
+
+Releases: pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml` (tests, five executables +
+`SHA256SUMS` on the GitHub release, multi-arch image on GHCR). The first time, make the GHCR
+package public in its settings. Workflows use Actions pinned by commit SHA; Dependabot
+(`.github/dependabot.yml`) proposes weekly updates of Actions, NuGet packages and base images.
+
+Browser tests (`tests/AgentTeam.Board.Tests`) are reported as skipped by the default run.
+`--browser` installs Playwright's Chromium once and makes a browser that cannot start a failure.
+On Linux/WSL Chromium also needs a few system libraries:
+
+```bash
+sudo apt install libxcomposite1 libxdamage1 libxrandr2   # or: npx playwright install-deps chromium
+./scripts/check.sh --browser
 ```
 
 The project follows spec-driven development (Spec Kit) and strict TDD: see

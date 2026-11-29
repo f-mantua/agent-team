@@ -65,7 +65,7 @@ public class ServeCommandTests
         Assert.Equal(2, res.ExitCode);
     }
 
-    private static async Task<HealthDto> PollHealthAsync(string server, Task<CliResult> serve)
+    internal static async Task<HealthDto> PollHealthAsync(string server, Task<CliResult> serve)
     {
         using var http = new HttpClient { BaseAddress = new Uri(server) };
         var deadline = DateTime.UtcNow.AddSeconds(15);

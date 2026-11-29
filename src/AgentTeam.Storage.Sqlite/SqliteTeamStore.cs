@@ -19,13 +19,15 @@ public sealed class SqliteTeamStore : ITeamStore, IAsyncDisposable, IDisposable
     public SqliteTeamStore(string dataDir)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDir);
-        Directory.CreateDirectory(dataDir);
-        _factory = new SqliteConnectionFactory(Path.Combine(Path.GetFullPath(dataDir), DatabaseFileName));
+        FilePermissions.OwnerOnlyFolder(dataDir);
+        var database = Path.Combine(Path.GetFullPath(dataDir), DatabaseFileName);
+        _factory = new SqliteConnectionFactory(database);
         _writer = _factory.Open();
         try
         {
             _factory.EnableWal(_writer);
             MigrationRunner.Apply(_writer);
+            FilePermissions.OwnerOnlyFiles(database, database + "-wal", database + "-shm");
         }
         catch
         {

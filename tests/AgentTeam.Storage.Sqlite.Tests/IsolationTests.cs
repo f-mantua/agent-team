@@ -80,7 +80,7 @@ public sealed class IsolationTests : IDisposable
             Assert.Single(await s.Contracts.ListSubscribersAsync(A, "auth-lib"));
             Assert.Single(await s.Reservations.ListActiveAsync(A, T0));
             Assert.Equal(2, await s.Tasks.NextNumberAsync(B));
-            Assert.Equal("dev-1", (await s.Agents.FindByTokenHashAsync(B, "tok-beta"))!.Name);
+            Assert.Equal("dev-1", (await s.Agents.FindByTokenHashAsync(B, "tok-beta"))!.Agent.Name);
             Assert.Null(await s.Agents.FindByTokenHashAsync(A, "tok-beta"));
             Assert.Equal(B, await s.Agents.FindProjectOfTokenAsync("tok-beta"));
             Assert.Equal(MsgId, (await s.Messages.FindByIdempotencyKeyAsync(B, "human", "k"))!.Id);

@@ -1,7 +1,6 @@
 using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Invocation;
-using System.Reflection;
 using AgentTeam.Cli.Commands;
 using AgentTeam.Contracts;
 
@@ -10,9 +9,7 @@ namespace AgentTeam.Cli;
 /// <summary>Testable entry point of the `team` CLI: builds the commands and runs them in the given environment.</summary>
 public static class CliApp
 {
-    public static string Version { get; } =
-        typeof(CliApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
-        ?? typeof(CliApp).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    public static string Version => BuildInfo.Version;
 
     public static async Task<int> RunAsync(string[] args, CliEnvironment env, CancellationToken ct = default)
     {
@@ -69,6 +66,7 @@ public static class CliApp
         Command[] commands =
         [
             ServeCommand.Build(factory),
+            HealthCommand.Build(factory),
             InitCommand.Build(factory),
             .. ProjectCommands.Build(factory),
             .. AgentCommands.Build(factory),

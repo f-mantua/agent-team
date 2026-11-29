@@ -36,6 +36,8 @@ public interface ITaskBoard
     Task<BoardTask?> GetAsync(string projectId, string idOrNumber, CancellationToken ct);
     Task<IReadOnlyList<BoardTask>> ListAsync(string projectId, TaskFilter filter, CancellationToken ct);
     Task<IReadOnlyList<TaskHistoryEntry>> HistoryAsync(string projectId, string taskId, CancellationToken ct);
+    /// <summary>For each task, its last history entry that changed the status, keyed by task id.</summary>
+    Task<IReadOnlyDictionary<string, TaskHistoryEntry>> LastStatusChangesAsync(string projectId, CancellationToken ct);
     /// <summary>Saves the new version if the current one is expectedVersion; otherwise returns false.</summary>
     Task<bool> UpdateAsync(BoardTask next, int expectedVersion, TaskHistoryEntry entry, CancellationToken ct);
 }

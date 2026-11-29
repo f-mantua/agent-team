@@ -1,5 +1,7 @@
 # MCP tools v1
 
+> 002 additions (`add_comment`, `list_comments`): [`specs/002-web-board/contracts/mcp-tools.md`](../../002-web-board/contracts/mcp-tools.md).
+
 Endpoint: `http://127.0.0.1:5199/mcp/{projectId}` (Streamable HTTP, stateful sessions). The
 project is fixed by the URL. After `join` the MCP session is bound to the agent: the other tools
 do not require identity. Each tool calls the same Core service as the REST endpoint shown

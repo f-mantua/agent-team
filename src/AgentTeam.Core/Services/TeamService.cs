@@ -15,7 +15,7 @@ public sealed class TeamService(ITeamStore store, TimeProvider time, AgentServic
 
         await store.WriteAsync(async s =>
         {
-            await AgentService.RequireProjectAsync(s, caller.ProjectId);
+            await s.RequireProjectAsync(caller.ProjectId);
             if (await s.Teams.GetAsync(caller.ProjectId, name) is not null)
             {
                 throw TeamException.Conflict(ErrorCodes.TeamNameConflict, $"Team '{name}' already exists.", ("team", name));
@@ -57,7 +57,7 @@ public sealed class TeamService(ITeamStore store, TimeProvider time, AgentServic
     {
         var (teams, members) = await store.ReadAsync(async s =>
         {
-            await AgentService.RequireProjectAsync(s, projectId);
+            await s.RequireProjectAsync(projectId);
             return (await s.Teams.ListAsync(projectId), await s.Agents.ListAsync(projectId));
         }, ct);
 

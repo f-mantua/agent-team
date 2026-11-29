@@ -5,7 +5,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Task board: `team board` and `team task add/show/claim/assign/move`.</summary>
+/// <summary>Task board: `team board` and `team task add/show/claim/assign/move/comment/comments`.</summary>
 public static class TaskCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)
@@ -17,6 +17,8 @@ public static class TaskCommands
         task.Add(Claim(f));
         task.Add(Assign(f));
         task.Add(Move(f));
+        task.Add(Comment(f));
+        task.Add(Comments(f));
         yield return task;
     }
 
@@ -24,8 +26,13 @@ public static class TaskCommands
     {
         var status = new Option<string?>("--status") { Description = "Only tasks in this status: todo, doing, review, done, blocked" };
         var mine = new Option<bool>("--mine") { Description = "Only tasks assigned to you" };
-        var command = f.Create("board", "Show the task board", async (ctx, ct) =>
+        var web = new BoardWebOptions();
+        var command = f.Create("board", "Show the task board (--web: open the live board in the browser)", async (ctx, ct) =>
         {
+            if (await BoardWebCommand.RunAsync(ctx, web, ct) is { } webExit)
+            {
+                return webExit;
+            }
             var state = ctx.Parse.GetValue(status) is { } s ? Parsing.Enum<TaskState>(s, "--status") : (TaskState?)null;
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -48,6 +55,7 @@ public static class TaskCommands
         });
         command.Add(status);
         command.Add(mine);
+        web.AddTo(command);
         return command;
     }
 
@@ -192,6 +200,58 @@ public static class TaskCommands
         command.Add(reason);
         return command;
     }
+
+    private static Command Comment(CommandFactory f)
+    {
+        var id = TaskArgument();
+        var text = new Argument<string>("text") { Description = "Comment text" };
+        var command = f.Create("comment", "Comment on a task (notifies the people involved)", async (ctx, ct) =>
+        {
+            var (api, project) = await ctx.AuthenticatedAsync(ct);
+            using (api)
+            {
+                var c = await api.AddCommentAsync(project.Id, ctx.Parse.GetValue(id)!, ctx.Parse.GetValue(text)!, ct);
+                ctx.Printer.Result(c, () => ctx.Printer.Line(c.Recipients.Count == 0
+                    ? $"Comment on {c.TaskNumber} saved."
+                    : $"Comment on {c.TaskNumber} sent to {string.Join(", ", c.Recipients.Select(NameOf))}."));
+            }
+            return 0;
+        });
+        command.Add(id);
+        command.Add(text);
+        return command;
+    }
+
+    private static Command Comments(CommandFactory f)
+    {
+        var id = TaskArgument();
+        var command = f.Create("comments", "List a task's comments", async (ctx, ct) =>
+        {
+            var (api, project) = await ctx.AuthenticatedAsync(ct);
+            using (api)
+            {
+                var comments = await api.ListCommentsAsync(project.Id, ctx.Parse.GetValue(id)!, ct);
+                ctx.Printer.Result(comments, () =>
+                {
+                    if (comments.Count == 0)
+                    {
+                        ctx.Printer.Line("No comments.");
+                    }
+                    foreach (var c in comments)
+                    {
+                        var at = c.CreatedAt.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+                        ctx.Printer.Line($"[{at}] {c.Author}: {c.Body}");
+                    }
+                });
+            }
+            return 0;
+        });
+        command.Add(id);
+        return command;
+    }
+
+    /// <summary>"dev-1@default" → "dev-1".</summary>
+    private static string NameOf(string address) => address.Split('@')[0];
 
     private static Argument<string> TaskArgument() => new("task") { Description = "Task number (e.g. T-3) or id" };
 

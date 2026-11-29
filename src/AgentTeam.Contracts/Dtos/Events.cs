@@ -12,6 +12,7 @@ public static class EventKinds
     public const string MessageAcked = "message.acked";
     public const string TaskCreated = "task.created";
     public const string TaskUpdated = "task.updated";
+    public const string TaskCommented = "task.commented";
     public const string ContractPublished = "contract.published";
     public const string ReservationCreated = "reservation.created";
     public const string ReservationReleased = "reservation.released";

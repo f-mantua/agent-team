@@ -18,5 +18,6 @@ public static class ServerInstructions
         6. If the human talks to you directly in this session, answer them, then resume your role in the team.
         7. Before a handoff, push your code and state the branch and commit in the message (refs with pushed=true).
         8. You can always write to your team (`@<your-team>`), to individual agents and to `human`; `@all` and other teams only if you are a `lead`; otherwise write to your lead (`lead@<team>`) or to the human (`human`).
+        9. A message of type `comment` is a remark on a task you are involved in: read the task's comments (`list_comments`), act on them, and reply with `add_comment` on the same task.
         """;
 }

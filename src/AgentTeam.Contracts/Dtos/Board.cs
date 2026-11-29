@@ -1,0 +1,91 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
+
+namespace AgentTeam.Contracts;
+
+/// <summary>A new board link (POST board/access): the token travels in the url fragment.</summary>
+public sealed record BoardAccessDto(string Token, string Url);
+
+/// <summary>Everything the board page needs at open, from one store read (data-model.md BoardView).</summary>
+public sealed record BoardViewDto
+{
+    public required ProjectDto Project { get; init; }
+    public required DateTimeOffset GeneratedAt { get; init; }
+    /// <summary>The event stream resumes from here (null: no events yet).</summary>
+    public string? LastEventId { get; init; }
+    public IReadOnlyList<BoardTeamDto> Teams { get; init; } = [];
+    public IReadOnlyList<BoardTaskDto> Tasks { get; init; } = [];
+    /// <summary>All agents except `human`.</summary>
+    public IReadOnlyList<BoardAgentDto> Agents { get; init; } = [];
+}
+
+public sealed record BoardTeamDto(string Name, string? Lead);
+
+/// <summary>TaskDto plus the dependencies that are not done yet ("T-2", …) and the number of comments.</summary>
+public sealed record BoardTaskDto : TaskDto
+{
+    public BoardTaskDto()
+    {
+    }
+
+    /// <summary>Copies every field of <paramref name="task"/>.</summary>
+    [SetsRequiredMembers]
+    public BoardTaskDto(TaskDto task) : base(task)
+    {
+    }
+
+    public IReadOnlyList<string> OpenDependencies { get; init; } = [];
+
+    /// <summary>How many comments the task has (the card shows it when &gt; 0).</summary>
+    public int CommentCount { get; init; }
+}
+
+/// <summary>AgentDto plus what the team panel shows (data-model.md BoardAgentDto).</summary>
+public sealed record BoardAgentDto : AgentDto
+{
+    public BoardAgentDto()
+    {
+    }
+
+    /// <summary>Copies every field of <paramref name="agent"/>.</summary>
+    [SetsRequiredMembers]
+    public BoardAgentDto(AgentDto agent) : base(agent)
+    {
+    }
+
+    /// <summary>Numbers of the assigned tasks in doing.</summary>
+    public IReadOnlyList<string> CurrentTasks { get; init; } = [];
+    public IReadOnlyList<BoardReservationDto> Reservations { get; init; } = [];
+    /// <summary>Receipts not acknowledged yet.</summary>
+    public int UnackedCount { get; init; }
+    public bool NeedsAttention { get; init; }
+    public AttentionReason? AttentionReason { get; init; }
+}
+
+public sealed record BoardReservationDto(string Id, IReadOnlyList<string> Patterns, DateTimeOffset ExpiresAt);
+
+/// <summary>Why an agent row is highlighted.</summary>
+public enum AttentionReason
+{
+    Offline,
+    /// <summary>Has unacknowledged messages and is not waiting for new ones.</summary>
+    [JsonStringEnumMemberName("unread_not_waiting")]
+    UnreadNotWaiting,
+}
+
+/// <summary>Feed filters for GET messages (human only; data-model.md "Feed query"). Newest first.</summary>
+public sealed record MessageQuery
+{
+    public const int DefaultLimit = 50;
+    public const int MaxLimit = 200;
+
+    /// <summary>Sender or recipient.</summary>
+    public string? Agent { get; init; }
+    public string? Thread { get; init; }
+    public MessageType? Type { get; init; }
+    /// <summary>Task number or id: messages with a task ref to it or in its thread task-&lt;number&gt;.</summary>
+    public string? Task { get; init; }
+    /// <summary>Paging: only messages with an id lower than this one.</summary>
+    public string? Before { get; init; }
+    public int Limit { get; init; } = DefaultLimit;
+}

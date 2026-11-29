@@ -101,10 +101,22 @@ internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
             SELECT project_id, task_id, at, actor, from_status, to_status, assignee, reason FROM task_history
             WHERE project_id = $p AND task_id = $task
             ORDER BY seq
-            """, r => new TaskHistoryEntry(r.Str("project_id"), r.Str("task_id"), r.Date("at"), r.Str("actor"),
-                r.EnumOrNull<TaskState>("from_status"), r.Enum<TaskState>("to_status"), r.StrOrNull("assignee"),
-                r.StrOrNull("reason")),
-            ("$p", projectId), ("$task", taskId));
+            """, MapHistory, ("$p", projectId), ("$task", taskId));
+
+    public async Task<IReadOnlyDictionary<string, TaskHistoryEntry>> ListLastStatusChangesAsync(string projectId) =>
+        (await db.QueryAsync("""
+            SELECT h.project_id, h.task_id, h.at, h.actor, h.from_status, h.to_status, h.assignee, h.reason
+            FROM task_history h
+            WHERE h.project_id = $p AND h.seq = (
+                SELECT MAX(x.seq) FROM task_history x
+                WHERE x.project_id = h.project_id AND x.task_id = h.task_id
+                    AND (x.from_status IS NULL OR x.from_status <> x.to_status))
+            """, MapHistory, ("$p", projectId)))
+            .ToDictionary(h => h.TaskId, StringComparer.Ordinal);
+
+    private static TaskHistoryEntry MapHistory(SqliteDataReader r) => new(
+        r.Str("project_id"), r.Str("task_id"), r.Date("at"), r.Str("actor"), r.EnumOrNull<TaskState>("from_status"),
+        r.Enum<TaskState>("to_status"), r.StrOrNull("assignee"), r.StrOrNull("reason"));
 
     private async Task InsertDependenciesAsync(BoardTask task)
     {

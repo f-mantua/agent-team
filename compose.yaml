@@ -1,0 +1,15 @@
+# Agent Team server as a service (specs/003). Start: docker compose up -d   Stop: docker compose down
+# The port is published on this computer only (127.0.0.1); data stays in the named volume across upgrades.
+# Upgrade: docker compose pull && docker compose up -d   Build from source instead: docker compose up -d --build
+services:
+  server:
+    image: ghcr.io/f-mantua/agent-team:${AGENT_TEAM_VERSION:-latest}
+    build: .
+    ports:
+      - "127.0.0.1:${AGENT_TEAM_PORT:-5199}:5199"
+    volumes:
+      - agent-team-data:/data
+    restart: unless-stopped
+
+volumes:
+  agent-team-data:

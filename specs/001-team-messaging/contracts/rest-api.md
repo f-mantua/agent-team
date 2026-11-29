@@ -1,5 +1,7 @@
 # REST API v1
 
+> 002 additions (board access, board view, message feed, task comments): [`specs/002-web-board/contracts/rest-api.md`](../../002-web-board/contracts/rest-api.md).
+
 Base: `http://127.0.0.1:5199/api/v1`. camelCase JSON. Auth: `Authorization: Bearer <token>` on
 all `projects/{projectId}/...` endpoints except `join`. The token determines the calling agent
 ("me"). Errors: see `errors.md`. DTOs: names in parentheses, defined in `AgentTeam.Contracts`.

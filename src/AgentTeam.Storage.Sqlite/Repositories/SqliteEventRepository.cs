@@ -24,6 +24,9 @@ internal sealed class SqliteEventRepository(SqliteDb db) : IEventRepository
             LIMIT $limit
             """, Map, ("$p", projectId), ("$after", afterId), ("$limit", Math.Max(limit, 0)));
 
+    public async Task<string?> LastIdAsync(string projectId) =>
+        await db.ScalarAsync("SELECT MAX(id) FROM events WHERE project_id = $p", ("$p", projectId)) as string;
+
     private static TeamEvent Map(SqliteDataReader r) => new(
         r.Str("id"), r.Str("project_id"), r.Date("at"), r.Str("actor"), r.Str("kind"), r.StrOrNull("subject_id"),
         r.StrOrNull("data"));

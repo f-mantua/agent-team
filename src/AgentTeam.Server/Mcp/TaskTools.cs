@@ -101,10 +101,7 @@ public sealed class TaskTools(TeamCore core, McpSessions sessions)
             return await core.Tasks.UpdateStatusAsync(caller, id, new UpdateTaskStatusRequest { Status = to, Reason = reason }, cancellationToken);
         });
 
-    private static TaskState? ParseStatus(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null
-        : Enum.TryParse<TaskState>(value.Trim(), ignoreCase: true, out var s) && Enum.IsDefined(s) && !char.IsDigit(value.Trim()[0]) ? s
-        : throw InvalidStatus(value);
+    private static TaskState? ParseStatus(string? value) => EnumText.ParseOrNull<TaskState>(value, "status");
 
     private static TeamException InvalidStatus(string? value) =>
         TeamException.Validation($"Invalid status: '{value}'. Use {StatusValues}.", ("field", "status"));

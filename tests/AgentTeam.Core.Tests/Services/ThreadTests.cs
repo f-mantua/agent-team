@@ -17,4 +17,17 @@ public class ThreadTests
         Assert.Equal([a.Id, b.Id], thread.Select(m => m.Id));
         await Assert.ThrowsAsync<AgentTeam.Core.Domain.TeamException>(() => t.Core.Messaging.GetThreadAsync(t["human"], "not valid"));
     }
+
+    [Fact]
+    public async Task Any_project_member_can_read_a_thread_it_was_not_addressed_in()
+    {
+        // Protocol §6b: messages are the project's history, visible to every member.
+        var t = await Team1.CreateAsync(("dev-1", "dev", "default"), ("tester", "tester", "default"), ("dev-2", "dev", "default"));
+        var m = (await t.SendAsync("dev-1", "tester", "why we chose SQLite", MessageType.Info, thread: "decisions")).Message;
+
+        var thread = await t.Core.Messaging.GetThreadAsync(t["dev-2"], "decisions");
+
+        Assert.Equal([m.Id], thread.Select(x => x.Id));
+        Assert.Equal("why we chose SQLite", thread[0].Body);
+    }
 }

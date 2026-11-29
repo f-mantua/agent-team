@@ -19,7 +19,7 @@ public class InitCommandTests
         Assert.Equal("shop", (string?)config["name"]);
         Assert.Equal("http://127.0.0.1:5199", (string?)config["server"]);
         Assert.Equal("local", (string?)config["board"]!["provider"]);
-        Assert.Equal("1.0", (string?)config["protocolVersion"]);
+        Assert.Equal("1.1", (string?)config["protocolVersion"]);
         Assert.NotNull(new CredentialStore(h.Dirs.DataDir).Get(pid, "human"));
         Assert.Contains("shop", res.Out);
         Assert.Equal(0, (await h.RunAsync("members")).ExitCode);
@@ -85,6 +85,11 @@ public class InitCommandTests
         Assert.Contains("reserve", text);
         Assert.Contains("release", text);
         Assert.Contains("answer", text);
+        Assert.Contains("## 11. Task comments", text);
+        Assert.Contains("task comments <T-n>", text);
+        Assert.Contains("task comment <T-n> \"<text>\"", text);
+        Assert.Contains("list_comments", text);
+        Assert.Contains("add_comment", text);
     }
 
     [Fact]

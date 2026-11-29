@@ -3,6 +3,7 @@ using AgentTeam.Core;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Testing;
 using AgentTeam.Server.Auth;
+using AgentTeam.Server.Board;
 using AgentTeam.Server.Mcp;
 using AgentTeam.Server.Rest;
 using Microsoft.AspNetCore.Builder;
@@ -27,7 +28,7 @@ public static class ServerHost
         }
         else
         {
-            builder.WebHost.UseUrls($"http://127.0.0.1:{options.Port}");
+            builder.WebHost.UseUrls(options.Url);
         }
 
         builder.Services.Configure<JsonOptions>(o => TeamJson.Configure(o.SerializerOptions));
@@ -40,8 +41,10 @@ public static class ServerHost
 
         var app = builder.Build();
         app.UseMiddleware<ErrorMapping>();
+        app.UseMiddleware<Security.HostGuard>();
 
         HealthEndpoints.Map(app);
+        BoardStaticFiles.Map(app);
         ProjectsEndpoints.Map(app);
         AgentsEndpoints.Map(app);
         var project = app.MapGroup(Routes.Project).AddEndpointFilter<AgentAuthFilter>();
@@ -51,8 +54,10 @@ public static class ServerHost
         QuestionsEndpoints.MapAuthenticated(project);
         EventsEndpoints.MapAuthenticated(project);
         TasksEndpoints.MapAuthenticated(project);
+        CommentEndpoints.MapAuthenticated(project);
         ContractsEndpoints.MapAuthenticated(project);
         ReservationsEndpoints.MapAuthenticated(project);
+        BoardEndpoints.MapAuthenticated(project);
         app.MapTeamMcp();
         return app;
     }

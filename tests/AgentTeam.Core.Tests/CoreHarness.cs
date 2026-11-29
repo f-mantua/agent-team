@@ -1,5 +1,6 @@
 using AgentTeam.Core.Services;
 using AgentTeam.Contracts;
+using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Testing;
 using Microsoft.Extensions.Time.Testing;
 
@@ -8,15 +9,17 @@ namespace AgentTeam.Core.Tests;
 /// <summary>Full Core on an in-memory store and a fake clock, for service tests.</summary>
 public sealed class CoreHarness
 {
-    public CoreHarness()
+    /// <param name="wrap">Optional decorator around the in-memory store (e.g. to inject failures).</param>
+    public CoreHarness(Func<ITeamStore, ITeamStore>? wrap = null)
     {
         Time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 28, 10, 0, 0, TimeSpan.Zero));
-        Store = new InMemoryTeamStore();
+        var store = new InMemoryTeamStore();
+        Store = wrap is null ? store : wrap(store);
         Core = new TeamCore(Store, Time);
     }
 
     public FakeTimeProvider Time { get; }
-    public InMemoryTeamStore Store { get; }
+    public ITeamStore Store { get; }
     public TeamCore Core { get; }
 
     public async Task<InitProjectResponse> InitProjectAsync(string name = "shop") =>
@@ -42,9 +45,11 @@ public sealed class Team1
     /// <summary>Creates a project with human and the agents given as (name, role, team).</summary>
     public static Team1 Wrap(CoreHarness h, string projectId, Dictionary<string, AgentTeam.Core.Domain.Agent> agents) => new(h, projectId, agents);
 
-    public static async Task<Team1> CreateAsync(params (string Name, string Role, string Team)[] members)
+    public static Task<Team1> CreateAsync(params (string Name, string Role, string Team)[] members) =>
+        CreateAsync(new CoreHarness(), members);
+
+    public static async Task<Team1> CreateAsync(CoreHarness h, params (string Name, string Role, string Team)[] members)
     {
-        var h = new CoreHarness();
         var init = await h.InitProjectAsync();
         var pid = init.Project.Id;
         var agents = new Dictionary<string, AgentTeam.Core.Domain.Agent>

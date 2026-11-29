@@ -28,7 +28,7 @@ public sealed record ReceiptDto
     public DateTimeOffset? AckedAt { get; init; }
 }
 
-/// <summary>Message envelope v1.0 (docs/protocol/message.schema.json).</summary>
+/// <summary>Message envelope v1.1 (docs/protocol/message.schema.json).</summary>
 public sealed record MessageDto
 {
     public required string Id { get; init; }

@@ -5,8 +5,9 @@ together as a team, coordinated by a local server and by the human (`human`). Th
 apply to any CLI: read them in full before you start.
 
 - Project: `{{PROJECT_NAME}}` (id `{{PROJECT_ID}}`)
-- Server: `{{SERVER}}` (if it does not respond, ask the human to run `team serve`; **do not start
-  it yourself**: the server belongs to the whole team and would die with your session)
+- Server: `{{SERVER}}` (check it with `team health`; if it does not respond, ask the human to start
+  it with `docker compose up -d` or `team serve` in a terminal of their own; **do not start it
+  yourself**: the server belongs to the whole team and would die with your session)
 - Task board: `{{BOARD}}` (the configuration is in `.team/config.json`)
 
 ## 1. Who you are and how to join
@@ -43,6 +44,8 @@ the folder identifies the project, not the agent). Alternatively, set `TEAM_AGEN
    ```
    Useful types: `status`, `handoff`, `bug`, `question`, `answer`, `info`. Use `--thread` to keep
    a conversation together and `--reply-to <id>` to reply to a specific message.
+   Messages are **not private**: everyone in the project (and the human) can read them, and they are
+   kept as the project's history. Never put secrets (tokens, passwords, keys) in a message.
 4. Signal your status with `team --as <name> busy` while you work and `team --as <name> idle` when
    you are done.
 
@@ -151,3 +154,16 @@ touch them; write to that agent or pick other work.
 To see who is around: `team --as <name> members`. To re-read a conversation:
 `team --as <name> thread <thread>`. Add `--json` to any command if you need structured
 output.
+
+## 11. Task comments
+
+A message of type `comment` is a remark on a task you are involved in (you are its assignee, the
+lead of its team or you commented on it before). Read the task's comments, act on them, then reply
+on the task itself:
+
+```sh
+team --as <name> task comments <T-n>            # [HH:mm] author: text, oldest first
+team --as <name> task comment <T-n> "<text>"    # notifies the assignee, the lead and earlier commenters
+```
+
+Through MCP the same tools are `list_comments` and `add_comment`.

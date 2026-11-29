@@ -40,6 +40,9 @@ public sealed class E2EHarness : IAsyncDisposable
     public int Port { get; }
     public string ServerUrl => $"http://127.0.0.1:{Port}";
 
+    /// <summary>The running server's services (e.g. the store, for bulk seeding in load tests).</summary>
+    public IServiceProvider Services => _app?.Services ?? throw new InvalidOperationException("The server is not running.");
+
     public static async Task<E2EHarness> StartAsync()
     {
         var h = new E2EHarness();

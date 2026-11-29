@@ -62,7 +62,7 @@ public sealed class ProjectService(ITeamStore store, TimeProvider time, IIdGener
         TaskBoardResolver.EnsureAvailable(board);
         var updated = await store.WriteAsync(async s =>
         {
-            var current = await s.Projects.GetAsync(caller.ProjectId) ?? throw NotFound(caller.ProjectId);
+            var current = await s.RequireProjectAsync(caller.ProjectId);
             var next = current with
             {
                 BoardProvider = board.Provider,

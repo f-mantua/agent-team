@@ -22,7 +22,8 @@ public sealed record TaskHistoryEntryDto
     public string? Reason { get; init; }
 }
 
-public sealed record TaskDto
+/// <summary>A board task. Not sealed: <see cref="BoardTaskDto"/> extends it for the web board.</summary>
+public record TaskDto
 {
     public required string Id { get; init; }
     /// <summary>Human-readable number, e.g. "T-12".</summary>
@@ -40,6 +41,10 @@ public sealed record TaskDto
     public required int Version { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; init; }
+    /// <summary>Time of the last status change (task creation if none); data-model.md Task.statusChangedAt.</summary>
+    public DateTimeOffset StatusChangedAt { get; init; }
+    /// <summary>Reason of the transition into blocked, only while blocked; data-model.md Task.blockedReason.</summary>
+    public string? BlockedReason { get; init; }
     public IReadOnlyList<TaskHistoryEntryDto>? History { get; init; }
 }
 

@@ -32,6 +32,21 @@ public sealed record Agent(
     public bool IsHuman => Role == Roles.Human;
 }
 
+/// <summary>Kind of an agent token (data-model.md AgentToken.kind).</summary>
+/// <summary>The agent a token belongs to, with the token's kind and creation time.</summary>
+public sealed record TokenMatch(Agent Agent, TokenKind Kind, DateTimeOffset CreatedAt);
+
+/// <summary>An authenticated caller: the agent and the kind of token it used.</summary>
+public sealed record Caller(Agent Agent, TokenKind Kind);
+
+public enum TokenKind
+{
+    /// <summary>From join: the agent's CLI or MCP session.</summary>
+    Session,
+    /// <summary>From board access: a revocable web board link, always for `human`.</summary>
+    Board,
+}
+
 public sealed record MessageRef(RefKind Kind, string Value, bool? Pushed, string? Note);
 
 public sealed record Message(
@@ -47,7 +62,11 @@ public sealed record Message(
     string Body,
     IReadOnlyList<MessageRef> Refs,
     string? IdempotencyKey,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt)
+{
+    /// <summary>Version the message was created with; stored messages keep theirs (protocol §9).</summary>
+    public string ProtocolVersion { get; init; } = Protocol.Version;
+}
 
 /// <summary>Delivery state of a message for one recipient (data-model.md Receipt).</summary>
 public sealed record Receipt(
@@ -88,7 +107,22 @@ public sealed record TaskHistoryEntry(
     TaskState? FromStatus,
     TaskState ToStatus,
     string? Assignee,
-    string? Reason);
+    string? Reason)
+{
+    /// <summary>True for the creation entry and for every entry that moved the task to another status.</summary>
+    public bool IsStatusChange => FromStatus is null || FromStatus != ToStatus;
+}
+
+/// <summary>An immutable remark on a task (specs/002-web-board/data-model.md TaskComment).</summary>
+public sealed record TaskComment(
+    string ProjectId,
+    string Id,
+    string TaskId,
+    string Author,
+    string Body,
+    /// <summary>The `comment` message created with it; null when nobody had to be notified.</summary>
+    string? MessageId,
+    DateTimeOffset CreatedAt);
 
 public sealed record Contract(
     string ProjectId,

@@ -20,7 +20,7 @@ public static class TasksEndpoints
         project.MapGet("/tasks", (string? status, string? assignee, string? team, bool? mine, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Tasks.ListAsync(http.Caller(), ParseStatus(status), assignee, team, mine ?? false, ct));
         project.MapGet("/tasks/{taskId}", (string taskId, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Tasks.GetAsync(http.Caller(), taskId, ct));
+            core.Tasks.GetAsync(http.Caller(), taskId, ct)).AllowBoardLink();
         project.MapPost("/tasks/{taskId}/claim", (string taskId, ClaimTaskRequest? request, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Tasks.ClaimAsync(http.Caller(), taskId, request?.ExpectedVersion, ct));
         project.MapPost("/tasks/{taskId}/assign", (string taskId, AssignTaskRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
@@ -29,8 +29,5 @@ public static class TasksEndpoints
             core.Tasks.UpdateStatusAsync(http.Caller(), taskId, request, ct));
     }
 
-    private static TaskState? ParseStatus(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null
-        : Enum.TryParse<TaskState>(value, ignoreCase: true, out var s) && Enum.IsDefined(s) ? s
-        : throw TeamException.Validation($"Invalid status: '{value}'. Use todo, doing, review, done or blocked.", ("field", "status"));
+    private static TaskState? ParseStatus(string? value) => EnumText.ParseOrNull<TaskState>(value, "status");
 }

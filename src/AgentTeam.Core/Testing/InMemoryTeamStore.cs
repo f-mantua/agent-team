@@ -1,3 +1,4 @@
+using AgentTeam.Contracts;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Domain;
 
@@ -36,8 +37,8 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<string, Project> Projects { get; init; } = [];
         public Dictionary<(string, string), Team> Teams { get; init; } = [];
         public Dictionary<(string, string), Agent> Agents { get; init; } = [];
-        /// <summary>token hash → (project, agent)</summary>
-        public Dictionary<string, (string ProjectId, string Agent)> Tokens { get; init; } = [];
+        /// <summary>token hash → (project, agent, kind)</summary>
+        public Dictionary<string, (string ProjectId, string Agent, TokenKind Kind, DateTimeOffset At)> Tokens { get; init; } = [];
         public Dictionary<(string, string), Message> Messages { get; init; } = [];
         public Dictionary<(string, string, string), Receipt> Receipts { get; init; } = [];
         public Dictionary<(string, string), BoardTask> Tasks { get; init; } = [];
@@ -47,6 +48,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string, string), DateTimeOffset> Subscriptions { get; init; } = [];
         public Dictionary<(string, string), FileReservation> Reservations { get; init; } = [];
         public List<TeamEvent> Events { get; init; } = [];
+        public Dictionary<(string, string), TaskComment> Comments { get; init; } = [];
 
         public State Clone() => new()
         {
@@ -63,12 +65,25 @@ public sealed class InMemoryTeamStore : ITeamStore
             Subscriptions = new(Subscriptions),
             Reservations = new(Reservations),
             Events = [.. Events],
+            Comments = new(Comments),
         };
     }
 
     private sealed class Session(State s) : IStoreSession, IProjectRepository, ITeamRepository, IAgentRepository,
-        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository
+        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository
     {
+        public ICommentRepository Comments => this;
+        Task ICommentRepository.InsertAsync(TaskComment comment) { s.Comments.Add((comment.ProjectId, comment.Id), comment); return Done; }
+        Task<IReadOnlyList<TaskComment>> ICommentRepository.ListAsync(string projectId, string taskId) =>
+            R<IReadOnlyList<TaskComment>>([.. s.Comments.Values
+                .Where(c => c.ProjectId == projectId && c.TaskId == taskId)
+                .OrderBy(c => c.Id, StringComparer.Ordinal)]);
+        Task<IReadOnlyDictionary<string, int>> ICommentRepository.CountByTaskAsync(string projectId) =>
+            R<IReadOnlyDictionary<string, int>>(s.Comments.Values
+                .Where(c => c.ProjectId == projectId)
+                .GroupBy(c => c.TaskId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal));
+
         public IProjectRepository Projects => this;
         public ITeamRepository Teams => this;
         public IAgentRepository Agents => this;
@@ -101,17 +116,19 @@ public sealed class InMemoryTeamStore : ITeamStore
         Task IAgentRepository.InsertAsync(Agent agent)
         {
             s.Agents.Add((agent.ProjectId, agent.Name), agent);
-            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name);
+            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session, agent.JoinedAt);
             return Done;
         }
-        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at)
+        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session)
         {
-            s.Tokens[tokenHash] = (projectId, agent);
+            s.Tokens[tokenHash] = (projectId, agent, kind, at);
             return Done;
         }
-        public Task RevokeTokensAsync(string projectId, string agent)
+        public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null)
         {
-            foreach (var key in s.Tokens.Where(t => t.Value == (projectId, agent)).Select(t => t.Key).ToList())
+            foreach (var key in s.Tokens
+                .Where(t => t.Value.ProjectId == projectId && t.Value.Agent == agent && (kind is null || t.Value.Kind == kind))
+                .Select(t => t.Key).ToList())
             {
                 s.Tokens.Remove(key);
             }
@@ -123,8 +140,9 @@ public sealed class InMemoryTeamStore : ITeamStore
             R<IReadOnlyList<Agent>>([.. s.Agents.Values
                 .Where(a => a.ProjectId == projectId && (team is null || a.Team == team))
                 .OrderBy(a => a.Name, StringComparer.Ordinal)]);
-        public Task<Agent?> FindByTokenHashAsync(string projectId, string tokenHash) =>
-            R(s.Tokens.TryGetValue(tokenHash, out var t) && t.ProjectId == projectId ? s.Agents.GetValueOrDefault((projectId, t.Agent)) : null);
+        public Task<TokenMatch?> FindByTokenHashAsync(string projectId, string tokenHash) =>
+            R(s.Tokens.TryGetValue(tokenHash, out var t) && t.ProjectId == projectId && s.Agents.TryGetValue((projectId, t.Agent), out var a)
+                ? new TokenMatch(a, t.Kind, t.At) : null);
         public Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
             R(s.Tokens.TryGetValue(tokenHash, out var t) ? t.ProjectId : null);
 
@@ -149,6 +167,11 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .OrderBy(i => i.Message.Id, StringComparer.Ordinal)]);
         public Task<int> CountUnackedAsync(string projectId, string agent) =>
             R(s.Receipts.Values.Count(r => r.ProjectId == projectId && r.Agent == agent && r.AckedAt is null));
+        public Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId) =>
+            R<IReadOnlyDictionary<string, int>>(s.Receipts.Values
+                .Where(r => r.ProjectId == projectId && r.AckedAt is null)
+                .GroupBy(r => r.Agent)
+                .ToDictionary(g => g.Key, g => g.Count()));
         public Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at)
         {
             foreach (var id in messageIds)
@@ -186,6 +209,20 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .Where(m => m.ProjectId == projectId && m.ReplyTo == messageId)
                 .OrderBy(m => m.Id, StringComparer.Ordinal)]);
 
+        public Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter) =>
+            R<IReadOnlyList<Message>>([.. s.Messages.Values
+                .Where(m => m.ProjectId == projectId
+                    && (filter.Agent is null || m.From == (filter.AgentAddress ?? filter.Agent)
+                        || s.Receipts.ContainsKey((projectId, m.Id, filter.Agent)))
+                    && (filter.Thread is null || m.Thread == filter.Thread)
+                    && (filter.Type is null || m.Type == filter.Type)
+                    && ((filter.TaskRefs is null && filter.TaskThread is null)
+                        || (filter.TaskThread is not null && m.Thread == filter.TaskThread)
+                        || (filter.TaskRefs is not null && m.Refs.Any(r => r.Kind == RefKind.Task && filter.TaskRefs.Contains(r.Value))))
+                    && (filter.Before is null || string.CompareOrdinal(m.Id, filter.Before) < 0))
+                .OrderByDescending(m => m.Id, StringComparer.Ordinal)
+                .Take(filter.Limit)]);
+
         // Tasks
         public Task<int> NextNumberAsync(string projectId) =>
             R(s.Tasks.Values.Where(t => t.ProjectId == projectId).Select(t => t.Number).DefaultIfEmpty(0).Max() + 1);
@@ -212,6 +249,15 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Task AddHistoryAsync(TaskHistoryEntry entry) { s.TaskHistory.Add(entry); return Done; }
         public Task<IReadOnlyList<TaskHistoryEntry>> ListHistoryAsync(string projectId, string taskId) =>
             R<IReadOnlyList<TaskHistoryEntry>>([.. s.TaskHistory.Where(h => h.ProjectId == projectId && h.TaskId == taskId)]);
+        public Task<IReadOnlyDictionary<string, TaskHistoryEntry>> ListLastStatusChangesAsync(string projectId)
+        {
+            var last = new Dictionary<string, TaskHistoryEntry>(StringComparer.Ordinal);
+            foreach (var h in s.TaskHistory.Where(h => h.ProjectId == projectId && h.IsStatusChange))
+            {
+                last[h.TaskId] = h;
+            }
+            return R<IReadOnlyDictionary<string, TaskHistoryEntry>>(last);
+        }
 
         // Contracts
         Task IContractRepository.InsertAsync(Contract contract) { s.Contracts.Add((contract.ProjectId, contract.Name), contract); return Done; }
@@ -243,5 +289,7 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .Where(e => e.ProjectId == projectId && (afterId is null || string.CompareOrdinal(e.Id, afterId) > 0))
                 .OrderBy(e => e.Id, StringComparer.Ordinal)
                 .Take(limit)]);
+        public Task<string?> LastIdAsync(string projectId) =>
+            R(s.Events.Where(e => e.ProjectId == projectId).Select(e => e.Id).Order(StringComparer.Ordinal).LastOrDefault());
     }
 }

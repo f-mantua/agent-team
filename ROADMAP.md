@@ -1,10 +1,28 @@
 # Agent Team — Roadmap
 
-## v1 — Local (in progress: `specs/001-team-messaging`)
+## v1 — Local
 - One server per machine, a single database per instance, multiple isolated projects.
 - Messages, wait/wake-up, `local` task board, contracts, file reservations, multiple teams.
 - Surfaces: local REST API, MCP server, `team` CLI.
 - Supported agent CLIs: GitHub Copilot CLI, Claude Code.
+
+### 001 — Team messaging (done: `specs/001-team-messaging`)
+
+### 002 — Web board (done: `specs/002-web-board`)
+- `team board --web`: a live page for the human with kanban, team panel, message feed and task
+  detail; revocable board links.
+- Task comments from the web, the CLI and MCP (`comment` messages, protocol 1.1).
+
+### 003 — Docker image and CLI binaries (done: `specs/003-docker-and-binaries`)
+- Self-contained `team` executables for five platforms and install scripts (no .NET needed).
+- Server image on GHCR + `compose.yaml` (loopback only, restarts by itself); `serve --host`,
+  `team health`; tag-driven release workflow.
+
+### Next
+- The board on other devices (phone): a board-only listener on the network, QR code, a page for
+  small screens, HTTPS (reverse proxy) or Tailscale.
+- Web write actions: create, assign and move tasks, send directives from the board.
+- Then v2 (GitHub board) and v3 (multiple machines) below.
 
 ## v2 — GitHub board
 - `github` board provider (GitHub Projects v2 + Issues) configured in `team init`.

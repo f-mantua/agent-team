@@ -139,6 +139,26 @@ public sealed class TeamApiClient : IDisposable
     public Task<TaskDto> MoveTaskAsync(string projectId, string task, UpdateTaskStatusRequest request, CancellationToken ct) =>
         PostAsync<TaskDto>(T(Routes.TaskStatus, projectId, task), request, ct);
 
+    public Task<TaskCommentDto> AddCommentAsync(string projectId, string task, string body, CancellationToken ct) =>
+        PostAsync<TaskCommentDto>(T(Routes.TaskComments, projectId, task), new AddCommentRequest { Body = body }, ct);
+
+    public Task<List<TaskCommentDto>> ListCommentsAsync(string projectId, string task, CancellationToken ct) =>
+        GetAsync<List<TaskCommentDto>>(T(Routes.TaskComments, projectId, task), ct);
+
+    // ---------- web board ----------
+
+    public async Task<BoardAccessDto> CreateBoardAccessAsync(string projectId, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, P(Routes.BoardAccess, projectId));
+        return await ReadAsync<BoardAccessDto>(await SendAsync(req, ct), ct);
+    }
+
+    public async Task RevokeBoardAccessAsync(string projectId, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, P(Routes.BoardAccess, projectId));
+        (await SendAsync(req, ct)).Dispose();
+    }
+
     // ---------- contracts ----------
 
     public Task<ContractVersionDto> PublishContractAsync(string projectId, string name, PublishContractRequest request, CancellationToken ct) =>
@@ -298,7 +318,11 @@ public sealed class TeamApiClient : IDisposable
     }
 
     private CliException Unreachable(string reason) => new(ErrorCodes.ServerUnreachable,
-        $"Server unreachable at {ServerUrl} ({reason}). Start it with `team serve`.");
+        $"Server unreachable at {ServerUrl} ({reason}). {StartHint}");
+
+    /// <summary>How to start a server; agents read it too, so it says where never to start one.</summary>
+    public const string StartHint =
+        "Start it with Docker (docker compose up -d) or with `team serve` in a terminal of its own; never inside an agent session.";
 
     private static async Task<CliException> ToExceptionAsync(HttpResponseMessage res, CancellationToken ct)
     {

@@ -32,6 +32,8 @@ public class ToolCatalogTests
         { McpToolNames.ReserveFiles, ["patterns", "reason", "ttlMinutes"], ["patterns"] },
         { McpToolNames.ReleaseFiles, ["reservationId"], ["reservationId"] },
         { McpToolNames.ListReservations, [], [] },
+        { McpToolNames.AddComment, ["task", "body"], ["task", "body"] },
+        { McpToolNames.ListComments, ["task"], ["task"] },
     };
 
     [Fact]
@@ -156,7 +158,7 @@ public class ToolCatalogTests
 
         var text = client.ServerInstructions;
         Assert.NotNull(text);
-        foreach (var expected in new[] { "join", "send_message", "read_inbox", "directive", "team --as <name> wait --timeout 600", "background", "never end", "wait_for_messages", "push", "branch", "@all", "lead", "human" })
+        foreach (var expected in new[] { "join", "send_message", "read_inbox", "directive", "team --as <name> wait --timeout 600", "background", "never end", "wait_for_messages", "push", "branch", "@all", "lead", "human", "comment", "list_comments", "add_comment" })
         {
             Assert.Contains(expected, text, StringComparison.OrdinalIgnoreCase);
         }
