@@ -3,8 +3,8 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Tests.Services;
 
-/// <summary>BoardService view (data-model.md BoardView) and feed (data-model.md "Feed query").</summary>
-public class BoardServiceTests
+/// <summary>WebBoardService view (data-model.md BoardView) and feed (data-model.md "Feed query").</summary>
+public class WebBoardServiceTests
 {
     private static async Task<Team1> BoardTeamAsync()
     {
@@ -30,7 +30,7 @@ public class BoardServiceTests
         await t.Core.Tasks.UpdateStatusAsync(t["dev-1"], t1.Number,
             new UpdateTaskStatusRequest { Status = TaskState.Blocked, Reason = "API missing" });
 
-        var view = await t.Core.Board.GetViewAsync(t["human"]);
+        var view = await t.Core.WebBoard.GetViewAsync(t["human"]);
 
         Assert.Equal(t.ProjectId, view.Project.Id);
         Assert.Equal("shop", view.Project.Name);
@@ -57,7 +57,7 @@ public class BoardServiceTests
         await t.Core.Tasks.UpdateStatusAsync(t["dev-1"], t1.Number, new UpdateTaskStatusRequest { Status = TaskState.Review });
         await t.Core.Tasks.UpdateStatusAsync(t["tl"], t1.Number, new UpdateTaskStatusRequest { Status = TaskState.Done });
 
-        var view = await t.Core.Board.GetViewAsync(t["human"]);
+        var view = await t.Core.WebBoard.GetViewAsync(t["human"]);
 
         var ui = view.Tasks.Single(x => x.Number == "T-3");
         Assert.Equal([t1.Id, t2.Id], ui.DependsOn);
@@ -74,7 +74,7 @@ public class BoardServiceTests
         await t.Core.Comments.AddAsync(t["human"], t1.Number, new AddCommentRequest { Body = "one" });
         await t.Core.Comments.AddAsync(t["dev-1"], t1.Number, new AddCommentRequest { Body = "two" });
 
-        var view = await t.Core.Board.GetViewAsync(t["human"]);
+        var view = await t.Core.WebBoard.GetViewAsync(t["human"]);
 
         Assert.Equal(2, view.Tasks.Single(x => x.Number == t1.Number).CommentCount);
         Assert.Equal(0, view.Tasks.Single(x => x.Number == t2.Number).CommentCount);
@@ -85,7 +85,7 @@ public class BoardServiceTests
     {
         var t = await BoardTeamAsync();
 
-        var ex = await Assert.ThrowsAsync<TeamException>(() => t.Core.Board.GetViewAsync(t["tl"]));
+        var ex = await Assert.ThrowsAsync<TeamException>(() => t.Core.WebBoard.GetViewAsync(t["tl"]));
 
         Assert.Equal(ErrorCodes.HumanOnly, ex.Code);
     }
@@ -114,7 +114,7 @@ public class BoardServiceTests
         using var stopWait = new CancellationTokenSource();
         var wait = t.Core.Messaging.WaitAsync(t["tester"], TimeSpan.FromMinutes(5), stopWait.Token);
 
-        var view = await t.Core.Board.GetViewAsync(t["human"]);
+        var view = await t.Core.WebBoard.GetViewAsync(t["human"]);
         await stopWait.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait);
 
@@ -160,8 +160,8 @@ public class BoardServiceTests
         var t = await BoardTeamAsync();
         var sent = await t.SendAsync("human", "dev-1", "please start");
 
-        await t.Core.Board.GetViewAsync(t["human"]);
-        await t.Core.Board.GetViewAsync(t["human"]);
+        await t.Core.WebBoard.GetViewAsync(t["human"]);
+        await t.Core.WebBoard.GetViewAsync(t["human"]);
 
         var receipt = Assert.Single((await t.Core.Messaging.GetAsync(t["human"], sent.Message.Id)).Receipts!);
         Assert.Null(receipt.DeliveredAt);
@@ -172,7 +172,7 @@ public class BoardServiceTests
     // ---------- feed (US4) ----------
 
     private static Task<IReadOnlyList<MessageDto>> FeedAsync(Team1 t, MessageQuery query, string who = "human") =>
-        t.Core.Board.QueryMessagesAsync(t[who], query);
+        t.Core.WebBoard.QueryMessagesAsync(t[who], query);
 
     [Fact]
     public async Task Feed_lists_all_project_messages_newest_first_with_paging()

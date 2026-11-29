@@ -12,7 +12,7 @@ public class BoardTokenTests
         var h = new CoreHarness();
         var init = await h.InitProjectAsync();
         var human = await h.Core.Agents.ResolveAsync(init.Project.Id, init.HumanToken);
-        var access = await h.Core.Board.CreateAccessAsync(human, "http://127.0.0.1:5199");
+        var access = await h.Core.WebBoard.CreateAccessAsync(human, "http://127.0.0.1:5199");
 
         var board = await h.Core.Agents.ResolveCallerAsync(init.Project.Id, access.Token);
         var session = await h.Core.Agents.ResolveCallerAsync(init.Project.Id, init.HumanToken);
@@ -28,9 +28,9 @@ public class BoardTokenTests
         var h = new CoreHarness();
         var init = await h.InitProjectAsync();
         var human = await h.Core.Agents.ResolveAsync(init.Project.Id, init.HumanToken);
-        var access = await h.Core.Board.CreateAccessAsync(human, "http://127.0.0.1:5199");
+        var access = await h.Core.WebBoard.CreateAccessAsync(human, "http://127.0.0.1:5199");
 
-        h.Time.Advance(AgentTeam.Core.Services.BoardService.LinkLifetime - TimeSpan.FromMinutes(1));
+        h.Time.Advance(AgentTeam.Core.Services.WebBoardService.LinkLifetime - TimeSpan.FromMinutes(1));
         await h.Core.Agents.ResolveCallerAsync(init.Project.Id, access.Token);
         h.Time.Advance(TimeSpan.FromMinutes(2));
 

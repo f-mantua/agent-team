@@ -24,7 +24,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
 
         var (agent, resumed, recorded) = await store.WriteAsync(async s =>
         {
-            await RequireProjectAsync(s, projectId);
+            await s.RequireProjectAsync(projectId);
             if (await s.Teams.GetAsync(projectId, teamName) is null)
             {
                 throw TeamException.NotFound(ErrorCodes.TeamNotFound,
@@ -74,7 +74,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
 
     /// <summary>
     /// Like <see cref="ResolveAsync"/>, with the kind of token used; a board token older than
-    /// <see cref="BoardService.LinkLifetime"/> is refused (unauthorized).
+    /// <see cref="WebBoardService.LinkLifetime"/> is refused (unauthorized).
     /// </summary>
     public async Task<Caller> ResolveCallerAsync(string projectId, string? token, CancellationToken ct = default)
     {
@@ -85,7 +85,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
         var hash = tokens.Hash(token);
         var match = await store.ReadAsync(async s =>
         {
-            await RequireProjectAsync(s, projectId);
+            await s.RequireProjectAsync(projectId);
             var found = await s.Agents.FindByTokenHashAsync(projectId, hash);
             if (found is null)
             {
@@ -96,7 +96,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             }
             return found;
         }, ct);
-        if (match.Kind == TokenKind.Board && time.GetUtcNow() - match.CreatedAt > BoardService.LinkLifetime)
+        if (match.Kind == TokenKind.Board && time.GetUtcNow() - match.CreatedAt > WebBoardService.LinkLifetime)
         {
             throw TeamException.Of(ErrorCodes.Unauthorized,
                 "This board link has expired: run 'team board --web' in the project folder to get a new one.");
@@ -134,7 +134,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
     {
         var agents = await store.ReadAsync(async s =>
         {
-            await RequireProjectAsync(s, projectId);
+            await s.RequireProjectAsync(projectId);
             return await s.Agents.ListAsync(projectId, team);
         }, ct);
         return [.. agents.Where(a => a.LeftAt is null).Select(ToDto)];
@@ -194,7 +194,4 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
         }
         return a.ManualStatus == AgentStatus.Busy ? AgentStatus.Busy : AgentStatus.Idle;
     }
-
-    internal static async Task<Project> RequireProjectAsync(IStoreSession s, string projectId) =>
-        await s.Projects.GetAsync(projectId) ?? throw ProjectService.NotFound(projectId);
 }

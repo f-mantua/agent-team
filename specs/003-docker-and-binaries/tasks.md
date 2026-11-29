@@ -51,3 +51,15 @@ its failing test.
 
 T001–T003 → T004–T007 → T008–T012 → T013–T014 (needs T007 for the health check) → T015–T016 →
 T017–T019.
+
+## Phase 9: Security and design review (2026-11-29, OWASP Top 10:2025)
+
+- [x] T020 A01/A02 DNS rebinding: `HostGuard` rejects foreign `Host` / `Origin` with `forbidden_origin` (protocol §7b)
+- [x] T021 A01 board link tokens limited to the board endpoints and valid 24 hours (protocol §7)
+- [x] T022 A02 data folder `700`, database `600`
+- [x] T023 browser opener: only a link to the project's board on the same server
+- [x] T024 README: trust model of `join` (no token) stated correctly
+- [x] T025 D1 `EnumText` (one enum parser; REST no longer accepts numbers), D2 `RequireProjectAsync` as a store-session extension, D3 `BoardService` → `WebBoardService`
+- [ ] T026 A07 `join` secret per project (needed before exposing the server beyond loopback; with the phone/LAN feature)
+- [ ] T027 A01 decide whether `/events` may carry message bodies for agents (today: yes, unlike `GET messages`)
+- [ ] T028 A03/A08 Actions pinned by SHA, Dependabot, build provenance attestations; D4 split `MessagingService`

@@ -16,19 +16,19 @@ public static class BoardEndpoints
         project.MapPost("/board/access", async (HttpContext http, TeamCore core, CancellationToken ct) =>
         {
             var serverUrl = $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}";
-            return TypedResults.Created((string?)null, await core.Board.CreateAccessAsync(http.Caller(), serverUrl, ct));
+            return TypedResults.Created((string?)null, await core.WebBoard.CreateAccessAsync(http.Caller(), serverUrl, ct));
         });
         project.MapDelete("/board/access", async (HttpContext http, TeamCore core, CancellationToken ct) =>
         {
-            await core.Board.RevokeAccessAsync(http.Caller(), ct);
+            await core.WebBoard.RevokeAccessAsync(http.Caller(), ct);
             return TypedResults.NoContent();
         });
         project.MapGet("/board/view", (HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Board.GetViewAsync(http.Caller(), ct)).AllowBoardLink();
+            core.WebBoard.GetViewAsync(http.Caller(), ct)).AllowBoardLink();
         // Same path as POST messages (send): GET is the human's feed.
         project.MapGet("/messages", (string? agent, string? thread, string? type, string? task, string? before, int? limit,
             HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Board.QueryMessagesAsync(http.Caller(), new MessageQuery
+            core.WebBoard.QueryMessagesAsync(http.Caller(), new MessageQuery
             {
                 Agent = agent,
                 Thread = thread,
@@ -39,10 +39,5 @@ public static class BoardEndpoints
             }, ct)).AllowBoardLink();
     }
 
-    private static MessageType? ParseType(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null
-        : Enum.TryParse<MessageType>(value.Trim(), ignoreCase: true, out var t) && Enum.IsDefined(t) && !char.IsDigit(value.Trim()[0]) ? t
-        : throw TeamException.Validation(
-            $"Invalid type: '{value}'. Use {string.Join(", ", Enum.GetNames<MessageType>().Select(n => n.ToLowerInvariant()))}.",
-            ("field", "type"));
+    private static MessageType? ParseType(string? value) => EnumText.ParseOrNull<MessageType>(value, "type");
 }

@@ -6,7 +6,7 @@ using AgentTeam.Core.Domain;
 namespace AgentTeam.Core.Services;
 
 /// <summary>The human's web board (specs/002-web-board): board links, the board view and the message feed. Human only.</summary>
-public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenService tokens, AgentService agents,
+public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenService tokens, AgentService agents,
     TaskBoardResolver boards)
 {
     /// <summary>How long a board link stays valid (protocol §7); `team board --web` makes a new one.</summary>
@@ -49,7 +49,7 @@ public sealed class BoardService(ITeamStore store, TimeProvider time, ITokenServ
         RequireHuman(caller);
         var now = time.GetUtcNow();
         var snapshot = await store.ReadAsync(async s => new Snapshot(
-            await AgentService.RequireProjectAsync(s, caller.ProjectId),
+            await s.RequireProjectAsync(caller.ProjectId),
             await s.Events.LastIdAsync(caller.ProjectId),
             await s.Teams.ListAsync(caller.ProjectId),
             await s.Tasks.ListAsync(caller.ProjectId, new TaskFilter()),

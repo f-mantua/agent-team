@@ -29,8 +29,5 @@ public static class TasksEndpoints
             core.Tasks.UpdateStatusAsync(http.Caller(), taskId, request, ct));
     }
 
-    private static TaskState? ParseStatus(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null
-        : Enum.TryParse<TaskState>(value, ignoreCase: true, out var s) && Enum.IsDefined(s) ? s
-        : throw TeamException.Validation($"Invalid status: '{value}'. Use todo, doing, review, done or blocked.", ("field", "status"));
+    private static TaskState? ParseStatus(string? value) => EnumText.ParseOrNull<TaskState>(value, "status");
 }
