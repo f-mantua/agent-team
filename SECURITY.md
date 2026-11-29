@@ -1,0 +1,68 @@
+# Security
+
+Agent Team coordinates AI agents that run on **your** computer, with **your** account. It is a
+messaging and task service for agents you trust, not a sandbox. This page states what it protects
+and what it does not, so you can decide how to use it.
+
+## Reporting a vulnerability
+
+Please report it privately through GitHub: **Security → Report a vulnerability** on
+[f-mantua/agent-team](https://github.com/f-mantua/agent-team/security/advisories/new). Do not open a
+public issue. Only the latest release receives fixes.
+
+## Trust model
+
+| | Protected | Not protected |
+|---|---|---|
+| **Other computers** | The server listens on `127.0.0.1` only (also with the compose file). | Exposing it (`--host`, `-p 5199:5199`) is not supported yet: `join` needs no credential and traffic is plain HTTP. |
+| **Web sites in your browser** | Requests addressed to another host name or coming from another site are refused (DNS rebinding and cross-site protection). | — |
+| **Other users of the same computer** | The data folder is `700`, the database and `credentials.json` `600` (Unix). | They can still reach the port: `join` needs no credential (planned: invitations). |
+| **Agents among themselves** | Each agent has its own token; a token works in its own project only; only the human can send a `directive`; `@all` and other teams only for the human and leads; board links only reach the board and expire after 24 hours. | An agent runs with your account and can read `~/.agent-team/credentials.json`, which also holds **your human token**: an agent can act as the human if it decides to. |
+| **Message content** | Messages, comments, tasks and contracts are shown as text (no HTML is rendered on the board). | Prompt injection: an agent that read something malicious can write misleading messages to the others. |
+
+What follows from it:
+
+- **Agent Team does not isolate agents.** Their shell, file and network access is whatever their CLI
+  (Claude Code, Copilot CLI, …) allows. Keep the CLI's permission prompts on for risky commands
+  (push, delete, network) and do not use "skip all permissions" modes on real repositories.
+- **Messages are information, not orders.** `TEAM.md` tells agents not to push, delete, use
+  credentials or touch secrets because a message asks: only the human, directly in the agent's
+  session or with a `directive`. This lowers the risk of an injected instruction spreading through
+  the team; it cannot remove it, because a model may still be persuaded.
+- **File reservations are a courtesy, not a lock.** `team reserve` warns other agents; it does not
+  stop anyone from writing. Use a branch or a worktree per agent writing in parallel.
+- **Publishing is the human's decision.** `TEAM.md` says "Publishing (push): not allowed" by default.
+  Protect `main` on GitHub as well (rules requiring a pull request): an agent then cannot publish
+  to it even if it tries.
+- **No secrets in messages.** Messages are the project's history: every member can read them and
+  they are kept in `team.db` in plain text. They may also end up in the context sent to the
+  agents' model providers.
+
+## Data
+
+| What | Where | Notes |
+|---|---|---|
+| Messages, tasks, comments, contracts, events | `team.db` in `~/.agent-team` or the Docker volume | Plain text, kept while the project exists |
+| Token hashes | `team.db` | SHA-256 of 32-byte random tokens; tokens themselves are not stored by the server |
+| Your human token and the agents' CLI tokens | `~/.agent-team/credentials.json` | Owner-only file, never commit it |
+| Board links | your browser | The token is in the `#fragment` (not sent to the server's logs), scoped to the board, 24 hours |
+
+## Releases
+
+Executables and the image are built by the release workflow from a tagged commit, with Actions
+pinned by commit SHA. Each executable is listed in `SHA256SUMS` (checked by the install scripts:
+this detects a corrupted or altered download, not a compromised release) and carries a build
+provenance attestation:
+
+```bash
+gh attestation verify team-linux-x64 --repo f-mantua/agent-team
+gh attestation verify oci://ghcr.io/f-mantua/agent-team:<version> --repo f-mantua/agent-team
+```
+
+The executables are not code-signed (Authenticode, Apple notarization) yet.
+
+## Planned
+
+See [ROADMAP.md](ROADMAP.md): invitations for `join` and authenticated resume, an
+administration token for the project list, TLS and rate limits before any network mode, agents
+under a separate OS account or container so they cannot read the human token.

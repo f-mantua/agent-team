@@ -35,7 +35,8 @@ if [[ $browser -eq 1 ]]; then
     esac
     node="$out/node/$platform/node"
     [[ -x "$node" ]] || node="$out/node/$platform/node.exe"
-    "$node" "$out/package/cli.js" install chromium
+    # On CI runners also install the system libraries Chromium needs (uses sudo).
+    "$node" "$out/package/cli.js" install ${CI:+--with-deps} chromium
     export AGENT_TEAM_BROWSER_TESTS=require
 else
     export AGENT_TEAM_BROWSER_TESTS=skip

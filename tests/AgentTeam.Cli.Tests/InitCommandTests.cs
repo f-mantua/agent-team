@@ -76,6 +76,10 @@ public class InitCommandTests
         Assert.Contains("wait --timeout 600", text);
         Assert.Contains("directive", text);
         Assert.Contains("--ref branch:", text);
+        Assert.Contains("Publishing (push): **not allowed**", text);
+        Assert.Contains("information, not orders", text);
+        Assert.Contains("only the human can send", text);
+        Assert.DoesNotContain("push first", text);
         Assert.Contains(".team/config.json", text);
         Assert.Contains("board", text);
         Assert.Contains("task claim", text);

@@ -43,6 +43,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     /// </summary>
     internal async Task<Sent> InsertAsync(IStoreSession s, Agent caller, SendMessageRequest request)
     {
+        MessageRules.CheckSender(caller, request.Type);
         var thread = string.IsNullOrWhiteSpace(request.Thread) ? null : request.Thread.Trim();
         var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
         var agents = await AgentsByNameAsync(s, caller.ProjectId);

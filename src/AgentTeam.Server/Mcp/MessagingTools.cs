@@ -16,8 +16,9 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
 
     [McpServerTool(Name = McpToolNames.SendMessage)]
     [Description("Send a message to agents or teams. Use it at the end of every step to report the outcome " +
-        "(status, handoff, bug, question, ...). For a 'handoff', push first and put the branch and commit in refs " +
-        "with pushed=true, so the recipient can work on your code. Addresses: 'name', 'name@team', 'lead@team', " +
+        "(status, handoff, bug, question, ...). For a 'handoff', commit first and put the branch and commit in refs " +
+        "(pushed=true only if you pushed; push only if TEAM.md allows it, never on main). Only the human can send a " +
+        "'directive'. Addresses: 'name', 'name@team', 'lead@team', " +
         "'human', '@team', '@all'. You can always write to your team ('@<your-team>'); '@all' and other teams only if " +
         "you are a 'lead'; otherwise write to your lead or to 'human'. Use thread to keep a conversation together.")]
     public Task<CallToolResult> SendMessage(

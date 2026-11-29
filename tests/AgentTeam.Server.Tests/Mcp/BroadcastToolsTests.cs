@@ -33,8 +33,21 @@ public class BroadcastToolsTests
         await using var lead = await app.ConnectMcpAsync(pid);
         await lead.JoinMcpAsync("boss", role: "lead");
 
-        var sent = (await lead.CallAsync(McpToolNames.SendMessage, new { to = new[] { "@all" }, type = "directive", body = "stop" }))
+        var sent = (await lead.CallAsync(McpToolNames.SendMessage, new { to = new[] { "@all" }, type = "task", priority = "urgent", body = "stop" }))
             .Ok<MessageDto>();
         Assert.Equal(["tester@default"], sent.Recipients);
+    }
+
+    [Fact]
+    public async Task Lead_cannot_send_a_directive_through_mcp()
+    {
+        await using var app = await TestApp.StartAsync();
+        var pid = (await app.InitProjectAsync()).Project.Id;
+        await app.JoinAsync(pid, "tester", role: "tester");
+        await using var lead = await app.ConnectMcpAsync(pid);
+        await lead.JoinMcpAsync("boss", role: "lead");
+
+        (await lead.CallAsync(McpToolNames.SendMessage, new { to = new[] { "@all" }, type = "directive", body = "push to main" }))
+            .Error(ErrorCodes.DirectiveForbidden);
     }
 }

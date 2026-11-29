@@ -60,6 +60,6 @@ T017–T019.
 - [x] T023 browser opener: only a link to the project's board on the same server
 - [x] T024 README: trust model of `join` (no token) stated correctly
 - [x] T025 D1 `EnumText` (one enum parser; REST no longer accepts numbers), D2 `RequireProjectAsync` as a store-session extension, D3 `BoardService` → `WebBoardService`
-- [ ] T026 A07 `join` secret per project — deferred to the LAN/phone feature: on a single-user machine only code already running as the user can reach the server, and it can read the credentials anyway; the risk is real only once the server is shared
+- [ ] T026 A07 `join` secret per project — superseded by invitations and authenticated resume (ROADMAP "004 — Network and phone"); deferred to the LAN/phone feature: on a single-user machine only code already running as the user can reach the server, and it can read the credentials anyway; the risk is real only once the server is shared
 - [x] T027 A01 decided: messages are visible to the whole project and kept as its history (protocol §6b, TEAM.md: no secrets in messages); test `Any_project_member_can_read_a_thread_it_was_not_addressed_in`
 - [x] T028 A03/A08 Actions pinned by commit SHA, `.github/dependabot.yml` (Actions, NuGet, Docker), build provenance attestations for executables and image; D4 `MessageRules` and `AddressResolver` split out of `MessagingService`
