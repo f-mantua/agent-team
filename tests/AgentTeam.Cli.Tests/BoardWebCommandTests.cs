@@ -204,3 +204,22 @@ public class BoardWebCommandTests
         return res.StatusCode;
     }
 }
+
+/// <summary>What `team board --web` hands to the system's opener (security review).</summary>
+public class BoardLinkSafetyTests
+{
+    [Theory]
+    [InlineData("http://127.0.0.1:5199/board/01PID#token=abc", true)]
+    [InlineData("http://127.0.0.1:5199/board/01PID", true)]
+    [InlineData("http://evil.example/board/01PID#token=abc", false)]
+    [InlineData("http://127.0.0.1:6000/board/01PID#token=abc", false)]
+    [InlineData("http://127.0.0.1:5199/board/OTHER#token=abc", false)]
+    [InlineData("http://127.0.0.1:5199/board/01PID#token=a&calc.exe", true)]
+    [InlineData("http://127.0.0.1:5199/board/01PID#token=a b", false)]
+    [InlineData("http://127.0.0.1:5199/board/01PID#token=a\nb", false)]
+    [InlineData("file:///etc/passwd", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("not a url", false)]
+    public void Only_a_link_to_the_project_board_on_the_same_server_is_opened(string url, bool safe) =>
+        Assert.Equal(safe, AgentTeam.Cli.Commands.BoardWebCommand.IsSafeToOpen(url, "http://127.0.0.1:5199", "01PID"));
+}

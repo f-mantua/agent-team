@@ -16,7 +16,7 @@ public sealed class CredentialStore(string dataDirectory)
         }
         agents[agent] = token;
 
-        Directory.CreateDirectory(dataDirectory);
+        AgentTeam.Storage.Sqlite.FilePermissions.OwnerOnlyFolder(dataDirectory);
         var temp = FilePath + ".tmp";
         File.WriteAllText(temp, "");
         if (!OperatingSystem.IsWindows())

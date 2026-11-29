@@ -47,7 +47,7 @@ public static class BoardWebCommand
                 return 0;
             }
             var access = await api.CreateBoardAccessAsync(project.Id, ct);
-            var opened = !noOpen && TryOpen(ctx.Env, access.Url);
+            var opened = !noOpen && IsSafeToOpen(access.Url, ctx.ServerUrl, project.Id) && TryOpen(ctx.Env, access.Url);
             ctx.Printer.Result(access, () =>
             {
                 ctx.Printer.Line($"Board of project {project.Name}: {access.Url}");
@@ -58,6 +58,18 @@ public static class BoardWebCommand
             return 0;
         }
     }
+
+    /// <summary>
+    /// Only a link to this project's board page on the server we talk to is handed to the system's opener (which on
+    /// Windows goes through cmd): http(s), same origin as the server, no whitespace or control characters.
+    /// </summary>
+    public static bool IsSafeToOpen(string url, string serverUrl, string projectId) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var link)
+        && Uri.TryCreate(serverUrl, UriKind.Absolute, out var server)
+        && link.Scheme is "http" or "https"
+        && string.Equals(link.GetLeftPart(UriPartial.Authority), server.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)
+        && link.AbsolutePath == $"/board/{projectId}"
+        && !url.Any(c => char.IsWhiteSpace(c) || char.IsControl(c));
 
     private static bool TryOpen(CliEnvironment env, string url)
     {
