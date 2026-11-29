@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests for what users download: install scripts, self-contained executables, Docker image (specs/003). -->
+  <PropertyGroup>
+    <!-- Unix file modes are used only in tests that skip on Windows. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/AgentTeam.Contracts/AgentTeam.Contracts.csproj" />
+  </ItemGroup>
+</Project>

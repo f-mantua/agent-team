@@ -4,14 +4,20 @@
 #   ./scripts/check.sh            browser tests (tests/AgentTeam.Board.Tests) are reported as skipped
 #   ./scripts/check.sh --browser  installs Playwright Chromium once (if missing) and runs them too;
 #                                 a browser that cannot start is then a failure, not a skip
+#   ./scripts/check.sh --dist     also publishes the self-contained executable of this platform and runs it
+#   ./scripts/check.sh --docker   also builds the Docker image and runs it (Docker required)
+#   (flags can be combined; the install.sh tests always run)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 browser=0
+export AGENT_TEAM_DIST_TESTS=skip AGENT_TEAM_DOCKER_TESTS=skip
 for arg in "$@"; do
     case "$arg" in
         --browser) browser=1 ;;
-        *) echo "usage: $0 [--browser]" >&2; exit 2 ;;
+        --dist) AGENT_TEAM_DIST_TESTS=require ;;
+        --docker) AGENT_TEAM_DOCKER_TESTS=require ;;
+        *) echo "usage: $0 [--browser] [--dist] [--docker]" >&2; exit 2 ;;
     esac
 done
 
