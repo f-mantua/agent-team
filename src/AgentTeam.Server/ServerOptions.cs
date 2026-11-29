@@ -7,6 +7,14 @@ public sealed record ServerOptions
 
     public int Port { get; init; } = DefaultPort;
 
+    /// <summary>Address to listen on (specs/003 R1): an IP address or "localhost". Loopback by default.</summary>
+    public string Host { get; init; } = DefaultHost;
+
+    public const string DefaultHost = "127.0.0.1";
+
+    /// <summary>The URL the server listens on, with IPv6 addresses in brackets.</summary>
+    public string Url => $"http://{(Host.Contains(':', StringComparison.Ordinal) ? $"[{Host}]" : Host)}:{Port}";
+
     /// <summary>The instance's data folder (default ~/.agent-team or AGENT_TEAM_HOME).</summary>
     public string DataDir { get; init; } = DefaultDataDir();
 

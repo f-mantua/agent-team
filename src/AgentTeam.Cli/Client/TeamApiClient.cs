@@ -318,7 +318,11 @@ public sealed class TeamApiClient : IDisposable
     }
 
     private CliException Unreachable(string reason) => new(ErrorCodes.ServerUnreachable,
-        $"Server unreachable at {ServerUrl} ({reason}). Start it with `team serve`.");
+        $"Server unreachable at {ServerUrl} ({reason}). {StartHint}");
+
+    /// <summary>How to start a server; agents read it too, so it says where never to start one.</summary>
+    public const string StartHint =
+        "Start it with Docker (docker compose up -d) or with `team serve` in a terminal of its own; never inside an agent session.";
 
     private static async Task<CliException> ToExceptionAsync(HttpResponseMessage res, CancellationToken ct)
     {

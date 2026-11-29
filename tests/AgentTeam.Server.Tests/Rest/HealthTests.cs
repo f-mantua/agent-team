@@ -17,7 +17,7 @@ public class HealthTests
 
         Assert.Equal("ok", health!.Status);
         Assert.Equal(Protocol.Version, health.ProtocolVersion);
-        Assert.False(string.IsNullOrEmpty(health.Version));
+        Assert.Equal(BuildInfo.Version, health.Version);
     }
 
     [Theory]

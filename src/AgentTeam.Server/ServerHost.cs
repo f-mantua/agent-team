@@ -28,7 +28,7 @@ public static class ServerHost
         }
         else
         {
-            builder.WebHost.UseUrls($"http://127.0.0.1:{options.Port}");
+            builder.WebHost.UseUrls(options.Url);
         }
 
         builder.Services.Configure<JsonOptions>(o => TeamJson.Configure(o.SerializerOptions));

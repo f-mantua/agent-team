@@ -7,8 +7,7 @@ namespace AgentTeam.Server.Rest;
 
 public static class HealthEndpoints
 {
-    public static readonly string Version =
-        typeof(HealthEndpoints).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    public static string Version => BuildInfo.Version;
 
     public static void Map(IEndpointRouteBuilder app) =>
         app.MapGet(Routes.Health, () => TypedResults.Ok(new HealthDto("ok", Version, Protocol.Version)));

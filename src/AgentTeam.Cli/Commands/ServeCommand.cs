@@ -1,10 +1,11 @@
 using System.CommandLine;
+using System.Net;
 using AgentTeam.Contracts;
 using AgentTeam.Server;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>`team serve` (R12): runs REST + MCP on 127.0.0.1 in the foreground, until Ctrl+C.</summary>
+/// <summary>`team serve` (R12, specs/003): runs REST + MCP in the foreground, until Ctrl+C. Loopback by default.</summary>
 public static class ServeCommand
 {
     /// <summary>Time allowed for serve to shut down after Ctrl+C/SIGTERM.</summary>
@@ -12,7 +13,12 @@ public static class ServeCommand
 
     public static Command Build(CommandFactory f)
     {
-        var port = new Option<int>("--port") { Description = $"Port on 127.0.0.1 (default {ServerOptions.DefaultPort})", DefaultValueFactory = _ => ServerOptions.DefaultPort };
+        var port = new Option<int>("--port") { Description = $"Port (default {ServerOptions.DefaultPort})", DefaultValueFactory = _ => ServerOptions.DefaultPort };
+        var host = new Option<string>("--host")
+        {
+            Description = $"Address to listen on: an IP address or localhost (default {ServerOptions.DefaultHost}, this computer only)",
+            DefaultValueFactory = _ => ServerOptions.DefaultHost,
+        };
         var dataDir = new Option<string?>("--data-dir") { Description = "The instance's data folder (default AGENT_TEAM_HOME or ~/.agent-team)" };
         var command = f.Create("serve", "Start the Agent Team server (REST + MCP) in the foreground", async (ctx, ct) =>
         {
@@ -21,10 +27,23 @@ public static class ServeCommand
             {
                 throw new CliException(ErrorCodes.ValidationError, $"Invalid port: {portValue}. Use a value between 1 and 65535.", new() { ["field"] = "port" });
             }
+            var hostValue = ctx.Parse.GetValue(host)!.Trim();
+            if (!IsLoopback(hostValue, out var valid) && !valid)
+            {
+                throw new CliException(ErrorCodes.ValidationError,
+                    $"Invalid host: '{hostValue}'. Use an IP address (e.g. 127.0.0.1, 0.0.0.0, ::1) or localhost.", new() { ["field"] = "host" });
+            }
             var dir = Path.GetFullPath(ctx.Parse.GetValue(dataDir) ?? ctx.Env.DataDirectory, ctx.Env.CurrentDirectory);
-            Directory.CreateDirectory(dir);
+            EnsureWritable(dir);
 
-            var app = ServerHost.Build(new ServerOptions { Port = portValue, DataDir = dir });
+            var options = new ServerOptions { Port = portValue, Host = hostValue, DataDir = dir };
+            if (!IsLoopback(hostValue, out _))
+            {
+                ctx.Env.Error.WriteLine(
+                    $"warning: listening on {hostValue}, not only on this computer. Some endpoints need no token and traffic is not encrypted. " +
+                    $"In Docker, publish the port on 127.0.0.1 only (-p 127.0.0.1:{ServerOptions.DefaultPort}:{ServerOptions.DefaultPort}).");
+            }
+            var app = ServerHost.Build(options);
             await using (app)
             {
                 try
@@ -35,7 +54,7 @@ public static class ServeCommand
                 {
                     throw new CliException(ErrorCodes.InternalError, $"Could not start the server on port {portValue}: {ex.Message}");
                 }
-                ctx.Printer.Line($"Agent Team server listening on http://127.0.0.1:{portValue} (data: {dir}). Press Ctrl+C to stop it.");
+                ctx.Printer.Line($"Agent Team server listening on {options.Url} (data: {dir}). Press Ctrl+C to stop it.");
                 try
                 {
                     await Task.Delay(Timeout.Infinite, ct);
@@ -50,7 +69,38 @@ public static class ServeCommand
             return 0;
         });
         command.Add(port);
+        command.Add(host);
         command.Add(dataDir);
         return command;
+    }
+
+    /// <summary>True for localhost and loopback IPs; <paramref name="valid"/> says whether the value is an accepted address at all.</summary>
+    private static bool IsLoopback(string host, out bool valid)
+    {
+        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            valid = true;
+            return true;
+        }
+        valid = IPAddress.TryParse(host, out var ip) && (host.Contains(':', StringComparison.Ordinal) || host.Count(c => c == '.') == 3);
+        return valid && IPAddress.IsLoopback(ip!);
+    }
+
+    /// <summary>Creates the data folder and checks it can be written (a root-owned Docker bind mount, for example).</summary>
+    private static void EnsureWritable(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var probe = Path.Combine(dir, $".write-test-{Environment.ProcessId}");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"The data folder {dir} is not writable by this user ({ex.Message}). Choose another one with --data-dir or fix its permissions.",
+                new() { ["field"] = "data-dir" });
+        }
     }
 }

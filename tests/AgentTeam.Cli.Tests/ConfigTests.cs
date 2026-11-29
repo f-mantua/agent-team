@@ -95,7 +95,8 @@ public class ConfigTests
         var res = await Cli.RunAsync(Cli.Offline(dirs), ["--version"]);
 
         Assert.Equal(0, res.ExitCode);
-        Assert.StartsWith("0.1.0", res.Out.Trim());
+        Assert.Equal(BuildInfo.Version, res.Out.Trim());
+        Assert.DoesNotContain("+", res.Out);
     }
 
     [Fact]
