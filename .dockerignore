@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+dist/
+tests/
+specs/
+.git/
+.specify/
+.claude/
+*.md
+!src/**/*.md

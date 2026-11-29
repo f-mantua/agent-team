@@ -1,0 +1,161 @@
+# Release (specs/003 R8): on a version tag vX.Y.Z, test, publish the five executables + SHA256SUMS to a GitHub
+# release and the image to GHCR. Pull requests touching distribution files and manual runs are dry runs.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - Dockerfile
+      - compose.yaml
+      - install.sh
+      - install.ps1
+      - scripts/publish-binaries.sh
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - id: v
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            version="0.0.0-dryrun.${GITHUB_RUN_NUMBER}"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad version: $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [[ "$version" == *-* ]] && echo "prerelease=true" >> "$GITHUB_OUTPUT" || echo "prerelease=false" >> "$GITHUB_OUTPUT"
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: ./scripts/check.sh --docker
+
+  binaries:
+    needs: [version, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: ./scripts/publish-binaries.sh "${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  smoke:
+    needs: [version, binaries]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, asset: team-linux-x64 }
+          - { os: ubuntu-24.04-arm, asset: team-linux-arm64 }
+          - { os: macos-latest, asset: team-osx-arm64 }   # osx-x64 is cross-published but not run (no stable Intel runner)
+          - { os: windows-latest, asset: team-win-x64.exe }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: release/download/v${{ needs.version.outputs.version }}
+      - name: install.sh from the artifact, then serve + health (no .NET on PATH)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          python3 -m http.server 8765 --directory release >/dev/null 2>&1 &
+          sleep 1
+          AGENT_TEAM_RELEASE_URL=http://127.0.0.1:8765 AGENT_TEAM_INSTALL_DIR="$RUNNER_TEMP/bin" sh install.sh "$VERSION"
+          team="$RUNNER_TEMP/bin/team"
+          test "$("$team" --version)" = "$VERSION"
+          env -i HOME="$RUNNER_TEMP" PATH=/usr/bin:/bin "$team" serve --port 5299 --data-dir "$RUNNER_TEMP/data" &
+          for i in $(seq 50); do env -i HOME="$RUNNER_TEMP" PATH=/usr/bin:/bin "$team" health --server http://127.0.0.1:5299 && exit 0; sleep 0.2; done
+          exit 1
+      - name: install.ps1 from the artifact, then serve + health
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Start-Process -NoNewWindow python -ArgumentList '-m','http.server','8765','--directory','release'
+          Start-Sleep 2
+          $env:AGENT_TEAM_RELEASE_URL = 'http://127.0.0.1:8765'
+          $env:AGENT_TEAM_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'bin'
+          ./install.ps1 $env:VERSION
+          $team = Join-Path $env:AGENT_TEAM_INSTALL_DIR 'team.exe'
+          if ((& $team --version) -ne $env:VERSION) { throw 'wrong version' }
+          Start-Process -NoNewWindow $team -ArgumentList 'serve','--port','5299','--data-dir',(Join-Path $env:RUNNER_TEMP 'data')
+          foreach ($i in 1..50) { & $team health --server http://127.0.0.1:5299; if ($LASTEXITCODE -eq 0) { exit 0 }; Start-Sleep -Milliseconds 200 }
+          exit 1
+
+  release:
+    needs: [version, smoke]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--generate-notes --title "v${{ needs.version.outputs.version }}")
+          if [[ "${{ needs.version.outputs.prerelease }}" == true ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" "${flags[@]}"
+
+  image:
+    needs: [version, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - if: needs.version.outputs.publish == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: tags
+        run: |
+          tags="$IMAGE:${{ needs.version.outputs.version }}"
+          [[ "${{ needs.version.outputs.prerelease }}" == false ]] && tags="$tags,$IMAGE:latest"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ needs.version.outputs.version }}
+          push: ${{ needs.version.outputs.publish == 'true' }}
+          tags: ${{ steps.tags.outputs.tags }}
