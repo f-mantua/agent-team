@@ -12,6 +12,7 @@ JSON on stdout.
 | `unauthorized` | 401 | 3 | missing or invalid token |
 | `forbidden_project` | 403 | 3 | token from another project |
 | `broadcast_forbidden` | 403 | 3 | `@all` or `@<other team>` used by a role other than `human`/`lead` |
+| `directive_forbidden` | 403 | 3 | a `directive` sent by an agent other than `human` (protocol §3; server 0.2) |
 | `human_only` | 403 | 3 | board/feed operation called with a token that is not the human's (since protocol 1.1, specs/002-web-board) |
 | `forbidden_origin` | 403 | 3 | request addressed to a host other than loopback/the configured address, or from another web origin (DNS rebinding protection, protocol §7b; server 0.2) |
 | `reserved_name` | 400 | 2 | reserved team or agent name (`all`, `human`, `lead`) |

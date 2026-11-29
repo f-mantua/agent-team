@@ -11,6 +11,21 @@ public static class MessageRules
     public const int MaxRecipients = 50;
     public const int MaxRefs = 50;
 
+    /// <summary>
+    /// A <c>directive</c> overrides any other work (protocol §3), so only the human may send one: an agent, a lead
+    /// included, relays an instruction as an ordinary message. This keeps one manipulated agent from commanding the team.
+    /// </summary>
+    public static void CheckSender(Agent caller, MessageType type)
+    {
+        if (type == MessageType.Directive && !caller.IsHuman)
+        {
+            throw TeamException.Of(ErrorCodes.DirectiveForbidden,
+                "Only the human can send a 'directive'. To pass on an instruction, send it as an ordinary message " +
+                "(for example --type task --priority urgent); if the human asked you directly, they can send it themselves.",
+                ("field", "type"));
+        }
+    }
+
     public static void Validate(SendMessageRequest r)
     {
         if (r.To is null || r.To.Count == 0)
