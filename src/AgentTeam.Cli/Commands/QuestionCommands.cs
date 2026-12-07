@@ -30,9 +30,11 @@ public static class QuestionCommands
             using (api)
             {
                 var time = ctx.Env.Time;
-                var deadline = time.GetUtcNow() + TimeSpan.FromSeconds(seconds);
+                // Monotonic clock: a wall-clock adjustment (NTP, WSL resync) must not shorten or extend the wait.
+                var start = time.GetTimestamp();
+                var total = TimeSpan.FromSeconds(seconds);
                 // A single POST questions (the question must be sent only once), lasting at most MaxAskPerCall.
-                var first = WaitCommand.NextPollSeconds(deadline - time.GetUtcNow(), ctx.Env.MaxAskPerCall);
+                var first = WaitCommand.NextPollSeconds(total - time.GetElapsedTime(start), ctx.Env.MaxAskPerCall);
                 var res = await api.AskAsync(project.Id, new AskRequest
                 {
                     To = ctx.Parse.GetValue(to)!,
@@ -42,7 +44,7 @@ public static class QuestionCommands
                 }, ct);
                 var question = res.Question;
                 // Then poll the question's thread until an answer with replyTo = question arrives.
-                while (res.Answer is null && time.GetUtcNow() < deadline)
+                while (res.Answer is null && time.GetElapsedTime(start) < total)
                 {
                     await Task.Delay(ctx.Env.PollInterval, time, ct);
                     var messages = await api.ThreadAsync(project.Id, question.Thread, ct);

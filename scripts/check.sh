@@ -25,7 +25,7 @@ dotnet build AgentTeam.slnx -warnaserror -nologo -v q
 
 if [[ $browser -eq 1 ]]; then
     # The Playwright driver (node + cli.js) ships in the test project's build output.
-    out=tests/AgentTeam.Board.Tests/bin/Debug/net10.0/.playwright
+    out=tests/AgentTeam.Board.Tests/bin/Debug/net11.0/.playwright
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) platform=linux-x64 ;;
         Linux-aarch64) platform=linux-arm64 ;;

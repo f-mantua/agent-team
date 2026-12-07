@@ -90,10 +90,10 @@ is in [SECURITY.md](SECURITY.md).
 
 ### From source (contributors)
 
-Requires the .NET 10 SDK; if it is missing, install it without root into `~/.dotnet`:
+Requires the .NET 11 SDK; if it is missing, install it without root into `~/.dotnet`:
 
 ```bash
-curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0
+curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 11.0
 export DOTNET_ROOT=$HOME/.dotnet
 export PATH="$DOTNET_ROOT:$DOTNET_ROOT/tools:$PATH"   # add this to ~/.bashrc too
 git clone https://github.com/f-mantua/agent-team.git && cd agent-team

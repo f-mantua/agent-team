@@ -73,7 +73,9 @@ Rationale: agents are collaborators; the human remains responsible for decisions
 
 ## Technical Constraints
 
-- Platform: .NET 10 (LTS), latest C#, `Nullable` enabled, `TreatWarningsAsErrors`.
+- Platform: .NET 11 (STS, supported until November 2028; Dependabot also proposes new .NET major
+  versions, and one is merged only together with the target framework, `global.json` and docs),
+  latest C#, `Nullable` enabled, `TreatWarningsAsErrors`.
 - Server: ASP.NET Core Minimal API; MCP via the official `ModelContextProtocol.AspNetCore` SDK
   (HTTP transport) hosted in the same process as the API.
 - Storage: a single database per server instance, multi-project. v1: SQLite
@@ -117,4 +119,4 @@ the project, with a version update:
 - MINOR: a new principle or section, or a substantial expansion;
 - PATCH: clarifications and non-semantic corrections.
 
-**Version**: 1.3.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 1.4.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-12-07
