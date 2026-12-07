@@ -27,8 +27,10 @@ public static class WaitCommand
             using (api)
             {
                 var time = ctx.Env.Time;
-                var deadline = time.GetUtcNow() + TimeSpan.FromSeconds(seconds);
-                while (NextPollSeconds(deadline - time.GetUtcNow(), ctx.Env.MaxWaitPerCall) is var poll && poll > 0)
+                // Monotonic clock: a wall-clock adjustment (NTP, WSL resync) must not shorten or extend the wait.
+                var start = time.GetTimestamp();
+                var total = TimeSpan.FromSeconds(seconds);
+                while (NextPollSeconds(total - time.GetElapsedTime(start), ctx.Env.MaxWaitPerCall) is var poll && poll > 0)
                 {
                     if (await api.WaitAsync(project.Id, poll, ct) is { Count: > 0 } messages)
                     {
