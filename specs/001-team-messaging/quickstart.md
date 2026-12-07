@@ -3,7 +3,7 @@
 Guide to verify the feature end to end. Command and endpoint details: `contracts/`.
 
 ## Prerequisites
-- .NET SDK 10 (`dotnet --version` → 10.0.x), GitHub Copilot CLI, Claude Code (for SC-005).
+- .NET SDK 11 (`dotnet --version` → 11.0.x), GitHub Copilot CLI, Claude Code (for SC-005).
 - `agent-team` repo cloned.
 
 ## 1. Build, test, install

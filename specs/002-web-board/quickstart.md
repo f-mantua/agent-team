@@ -5,7 +5,7 @@ Runnable checks that prove the feature end to end. Details: [contracts](contract
 
 ## Prerequisites
 
-- .NET 10 SDK, the repo built; CLI installed (`./scripts/install-cli.sh`).
+- .NET 11 SDK, the repo built; CLI installed (`./scripts/install-cli.sh`).
 - For browser tests only: Chromium for Playwright (`./scripts/check.sh --browser` installs it once).
 
 ## Automated
