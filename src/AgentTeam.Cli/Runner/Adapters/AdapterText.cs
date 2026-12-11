@@ -49,11 +49,28 @@ static partial class AdapterText
     public static JsonElement? Prop(this JsonElement e, string name) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v : null;
 
-    /// <summary>Whitespace collapsed to single spaces, cut at <see cref="MaxText"/> characters with an ellipsis.</summary>
+    /// <summary><see cref="Flatten"/>, cut at <see cref="MaxText"/> characters with an ellipsis.</summary>
     public static string OneLine(string text)
     {
-        var flat = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var flat = Flatten(text);
         return flat.Length <= MaxText ? flat : string.Concat(flat.AsSpan(0, MaxText), "…");
+    }
+
+    /// <summary>
+    /// Text safe to show a person on one line: control characters (line breaks, ESC, NUL, …) and Unicode format
+    /// characters (bidi overrides, zero-width) become spaces, whitespace collapses to single spaces.
+    /// </summary>
+    public static string Flatten(string text)
+    {
+        var cleaned = string.Create(text.Length, text, static (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+            {
+                var c = source[i];
+                span[i] = char.IsControl(c) || CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.Format ? ' ' : c;
+            }
+        });
+        return string.Join(' ', cleaned.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     /// <summary>The most telling argument of a tool call: a command, a path, a pattern; else the compact JSON.</summary>

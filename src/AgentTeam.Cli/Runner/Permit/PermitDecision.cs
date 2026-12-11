@@ -135,13 +135,12 @@ public sealed class PermitDecision(
     }
 
     /// <summary>
-    /// Control characters (line breaks, ESC, NUL, …) become spaces, whitespace collapses to single spaces, and the text is
+    /// Control and Unicode format characters (line breaks, ESC, NUL, bidi overrides, zero-width) become spaces, whitespace collapses to single spaces, and the text is
     /// cut at <paramref name="max"/> characters with an ellipsis.
     /// </summary>
     static string OneLine(string text, int max)
     {
-        var cleaned = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray());
-        var flat = string.Join(' ', cleaned.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var flat = AdapterText.Flatten(text);
         return flat.Length <= max ? flat : string.Concat(flat.AsSpan(0, max - 1), "…");
     }
 }
