@@ -208,7 +208,7 @@ public class RunnerLoopTests
         await f.SendAsync("please build");
         await Eventually(() => f.Host.Turns.Count == 1 && f.State is { State: RunnerStatus.Waiting, SessionCreated: true }, "first turn");
         await f.SendAsync("now test");
-        await Eventually(() => f.Host.Turns.Count == 2, "second turn");
+        await Eventually(() => f.Host.Turns.Count == 2 && f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "second turn done");
 
         var turns = f.Host.Turns.ToList();
         var session = f.State.SessionId;
@@ -268,7 +268,7 @@ public class RunnerLoopTests
         await Task.Delay(200);
         Assert.Single(f.Host.Turns);
         release.SetResult();
-        await Eventually(() => f.Host.Turns.Count == 2, "second turn");
+        await Eventually(() => f.Host.Turns.Count == 2 && f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "second turn done");
 
         Assert.Equal(1, f.Host.MaxConcurrent);
         Assert.Contains("second", Arg(f.Host.Turns.ToList()[1], 4), StringComparison.Ordinal);
