@@ -83,6 +83,7 @@ Owners: **[A]** architect, **[BE]** be-dev, **[FE]** fe-dev, **[QA]** tester.
 ## Phase 5: Polish (architect)
 
 - [ ] T090 [A] README section "Start the team with `team up`", SECURITY.md (unattended agents, profiles, hook file), ROADMAP (005 done, phase 2/3), `specs/001…/contracts/cli.md` pointer to 005
+- [ ] T090b [A] Escalation through `agents.json`: an agent with edit rights can change its own profile (e.g. to `trusted` + `acceptRisk`) before the next `up`/`restart`. Decide with the human: SECURITY.md note at minimum; option: `up`/`restart` print the profile of each agent and ask confirmation when it got wider since the last start (stored in state.json)
 - [ ] T091 [A] Final review, `check.sh --browser` on the integration branch, hand over to the human for `main`
 
 ## Dependencies
