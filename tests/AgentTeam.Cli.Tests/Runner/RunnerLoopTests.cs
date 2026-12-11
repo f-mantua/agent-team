@@ -42,7 +42,7 @@ public class RunnerLoopTests
 
         public TurnReport Summarize(IReadOnlyList<string> stdout, IReadOnlyList<string> stderr, int exitCode) => exitCode switch
         {
-            0 => new TurnReport { Outcome = TurnOutcome.Ok, SessionId = stdout.FirstOrDefault(), CostUsd = 0.01m },
+            0 => new TurnReport { Outcome = TurnOutcome.Ok, CostUsd = 0.01m },
             2 => new TurnReport { Outcome = TurnOutcome.AuthFailed, Error = "auth failed" },
             _ => new TurnReport { Outcome = TurnOutcome.Failed, Error = $"exit {exitCode}" },
         };
@@ -605,15 +605,15 @@ public class RunnerLoopTests
     }
 
     [Fact]
-    public async Task A_stale_stop_request_from_before_the_start_is_ignored()
+    public async Task A_stop_request_written_before_the_start_is_honoured()
     {
         await using var f = await StartAsync();
         f.Files.EnsureDirectory();
         f.Files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow.AddHours(-1)));
         f.Start();
 
-        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
-        await Task.Delay(100);
-        Assert.False(f.Run!.IsCompleted);
+        Assert.Equal(RunnerExit.Stopped, await f.Run!.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Empty(f.Host.Turns);
+        Assert.False(File.Exists(f.Files.StopPath));
     }
 }
