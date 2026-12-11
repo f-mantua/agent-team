@@ -164,22 +164,22 @@ public class ConfigTests
     public async Task Server_comes_from_option_then_AGENT_TEAM_SERVER_then_config_then_default()
     {
         await using var h = await CliHarness.StartAsync();
-        new ProjectConfig { ProjectId = "01PID", Name = "shop", Server = "http://config.test:5199" }.Save(h.Dirs.Project);
+        new ProjectConfig { ProjectId = "01PID", Name = "shop", Server = "http://127.0.0.1:5101" }.Save(h.Dirs.Project);
         var outside = h.Dirs.NewDir("outside");
 
         var fromConfig = await h.RunAsync("health");
         var fromDefault = await h.RunInAsync(outside, "health");
-        h.Variables[CliEnvironment.ServerVariable] = "http://env.test:6000";
+        h.Variables[CliEnvironment.ServerVariable] = "http://127.0.0.1:5102";
         var envOverConfig = await h.RunAsync("health");
-        var optionOverEnv = await h.RunAsync("--server", "http://option.test:7000", "health");
+        var optionOverEnv = await h.RunAsync("--server", "http://localhost:5103", "health");
         h.Variables[CliEnvironment.ServerVariable] = " ";
         var blankIgnored = await h.RunAsync("health");
 
-        Assert.EndsWith("· http://config.test:5199", fromConfig.Out.Trim());
+        Assert.EndsWith("· http://127.0.0.1:5101", fromConfig.Out.Trim());
         Assert.EndsWith("· http://127.0.0.1:5199", fromDefault.Out.Trim());
-        Assert.EndsWith("· http://env.test:6000", envOverConfig.Out.Trim());
-        Assert.EndsWith("· http://option.test:7000", optionOverEnv.Out.Trim());
-        Assert.EndsWith("· http://config.test:5199", blankIgnored.Out.Trim());
+        Assert.EndsWith("· http://127.0.0.1:5102", envOverConfig.Out.Trim());
+        Assert.EndsWith("· http://localhost:5103", optionOverEnv.Out.Trim());
+        Assert.EndsWith("· http://127.0.0.1:5101", blankIgnored.Out.Trim());
     }
 
     [Fact]
