@@ -112,7 +112,7 @@ public class RunnerLoopTests
             Timings = Timings,
         });
 
-        public Task<RunnerExit> Start() => Run = Task.Run(() => Loop().RunAsync(cts.Token));
+        public void Start() => Run = Task.Run(() => Loop().RunAsync(cts.Token));
 
         public async Task SendAsync(string body)
         {
@@ -357,6 +357,7 @@ public class RunnerLoopTests
     public async Task A_turn_past_its_timeout_is_stopped_and_counts_as_a_failure()
     {
         await using var f = await StartAsync();
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
         f.Host.Turn = async (_, ct) =>
         {
             if (f.Host.Turns.Count == 1)
