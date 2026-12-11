@@ -1,0 +1,196 @@
+using System.ComponentModel;
+using System.Diagnostics;
+
+namespace AgentTeam.Cli.Runner;
+
+/// <summary>
+/// The real <see cref="IProcessHost"/> (specs/005 research R5). On Unix a headless turn runs in a new session
+/// (`setsid`), so its whole process group can be interrupted (SIGINT) and then killed, children that outlived
+/// their parent included. On Windows (or without `setsid`) the interrupt is skipped and the tree is killed.
+/// </summary>
+public sealed class ProcessHost : IProcessHost
+{
+    /// <summary>
+    /// Unix: runs "$@" in a new session (setsid execs in place: same pid) with stdio as given; without setsid, ignores
+    /// SIGHUP instead. The command is never part of the script: it is passed as positional parameters.
+    /// </summary>
+    private const string NewSessionScript = "if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\"; else trap '' HUP; exec \"$@\"; fi";
+
+    private const string DetachedScript =
+        "exec </dev/null >/dev/null 2>&1; if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\"; else trap '' HUP; exec \"$@\"; fi";
+
+    /// <summary>How long an interrupted turn may take to end before its tree is killed.</summary>
+    public TimeSpan InterruptGrace { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long to keep reading the output after the CLI exited (a background child may hold the pipe).</summary>
+    public TimeSpan OutputDrain { get; init; } = TimeSpan.FromSeconds(2);
+
+    public async Task<ProcessResult> RunAsync(CliInvocation invocation, Action<string> onStdout, Action<string> onStderr, CancellationToken ct)
+    {
+        var info = StartInfo(invocation, OperatingSystem.IsWindows() ? null : NewSessionScript);
+        info.RedirectStandardInput = true;
+        info.RedirectStandardOutput = true;
+        info.RedirectStandardError = true;
+        info.StandardOutputEncoding = System.Text.Encoding.UTF8;
+        info.StandardErrorEncoding = System.Text.Encoding.UTF8;
+
+        using var process = Start(info, invocation);
+        process.StandardInput.Close();
+        var stdout = PumpAsync(process.StandardOutput, onStdout);
+        var stderr = PumpAsync(process.StandardError, onStderr);
+        var groupLeader = !OperatingSystem.IsWindows();
+
+        var canceled = false;
+        try
+        {
+            await process.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+            if (groupLeader)
+            {
+                Signal("INT", process.Id, group: true);
+            }
+            if (!groupLeader || !await ExitsWithinAsync(process, InterruptGrace))
+            {
+                KillTree(process, groupLeader);
+            }
+            await process.WaitForExitAsync(CancellationToken.None);
+        }
+        if (canceled && groupLeader)
+        {
+            // Children that survived the interrupt are still in the CLI's process group.
+            Signal("KILL", process.Id, group: true);
+        }
+
+        await Task.WhenAny(Task.WhenAll(stdout, stderr), Task.Delay(OutputDrain, CancellationToken.None));
+        return new ProcessResult(process.ExitCode, canceled);
+    }
+
+    public async Task<int> RunInteractiveAsync(CliInvocation invocation, CancellationToken ct)
+    {
+        // Attached to this console: same session and terminal, no redirection.
+        using var process = Start(StartInfo(invocation, null, interactive: true), invocation);
+        try
+        {
+            await process.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            KillTree(process, group: false);
+            await process.WaitForExitAsync(CancellationToken.None);
+        }
+        return process.ExitCode;
+    }
+
+    public int StartDetached(CliInvocation invocation)
+    {
+        // Windows: no console window; the process outlives this one (no job object ties them).
+        using var process = Start(StartInfo(invocation, OperatingSystem.IsWindows() ? null : DetachedScript), invocation);
+        return process.Id;
+    }
+
+    /// <summary>The invocation, or (Unix) `sh -c &lt;script&gt; sh &lt;file&gt; &lt;args…&gt;` running it.</summary>
+    private static ProcessStartInfo StartInfo(CliInvocation invocation, string? unixScript, bool interactive = false)
+    {
+        ProcessStartInfo info;
+        if (unixScript is null)
+        {
+            info = new ProcessStartInfo(invocation.FileName);
+        }
+        else
+        {
+            info = new ProcessStartInfo("/bin/sh");
+            foreach (var arg in (string[])["-c", unixScript, "sh", invocation.FileName])
+            {
+                info.ArgumentList.Add(arg);
+            }
+        }
+        foreach (var arg in invocation.Arguments)
+        {
+            info.ArgumentList.Add(arg);
+        }
+        info.UseShellExecute = false;
+        info.CreateNoWindow = !interactive;
+        info.WorkingDirectory = invocation.WorkingDirectory;
+        foreach (var (key, value) in invocation.Environment)
+        {
+            info.Environment[key] = value;
+        }
+        return info;
+    }
+
+    private static Process Start(ProcessStartInfo info, CliInvocation invocation)
+    {
+        try
+        {
+            return Process.Start(info) ?? throw new InvalidOperationException("no process started");
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            throw new CliException(Contracts.ErrorCodes.ValidationError, $"Cannot start {invocation.FileName}: {ex.Message}");
+        }
+    }
+
+    private static async Task PumpAsync(StreamReader reader, Action<string> onLine)
+    {
+        try
+        {
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                onLine(line);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private static async Task<bool> ExitsWithinAsync(Process process, TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        try
+        {
+            await process.WaitForExitAsync(cts.Token);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static void KillTree(Process process, bool group)
+    {
+        if (group)
+        {
+            Signal("KILL", process.Id, group: true);
+        }
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+        {
+            // Already gone.
+        }
+    }
+
+    /// <summary>`kill -&lt;signal&gt; [--] -pgid` (or pid): no P/Invoke, Unix only.</summary>
+    private static void Signal(string signal, int pid, bool group)
+    {
+        var info = new ProcessStartInfo("kill") { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+        info.ArgumentList.Add($"-{signal}");
+        info.ArgumentList.Add("--");
+        info.ArgumentList.Add(group ? $"-{pid}" : $"{pid}");
+        try
+        {
+            using var kill = Process.Start(info);
+            kill?.WaitForExit(5000);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+        }
+    }
+}

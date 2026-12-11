@@ -79,6 +79,8 @@ public static class CliApp
             .. ReservationCommands.Build(factory),
             TeamCommands.Build(factory),
             PermitCommand.Build(factory),
+            LogsCommand.Build(factory),
+            DoctorCommand.Build(factory),
         ];
         foreach (var command in commands)
         {

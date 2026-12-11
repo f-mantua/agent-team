@@ -1,0 +1,266 @@
+using System.Text.Json;
+using AgentTeam.Cli.Commands;
+using AgentTeam.Cli.Config;
+using AgentTeam.Contracts;
+using AgentTeam.FakeCli;
+using AgentTeam.Cli.Runner;
+
+namespace AgentTeam.Cli.Tests;
+
+/// <summary>`team doctor` (specs/005 contracts/cli.md, FR-020): the checks, with a fake PATH and fake `--version` output.</summary>
+public class DoctorCommandTests
+{
+    /// <summary>A PATH with the given executables and the `--version` output of each.</summary>
+    sealed class FakeProbe(Dictionary<string, (string Path, string? Version)> found) : ICliProbe
+    {
+        public List<string> VersionsRead { get; } = [];
+
+        public string? Find(string executable) => found.TryGetValue(executable, out var f) ? f.Path : null;
+
+        public Task<string?> ReadVersionAsync(string path, CancellationToken ct)
+        {
+            VersionsRead.Add(path);
+            return Task.FromResult(found.Values.FirstOrDefault(f => f.Path == path).Version);
+        }
+    }
+
+    static FakeProbe Probe(string? claude = "2.1.341 (Claude Code)", string? copilot = "GitHub Copilot CLI 1.0.117.", bool pwsh = false)
+    {
+        var found = new Dictionary<string, (string, string?)>();
+        if (claude is not null)
+            found["claude"] = ("/usr/bin/claude", claude == "-" ? null : claude);
+        if (copilot is not null)
+            found["copilot"] = ("/usr/bin/copilot", copilot == "-" ? null : copilot);
+        if (pwsh)
+            found["pwsh"] = ("C:/pwsh/pwsh.exe", "PowerShell 7.6.0");
+        return new FakeProbe(found);
+    }
+
+    static AgentSpec Agent(string name, string cli, PermissionProfile profile = PermissionProfile.Ask, string[]? allow = null) => new()
+    {
+        Name = name,
+        Role = "dev",
+        Cli = cli,
+        Workdir = "/work/shop",
+        Permissions = profile,
+        Allow = allow ?? [],
+    };
+
+    [Fact]
+    public async Task Both_clis_found_and_recent_every_agent_can_start()
+    {
+        var report = await Doctor.CheckAsync([Agent("be-dev", "claude"), Agent("fe-dev", "copilot")], Probe(), windows: false, CancellationToken.None);
+
+        Assert.Equal([
+            new CliCheck("claude", "/usr/bin/claude", "2.1.341", "2.1.0", true, null),
+            new CliCheck("copilot", "/usr/bin/copilot", "1.0.117", "1.0.100", true, null),
+        ], report.Clis);
+        Assert.Equal([new AgentCheck("be-dev", "claude", true, null), new AgentCheck("fe-dev", "copilot", true, null)], report.Agents);
+        Assert.True(report.AllAgentsCanStart);
+    }
+
+    [Fact]
+    public async Task A_missing_cli_stops_its_agents_only()
+    {
+        var report = await Doctor.CheckAsync([Agent("be-dev", "claude"), Agent("fe-dev", "copilot")], Probe(copilot: null), false, CancellationToken.None);
+
+        var copilot = report.Clis.Single(c => c.Cli == "copilot");
+        Assert.False(copilot.Ok);
+        Assert.Null(copilot.Path);
+        Assert.Equal("not found on PATH", copilot.Problem);
+        Assert.True(report.Agents.Single(a => a.Name == "be-dev").CanStart);
+        Assert.Equal(new AgentCheck("fe-dev", "copilot", false, "copilot: not found on PATH"), report.Agents.Single(a => a.Name == "fe-dev"));
+        Assert.False(report.AllAgentsCanStart);
+    }
+
+    [Fact]
+    public async Task A_cli_older_than_the_minimum_is_not_ok()
+    {
+        var report = await Doctor.CheckAsync([Agent("be-dev", "claude")], Probe(claude: "2.0.99 (Claude Code)"), false, CancellationToken.None);
+
+        var claude = report.Clis.Single(c => c.Cli == "claude");
+        Assert.False(claude.Ok);
+        Assert.Equal("2.0.99", claude.Version);
+        Assert.Equal("version 2.0.99 is older than the minimum 2.1.0", claude.Problem);
+        Assert.Equal("claude: version 2.0.99 is older than the minimum 2.1.0", report.Agents.Single().Reason);
+    }
+
+    [Fact]
+    public async Task An_unreadable_version_is_not_ok()
+    {
+        var report = await Doctor.CheckAsync([], Probe(claude: "-"), false, CancellationToken.None);
+
+        var claude = report.Clis.Single(c => c.Cli == "claude");
+        Assert.False(claude.Ok);
+        Assert.Equal("/usr/bin/claude", claude.Path);
+        Assert.Null(claude.Version);
+        Assert.Equal("cannot read its version (claude --version)", claude.Problem);
+    }
+
+    [Fact]
+    public async Task Clis_are_checked_even_without_agents_and_versions_read_once()
+    {
+        var probe = Probe();
+
+        var report = await Doctor.CheckAsync([Agent("a", "claude"), Agent("b", "claude")], probe, false, CancellationToken.None);
+
+        Assert.Equal(2, report.Clis.Count);
+        Assert.Equal(["/usr/bin/claude", "/usr/bin/copilot"], probe.VersionsRead);
+    }
+
+    [Fact]
+    public async Task An_agent_the_adapter_rejects_cannot_start()
+    {
+        var report = await Doctor.CheckAsync([Agent("fe-dev", "copilot", allow: ["Bash(git:*)"]), Agent("x", "claude", PermissionProfile.Trusted)],
+            Probe(), false, CancellationToken.None);
+
+        Assert.StartsWith("allow[0]: 'Bash(git:*)' is not a rule team permit can match", report.Agents[0].Reason, StringComparison.Ordinal);
+        Assert.Equal("acceptRisk: the trusted profile requires acceptRisk: true", report.Agents[1].Reason);
+    }
+
+    [Fact]
+    public async Task An_unknown_cli_cannot_start()
+    {
+        var report = await Doctor.CheckAsync([Agent("x", "codex")], Probe(), false, CancellationToken.None);
+
+        Assert.Equal(new AgentCheck("x", "codex", false, "no adapter for cli 'codex' (supported: claude, copilot)"), report.Agents.Single());
+    }
+
+    [Theory]
+    [InlineData(PermissionProfile.Ask, false, false, "copilot: pwsh not found on PATH (the Copilot permission hook runs in PowerShell on Windows)")]
+    [InlineData(PermissionProfile.Edits, false, false, "copilot: pwsh not found on PATH (the Copilot permission hook runs in PowerShell on Windows)")]
+    [InlineData(PermissionProfile.Ask, true, true, null)]
+    [InlineData(PermissionProfile.ReadOnly, false, true, null)]
+    public async Task On_windows_copilot_agents_with_permit_need_pwsh(PermissionProfile profile, bool pwsh, bool canStart, string? reason)
+    {
+        var report = await Doctor.CheckAsync([Agent("fe-dev", "copilot", profile)], Probe(pwsh: pwsh), windows: true, CancellationToken.None);
+
+        Assert.Equal(new AgentCheck("fe-dev", "copilot", canStart, reason), report.Agents.Single());
+    }
+
+    [Fact]
+    public async Task Pwsh_is_not_needed_outside_windows()
+    {
+        var report = await Doctor.CheckAsync([Agent("fe-dev", "copilot")], Probe(pwsh: false), windows: false, CancellationToken.None);
+
+        Assert.True(report.Agents.Single().CanStart);
+    }
+
+    [Fact]
+    public void Text_report_lists_clis_then_agents()
+    {
+        var report = new DoctorReport(
+            [new CliCheck("claude", "/usr/bin/claude", "2.1.341", "2.1.0", true, null),
+             new CliCheck("copilot", null, null, "1.0.100", false, "not found on PATH")],
+            [new AgentCheck("be-dev", "claude", true, null), new AgentCheck("fe-dev", "copilot", false, "copilot: not found on PATH")]);
+
+        Assert.Equal([
+            "claude    ok       2.1.341 (minimum 2.1.0)  /usr/bin/claude",
+            "copilot   problem  not found on PATH (minimum 1.0.100)",
+            "",
+            "be-dev    claude   can start",
+            "fe-dev    copilot  cannot start: copilot: not found on PATH",
+        ], Doctor.Format(report));
+    }
+
+    [Fact]
+    public void Text_report_without_agents_says_how_to_add_them()
+    {
+        var report = new DoctorReport([new CliCheck("claude", "/usr/bin/claude", "2.1.341", "2.1.0", true, null)], []);
+
+        Assert.Equal("No agents: create .team/agents.json (see `team up --help`).", Doctor.Format(report)[^1]);
+    }
+
+    // ---- the command, with FakeCli on a temporary PATH -----------------------------------------------------------
+
+    const string AgentsJson = """
+        {"version":1,"agents":[
+          {"name":"be-dev","role":"dev","cli":"claude"},
+          {"name":"fe-dev","role":"dev","cli":"copilot"}]}
+        """;
+
+    /// <summary>A project with agents.json and an environment whose PATH holds only the fake CLIs.</summary>
+    static CliEnvironment Project(TempDirs dirs, FakeCliPath fake, string? version = null, bool agents = true)
+    {
+        new ProjectConfig { ProjectId = "01PROJECT", Name = "shop", Server = "http://127.0.0.1:5199" }.Save(dirs.Project);
+        if (agents)
+            File.WriteAllText(Path.Combine(dirs.Project, ".team", "agents.json"), AgentsJson);
+        var variables = new Dictionary<string, string?> { ["PATH"] = fake.Directory, ["FAKE_CLI_LOG"] = fake.LogFile };
+        if (version is not null)
+            variables["FAKE_CLI_VERSION"] = version;
+        return Cli.Offline(dirs) with { Variables = variables };
+    }
+
+    static List<string> Lines(string output) => output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r')).ToList();
+
+    [Fact]
+    public async Task Doctor_with_both_clis_reports_them_ok_and_every_agent_can_start()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+
+        var res = await Cli.RunAsync(Project(dirs, fake), ["doctor"]);
+
+        Assert.True(res.ExitCode == 0, res.Error + res.Out);
+        var lines = Lines(res.Out);
+        Assert.Equal($"claude    ok       2.1.341 (minimum 2.1.0)  {fake.ExecutablePath("claude")}", lines[0]);
+        Assert.Equal($"copilot   ok       1.0.117 (minimum 1.0.100)  {fake.ExecutablePath("copilot")}", lines[1]);
+        Assert.Equal(["be-dev    claude   can start", "fe-dev    copilot  can start"], lines[2..]);
+    }
+
+    [Fact]
+    public async Task Doctor_with_copilot_missing_exits_1_naming_the_agent()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create("claude");
+
+        var res = await Cli.RunAsync(Project(dirs, fake), ["doctor"]);
+
+        Assert.Equal(1, res.ExitCode);
+        Assert.Contains("copilot   problem  not found on PATH (minimum 1.0.100)", res.Out, StringComparison.Ordinal);
+        Assert.Contains("be-dev    claude   can start", res.Out, StringComparison.Ordinal);
+        Assert.Contains("fe-dev    copilot  cannot start: copilot: not found on PATH", res.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Doctor_reports_a_cli_older_than_the_minimum()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+
+        var res = await Cli.RunAsync(Project(dirs, fake, version: "2.0.1"), ["doctor"]);
+
+        Assert.Equal(1, res.ExitCode);
+        Assert.Contains("claude    problem  version 2.0.1 is older than the minimum 2.1.0 (minimum 2.1.0)", res.Out, StringComparison.Ordinal);
+        Assert.Contains("be-dev    claude   cannot start: claude: version 2.0.1 is older than the minimum 2.1.0", res.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Doctor_json_is_the_report()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create("claude");
+
+        var res = await Cli.RunAsync(Project(dirs, fake), ["doctor", "--json"]);
+
+        Assert.Equal(1, res.ExitCode);
+        var report = JsonSerializer.Deserialize<DoctorReport>(res.Out, TeamJson.Options)!;
+        Assert.Equal(["claude", "copilot"], report.Clis.Select(c => c.Cli));
+        Assert.True(report.Clis[0].Ok);
+        Assert.Equal("not found on PATH", report.Clis[1].Problem);
+        Assert.Equal([true, false], report.Agents.Select(a => a.CanStart));
+        Assert.False(JsonDocument.Parse(res.Out).RootElement.GetProperty("allAgentsCanStart").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Doctor_without_agents_json_checks_the_clis_only()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+
+        var res = await Cli.RunAsync(Project(dirs, fake, agents: false), ["doctor"]);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Equal("No agents: create .team/agents.json (see `team up --help`).", Lines(res.Out)[^1]);
+    }
+}
