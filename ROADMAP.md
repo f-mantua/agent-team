@@ -29,7 +29,7 @@
 - `team up` / `stop` / `restart` / `runners` / `logs` / `attach` / `doctor`: a runner per agent waits
   with no model involved and runs a headless turn of Claude Code or Copilot CLI on the agent's own
   session when messages arrive; permissions as questions to the human (`team permit`).
-- Next steps: agent activity on the web board (runner output and CLI hooks, `POST agents/{name}/activity`);
+- Next steps: **herdr backend** (to evaluate, spike first): run agents in [herdr](https://github.com/herdrdev/herdr) panes (Apache-2.0) instead of headless, driven by the runner through herdr's socket API (`agent start`, `agent.prompt`, `agent.wait`), so the human sees every agent live; agent activity on the web board (runner output and CLI hooks, `POST agents/{name}/activity`);
   Codex and Gemini/Antigravity adapters; runner state in the agents' DTOs.
 
 ### Next: 004 — Network and phone
