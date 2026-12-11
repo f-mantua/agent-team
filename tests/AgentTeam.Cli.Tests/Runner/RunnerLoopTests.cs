@@ -300,6 +300,31 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task A_retry_also_carries_the_messages_that_arrived_meanwhile_directives_first()
+    {
+        await using var f = await StartAsync();
+        f.Host.Turn = async (_, _) =>
+        {
+            if (f.Host.Turns.Count > 1)
+                return 0;
+            var res = await f.H.RunAsync("send", "be-dev", "stop everything", "--type", "directive");
+            Assert.True(res.ExitCode == 0, res.Error);
+            return 1;
+        };
+        f.Start();
+
+        await f.SendAsync("do it");
+        await Eventually(() => f.Host.Turns.Count >= 2 && f.State.State == RunnerStatus.Waiting, "retry");
+        await Task.Delay(200);
+
+        var prompt = Arg(f.Host.Turns.ToList()[1], 4);
+        Assert.Contains("do it", prompt, StringComparison.Ordinal);
+        Assert.Contains("stop everything", prompt, StringComparison.Ordinal);
+        Assert.True(prompt.IndexOf("stop everything", StringComparison.Ordinal) < prompt.IndexOf("do it", StringComparison.Ordinal));
+        Assert.Equal(2, f.Host.Turns.Count);
+    }
+
+    [Fact]
     public async Task A_success_resets_the_failure_count()
     {
         await using var f = await StartAsync();
