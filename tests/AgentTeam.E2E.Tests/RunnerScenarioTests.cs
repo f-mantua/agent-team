@@ -217,6 +217,125 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         Assert.Empty(await InboxAsync("tester"));
     }
 
+    // ---- US2 / SC-006: attach ----------------------------------------------------------------------------------
+
+    /// <summary>SC-006: no turn starts while the human is attached; the message waits and runs right after detach.</summary>
+    [Fact]
+    public async Task No_turn_starts_while_the_human_is_attached()
+    {
+        Script("dev-1", "claude", Exec("--as", "${TEAM_AGENT}", "ack", "--all"));
+        var files = StartRunner("dev-1", "dev", "claude");
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "runner waiting");
+        await HumanSendsAsync("dev-1", "first message");
+        await Eventually(() => files.ReadState() is { SessionCreated: true, State: RunnerStatus.Waiting }, "session created");
+
+        var attach = AttachAsync("dev-1", now: false, sessionSeconds: 4);
+        await Eventually(() => Starts().Count == 2, "interactive CLI started");
+        var attached = Starts()[1];
+        Assert.DoesNotContain("-p", attached.Argv);
+        Assert.Equal(["--resume", files.ReadState()!.SessionId], attached.Argv.Take(2));
+
+        await HumanSendsAsync("dev-1", "message while attached");
+        await Task.Delay(2500);
+        Assert.Equal(2, Starts().Count); // SC-006: still only the first turn and the attach
+
+        var (exit, output) = await attach;
+        Assert.True(exit == 0, output);
+        await Eventually(() => Starts().Count == 3, "turn after detach");
+        Assert.Contains("message while attached", string.Join(' ', Starts()[2].Argv), StringComparison.Ordinal);
+        var events = Log(files).Where(e => (string?)e["kind"] == "runner").Select(e => (string)e["event"]!).ToList();
+        Assert.Contains("attached", events);
+        Assert.Contains("detached", events);
+        Assert.Contains("attach_wait", events);
+    }
+
+    /// <summary>US2 with --now: the running turn is interrupted (not a failure, no backoff), then the human is attached.</summary>
+    [Fact]
+    public async Task Attach_now_interrupts_the_running_turn_without_counting_a_failure()
+    {
+        Script("dev-1", "claude", Exec("--as", "${TEAM_AGENT}", "ack", "--all"));
+        var files = StartRunner("dev-1", "dev", "claude");
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "runner waiting");
+        await HumanSendsAsync("dev-1", "first message");
+        await Eventually(() => files.ReadState() is { SessionCreated: true, State: RunnerStatus.Waiting }, "session created");
+
+        Script("dev-1", "claude", Sleep(60_000));
+        await HumanSendsAsync("dev-1", "a long job");
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Running && Starts().Count == 2, "long turn running");
+
+        var clock = Stopwatch.StartNew();
+        var (exit, output) = await AttachAsync("dev-1", now: true, sessionSeconds: 1);
+
+        Assert.True(exit == 0, output);
+        Assert.Contains("interrupting the current turn", output, StringComparison.Ordinal);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"attach --now took {clock.Elapsed}");
+        Assert.Contains(fake.ReadLog(), r => r.Event == "sigint");
+        await Eventually(() => files.ReadState() is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Interrupted }, "back to waiting");
+        Assert.Equal(0, files.ReadState()!.ConsecutiveFailures);
+        Assert.DoesNotContain(Log(files), e => (string?)e["event"] == "backoff");
+        Assert.False(File.Exists(files.InterruptPath));
+    }
+
+    /// <summary>
+    /// Regression (T-7 race): after `attach --now` interrupts a turn while more messages are queued, the runner leaves the
+    /// session to attach instead of starting the next (long) turn first; the queued message runs after detach.
+    /// </summary>
+    [Fact]
+    public async Task Attach_now_gets_the_session_even_with_messages_queued()
+    {
+        Script("dev-1", "claude", Exec("--as", "${TEAM_AGENT}", "ack", "--all"));
+        var files = StartRunner("dev-1", "dev", "claude");
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "runner waiting");
+        await HumanSendsAsync("dev-1", "first message");
+        await Eventually(() => files.ReadState() is { SessionCreated: true, State: RunnerStatus.Waiting }, "session created");
+
+        Script("dev-1", "claude", Sleep(60_000));
+        await HumanSendsAsync("dev-1", "a long job");
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Running && Starts().Count == 2, "long turn running");
+        await HumanSendsAsync("dev-1", "queued during the long job");
+        await Task.Delay(500);
+
+        var clock = Stopwatch.StartNew();
+        var (exit, output) = await AttachAsync("dev-1", now: true, sessionSeconds: 1);
+
+        Assert.True(exit == 0, output);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), $"attach --now waited {clock.Elapsed}: the runner took the session back first");
+        var events = Log(files).Where(e => (string?)e["kind"] == "runner").Select(e => (string)e["event"]!).ToList();
+        var attached = events.IndexOf("attached");
+        Assert.True(attached >= 0, string.Join(",", events));
+        Assert.Equal(2, events.Take(attached).Count(e => e == "turn_start"));
+
+        // The queued message is not lost: it runs right after detach, resuming the session.
+        Script("dev-1", "claude", Exec("--as", "${TEAM_AGENT}", "ack", "--all"));
+        await Eventually(() => Starts().Count(s => s.Argv.Contains("-p")) == 3, "queued message turn after detach", 20);
+        var third = string.Join(' ', Starts().Where(s => s.Argv.Contains("-p")).ElementAt(2).Argv);
+        Assert.Contains("queued during the long job", third, StringComparison.Ordinal);
+    }
+
+    /// <summary>`team attach` run in-process like the human would, with the FakeCli on PATH as the interactive CLI.</summary>
+    private async Task<(int Exit, string Output)> AttachAsync(string agent, bool now, int sessionSeconds)
+    {
+        var output = new StringWriter();
+        var home = Path.Combine(h.Home, ".agent-team");
+        var env = h.Env(dir) with
+        {
+            Out = output,
+            Error = output,
+            Variables = new Dictionary<string, string?>
+            {
+                ["AGENT_TEAM_HOME"] = home,
+                ["PATH"] = fake.PathVariable,
+            },
+            Processes = new EnvironmentHost(new ProcessHost(), new Dictionary<string, string>(fake.Environment)
+            {
+                ["FAKE_CLI_SLEEP_MS"] = (sessionSeconds * 1000).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            }),
+        };
+        string[] args = now ? ["--as", "human", "attach", agent, "--now"] : ["--as", "human", "attach", agent];
+        var exit = await Task.Run(() => AgentTeam.Cli.CliApp.RunAsync(args, env));
+        return (exit, output.ToString());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private RunnerFiles StartRunner(string name, string role, string cli)

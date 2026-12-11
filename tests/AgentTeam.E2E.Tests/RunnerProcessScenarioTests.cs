@@ -1,0 +1,368 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using AgentTeam.Cli;
+using AgentTeam.Cli.Runner;
+using AgentTeam.Contracts;
+using AgentTeam.FakeCli;
+
+namespace AgentTeam.E2E.Tests;
+
+/// <summary>
+/// Feature 005 end to end (T080), stage 2: the human's commands (`team up`, `stop`, `restart`, `runners`, `members`) run
+/// in-process against a real server, and `team up` starts real `team run-agent` processes (the built apphost) that run
+/// the FakeCli as the agent's CLI. Nothing here drives <see cref="RunnerLoop"/> directly.
+/// </summary>
+public sealed class RunnerProcessScenarioTests : IAsyncLifetime
+{
+    private const string Agents = """
+        {"version":1,"agents":[
+          {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits"},
+          {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+        """;
+
+    private E2EHarness h = null!;
+    private FakeCliPath fake = null!;
+    private string dir = "";
+    private string projectId = "";
+    private string scripts = "";
+    private string dataDir = "";
+
+    public async ValueTask InitializeAsync()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "process groups and sh shims: Unix only");
+        h = await E2EHarness.StartAsync();
+        fake = FakeCliPath.Create();
+        dir = h.NewProjectDir("shop");
+        projectId = await h.InitProjectAsync(dir, "shop", ("dev-1", "dev"), ("tester", "tester"));
+        scripts = h.NewProjectDir("scripts");
+        dataDir = Path.Combine(h.Home, ".agent-team");
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), Agents);
+        Script("dev-1", "claude", Ack);
+        Script("tester", "copilot", Ack);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (h is null)
+        {
+            return;
+        }
+
+        await TeamAsync("stop", "--all", "--now");
+        // Anything the stop did not end was started by this test: the runners, then any CLI they left behind.
+        foreach (var files in RunnerFiles.ForProject(dataDir, projectId))
+        {
+            if (files.IsRunnerLocked() && files.ReadState() is { } state)
+            {
+                Kill(state.Pid);
+            }
+        }
+
+        foreach (var start in fake.ReadLog().Where(r => r.Event == "start"))
+        {
+            Kill(start.Pid);
+        }
+
+        fake.Dispose();
+        await h.DisposeAsync();
+    }
+
+    /// <summary>US1-1/2/3/5, SC-002, SC-003: one command starts the team; a message runs one turn in the runner process,
+    /// the next resumes the session; stop --all stops both; a second up starts them again despite the old stop files.</summary>
+    [Fact]
+    public async Task Up_starts_the_team_a_message_runs_one_turn_and_stop_all_stops_it()
+    {
+        var up = await TeamAsync("up");
+        Assert.True(up.ExitCode == 0, up.Error + up.Out);
+        Assert.Contains("dev-1: started", up.Out, StringComparison.Ordinal);
+        Assert.Contains("tester: started", up.Out, StringComparison.Ordinal);
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting") && (await RunnersAsync()).Count == 2, "both runners waiting");
+        await EventuallyAsync(async () => await StatusAsync("dev-1") == AgentStatus.Waiting && await StatusAsync("tester") == AgentStatus.Waiting,
+            "both members waiting");
+        var dev = Files("dev-1");
+        var runnerPid = dev.ReadState()!.Pid;
+        Assert.NotEqual(Environment.ProcessId, runnerPid);
+
+        var clock = Stopwatch.StartNew();
+        await HumanSendsAsync("dev-1", "please build the login page");
+        await Eventually(() => Starts().Count == 1, "first turn started");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"SC-002: turn started after {clock.Elapsed}");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "first turn done");
+
+        await HumanSendsAsync("dev-1", "now add logout");
+        await Eventually(() => Starts().Count == 2 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "second turn done");
+        var session = dev.ReadState()!.SessionId;
+        Assert.Equal(["--session-id", session], Starts()[0].Argv.SkipWhile(a => a != "--session-id").Take(2));
+        Assert.Equal(["--resume", session], Starts()[1].Argv.SkipWhile(a => a != "--resume").Take(2));
+        Assert.All(Starts(), s => Assert.Equal("dev-1", s.Env["TEAM_AGENT"]));
+        Assert.Empty(await InboxAsync("dev-1"));
+        Assert.Equal(runnerPid, dev.ReadState()!.Pid);
+
+        var stop = await TeamAsync("stop", "--all");
+        Assert.True(stop.ExitCode == 0, stop.Error);
+        Assert.Contains("dev-1: stopped", stop.Out, StringComparison.Ordinal);
+        Assert.Contains("tester: stopped", stop.Out, StringComparison.Ordinal);
+        Assert.All(await RunnersAsync(), r => Assert.Equal("stopped", r.State));
+        Assert.Equal(2, Starts().Count);
+
+        // up again: the stop files left by the stop must not stop the new runners (runner.md decisions).
+        var again = await TeamAsync("up");
+        Assert.Contains("dev-1: started", again.Out, StringComparison.Ordinal);
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting again");
+        await Task.Delay(2000);
+        Assert.All(await RunnersAsync(), r => Assert.Equal("waiting", r.State));
+        await HumanSendsAsync("dev-1", "after the restart");
+        await Eventually(() => Starts().Count == 3 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "third turn");
+        Assert.Equal(["--resume", session], Starts()[2].Argv.SkipWhile(a => a != "--resume").Take(2));
+    }
+
+    /// <summary>US1-4: `team up` again does not start a live runner twice and starts the missing ones.</summary>
+    [Fact]
+    public async Task Up_again_starts_only_the_missing_agents()
+    {
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        await Eventually(() => Files("dev-1").ReadState()?.State == RunnerStatus.Waiting, "dev-1 waiting");
+        var pid = Files("dev-1").ReadState()!.Pid;
+        Assert.Null(Files("tester").ReadState());
+
+        var up = await TeamAsync("up");
+        Assert.Contains("dev-1: already running", up.Out, StringComparison.Ordinal);
+        Assert.Contains("tester: started", up.Out, StringComparison.Ordinal);
+        await Eventually(() => Files("tester").ReadState()?.State == RunnerStatus.Waiting, "tester waiting");
+        await Task.Delay(1000);
+        Assert.Equal(pid, Files("dev-1").ReadState()!.Pid);
+        Assert.True(Files("dev-1").IsRunnerLocked());
+    }
+
+    /// <summary>US1-5: stop waits for the running turn (says so after 10 s); --now interrupts it.</summary>
+    [Fact]
+    public async Task Stop_lets_the_turn_finish_and_stop_now_interrupts_it()
+    {
+        Script("dev-1", "claude", Sleep(14_000), Ack);
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "long job");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running, "turn running");
+
+        var stop = await TeamAsync("stop", "dev-1");
+        Assert.Contains("dev-1: stops after the current turn", stop.Out, StringComparison.Ordinal);
+        await Eventually(() => !dev.IsRunnerLocked(), "runner stopped after the turn", 20);
+        Assert.Equal(TurnOutcome.Ok, dev.ReadState()!.LastTurn!.Outcome);
+        Assert.DoesNotContain(fake.ReadLog(), r => r.Event == "sigint");
+        Assert.Empty(await InboxAsync("dev-1"));
+
+        Script("dev-1", "claude", Sleep(60_000));
+        await TeamAsync("up", "dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting && dev.IsRunnerLocked(), "waiting again");
+        await HumanSendsAsync("dev-1", "another long job");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running, "second turn running");
+
+        var clock = Stopwatch.StartNew();
+        var now = await TeamAsync("stop", "dev-1", "--now");
+        Assert.Contains("dev-1: stopped", now.Out, StringComparison.Ordinal);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"stop --now took {clock.Elapsed}");
+        Assert.Contains(fake.ReadLog(), r => r.Event == "sigint");
+        Assert.Equal(TurnOutcome.Interrupted, dev.ReadState()!.LastTurn!.Outcome);
+        Assert.Equal(RunnerStatus.Stopped, dev.ReadState()!.State);
+    }
+
+    /// <summary>`team restart`: a new runner process on the same session.</summary>
+    [Fact]
+    public async Task Restart_starts_a_new_runner_on_the_same_session()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "session created");
+        var (pid, session) = (dev.ReadState()!.Pid, dev.ReadState()!.SessionId);
+
+        var restart = await TeamAsync("restart", "dev-1");
+        Assert.True(restart.ExitCode == 0, restart.Error);
+        Assert.Contains("dev-1: stopped", restart.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: started", restart.Out, StringComparison.Ordinal);
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting } s && s.Pid != pid, "new runner waiting");
+        Assert.Equal(session, dev.ReadState()!.SessionId);
+
+        await HumanSendsAsync("dev-1", "second");
+        await Eventually(() => Starts().Count == 2 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn on the new runner");
+        Assert.Equal(["--resume", session], Starts()[1].Argv.SkipWhile(a => a != "--resume").Take(2));
+    }
+
+    /// <summary>FR-015: an agent's CLI cannot start runners: `team up` / `run-agent` run inside a turn are refused.</summary>
+    [Fact]
+    public async Task An_agent_turn_cannot_start_runners()
+    {
+        Script("dev-1", "claude", Exec("up", "tester"), Exec("run-agent", "tester"), Exec("restart", "tester"), Ack);
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "start the tester for me");
+        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 4 && dev.ReadState()?.State == RunnerStatus.Waiting, "turn done");
+        await Task.Delay(1500);
+
+        var refused = fake.ReadLog().Where(r => r.Event == "exec").Take(3).ToList();
+        Assert.All(refused, r =>
+        {
+            Assert.NotEqual(0, r.ExitCode);
+            Assert.Contains("refused inside an agent session", r.Stderr, StringComparison.Ordinal);
+        });
+        Assert.Null(Files("tester").ReadState());
+        Assert.False(Files("tester").IsRunnerLocked());
+    }
+
+    /// <summary>US1-8 with processes: a runner killed mid-turn shows as gone; `team up` hands the unacked messages to one recovery turn.</summary>
+    [Fact]
+    public async Task A_runner_killed_mid_turn_is_shown_gone_and_up_runs_one_recovery_turn()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "session created");
+
+        Script("dev-1", "claude", Sleep(60_000));
+        await HumanSendsAsync("dev-1", "lost in the crash");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running && Starts().Count == 2, "turn running");
+        Kill(dev.ReadState()!.Pid);
+        Kill(Starts()[1].Pid);
+        await Eventually(() => !dev.IsRunnerLocked(), "runner gone");
+
+        var table = await TeamAsync("runners");
+        Assert.Contains("stopped (runner gone)", table.Out, StringComparison.Ordinal);
+
+        Script("dev-1", "claude", Ack);
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        await Eventually(() => Starts().Count == 3 && dev.ReadState() is { State: RunnerStatus.Waiting, TurnInProgress: false }, "recovery turn done");
+        await Task.Delay(1500);
+        Assert.Equal(3, Starts().Count);
+        var argv = string.Join(' ', Starts()[2].Argv);
+        Assert.Contains(Prompts.RecoveryLine, argv, StringComparison.Ordinal);
+        Assert.Contains("lost in the crash", argv, StringComparison.Ordinal);
+        Assert.Empty(await InboxAsync("dev-1"));
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------------------------
+
+    private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
+
+    /// <summary>A human command, in-process, with the environment the human's shell would give (FakeCli on PATH).</summary>
+    private async Task<Run> TeamAsync(params string[] args)
+    {
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var childEnvironment = new Dictionary<string, string>(fake.Environment)
+        {
+            [CliEnvironment.HomeVariable] = dataDir,
+            ["HOME"] = h.Home,
+            ["FAKE_CLI_SCRIPT"] = scripts,
+            ["TEAM_EXE"] = TeamExecutable,
+            // The test may itself run inside an agent session: the runners are the human's.
+            [CliEnvironment.AgentVariable] = "",
+            [RunnerEnvironment.Runner] = "",
+        };
+        var env = h.Env(dir) with
+        {
+            Out = output,
+            Error = error,
+            Variables = new Dictionary<string, string?> { [CliEnvironment.HomeVariable] = dataDir, ["PATH"] = fake.PathVariable },
+            TeamExecutable = TeamExecutable,
+            Processes = new EnvironmentHost(new ProcessHost(), childEnvironment),
+        };
+        var exit = await Task.Run(() => CliApp.RunAsync(["--as", "human", .. args], env));
+        return new Run(exit, output.ToString(), error.ToString());
+    }
+
+    private RunnerFiles Files(string agent) => RunnerFiles.For(dataDir, projectId, agent);
+
+    private async Task<List<(string Agent, string State)>> RunnersAsync()
+    {
+        var res = await TeamAsync("--json", "runners");
+        return JsonNode.Parse(res.Out)!.AsArray().Select(r => ((string)r!["agent"]!, (string)r["state"]!)).ToList();
+    }
+
+    private void Script(string agent, string cli, params string[] directives)
+    {
+        var recorded = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Recorded", $"{cli}-first-turn.jsonl"))
+            .Where(l => l.Trim().Length > 0).ToList();
+        File.WriteAllLines(Path.Combine(scripts, agent + ".jsonl"), [recorded[0], .. directives, .. recorded.Skip(1)]);
+    }
+
+    private static string Ack => Exec("--as", "${TEAM_AGENT}", "ack", "--all");
+
+    private static string Exec(params string[] teamArgs) =>
+        new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray([(JsonNode)"${TEAM_EXE}", .. teamArgs.Select(a => (JsonNode)a)]) }.ToJsonString();
+
+    private static string Sleep(int ms) => new JsonObject { ["fake"] = "sleep", ["ms"] = ms }.ToJsonString();
+
+    /// <summary>The turns (`-p`); run-agent also starts the CLI for `--version`.</summary>
+    private List<FakeCliRecord> Starts() => fake.ReadLog().Where(r => r.Event == "start" && r.Argv.Contains("-p")).ToList();
+
+    private async Task HumanSendsAsync(string to, string body)
+    {
+        var res = await TeamAsync("send", to, body);
+        Assert.True(res.ExitCode == 0, res.Error);
+    }
+
+    private async Task<List<MessageDto>> InboxAsync(string agent) =>
+        (await h.TeamAsync(dir, "--as", agent, "--json", "inbox")).Json<List<MessageDto>>();
+
+    private async Task<AgentStatus> StatusAsync(string agent) =>
+        (await h.TeamAsync(dir, "--json", "members")).Json<List<AgentDto>>().Single(a => a.Name == agent).Status;
+
+    private static void Kill(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            // Only what this test started (team run-agent, the FakeCli): a pid that ended may belong to someone else now.
+            if (process.ProcessName is "team" || process.ProcessName.StartsWith("AgentTeam.Fake", StringComparison.Ordinal))
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // already gone
+        }
+    }
+
+    private Task Eventually(Func<bool> condition, string what, int seconds = 15) =>
+        EventuallyAsync(() => Task.FromResult(condition()), what, seconds);
+
+    private async Task EventuallyAsync(Func<Task<bool>> condition, string what, int seconds = 15)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting for: {what}\n{Diagnostics()}");
+            await Task.Delay(50);
+        }
+    }
+
+    /// <summary>What the runners and the FakeCli did, for a timeout message.</summary>
+    private string Diagnostics()
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (var files in RunnerFiles.ForProject(dataDir, projectId))
+        {
+            text.AppendLine($"--- {files.Agent}: locked={files.IsRunnerLocked()} state={(File.Exists(files.StatePath) ? File.ReadAllText(files.StatePath) : "-")}");
+            if (File.Exists(files.LogPath))
+            {
+                foreach (var line in File.ReadLines(files.LogPath).TakeLast(30))
+                {
+                    text.AppendLine(line.Length > 400 ? line[..400] : line);
+                }
+            }
+        }
+
+        text.AppendLine("--- fake cli");
+        foreach (var r in fake.ReadLog())
+        {
+            text.AppendLine($"{r.Event} {r.Cli} pid={r.Pid} exit={r.ExitCode} {string.Join(' ', r.ExecArgv ?? r.Argv.Take(4))} {r.Stderr}");
+        }
+
+        return text.ToString();
+    }
+}
