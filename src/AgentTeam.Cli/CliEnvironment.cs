@@ -37,6 +37,12 @@ public sealed record CliEnvironment
     /// <summary>Starts the agent CLIs (runner turns, attach, up); tests use a fake.</summary>
     public Runner.IProcessHost Processes { get; init; } = new Runner.ProcessHost();
 
+    /// <summary>The running `team` executable: what `up` starts as `run-agent` and what turns put in the permit MCP config and hook.</summary>
+    public string TeamExecutable { get; init; } = Environment.ProcessPath ?? "team";
+
+    /// <summary>How long `team stop` waits for runners to stop (contracts/cli.md: 10 s).</summary>
+    public TimeSpan StopWait { get; init; } = TimeSpan.FromSeconds(10);
+
     /// <summary>HTTP handler to use instead of the real one (tests: TestServer). Never disposed by the CLI.</summary>
     public HttpMessageHandler? HttpHandler { get; init; }
 
