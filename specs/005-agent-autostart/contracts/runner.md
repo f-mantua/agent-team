@@ -1,0 +1,111 @@
+# Contract: runner files, states, prompts and environment
+
+## Folder
+
+`<DataDirectory>/runners/<projectId>/<agent>/` (`DataDirectory` = `AGENT_TEAM_HOME` or
+`~/.agent-team`; folder `700`, files `600` on Unix, like `credentials.json`).
+
+| File | Writer | Purpose |
+|---|---|---|
+| `runner.lock` | runner | held open with an exclusive lock for the runner's whole life: one runner per agent (FR-005) |
+| `session.lock` | runner (during a turn), attach (while attached) | exclusive lock on the CLI session: never two processes on one session |
+| `state.json` | runner (atomic write: temp + rename) | see below; read by `runners`, `attach`, `stop`, `logs` |
+| `stop` | `team stop` | presence = stop request; content `{"now": bool, "at": "<UTC>"}`; deleted by the runner when it stops |
+| `permission.json` | `team permit` | present while a permission question is pending: `{"questionId","tool","since"}` |
+| `log.jsonl` | runner | events and CLI output; rotated to `log.1.jsonl` at 10 MiB |
+| `agent.json` | runner (at start) | `{"projectId","serverUrl","agent":<AgentSpec>}`: what `team permit` reads (allow rules, timeouts) |
+
+Locks: `FileStream` with `FileShare.None` (Windows: mandatory; Unix: .NET advisory `flock`), so the
+OS releases them when the process dies.
+
+## `state.json`
+
+```json
+{
+  "agent": "be-dev",
+  "projectId": "01M98…",
+  "cli": "claude",
+  "cliVersion": "2.1.341",
+  "pid": 12345,
+  "state": "waiting",
+  "since": "2026-12-11T20:00:00Z",
+  "sessionId": "e5161762-c951-44d1-a6a0-c9a71229f0f2",
+  "sessionCreated": true,
+  "turnInProgress": false,
+  "lastTurn": { "startedAt": "…", "endedAt": "…", "exitCode": 0, "outcome": "ok", "costUsd": 0.08 },
+  "turnStarts": ["2026-12-11T19:58:00Z"],
+  "consecutiveFailures": 0,
+  "lastError": null
+}
+```
+
+- `state`: `starting` | `waiting` | `running` | `permission` | `attached` | `paused` | `stopped` |
+  `failed`. `permission` and `attached` are derived for display from `permission.json` /
+  `session.lock` held by attach; the runner writes the others.
+- `sessionId` is chosen by the runner (new UUID) before the first turn and never changes;
+  `sessionCreated` becomes true after the first turn that exits 0 (until then the next turn
+  creates it again with `--session-id`).
+- `turnInProgress` true from just before the CLI starts until its outcome is written: on start,
+  `true` means the previous runner crashed mid-turn → recovery turn (FR-013).
+- `turnStarts`: start times within the last 60 minutes (for `maxTurnsPerHour`).
+- `outcome`: `ok` | `failed` | `auth_failed` | `timeout` | `interrupted`.
+
+## `log.jsonl`
+
+One JSON object per line, `ts` UTC:
+
+```json
+{"ts":"…","kind":"runner","event":"turn_start","turn":7,"messages":["01K…"],"args":["-p","…"]}
+{"ts":"…","kind":"cli","turn":7,"line":"<one raw stdout line of the CLI>"}
+{"ts":"…","kind":"cli_err","turn":7,"line":"<one raw stderr line>"}
+{"ts":"…","kind":"runner","event":"turn_end","turn":7,"exitCode":0,"outcome":"ok","durationMs":5321}
+```
+
+Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
+`paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
+`server_unreachable`. `args` in `turn_start` is the full argument list (SC-005): the prompt is
+included, it contains message text (already readable by every member).
+
+## Environment of the CLI process (turns and attach)
+
+Inherited environment, plus: `TEAM_AGENT=<name>`, `AGENT_TEAM_RUNNER=1`,
+`AGENT_TEAM_RUNNER_DIR=<runner folder>` (permit reads `agent.json` and writes `permission.json`
+there), `AGENT_TEAM_PROJECT=<projectId>`, `AGENT_TEAM_SERVER=<server url>`. Working folder:
+`AgentSpec.Workdir`.
+
+`AGENT_TEAM_PROJECT` / `AGENT_TEAM_SERVER` are new for every `team` command: project resolution
+becomes `--project`, then `AGENT_TEAM_PROJECT`, then `.team/config.json`; server: `--server`, then
+`AGENT_TEAM_SERVER`, then the config. A worktree beside the repository (not below it) has no
+`.team/config.json`, and the agent's `team` commands must still find the project.
+
+## Prompts (English, plain text)
+
+First turn (session created):
+
+```
+Read TEAM.md and follow it. You are <name>, role <role>, team <team>; you have already joined.
+You are managed by `team up`: follow the section "If you are managed by team up" of TEAM.md.
+
+<messages block>
+```
+
+Later turns:
+
+```
+New messages for <name>:
+
+<messages block>
+
+Handle them following TEAM.md (directives first), acknowledge the ones you handled
+(`team --as <name> ack <id>`), then end your turn.
+```
+
+Messages block: the same text `team inbox` prints for those messages (`Printer.Messages`),
+directives first. Recovery turn: first line `Messages you received before a restart and did not
+acknowledge:`.
+
+## Exit codes of the new commands
+
+`up`, `stop`, `restart`, `attach`, `runners`, `logs`, `doctor`: 0 ok; 2 `validation_error`; 20
+`server_unreachable` (only `up`); `attach` returns the CLI's exit code; `doctor` 1 when an agent
+cannot start. `run-agent`: 0 when stopped, 1 when `failed`.

@@ -1,0 +1,1 @@
+{"hookName":"permissionRequest","sessionId":"aadc651a-0574-4ba3-8e62-c7a0ed34e624","timestamp":1797018522515,"cwd":"/work/shop","toolName":"bash","toolInput":{"command":"touch perm-test.txt"},"permissionSuggestions":[]}

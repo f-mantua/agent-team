@@ -1,0 +1,20 @@
+# Contract: new `team` commands (005)
+
+Global options as in 001 (`--as`, `--project`, `--json`, `--server`). None of these commands
+calls a new REST endpoint: they use the existing ones (join, status, inbox/wait, ack, messages,
+questions) and the files of [runner.md](runner.md).
+
+| Command | Owner | Effect |
+|---|---|---|
+| `team up [name…]` | be-dev | validates `agents.json`; for each listed agent (default all) without a live runner: starts `team run-agent <name>` detached; installs the Copilot hook if a Copilot agent uses `ask`/`edits`; prints one line per agent (`started`, `already running`, `cannot start: <reason>`); warns for `trusted`. Refused inside an agent session (FR-015) |
+| `team run-agent <name>` | be-dev | the runner in the foreground (debug, E2E, and what `up` starts) |
+| `team stop [name…] [--all] [--now]` | be-dev | writes the stop request; waits up to 10 s for the runners to stop (turns in progress: says it will stop after the turn unless `--now`) |
+| `team restart <name> [--now]` | be-dev | stop, then start on the same session |
+| `team runners [--json]` | be-dev | table: agent, state, cli, session (8 chars), last turn, turns/h, permission, error. `--json`: array of state.json objects plus derived `state` |
+| `team logs <name> [-f] [--raw] [--turns n]` | fe-dev | readable lines (adapter `Describe`) of the last `n` turns (default 1); `-f` follows; `--raw` prints the JSONL |
+| `team attach <name> [--now]` | fe-dev | FR-017; prints `waiting for the current turn…` when needed; exit code of the CLI |
+| `team doctor [--json]` | fe-dev | per CLI: found / path / version / minimum / ok; per agent: can start or why not; exit 1 if an agent cannot start |
+| `team permit --mcp` / `team permit --copilot-hook` | fe-dev | [permit.md](permit.md); not meant for humans (hidden from the main help list is not required) |
+
+Output format: same conventions as the other commands (`Printer`, `--json`, errors from
+`errors.md`). Times shown in local time, stored UTC.
