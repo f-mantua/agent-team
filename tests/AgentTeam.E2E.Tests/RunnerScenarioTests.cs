@@ -300,28 +300,6 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         return (exit, output.ToString());
     }
 
-    /// <summary>Adds variables to every process the host starts (the attach CLI gets the FakeCli log and options).</summary>
-    private sealed class EnvironmentHost(IProcessHost inner, IReadOnlyDictionary<string, string> extra) : IProcessHost
-    {
-        public Task<ProcessResult> RunAsync(CliInvocation invocation, Action<string> onStdout, Action<string> onStderr, CancellationToken ct) =>
-            inner.RunAsync(Add(invocation), onStdout, onStderr, ct);
-
-        public Task<int> RunInteractiveAsync(CliInvocation invocation, CancellationToken ct) => inner.RunInteractiveAsync(Add(invocation), ct);
-
-        public int StartDetached(CliInvocation invocation) => inner.StartDetached(Add(invocation));
-
-        private CliInvocation Add(CliInvocation invocation)
-        {
-            var env = new Dictionary<string, string>(invocation.Environment);
-            foreach (var (key, value) in extra)
-            {
-                env[key] = value;
-            }
-
-            return invocation with { Environment = env };
-        }
-    }
-
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private RunnerFiles StartRunner(string name, string role, string cli)
