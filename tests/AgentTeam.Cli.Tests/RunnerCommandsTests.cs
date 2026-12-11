@@ -278,7 +278,8 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     [Fact]
     public async Task Up_with_the_server_down_is_server_unreachable()
     {
-        var res = await Run("--server", $"http://127.0.0.1:{WaitCommandTests.ClosedPort()}", "up");
+        // Real HTTP (no in-process handler) to a closed port.
+        var res = await Cli.RunAsync(Env() with { HttpHandler = null }, ["--server", $"http://127.0.0.1:{WaitCommandTests.ClosedPort()}", "up"]);
 
         Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ServerUnreachable), res.ExitCode);
         Assert.Empty(host.Detached);

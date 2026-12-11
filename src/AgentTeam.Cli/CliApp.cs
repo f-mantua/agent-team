@@ -81,6 +81,7 @@ public static class CliApp
             PermitCommand.Build(factory),
             LogsCommand.Build(factory),
             DoctorCommand.Build(factory),
+            .. RunnerCommands.Build(factory),
         ];
         foreach (var command in commands)
         {

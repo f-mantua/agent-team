@@ -34,7 +34,7 @@ public sealed class TeamExecutableTests : IDisposable
     [Fact]
     public void The_default_is_the_running_process()
     {
-        Assert.Equal(Environment.ProcessPath, new CliEnvironment().TeamExecutable);
-        Assert.Equal(TimeSpan.FromSeconds(10), new CliEnvironment().StopWait);
+        Assert.Equal(Environment.ProcessPath, Cli.Offline(dirs).TeamExecutable);
+        Assert.Equal(TimeSpan.FromSeconds(10), Cli.Offline(dirs).StopWait);
     }
 }
