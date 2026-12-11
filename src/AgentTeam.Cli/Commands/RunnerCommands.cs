@@ -21,6 +21,7 @@ public static class RunnerCommands
     private static Command Up(CommandFactory f)
     {
         var names = new Argument<string[]>("name") { Description = "Agents to start (default: all of .team/agents.json)", Arity = ArgumentArity.ZeroOrMore };
+        var acceptWider = AcceptWiderOption();
         var command = f.Create("up", "Start a runner for each agent of .team/agents.json that is not running yet", async (ctx, ct) =>
         {
             RefuseInsideAgentSession(ctx, "up");
@@ -35,11 +36,13 @@ public static class RunnerCommands
                 {
                     ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
                 }
-                ctx.Printer.Line($"{agent.Name}: {Start(ctx, project, root, agent, team)}");
+                var refused = Files(ctx, project, agent.Name).IsRunnerLocked() ? null : ConfirmWider(ctx, project, agent, ctx.Parse.GetValue(acceptWider));
+                ctx.Printer.Line($"{agent.Name}: {refused ?? Start(ctx, project, root, agent, team)}");
             }
             return 0;
         });
         command.Add(names);
+        command.Add(acceptWider);
         return command;
     }
 
@@ -153,6 +156,7 @@ public static class RunnerCommands
     {
         var name = new Argument<string>("name") { Description = "Agent to restart" };
         var now = new Option<bool>("--now") { Description = "Interrupt the turn in progress instead of waiting for it" };
+        var acceptWider = AcceptWiderOption();
         var command = f.Create("restart", "Stop an agent's runner, then start it again on the same session", async (ctx, ct) =>
         {
             RefuseInsideAgentSession(ctx, "restart");
@@ -161,6 +165,12 @@ public static class RunnerCommands
             var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single();
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
+            // Asked before stopping: a refusal leaves the running runner as it is.
+            if (ConfirmWider(ctx, project, agent, ctx.Parse.GetValue(acceptWider)) is { } refused)
+            {
+                ctx.Printer.Line($"{agent.Name}: {refused}");
+                return 0;
+            }
             var files = Files(ctx, project, agent.Name);
             if (files.IsRunnerLocked())
             {
@@ -177,7 +187,42 @@ public static class RunnerCommands
         });
         command.Add(name);
         command.Add(now);
+        command.Add(acceptWider);
         return command;
+    }
+
+    private static Option<bool> AcceptWiderOption() =>
+        new("--accept-wider") { Description = "Start agents whose permissions in agents.json got wider since their last start, without asking" };
+
+    /// <summary>
+    /// T-9: lists what got wider since the runner's last start; null when the agent may start (nothing wider, first start,
+    /// --accept-wider, or a yes on the terminal), otherwise the outcome line. Without a terminal it never asks.
+    /// </summary>
+    private static string? ConfirmWider(CommandContext ctx, ProjectRef project, AgentSpec agent, bool acceptWider)
+    {
+        var changes = WiderPermissions.Changes(Files(ctx, project, agent.Name).ReadState()?.GrantedPermissions, agent);
+        if (changes.Count == 0)
+        {
+            return null;
+        }
+        foreach (var change in changes)
+        {
+            ctx.Printer.Line($"{agent.Name}: {change}");
+        }
+        if (acceptWider)
+        {
+            return null;
+        }
+        if (!ctx.Env.InputIsTerminal)
+        {
+            return "cannot start: wider permissions need confirmation, run with --accept-wider";
+        }
+        ctx.Env.Out.Write("Start with wider permissions? [y/N] ");
+        ctx.Env.Out.Flush();
+        var answer = ctx.Env.In.ReadLine()?.Trim();
+        return string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase) || string.Equals(answer, "yes", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : "not started: wider permissions not confirmed";
     }
 
     /// <summary>True when every runner stopped within <paramref name="limit"/> (infinite: until they do).</summary>

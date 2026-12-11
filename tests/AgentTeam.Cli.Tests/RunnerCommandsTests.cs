@@ -304,6 +304,133 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Empty(host.Detached);
     }
 
+    // ---- wider permissions (T-9) ---------------------------------------------------------------------------
+
+    /// <summary>be-dev was last started readonly; agents.json now gives it edits and one more allow rule.</summary>
+    void WidenBeDev(PermissionProfile granted = PermissionProfile.ReadOnly)
+    {
+        Files("be-dev").WriteState(new RunnerState
+        {
+            Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Stopped,
+            Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001", SessionCreated = true,
+            GrantedPermissions = new GrantedPermissions { Permissions = granted, Allow = ["Read"] },
+        });
+        Agents("""
+            {"version":1,"agents":[
+              {"name":"be-dev","role":"dev","cli":"claude","permissions":"edits","allow":["Read","Bash(rm:*)"]},
+              {"name":"fe-dev","role":"dev","cli":"copilot","permissions":"readonly"}]}
+            """);
+    }
+
+    Task<CliResult> RunWithInput(string? input, params string[] args) =>
+        Cli.RunAsync(Env() with { In = new StringReader(input ?? ""), InputIsTerminal = input is not null }, args);
+
+    [Fact]
+    public async Task Up_without_a_terminal_does_not_start_an_agent_whose_permissions_got_wider_and_starts_the_others()
+    {
+        WidenBeDev();
+
+        var res = await RunWithInput(null, "up");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        var lines = Lines(res.Out);
+        Assert.Contains("be-dev: permissions readonly -> edits", lines);
+        Assert.Contains("be-dev: allow + Bash(rm:*)", lines);
+        Assert.Contains("be-dev: cannot start: wider permissions need confirmation, run with --accept-wider", lines);
+        Assert.Contains("fe-dev: started", lines);
+        Assert.DoesNotContain("Start with wider permissions?", res.Out, StringComparison.Ordinal);
+        Assert.Equal(["run-agent", "fe-dev"], Assert.Single(host.Detached).Arguments);
+    }
+
+    [Fact]
+    public async Task Up_with_accept_wider_starts_it_and_still_lists_the_changes()
+    {
+        WidenBeDev();
+
+        var res = await RunWithInput(null, "up", "--accept-wider");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains("be-dev: permissions readonly -> edits", Lines(res.Out));
+        Assert.Contains("be-dev: started", res.Out, StringComparison.Ordinal);
+        Assert.Equal(2, host.Detached.Count);
+    }
+
+    [Theory]
+    [InlineData("y\n")]
+    [InlineData("YES\n")]
+    public async Task Up_on_a_terminal_asks_and_starts_on_yes(string answer)
+    {
+        WidenBeDev();
+
+        var res = await RunWithInput(answer, "up", "be-dev");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains("Start with wider permissions? [y/N]", res.Out, StringComparison.Ordinal);
+        Assert.Contains("be-dev: started", res.Out, StringComparison.Ordinal);
+        Assert.Single(host.Detached);
+    }
+
+    [Theory]
+    [InlineData("n\n")]
+    [InlineData("\n")]
+    [InlineData("")]
+    [InlineData("maybe\n")]
+    public async Task Up_on_a_terminal_does_not_start_without_a_yes(string answer)
+    {
+        WidenBeDev();
+
+        var res = await RunWithInput(answer, "up", "be-dev");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains("Start with wider permissions? [y/N]", res.Out, StringComparison.Ordinal);
+        Assert.Contains("be-dev: not started: wider permissions not confirmed", res.Out, StringComparison.Ordinal);
+        Assert.Empty(host.Detached);
+    }
+
+    [Fact]
+    public async Task Narrower_or_equal_permissions_and_a_first_start_start_without_asking()
+    {
+        WidenBeDev(granted: PermissionProfile.Trusted);
+        Files("be-dev").WriteState(Files("be-dev").ReadState()! with
+        {
+            GrantedPermissions = new GrantedPermissions { Permissions = PermissionProfile.Trusted, AcceptRisk = true, Allow = ["Read", "Bash(rm:*)"] },
+        });
+
+        var res = await RunWithInput("", "up");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.DoesNotContain("Start with wider permissions?", res.Out, StringComparison.Ordinal);
+        Assert.Equal(["be-dev: started", "fe-dev: started"], Lines(res.Out));
+    }
+
+    [Fact]
+    public async Task Restart_without_confirmation_keeps_the_running_runner()
+    {
+        WidenBeDev();
+        await using var live = new SimulatedRunner(Files("be-dev"));
+
+        var res = await RunWithInput(null, "restart", "be-dev");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains("be-dev: cannot start: wider permissions need confirmation, run with --accept-wider", Lines(res.Out));
+        Assert.Null(live.Stop);
+        Assert.False(File.Exists(Files("be-dev").StopPath));
+        Assert.Empty(host.Detached);
+    }
+
+    [Fact]
+    public async Task Restart_with_accept_wider_restarts()
+    {
+        WidenBeDev();
+        await using var live = new SimulatedRunner(Files("be-dev"));
+
+        var res = await RunWithInput(null, "restart", "be-dev", "--accept-wider");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.NotNull(live.Stop);
+        Assert.Single(host.Detached);
+    }
+
     // ---- stop ---------------------------------------------------------------------------------------------------
 
     [Fact]

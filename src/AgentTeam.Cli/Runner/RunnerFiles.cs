@@ -60,6 +60,9 @@ public sealed record RunnerState
 
     public int ConsecutiveFailures { get; init; }
     public string? LastError { get; init; }
+
+    /// <summary>The permissions this runner was started with: up/restart ask before starting with wider ones (T-9).</summary>
+    public GrantedPermissions? GrantedPermissions { get; init; }
 }
 
 /// <summary>`stop`: present = stop request; <paramref name="Now"/> interrupts the turn.</summary>

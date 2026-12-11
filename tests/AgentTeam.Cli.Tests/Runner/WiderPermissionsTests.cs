@@ -1,0 +1,103 @@
+using AgentTeam.Cli.Runner;
+
+namespace AgentTeam.Cli.Tests.Runner;
+
+/// <summary>T-9 (T090b): an agent that edits agents.json must not silently gain permissions at the next up/restart.</summary>
+public class WiderPermissionsTests
+{
+    static AgentSpec Spec(PermissionProfile profile = PermissionProfile.Ask, bool acceptRisk = false, string[]? allow = null,
+        string[]? deny = null, string? model = null) => new()
+    {
+        Name = "tester", Role = "tester", Cli = "claude", Workdir = "/work",
+        Permissions = profile, AcceptRisk = acceptRisk, Allow = allow ?? [], Deny = deny ?? [], Model = model,
+    };
+
+    [Fact]
+    public void Granted_permissions_are_taken_from_the_agent_as_started()
+    {
+        var granted = GrantedPermissions.From(Spec(PermissionProfile.Edits, true, ["Bash(npm:*)"], ["Bash(git push:*)"], "opus"));
+
+        Assert.Equal(PermissionProfile.Edits, granted.Permissions);
+        Assert.True(granted.AcceptRisk);
+        Assert.Equal(["Bash(npm:*)"], granted.Allow);
+        Assert.Equal(["Bash(git push:*)"], granted.Deny);
+        Assert.Equal("opus", granted.Model);
+    }
+
+    [Theory]
+    [InlineData(PermissionProfile.ReadOnly, PermissionProfile.Ask)]
+    [InlineData(PermissionProfile.Ask, PermissionProfile.Edits)]
+    [InlineData(PermissionProfile.Edits, PermissionProfile.Trusted)]
+    [InlineData(PermissionProfile.ReadOnly, PermissionProfile.Trusted)]
+    public void A_higher_profile_is_wider(PermissionProfile from, PermissionProfile to)
+    {
+        var changes = WiderPermissions.Changes(GrantedPermissions.From(Spec(from)), Spec(to));
+
+        Assert.Equal([$"permissions {from.ToString().ToLowerInvariant()} -> {to.ToString().ToLowerInvariant()}"], changes);
+    }
+
+    [Theory]
+    [InlineData(PermissionProfile.Trusted, PermissionProfile.Edits)]
+    [InlineData(PermissionProfile.Edits, PermissionProfile.Ask)]
+    [InlineData(PermissionProfile.Ask, PermissionProfile.ReadOnly)]
+    [InlineData(PermissionProfile.Ask, PermissionProfile.Ask)]
+    public void A_lower_or_equal_profile_is_not_wider(PermissionProfile from, PermissionProfile to)
+    {
+        Assert.Empty(WiderPermissions.Changes(GrantedPermissions.From(Spec(from)), Spec(to)));
+    }
+
+    [Fact]
+    public void Accept_risk_turning_true_is_wider_and_turning_false_is_not()
+    {
+        Assert.Equal(["acceptRisk false -> true"], WiderPermissions.Changes(GrantedPermissions.From(Spec()), Spec(acceptRisk: true)));
+        Assert.Empty(WiderPermissions.Changes(GrantedPermissions.From(Spec(acceptRisk: true)), Spec()));
+    }
+
+    [Fact]
+    public void A_new_allow_rule_is_wider_a_removed_one_is_not()
+    {
+        var granted = GrantedPermissions.From(Spec(allow: ["Bash(npm:*)", "Read"]));
+
+        Assert.Equal(["allow + Bash(rm:*)"], WiderPermissions.Changes(granted, Spec(allow: ["Read", "Bash(rm:*)", "Bash(npm:*)"])));
+        Assert.Empty(WiderPermissions.Changes(granted, Spec(allow: ["Read"])));
+    }
+
+    [Fact]
+    public void A_removed_deny_rule_is_wider_a_new_one_is_not()
+    {
+        var granted = GrantedPermissions.From(Spec(deny: ["Bash(git push:*)", "Bash(rm:*)"]));
+
+        Assert.Equal(["deny - Bash(git push:*)"], WiderPermissions.Changes(granted, Spec(deny: ["Bash(rm:*)"])));
+        Assert.Empty(WiderPermissions.Changes(granted, Spec(deny: ["Bash(rm:*)", "Bash(git push:*)", "WebFetch"])));
+    }
+
+    [Fact]
+    public void A_model_change_alone_is_not_wider()
+    {
+        Assert.Empty(WiderPermissions.Changes(GrantedPermissions.From(Spec(model: "sonnet")), Spec(model: "opus")));
+    }
+
+    [Fact]
+    public void Every_widening_is_listed_in_a_stable_order()
+    {
+        var granted = GrantedPermissions.From(Spec(PermissionProfile.Ask, false, ["Read"], ["Bash(git push:*)", "WebFetch"]));
+
+        var changes = WiderPermissions.Changes(granted,
+            Spec(PermissionProfile.Trusted, true, ["Read", "Bash(rm:*)", "Bash(curl:*)"], []));
+
+        Assert.Equal([
+            "permissions ask -> trusted",
+            "acceptRisk false -> true",
+            "allow + Bash(rm:*)",
+            "allow + Bash(curl:*)",
+            "deny - Bash(git push:*)",
+            "deny - WebFetch",
+        ], changes);
+    }
+
+    [Fact]
+    public void No_granted_permissions_means_a_first_start_which_is_not_wider()
+    {
+        Assert.Empty(WiderPermissions.Changes(null, Spec(PermissionProfile.Trusted, true)));
+    }
+}

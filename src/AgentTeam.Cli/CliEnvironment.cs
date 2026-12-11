@@ -31,6 +31,12 @@ public sealed record CliEnvironment
     /// <summary>Raw standard input (team permit: the Copilot hook request, the MCP stdio transport).</summary>
     public Func<Stream> OpenStandardInput { get; init; } = Console.OpenStandardInput;
 
+    /// <summary>Standard input as text (answers to confirmations such as up's wider-permissions question).</summary>
+    public TextReader In { get; init; } = Console.In;
+
+    /// <summary>True when standard input is a terminal: only then may a command ask the person a question.</summary>
+    public bool InputIsTerminal { get; init; } = !Console.IsInputRedirected;
+
     /// <summary>Raw standard output (team permit --mcp: the MCP stdio transport writes JSON-RPC here).</summary>
     public Func<Stream> OpenStandardOutput { get; init; } = Console.OpenStandardOutput;
 
