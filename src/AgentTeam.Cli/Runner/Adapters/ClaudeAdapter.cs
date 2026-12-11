@@ -200,7 +200,8 @@ public sealed class ClaudeAdapter : ICliAdapter
     {
         var parts = new List<string> { AdapterText.OneLine(o.Str("subtype") ?? "unknown") };
         if (o.Prop("total_cost_usd") is { ValueKind: JsonValueKind.Number } c)
-            parts.Add("$" + c.GetDecimal().ToString("0.00", CultureInfo.InvariantCulture));
+            // An estimate at API prices, not a charge: a subscription login pays nothing extra (T082).
+            parts.Add("est. API cost $" + c.GetDecimal().ToString("0.00", CultureInfo.InvariantCulture));
         if (o.Prop("num_turns") is { ValueKind: JsonValueKind.Number } n)
             parts.Add(AdapterText.Plural(n.GetInt64(), "turn"));
         if (o.Prop("permission_denials") is { ValueKind: JsonValueKind.Array } d && d.GetArrayLength() > 0)

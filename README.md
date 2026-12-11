@@ -218,6 +218,8 @@ team stop --all                 # stop after the current turns (--now interrupts
   `maxTurnsPerHour` low, and use API keys or a business plan for heavy or shared use (see the
   providers' terms: [Claude Code](https://code.claude.com/docs/en/legal-and-compliance),
   [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically)).
+- **Costs**: the cost in `team logs` and `team runners` (`est. API cost $0.18`) is the CLI's estimate
+  at API prices, not a charge: with a subscription login you pay nothing extra.
 
 Details: [`specs/005-agent-autostart/`](specs/005-agent-autostart/) (contracts for `agents.json`,
 the runner, the adapters and `team permit`).
