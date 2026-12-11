@@ -34,6 +34,9 @@ public sealed record CliEnvironment
     /// <summary>Raw standard output (team permit --mcp: the MCP stdio transport writes JSON-RPC here).</summary>
     public Func<Stream> OpenStandardOutput { get; init; } = Console.OpenStandardOutput;
 
+    /// <summary>Starts the agent CLIs (runner turns, attach, up); tests use a fake.</summary>
+    public Runner.IProcessHost Processes { get; init; } = new Runner.ProcessHost();
+
     /// <summary>HTTP handler to use instead of the real one (tests: TestServer). Never disposed by the CLI.</summary>
     public HttpMessageHandler? HttpHandler { get; init; }
 

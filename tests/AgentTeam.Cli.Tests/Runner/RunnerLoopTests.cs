@@ -1,0 +1,636 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
+using AgentTeam.Cli.Client;
+using AgentTeam.Cli.Config;
+using AgentTeam.Cli.Runner;
+using AgentTeam.Contracts;
+
+namespace AgentTeam.Cli.Tests.Runner;
+
+/// <summary>
+/// The runner loop (specs/005 FR-006..FR-014, contracts/runner.md): in-process server, fake adapter, fake process host.
+/// Timings are scaled down (RunnerTimings); one test pins the spec values.
+/// </summary>
+public class RunnerLoopTests
+{
+    const string Server = "http://127.0.0.1:5199";
+
+    static readonly RunnerTimings Fast = new()
+    {
+        TurnBackoff = [TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100)],
+        ServerBackoff = [TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100)],
+        RateWindow = TimeSpan.FromSeconds(1),
+        TurnTimeoutUnit = TimeSpan.FromMilliseconds(200),
+        Poll = TimeSpan.FromMilliseconds(10),
+        WaitPerCall = TimeSpan.FromSeconds(1),
+    };
+
+    /// <summary>A CLI that turns a request into `fake turn --session-id|--resume &lt;id&gt; -p &lt;prompt&gt;`.</summary>
+    sealed class FakeAdapter : ICliAdapter
+    {
+        public string Cli => "fake";
+        public string ExecutableName => "fake";
+        public Version MinimumVersion { get; } = new(1, 0, 0);
+        public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent) => [];
+        public Version? ParseVersion(string versionOutput) => null;
+
+        public CliInvocation BuildTurn(TurnRequest r) => new(r.CliExecutable,
+            ["turn", r.CreateSession ? "--session-id" : "--resume", r.SessionId, "-p", r.Prompt], r.Agent.Workdir,
+            new Dictionary<string, string> { ["FAKE"] = "1" });
+
+        public CliInvocation BuildAttach(TurnRequest r) => throw new NotSupportedException();
+
+        public TurnReport Summarize(IReadOnlyList<string> stdout, IReadOnlyList<string> stderr, int exitCode) => exitCode switch
+        {
+            0 => new TurnReport { Outcome = TurnOutcome.Ok, CostUsd = 0.01m },
+            2 => new TurnReport { Outcome = TurnOutcome.AuthFailed, Error = "auth failed" },
+            _ => new TurnReport { Outcome = TurnOutcome.Failed, Error = $"exit {exitCode}" },
+        };
+
+        public string? Describe(string stdoutLine) => null;
+    }
+
+    /// <summary>Runs each turn with <see cref="Turn"/>; records invocations and the highest number of turns at once.</summary>
+    sealed class FakeHost : IProcessHost
+    {
+        int running;
+
+        public ConcurrentQueue<CliInvocation> Turns { get; } = new();
+        public int MaxConcurrent { get; private set; }
+        public Func<CliInvocation, CancellationToken, Task<int>> Turn { get; set; } = (_, _) => Task.FromResult(0);
+
+        public async Task<ProcessResult> RunAsync(CliInvocation invocation, Action<string> onStdout, Action<string> onStderr, CancellationToken ct)
+        {
+            Turns.Enqueue(invocation);
+            MaxConcurrent = Math.Max(MaxConcurrent, Interlocked.Increment(ref running));
+            try
+            {
+                onStdout("line from the fake cli");
+                onStderr("warning from the fake cli");
+                var exit = await Turn(invocation, ct);
+                return new ProcessResult(exit, false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return new ProcessResult(130, true);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref running);
+            }
+        }
+
+        public Task<int> RunInteractiveAsync(CliInvocation invocation, CancellationToken ct) => throw new NotSupportedException();
+        public int StartDetached(CliInvocation invocation) => throw new NotSupportedException();
+    }
+
+    sealed class Fixture : IAsyncDisposable
+    {
+        readonly CancellationTokenSource cts = new();
+
+        public required CliHarness H { get; init; }
+        public required string ProjectId { get; init; }
+        public required RunnerFiles Files { get; init; }
+        public FakeHost Host { get; } = new();
+        public AgentSpec Agent { get; set; } = new() { Name = "be-dev", Role = "dev", Cli = "fake", Workdir = "/work/shop" };
+        public RunnerTimings Timings { get; set; } = Fast;
+        public Func<CancellationToken, Task<TeamApiClient>>? Connect { get; set; }
+        public Task<RunnerExit>? Run { get; private set; }
+
+        public TeamApiClient Api(string agent) =>
+            TeamApiClient.Create(H.Environment(), Server, new CredentialStore(H.Dirs.DataDir).Get(ProjectId, agent));
+
+        public RunnerLoop Loop() => new(new RunnerLoopOptions
+        {
+            Files = Files,
+            Agent = new RunnerAgent(ProjectId, Server, Agent),
+            Adapter = new FakeAdapter(),
+            Host = Host,
+            Connect = Connect ?? (_ => Task.FromResult(Api("be-dev"))),
+            TeamExecutable = "/opt/team/team",
+            CliExecutable = "/usr/bin/fake",
+            Timings = Timings,
+        });
+
+        public void Start() => Run = Task.Run(() => Loop().RunAsync(cts.Token));
+
+        public async Task SendAsync(string body)
+        {
+            var res = await H.RunAsync("send", "be-dev", body);
+            Assert.True(res.ExitCode == 0, res.Error);
+        }
+
+        public RunnerState State => Files.ReadState()!;
+
+        public List<JsonObject> Log() => File.Exists(Files.LogPath)
+            ? File.ReadAllLines(Files.LogPath).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList()
+            : [];
+
+        public List<string> Events() => Log().Where(e => (string?)e["kind"] == "runner").Select(e => (string)e["event"]!).ToList();
+
+        public async Task<RunnerExit> StopAsync(bool now = false)
+        {
+            Files.RequestStop(new StopRequest(now, DateTimeOffset.UtcNow));
+            return await Run!.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Run is { IsCompleted: false })
+            {
+                Files.RequestStop(new StopRequest(true, DateTimeOffset.UtcNow));
+                try
+                {
+                    await Run.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+                catch (TimeoutException)
+                {
+                    await cts.CancelAsync();
+                }
+            }
+            cts.Dispose();
+            await H.DisposeAsync();
+        }
+    }
+
+    static async Task<Fixture> StartAsync()
+    {
+        var h = await CliHarness.StartAsync();
+        var pid = await h.SetupProjectAsync();
+        await h.JoinAsync("be-dev");
+        var files = RunnerFiles.For(h.Dirs.DataDir, pid, "be-dev");
+        return new Fixture { H = h, ProjectId = pid, Files = files };
+    }
+
+    static async Task Eventually(Func<bool> condition, string what, int seconds = 10)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting for: {what}");
+            await Task.Delay(10);
+        }
+    }
+
+    static async Task EventuallyAsync(Func<Task<bool>> condition, string what, int seconds = 10)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting for: {what}");
+            await Task.Delay(10);
+        }
+    }
+
+    static string Arg(CliInvocation inv, int i) => inv.Arguments[i];
+
+    [Fact]
+    public void Default_timings_are_the_spec_values()
+    {
+        var t = new RunnerTimings();
+
+        Assert.Equal([TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2)], t.TurnBackoff);
+        Assert.Equal([TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(8)], t.ServerBackoff);
+        Assert.Equal(3, t.MaxConsecutiveFailures);
+        Assert.Equal(TimeSpan.FromMinutes(60), t.RateWindow);
+        Assert.Equal(TimeSpan.FromMinutes(1), t.TurnTimeoutUnit);
+        Assert.Equal(TimeSpan.FromSeconds(1), t.Poll);
+        Assert.Equal(TimeSpan.FromSeconds(60), t.WaitPerCall);
+    }
+
+    [Fact]
+    public async Task A_message_runs_one_turn_creating_the_session_and_the_next_resumes_it()
+    {
+        await using var f = await StartAsync();
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await f.SendAsync("please build");
+        await Eventually(() => f.Host.Turns.Count == 1 && f.State is { State: RunnerStatus.Waiting, SessionCreated: true }, "first turn");
+        await f.SendAsync("now test");
+        await Eventually(() => f.Host.Turns.Count == 2, "second turn");
+
+        var turns = f.Host.Turns.ToList();
+        var session = f.State.SessionId;
+        Assert.True(Guid.TryParse(session, out _));
+        Assert.Equal(["turn", "--session-id", session], turns[0].Arguments.Take(3));
+        Assert.Equal(["turn", "--resume", session], turns[1].Arguments.Take(3));
+        Assert.Contains("please build", Arg(turns[0], 4), StringComparison.Ordinal);
+        Assert.StartsWith("Read TEAM.md and follow it. You are be-dev", Arg(turns[0], 4), StringComparison.Ordinal);
+        Assert.StartsWith("New messages for be-dev:", Arg(turns[1], 4), StringComparison.Ordinal);
+        Assert.Contains("now test", Arg(turns[1], 4), StringComparison.Ordinal);
+        Assert.Equal("/usr/bin/fake", turns[0].FileName);
+        Assert.Equal("be-dev", turns[0].Environment["TEAM_AGENT"]);
+        Assert.Equal("1", turns[0].Environment["AGENT_TEAM_RUNNER"]);
+        Assert.Equal("1", turns[0].Environment["FAKE"]);
+        Assert.Equal(TurnOutcome.Ok, f.State.LastTurn?.Outcome);
+        Assert.Equal(0.01m, f.State.LastTurn?.CostUsd);
+        Assert.Equal(RunnerExit.Stopped, await f.StopAsync());
+    }
+
+    [Fact]
+    public async Task The_agent_is_busy_during_a_turn_and_back_to_waiting_after()
+    {
+        await using var f = await StartAsync();
+        using var human = f.Api("human");
+        AgentStatus? during = null;
+        f.Host.Turn = async (_, ct) =>
+        {
+            during = (await human.ListAgentsAsync(f.ProjectId, null, ct)).Single(a => a.Name == "be-dev").Status;
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("hi");
+        await Eventually(() => f.Host.Turns.Count == 1 && f.State.State == RunnerStatus.Waiting, "turn done");
+        await EventuallyAsync(async () => (await human.ListAgentsAsync(f.ProjectId, null, CancellationToken.None))
+            .Single(a => a.Name == "be-dev").Status == AgentStatus.Waiting, "waiting status");
+
+        Assert.Equal(AgentStatus.Busy, during);
+    }
+
+    [Fact]
+    public async Task A_message_during_a_turn_is_handled_by_the_next_turn_never_two_at_once()
+    {
+        await using var f = await StartAsync();
+        var release = new TaskCompletionSource();
+        f.Host.Turn = async (inv, ct) =>
+        {
+            if (f.Host.Turns.Count == 1)
+                await release.Task.WaitAsync(ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("first");
+        await Eventually(() => f.Host.Turns.Count == 1, "first turn");
+        await f.SendAsync("second");
+        await Task.Delay(200);
+        Assert.Single(f.Host.Turns);
+        release.SetResult();
+        await Eventually(() => f.Host.Turns.Count == 2, "second turn");
+
+        Assert.Equal(1, f.Host.MaxConcurrent);
+        Assert.Contains("second", Arg(f.Host.Turns.ToList()[1], 4), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Failed_turns_are_retried_with_backoff_then_the_runner_fails_and_tells_human()
+    {
+        await using var f = await StartAsync();
+        f.Host.Turn = (_, _) => Task.FromResult(1);
+        f.Start();
+
+        await f.SendAsync("do it");
+        var exit = await f.Run!.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(RunnerExit.Failed, exit);
+        Assert.Equal(3, f.Host.Turns.Count);
+        Assert.All(f.Host.Turns, t => Assert.Contains("do it", Arg(t, 4), StringComparison.Ordinal));
+        Assert.Equal(RunnerStatus.Failed, f.State.State);
+        Assert.Equal(3, f.State.ConsecutiveFailures);
+        Assert.Equal("exit 1", f.State.LastError);
+        var backoffs = f.Log().Where(e => (string?)e["event"] == "backoff").Select(e => (int)e["delayMs"]!).ToList();
+        Assert.Equal([50, 100], backoffs);
+        using var human = f.Api("human");
+        var bug = Assert.Single(await human.InboxAsync(f.ProjectId, false, 50, CancellationToken.None), m => m.Type == MessageType.Bug);
+        Assert.Equal("be-dev@default", bug.From);
+        Assert.Contains("exit 1", bug.Body, StringComparison.Ordinal);
+        Assert.Equal("failed", f.Events()[^1]);
+    }
+
+    [Fact]
+    public async Task A_retry_also_carries_the_messages_that_arrived_meanwhile_directives_first()
+    {
+        await using var f = await StartAsync();
+        f.Host.Turn = async (_, _) =>
+        {
+            if (f.Host.Turns.Count > 1)
+                return 0;
+            var res = await f.H.RunAsync("send", "be-dev", "stop everything", "--type", "directive");
+            Assert.True(res.ExitCode == 0, res.Error);
+            return 1;
+        };
+        f.Start();
+
+        await f.SendAsync("do it");
+        await Eventually(() => f.Host.Turns.Count >= 2 && f.State.State == RunnerStatus.Waiting, "retry");
+        await Task.Delay(200);
+
+        var prompt = Arg(f.Host.Turns.ToList()[1], 4);
+        Assert.Contains("do it", prompt, StringComparison.Ordinal);
+        Assert.Contains("stop everything", prompt, StringComparison.Ordinal);
+        Assert.True(prompt.IndexOf("stop everything", StringComparison.Ordinal) < prompt.IndexOf("do it", StringComparison.Ordinal));
+        Assert.Equal(2, f.Host.Turns.Count);
+    }
+
+    [Fact]
+    public async Task A_success_resets_the_failure_count()
+    {
+        await using var f = await StartAsync();
+        f.Host.Turn = (_, _) => Task.FromResult(f.Host.Turns.Count == 1 ? 1 : 0);
+        f.Start();
+
+        await f.SendAsync("do it");
+        await Eventually(() => f.Host.Turns.Count == 2 && f.State.State == RunnerStatus.Waiting, "retry succeeded");
+
+        Assert.Equal(0, f.State.ConsecutiveFailures);
+        Assert.Null(f.State.LastError);
+    }
+
+    [Fact]
+    public async Task An_authentication_failure_fails_the_runner_at_once()
+    {
+        await using var f = await StartAsync();
+        f.Host.Turn = (_, _) => Task.FromResult(2);
+        f.Start();
+
+        await f.SendAsync("do it");
+        var exit = await f.Run!.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(RunnerExit.Failed, exit);
+        Assert.Single(f.Host.Turns);
+        Assert.Equal(TurnOutcome.AuthFailed, f.State.LastTurn?.Outcome);
+        using var human = f.Api("human");
+        Assert.Contains(await human.InboxAsync(f.ProjectId, false, 50, CancellationToken.None),
+            m => m.Type == MessageType.Bug && m.Body.Contains("auth failed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Max_turns_per_hour_pauses_tells_human_once_and_resumes()
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { MaxTurnsPerHour = 1 };
+        f.Start();
+
+        await f.SendAsync("one");
+        await Eventually(() => f.Host.Turns.Count == 1, "first turn");
+        await f.SendAsync("two");
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Paused, "paused");
+        Assert.Single(f.Host.Turns);
+        await Eventually(() => f.Host.Turns.Count == 2, "resumed turn");
+
+        Assert.Contains("two", Arg(f.Host.Turns.ToList()[1], 4), StringComparison.Ordinal);
+        Assert.Contains("paused", f.Events());
+        Assert.Contains("resumed", f.Events());
+        using var human = f.Api("human");
+        var told = (await human.InboxAsync(f.ProjectId, false, 50, CancellationToken.None)).Where(m => m.Body.Contains("paused", StringComparison.Ordinal)).ToList();
+        Assert.Single(told);
+    }
+
+    [Fact]
+    public async Task A_turn_past_its_timeout_is_stopped_and_counts_as_a_failure()
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
+        f.Host.Turn = async (_, ct) =>
+        {
+            if (f.Host.Turns.Count == 1)
+                await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("slow");
+        await Eventually(() => f.Host.Turns.Count == 2 && f.State.State == RunnerStatus.Waiting, "retry after timeout");
+
+        var ends = f.Log().Where(e => (string?)e["event"] == "turn_end").ToList();
+        Assert.Equal("timeout", (string?)ends[0]["outcome"]);
+        Assert.Contains("backoff", f.Events());
+    }
+
+    [Fact]
+    public async Task A_stop_request_while_waiting_stops_within_two_seconds()
+    {
+        await using var f = await StartAsync();
+        f.Timings = Fast with { WaitPerCall = TimeSpan.FromSeconds(30) };
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await Task.Delay(100);
+
+        var started = DateTime.UtcNow;
+        Assert.Equal(RunnerExit.Stopped, await f.StopAsync());
+
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(2));
+        Assert.Equal(RunnerStatus.Stopped, f.State.State);
+        Assert.False(File.Exists(f.Files.StopPath));
+        Assert.Equal(["stopping", "stopped"], f.Events()[^2..]);
+    }
+
+    [Fact]
+    public async Task A_stop_request_during_a_turn_stops_after_it()
+    {
+        await using var f = await StartAsync();
+        var release = new TaskCompletionSource();
+        f.Host.Turn = async (_, ct) =>
+        {
+            await release.Task.WaitAsync(ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        f.Files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow));
+        await Task.Delay(200);
+        Assert.False(f.Run!.IsCompleted);
+        release.SetResult();
+
+        Assert.Equal(RunnerExit.Stopped, await f.Run.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(TurnOutcome.Ok, f.State.LastTurn?.Outcome);
+    }
+
+    [Fact]
+    public async Task Stop_now_interrupts_the_turn()
+    {
+        await using var f = await StartAsync();
+        f.Host.Turn = async (_, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        Assert.Equal(RunnerExit.Stopped, await f.StopAsync(now: true));
+
+        Assert.Equal(TurnOutcome.Interrupted, f.State.LastTurn?.Outcome);
+        Assert.Equal(0, f.State.ConsecutiveFailures);
+    }
+
+    [Fact]
+    public async Task An_interrupt_request_cancels_the_turn_without_backoff_and_the_runner_keeps_waiting()
+    {
+        await using var f = await StartAsync();
+        f.Host.Turn = async (_, ct) =>
+        {
+            if (f.Host.Turns.Count == 1)
+                await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        f.Files.RequestInterrupt(new InterruptRequest("attach", DateTimeOffset.UtcNow));
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Interrupted }, "interrupted");
+
+        Assert.Null(f.Files.ReadInterrupt());
+        Assert.Equal(0, f.State.ConsecutiveFailures);
+        Assert.DoesNotContain("backoff", f.Events());
+        Assert.Single(f.Host.Turns);
+        await f.SendAsync("again");
+        await Eventually(() => f.Host.Turns.Count == 2, "next turn");
+    }
+
+    [Fact]
+    public async Task A_stale_interrupt_request_is_deleted_without_effect()
+    {
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        f.Files.RequestInterrupt(new InterruptRequest("attach", DateTimeOffset.UtcNow));
+        f.Start();
+        await Eventually(() => f.Files.ReadInterrupt() is null && f.Files.ReadState()?.State == RunnerStatus.Waiting, "stale interrupt removed");
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State.LastTurn?.Outcome == TurnOutcome.Ok, "turn ok");
+    }
+
+    [Fact]
+    public async Task After_a_crash_during_a_turn_unacknowledged_messages_go_to_one_recovery_turn()
+    {
+        await using var f = await StartAsync();
+        await f.SendAsync("handled before the crash");
+        await f.SendAsync("not yet handled");
+        using (var agent = f.Api("be-dev"))
+        {
+            var inbox = await agent.InboxAsync(f.ProjectId, true, 50, CancellationToken.None);
+            await agent.AckAsync(f.ProjectId, [inbox.Single(m => m.Body == "handled before the crash").Id], CancellationToken.None);
+        }
+        f.Files.EnsureDirectory();
+        f.Files.WriteState(new RunnerState
+        {
+            Agent = "be-dev", ProjectId = f.ProjectId, Cli = "fake", Pid = 1, State = RunnerStatus.Running,
+            Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001", SessionCreated = true, TurnInProgress = true,
+        });
+        f.Start();
+
+        await Eventually(() => f.Host.Turns.Count == 1 && f.State is { State: RunnerStatus.Waiting, TurnInProgress: false }, "recovery turn");
+        await Task.Delay(200);
+
+        var turn = Assert.Single(f.Host.Turns);
+        Assert.Equal(["turn", "--resume", "5f0c2f4e-0000-4000-8000-000000000001"], turn.Arguments.Take(3));
+        Assert.StartsWith(Prompts.RecoveryLine, Arg(turn, 4), StringComparison.Ordinal);
+        Assert.Contains("not yet handled", Arg(turn, 4), StringComparison.Ordinal);
+        Assert.DoesNotContain("handled before the crash", Arg(turn, 4), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task No_turn_starts_while_someone_holds_the_session_lock()
+    {
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        var attach = f.Files.TryLockSession()!;
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
+        await Task.Delay(200);
+        Assert.Empty(f.Host.Turns);
+
+        attach.Dispose();
+        await Eventually(() => f.Host.Turns.Count == 1, "turn after release");
+    }
+
+    [Fact]
+    public async Task An_unreachable_server_backs_off_and_the_state_shows_it()
+    {
+        await using var f = await StartAsync();
+        var down = $"http://127.0.0.1:{WaitCommandTests.ClosedPort()}";
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(Cli.Offline(f.H.Dirs), down, "token"));
+        f.Start();
+
+        await Eventually(() => f.Events().Count(e => e == "server_unreachable") >= 2, "repeated server_unreachable");
+
+        Assert.Contains("unreachable", f.State.LastError, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(f.Log(), e => (string?)e["event"] == "backoff");
+        Assert.Equal(RunnerExit.Stopped, await f.StopAsync());
+    }
+
+    [Fact]
+    public async Task A_refused_token_reconnects_once_and_the_runner_keeps_working()
+    {
+        await using var f = await StartAsync();
+        var connects = 0;
+        f.Connect = _ => Task.FromResult(Interlocked.Increment(ref connects) == 1
+            ? TeamApiClient.Create(f.H.Environment(), Server, "not-a-token")
+            : f.Api("be-dev"));
+        f.Start();
+
+        await f.SendAsync("hi");
+        await Eventually(() => f.Host.Turns.Count == 1 && f.State.State == RunnerStatus.Waiting, "turn after reconnect");
+
+        Assert.Equal(2, connects);
+        Assert.Contains("reconnect", f.Events());
+    }
+
+    [Fact]
+    public async Task The_log_records_the_runner_events_and_the_cli_output()
+    {
+        await using var f = await StartAsync();
+        f.Start();
+        await f.SendAsync("hi");
+        await Eventually(() => f.Host.Turns.Count == 1 && f.State.State == RunnerStatus.Waiting, "turn");
+        await f.StopAsync();
+
+        var log = f.Log();
+        Assert.Equal(["started", "joined", "waiting", "messages", "turn_start", "turn_end", "waiting", "stopping", "stopped"], f.Events());
+        var start = log.Single(e => (string?)e["event"] == "turn_start");
+        Assert.Equal(1, (int)start["turn"]!);
+        Assert.Equal("turn", (string?)start["args"]![0]);
+        Assert.Single(start["messages"]!.AsArray());
+        Assert.Contains(log, e => (string?)e["kind"] == "cli" && (string?)e["line"] == "line from the fake cli" && (int)e["turn"]! == 1);
+        Assert.Contains(log, e => (string?)e["kind"] == "cli_err" && (string?)e["line"] == "warning from the fake cli");
+        var end = log.Single(e => (string?)e["event"] == "turn_end");
+        Assert.Equal("ok", (string?)end["outcome"]);
+        Assert.Equal(0, (int)end["exitCode"]!);
+        Assert.NotNull(end["durationMs"]);
+    }
+
+    [Fact]
+    public async Task The_runner_writes_agent_json_for_permit()
+    {
+        await using var f = await StartAsync();
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        var agent = f.Files.ReadAgent()!;
+        Assert.Equal(f.ProjectId, agent.ProjectId);
+        Assert.Equal(Server, agent.ServerUrl);
+        Assert.Equal("be-dev", agent.Agent.Name);
+    }
+
+    [Fact]
+    public async Task A_second_runner_for_the_same_agent_does_not_start()
+    {
+        await using var f = await StartAsync();
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        Assert.Equal(RunnerExit.AlreadyRunning, await f.Loop().RunAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_stop_request_written_before_the_start_is_honoured()
+    {
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        f.Files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow.AddHours(-1)));
+        f.Start();
+
+        Assert.Equal(RunnerExit.Stopped, await f.Run!.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Empty(f.Host.Turns);
+        Assert.False(File.Exists(f.Files.StopPath));
+    }
+}

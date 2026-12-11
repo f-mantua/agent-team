@@ -1,0 +1,717 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json.Nodes;
+using AgentTeam.Cli.Client;
+using AgentTeam.Contracts;
+
+namespace AgentTeam.Cli.Runner;
+
+/// <summary>How the runner ended: stopped on request, failed (FR-010), or not started because another runner holds the lock.</summary>
+public enum RunnerExit
+{
+    Stopped,
+    Failed,
+    AlreadyRunning,
+}
+
+/// <summary>The runner's timings: the spec values by default (FR-010..FR-014); tests scale them down.</summary>
+public sealed record RunnerTimings
+{
+    /// <summary>Wait before retrying a failed turn, by failure number (the last value repeats).</summary>
+    public IReadOnlyList<TimeSpan> TurnBackoff { get; init; } = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2)];
+
+    /// <summary>Wait before trying an unreachable server again (the last value repeats).</summary>
+    public IReadOnlyList<TimeSpan> ServerBackoff { get; init; } = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(8)];
+
+    /// <summary>Consecutive failed turns after which the runner stops in state failed.</summary>
+    public int MaxConsecutiveFailures { get; init; } = 3;
+
+    /// <summary>Window of <see cref="AgentSpec.MaxTurnsPerHour"/>.</summary>
+    public TimeSpan RateWindow { get; init; } = TimeSpan.FromMinutes(60);
+
+    /// <summary>Unit of <see cref="AgentSpec.TurnTimeoutMinutes"/>.</summary>
+    public TimeSpan TurnTimeoutUnit { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>How often the stop and interrupt files are checked.</summary>
+    public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Longest single long-poll on the inbox.</summary>
+    public TimeSpan WaitPerCall { get; init; } = TimeSpan.FromSeconds(60);
+}
+
+public sealed record RunnerLoopOptions
+{
+    public required RunnerFiles Files { get; init; }
+
+    /// <summary>Project, server and agent (written to agent.json for `team permit`).</summary>
+    public required RunnerAgent Agent { get; init; }
+
+    public required ICliAdapter Adapter { get; init; }
+    public required IProcessHost Host { get; init; }
+
+    /// <summary>Joins (or resumes) the agent and returns a client with its token.</summary>
+    public required Func<CancellationToken, Task<TeamApiClient>> Connect { get; init; }
+
+    public required string TeamExecutable { get; init; }
+    public required string CliExecutable { get; init; }
+    public string? CliVersion { get; init; }
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+    public RunnerTimings Timings { get; init; } = new();
+    public int Pid { get; init; } = Environment.ProcessId;
+}
+
+/// <summary>
+/// One agent's runner (specs/005 FR-006..FR-014, contracts/runner.md): waits for messages in-process, runs one
+/// headless turn of the agent's CLI per batch of messages on the agent's own session, and waits again.
+/// </summary>
+public sealed class RunnerLoop(RunnerLoopOptions options)
+{
+    enum TurnEnd
+    {
+        Done,
+        Stop,
+        Failed,
+    }
+
+    enum CancelReason
+    {
+        None,
+        Interrupt,
+        StopNow,
+    }
+
+    readonly RunnerFiles files = options.Files;
+    readonly AgentSpec agent = options.Agent.Agent;
+    readonly string projectId = options.Agent.ProjectId;
+    readonly RunnerTimings timings = options.Timings;
+    readonly TimeProvider time = options.Time;
+
+    RunnerState state = null!;
+    DateTimeOffset startedAt;
+    int turnNumber;
+    int serverFailures;
+    bool reconnected;
+    TeamApiClient? api;
+    readonly HashSet<string> handed = new(StringComparer.Ordinal);
+
+    public async Task<RunnerExit> RunAsync(CancellationToken ct)
+    {
+        files.EnsureDirectory();
+        using var runnerLock = files.TryLockRunner();
+        if (runnerLock is null)
+        {
+            return RunnerExit.AlreadyRunning;
+        }
+        try
+        {
+            return await RunLockedAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // The process is shutting down (Ctrl+C on run-agent): stop as if asked to.
+            Stop();
+            return RunnerExit.Stopped;
+        }
+        catch (Exception ex)
+        {
+            // Nothing escapes: a server error that survived a reconnect, or anything unexpected, ends in failed.
+            if (state is null)
+            {
+                throw;
+            }
+            Save(state with { TurnInProgress = false, LastError = AdapterText.OneLine(ex.Message) });
+            await FailAsync(CancellationToken.None);
+            return RunnerExit.Failed;
+        }
+        finally
+        {
+            api?.Dispose();
+        }
+    }
+
+    async Task<RunnerExit> RunLockedAsync(CancellationToken ct)
+    {
+        startedAt = time.GetUtcNow();
+        var previous = files.ReadState();
+        state = new RunnerState
+        {
+            Agent = agent.Name,
+            ProjectId = projectId,
+            Cli = agent.Cli,
+            CliVersion = options.CliVersion,
+            Pid = options.Pid,
+            State = RunnerStatus.Starting,
+            Since = startedAt,
+            SessionId = previous?.SessionId ?? Guid.NewGuid().ToString(),
+            SessionCreated = previous?.SessionCreated ?? false,
+            TurnInProgress = previous?.TurnInProgress ?? false,
+            LastTurn = previous?.LastTurn,
+            TurnStarts = previous?.TurnStarts ?? [],
+        };
+        files.WriteAgent(options.Agent);
+        Save(state);
+        Log("started");
+
+        api = await ConnectAsync(ct);
+        if (api is null)
+        {
+            return Stop();
+        }
+        Log("joined");
+
+        if (state.TurnInProgress)
+        {
+            // The previous runner crashed during a turn (FR-013): the unacknowledged messages get one recovery turn.
+            var unacked = await WithServerAsync(c => api.InboxAsync(projectId, true, 100, c), ct);
+            if (unacked is null)
+            {
+                return Stop();
+            }
+            if (unacked.Count > 0)
+            {
+                Log("messages", Ids(unacked));
+                var end = await TurnAsync(unacked, recovery: true, ct);
+                if (end == TurnEnd.Failed)
+                {
+                    return RunnerExit.Failed;
+                }
+                if (end == TurnEnd.Stop)
+                {
+                    return Stop();
+                }
+            }
+            else
+            {
+                Save(state with { TurnInProgress = false });
+            }
+        }
+
+        while (!StopRequested())
+        {
+            Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
+            Log("waiting");
+            var messages = await WaitForMessagesAsync(ct);
+            if (messages is null)
+            {
+                break;
+            }
+            Log("messages", Ids(messages));
+            var end = await TurnAsync(messages, recovery: false, ct);
+            if (end == TurnEnd.Failed)
+            {
+                return RunnerExit.Failed;
+            }
+            if (end == TurnEnd.Stop)
+            {
+                break;
+            }
+        }
+        return Stop();
+    }
+
+    // ---- waiting ------------------------------------------------------------------------------------------------
+
+    async Task<TeamApiClient?> ConnectAsync(CancellationToken ct) => await WithServerAsync(options.Connect, ct);
+
+    /// <summary>Calls the server, backing off while it is unreachable; null when a stop is requested meanwhile.</summary>
+    async Task<T?> WithServerAsync<T>(Func<CancellationToken, Task<T>> call, CancellationToken ct) where T : class
+    {
+        while (true)
+        {
+            if (StopRequested())
+            {
+                return null;
+            }
+            try
+            {
+                var result = await call(ct);
+                ServerBack();
+                reconnected = false;
+                return result;
+            }
+            catch (CliException ex) when (ex.Code == ErrorCodes.ServerUnreachable)
+            {
+                if (!await ServerDownAsync(ex, ct))
+                {
+                    return null;
+                }
+            }
+            catch (CliException ex)
+            {
+                await ReconnectOnceAsync(ex, ct);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A server error other than unreachable (unauthorized, agent_not_found…): join again once with a new token;
+    /// the same kind of error right after the reconnect is rethrown and fails the runner (runner.md decisions).
+    /// </summary>
+    async Task ReconnectOnceAsync(CliException ex, CancellationToken ct)
+    {
+        if (reconnected)
+        {
+            throw ex;
+        }
+        reconnected = true;
+        Log("reconnect", new JsonObject { ["error"] = AdapterText.OneLine(ex.Message) });
+        var fresh = await options.Connect(ct);
+        api?.Dispose();
+        api = fresh;
+    }
+
+    /// <summary>Long-polls the inbox until messages arrive; null when a stop is requested (checked every Poll).</summary>
+    async Task<List<MessageDto>?> WaitForMessagesAsync(CancellationToken ct)
+    {
+        var seconds = Math.Max(1, (int)timings.WaitPerCall.TotalSeconds);
+        while (true)
+        {
+            if (StopRequested())
+            {
+                return null;
+            }
+            // An interrupt request with no turn running has nothing to interrupt.
+            if (File.Exists(files.InterruptPath))
+            {
+                files.ClearInterrupt();
+            }
+            using var poll = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var watcher = WatchAsync(poll, () => StopRequested() ? CancelReason.StopNow : CancelReason.None, _ => { });
+            try
+            {
+                var messages = await api!.WaitAsync(projectId, seconds, poll.Token);
+                ServerBack();
+                reconnected = false;
+                if (messages is { Count: > 0 })
+                {
+                    return messages;
+                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return null;
+            }
+            catch (CliException ex) when (ex.Code == ErrorCodes.ServerUnreachable)
+            {
+                await poll.CancelAsync();
+                await watcher;
+                if (!await ServerDownAsync(ex, ct))
+                {
+                    return null;
+                }
+                continue;
+            }
+            catch (CliException ex)
+            {
+                await poll.CancelAsync();
+                await watcher;
+                await ReconnectOnceAsync(ex, ct);
+                continue;
+            }
+            finally
+            {
+                await poll.CancelAsync();
+            }
+            await watcher;
+        }
+    }
+
+    async Task<bool> ServerDownAsync(CliException ex, CancellationToken ct)
+    {
+        var delay = timings.ServerBackoff[Math.Min(serverFailures, timings.ServerBackoff.Count - 1)];
+        serverFailures++;
+        Save(state with { LastError = AdapterText.OneLine(ex.Message) });
+        Log("server_unreachable", new JsonObject { ["error"] = AdapterText.OneLine(ex.Message) });
+        Log("backoff", new JsonObject { ["delayMs"] = (long)delay.TotalMilliseconds, ["reason"] = "server_unreachable" });
+        return await DelayAsync(delay, ct);
+    }
+
+    void ServerBack()
+    {
+        if (serverFailures > 0)
+        {
+            serverFailures = 0;
+            Save(state with { LastError = null });
+        }
+    }
+
+    // ---- turns --------------------------------------------------------------------------------------------------
+
+    async Task<TurnEnd> TurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
+    {
+        while (true)
+        {
+            if (!await RespectRateLimitAsync(ct))
+            {
+                return TurnEnd.Stop;
+            }
+            var sessionLock = files.TryLockSession();
+            if (sessionLock is null)
+            {
+                // Someone is attached to the session (team attach): no turn until they leave.
+                Log("attach_wait");
+                sessionLock = await WaitSessionLockAsync(ct);
+                if (sessionLock is null)
+                {
+                    return TurnEnd.Stop;
+                }
+            }
+            TurnReport report;
+            int exitCode;
+            using (sessionLock)
+            {
+                (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct);
+            }
+
+            switch (report.Outcome)
+            {
+                case TurnOutcome.Ok or TurnOutcome.Interrupted:
+                    Save(state with { TurnInProgress = false, ConsecutiveFailures = 0, LastError = null });
+                    return TurnEnd.Done;
+                case TurnOutcome.AuthFailed:
+                    Save(state with { TurnInProgress = false, ConsecutiveFailures = state.ConsecutiveFailures + 1, LastError = report.Error });
+                    await FailAsync(ct);
+                    return TurnEnd.Failed;
+                default:
+                    var failures = state.ConsecutiveFailures + 1;
+                    Save(state with { TurnInProgress = false, ConsecutiveFailures = failures, LastError = report.Error ?? $"exit {exitCode}" });
+                    if (failures >= timings.MaxConsecutiveFailures)
+                    {
+                        await FailAsync(ct);
+                        return TurnEnd.Failed;
+                    }
+                    var delay = timings.TurnBackoff[Math.Min(failures - 1, timings.TurnBackoff.Count - 1)];
+                    Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
+                    Log("backoff", new JsonObject { ["delayMs"] = (long)delay.TotalMilliseconds, ["failures"] = failures });
+                    if (!await DelayAsync(delay, ct))
+                    {
+                        return TurnEnd.Stop;
+                    }
+                    // A failed turn is retried with the same messages (wait will not return them again) plus those that
+                    // arrived meanwhile; Prompts puts directives first.
+                    messages = await WithPendingAsync(messages, ct);
+                    break;
+            }
+        }
+    }
+
+    async Task<List<MessageDto>> WithPendingAsync(List<MessageDto> messages, CancellationToken ct)
+    {
+        try
+        {
+            var unacked = await api!.InboxAsync(projectId, true, 100, ct);
+            var added = unacked.Where(m => !handed.Contains(m.Id)).ToList();
+            if (added.Count > 0)
+            {
+                Log("messages", Ids(added));
+            }
+            return [.. messages, .. added];
+        }
+        catch (CliException)
+        {
+            // Server hiccup: retry with what we have; the rest arrives with the next wait.
+            return messages;
+        }
+    }
+
+    async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
+    {
+        var turn = ++turnNumber;
+        handed.UnionWith(messages.Select(m => m.Id));
+        var started = time.GetUtcNow();
+        Save(state with
+        {
+            State = RunnerStatus.Running,
+            Since = started,
+            TurnInProgress = true,
+            TurnStarts = [.. RecentStarts(), started],
+            LastTurn = new LastTurn { StartedAt = started },
+        });
+        await SetStatusAsync(AgentStatus.Busy, ct);
+
+        var create = !state.SessionCreated;
+        var prompt = recovery ? Prompts.Recovery(agent, messages, create)
+            : create ? Prompts.First(agent, messages) : Prompts.Later(agent, messages);
+        var request = new TurnRequest
+        {
+            Agent = agent,
+            SessionId = state.SessionId,
+            CreateSession = create,
+            Prompt = prompt,
+            TeamExecutable = options.TeamExecutable,
+            CliExecutable = options.CliExecutable,
+        };
+        var invocation = RunnerEnvironment.Apply(options.Adapter.BuildTurn(request), files, options.Agent);
+        Log("turn_start", new JsonObject
+        {
+            ["turn"] = turn,
+            ["messages"] = new JsonArray(messages.Select(m => (JsonNode)m.Id).ToArray()),
+            ["args"] = new JsonArray(invocation.Arguments.Select(a => (JsonNode)a).ToArray()),
+        });
+
+        var stdout = new List<string>();
+        var stderr = new List<string>();
+        var reason = CancelReason.None;
+        using var timeout = new CancellationTokenSource(timings.TurnTimeoutUnit * agent.TurnTimeoutMinutes, time);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        var watcher = WatchAsync(cancel, TurnCancelReason, r => reason = r);
+        var clock = Stopwatch.StartNew();
+        TurnReport report;
+        int exitCode;
+        try
+        {
+            var result = await options.Host.RunAsync(invocation,
+                line => { lock (stdout) { stdout.Add(line); } files.LogCli(turn, line, stderr: false); },
+                line => { lock (stderr) { stderr.Add(line); } files.LogCli(turn, line, stderr: true); },
+                cancel.Token);
+            exitCode = result.ExitCode;
+            report = result.Canceled
+                ? Canceled(reason, timeout.IsCancellationRequested)
+                : options.Adapter.Summarize(stdout, stderr, result.ExitCode);
+            if (report.Outcome == TurnOutcome.Ok && report.SessionId is { } reported
+                && !string.Equals(reported, state.SessionId, StringComparison.OrdinalIgnoreCase))
+            {
+                // The CLI worked on another session: never store it as ours (runner.md decisions).
+                report = report with
+                {
+                    Outcome = TurnOutcome.Failed,
+                    Error = $"CLI reported session {AdapterText.OneLine(reported)}, expected {state.SessionId}",
+                };
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            exitCode = -1;
+            report = new TurnReport { Outcome = TurnOutcome.Failed, Error = $"cannot run {options.CliExecutable}: {AdapterText.OneLine(ex.Message)}" };
+        }
+        finally
+        {
+            await cancel.CancelAsync();
+        }
+        await watcher;
+        ct.ThrowIfCancellationRequested();
+
+        Log("turn_end", new JsonObject
+        {
+            ["turn"] = turn,
+            ["exitCode"] = exitCode,
+            ["outcome"] = Snake(report.Outcome),
+            ["durationMs"] = clock.ElapsedMilliseconds,
+        });
+        await SetStatusAsync(AgentStatus.Idle, ct);
+        Save(state with
+        {
+            SessionCreated = state.SessionCreated || (exitCode == 0 && report.Outcome == TurnOutcome.Ok),
+            LastTurn = new LastTurn
+            {
+                StartedAt = started,
+                EndedAt = time.GetUtcNow(),
+                ExitCode = exitCode,
+                Outcome = report.Outcome,
+                CostUsd = report.CostUsd,
+            },
+        });
+        return (report, exitCode);
+    }
+
+    TurnReport Canceled(CancelReason reason, bool timedOut) => reason switch
+    {
+        CancelReason.Interrupt => new TurnReport { Outcome = TurnOutcome.Interrupted, Error = "interrupted by team attach --now" },
+        CancelReason.StopNow => new TurnReport { Outcome = TurnOutcome.Interrupted, Error = "interrupted by team stop --now" },
+        _ when timedOut => new TurnReport
+        {
+            Outcome = TurnOutcome.Timeout,
+            Error = $"turn timed out after {agent.TurnTimeoutMinutes.ToString(CultureInfo.InvariantCulture)} minutes",
+        },
+        _ => new TurnReport { Outcome = TurnOutcome.Interrupted, Error = "interrupted" },
+    };
+
+    /// <summary>During a turn: an interrupt request (deleted once seen) or a stop request with --now cancels it.</summary>
+    CancelReason TurnCancelReason()
+    {
+        if (File.Exists(files.InterruptPath))
+        {
+            files.ClearInterrupt();
+            return CancelReason.Interrupt;
+        }
+        return StopRequested() && ReadStopSafe()?.Now == true ? CancelReason.StopNow : CancelReason.None;
+    }
+
+    async Task<FileLock?> WaitSessionLockAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            if (StopRequested())
+            {
+                return null;
+            }
+            await Task.Delay(timings.Poll, time, ct);
+            if (files.TryLockSession() is { } acquired)
+            {
+                return acquired;
+            }
+        }
+    }
+
+    // ---- limits, failure, stop ----------------------------------------------------------------------------------
+
+    IReadOnlyList<DateTimeOffset> RecentStarts()
+    {
+        var since = time.GetUtcNow() - timings.RateWindow;
+        return state.TurnStarts.Where(s => s > since).ToList();
+    }
+
+    /// <summary>At most maxTurnsPerHour turns in any window (FR-011): pause, tell human once, resume when allowed.</summary>
+    async Task<bool> RespectRateLimitAsync(CancellationToken ct)
+    {
+        var recent = RecentStarts();
+        if (recent.Count < agent.MaxTurnsPerHour)
+        {
+            return true;
+        }
+        var until = recent.Min() + timings.RateWindow;
+        Save(state with { State = RunnerStatus.Paused, Since = time.GetUtcNow(), TurnStarts = recent });
+        Log("paused", new JsonObject { ["until"] = until.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) });
+        await TellHumanAsync(MessageType.Info,
+            $"Runner of {agent.Name} paused: {agent.MaxTurnsPerHour.ToString(CultureInfo.InvariantCulture)} turns in the last " +
+            $"{timings.RateWindow.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes (maxTurnsPerHour). " +
+            $"It resumes by itself at {until.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)} UTC.", ct);
+        while (RecentStarts() is { } starts && starts.Count >= agent.MaxTurnsPerHour)
+        {
+            var wait = starts.Min() + timings.RateWindow - time.GetUtcNow();
+            if (!await DelayAsync(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(1), ct))
+            {
+                return false;
+            }
+        }
+        Log("resumed");
+        return true;
+    }
+
+    async Task FailAsync(CancellationToken ct)
+    {
+        Save(state with { State = RunnerStatus.Failed, Since = time.GetUtcNow() });
+        Log("failed", new JsonObject { ["error"] = state.LastError });
+        await TellHumanAsync(MessageType.Bug,
+            $"Runner of {agent.Name} stopped (failed) after {state.ConsecutiveFailures.ToString(CultureInfo.InvariantCulture)} " +
+            $"failed turn(s). Last error: {state.LastError}. Check `team logs {agent.Name}`, then `team restart {agent.Name}`.", ct);
+    }
+
+    RunnerExit Stop()
+    {
+        Log("stopping");
+        Save(state with { State = RunnerStatus.Stopped, Since = time.GetUtcNow(), TurnInProgress = false });
+        if (File.Exists(files.StopPath))
+        {
+            files.ClearStop();
+        }
+        Log("stopped");
+        return RunnerExit.Stopped;
+    }
+
+    /// <summary>Every stop file is honoured, whatever its time (up/restart delete leftovers before starting).</summary>
+    bool StopRequested() => File.Exists(files.StopPath);
+
+    StopRequest? ReadStopSafe()
+    {
+        try
+        {
+            return files.ReadStop();
+        }
+        catch (CliException)
+        {
+            // Unreadable: still a request to stop (never stop the wrong way round), and never "now".
+            return new StopRequest(false, time.GetUtcNow());
+        }
+    }
+
+    /// <summary>Waits <paramref name="delay"/>; false as soon as a stop is requested.</summary>
+    async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
+    {
+        var start = time.GetTimestamp();
+        while (true)
+        {
+            if (StopRequested())
+            {
+                return false;
+            }
+            var left = delay - time.GetElapsedTime(start);
+            if (left <= TimeSpan.Zero)
+            {
+                return true;
+            }
+            await Task.Delay(left < timings.Poll ? left : timings.Poll, time, ct);
+        }
+    }
+
+    /// <summary>Checks <paramref name="check"/> every Poll until <paramref name="target"/> is canceled; cancels it on a reason.</summary>
+    async Task WatchAsync(CancellationTokenSource target, Func<CancelReason> check, Action<CancelReason> onReason)
+    {
+        try
+        {
+            while (!target.IsCancellationRequested)
+            {
+                await Task.Delay(timings.Poll, time, target.Token);
+                if (check() is var reason and not CancelReason.None)
+                {
+                    onReason(reason);
+                    await target.CancelAsync();
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // ---- server, state, log -------------------------------------------------------------------------------------
+
+    async Task SetStatusAsync(AgentStatus status, CancellationToken ct)
+    {
+        try
+        {
+            await api!.SetStatusAsync(projectId, status, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Status is informative: a server hiccup must not fail the turn.
+        }
+    }
+
+    async Task TellHumanAsync(MessageType type, string body, CancellationToken ct)
+    {
+        try
+        {
+            await api!.SendAsync(projectId, new SendMessageRequest
+            {
+                To = ["human"],
+                Type = type,
+                Thread = $"runner-{agent.Name}",
+                Body = body,
+            }, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Best effort: the runner may be failing precisely because the server refuses it.
+            Log("tell_human_failed", new JsonObject { ["error"] = AdapterText.OneLine(ex.Message) });
+        }
+    }
+
+    void Save(RunnerState next)
+    {
+        state = next;
+        files.WriteState(next);
+    }
+
+    void Log(string name, JsonObject? fields = null) => files.LogEvent(name, fields);
+
+    static JsonObject Ids(IEnumerable<MessageDto> messages) =>
+        new() { ["ids"] = new JsonArray(messages.Select(m => (JsonNode)m.Id).ToArray()) };
+
+    static string Snake(TurnOutcome outcome) => outcome switch
+    {
+        TurnOutcome.AuthFailed => "auth_failed",
+        _ => outcome.ToString().ToLowerInvariant(),
+    };
+}

@@ -73,7 +73,10 @@ public static class ExecutableLocator
             process.StandardInput.Close();
             try
             {
+                // Both pipes are read at once: a CLI that writes a lot to stderr must not block on a full pipe.
+                var stderr = process.StandardError.ReadToEndAsync(cts.Token);
                 var output = await process.StandardOutput.ReadToEndAsync(cts.Token);
+                await stderr;
                 await process.WaitForExitAsync(cts.Token);
                 var line = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
                 return process.ExitCode == 0 ? line : null;
