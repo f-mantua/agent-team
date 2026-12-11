@@ -129,6 +129,24 @@ public class LogsCommandTests
     }
 
     [Fact]
+    public async Task Copilot_untrusted_folder_notice_is_hidden_from_the_readable_view_and_kept_raw()
+    {
+        await using var f = await StartAsync("copilot");
+        const string notice = "Skipped workspace MCP servers (.mcp.json) because the folder is not trusted";
+        f.Files.LogEvent("turn_start", new JsonObject { ["turn"] = 1, ["messages"] = new JsonArray("01A"), ["args"] = new JsonArray("-p", "hi") });
+        f.Files.LogCli(1, notice, stderr: true);
+        f.Files.LogCli(1, notice, stderr: false);
+        f.Files.LogCli(1, "a real warning", stderr: true);
+
+        var readable = await f.H.RunAsync("logs", "be-dev");
+        var raw = await f.H.RunAsync("logs", "be-dev", "--raw");
+
+        Assert.DoesNotContain("Skipped workspace MCP servers", readable.Out, StringComparison.Ordinal);
+        Assert.Contains("stderr: a real warning", readable.Out, StringComparison.Ordinal);
+        Assert.Equal(2, Lines(raw.Out).Count(l => l.Contains("Skipped workspace MCP servers", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task Without_turns_every_event_is_shown()
     {
         await using var f = await StartAsync();

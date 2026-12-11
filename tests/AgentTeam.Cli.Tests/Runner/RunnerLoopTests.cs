@@ -402,6 +402,61 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task The_turn_clock_is_paused_while_a_permission_question_waits_for_human()
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
+        f.Host.Turn = async (_, ct) =>
+        {
+            // 600 ms waiting for human (3x the 200 ms turn timeout), then 50 ms of work.
+            f.Files.WritePermission(new PendingPermission("01QUESTION", "Bash", DateTimeOffset.UtcNow));
+            await Task.Delay(600, ct);
+            f.Files.ClearPermission();
+            await Task.Delay(50, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("needs a permission");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Equal(TurnOutcome.Ok, f.State.LastTurn!.Outcome);
+        Assert.Single(f.Host.Turns);
+    }
+
+    [Fact]
+    public async Task A_question_still_pending_when_the_turn_ends_is_closed_for_human()
+    {
+        await using var f = await StartAsync();
+        using var agent = f.Api("be-dev");
+        var question = await agent.SendAsync(f.ProjectId, new SendMessageRequest
+        {
+            To = ["human"], Type = MessageType.Question, Thread = "perm-be-dev", Body = "Permission request from be-dev (fake): Bash rm x in /w. Answer yes or no.",
+        }, CancellationToken.None);
+        f.Host.Turn = async (_, ct) =>
+        {
+            // permit is killed with the CLI: its question stays pending.
+            f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        f.Files.RequestInterrupt(new InterruptRequest("attach", DateTimeOffset.UtcNow));
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Interrupted }, "interrupted");
+
+        Assert.Null(f.Files.ReadPermission());
+        Assert.Contains("permission_expired", f.Events());
+        using var human = f.Api("human");
+        var thread = await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None);
+        var expired = Assert.Single(thread, m => m.Type == MessageType.Status);
+        Assert.Equal($"permission question {question.Id} expired: denied", expired.Body);
+        Assert.Equal(question.Id, expired.ReplyTo);
+    }
+
+    [Fact]
     public async Task A_stop_request_while_waiting_stops_within_two_seconds()
     {
         await using var f = await StartAsync();

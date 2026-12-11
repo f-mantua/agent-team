@@ -211,6 +211,14 @@ public class PermitDecisionTests
         var log = Assert.Single(f.Journal.Events, e => e.Event == "permission");
         Assert.Equal("deny", log.Fields["verdict"]);
         Assert.Equal("timeout", log.Fields["by"]);
+        // T082: the expired question must not stay open in human's inbox.
+        using var human = f.Api("human");
+        var question = await f.QuestionAsync();
+        var thread = await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None);
+        var expired = Assert.Single(thread, m => m.Type == MessageType.Status);
+        Assert.Equal($"permission question {question.Id} expired: denied", expired.Body);
+        Assert.Equal(question.Id, expired.ReplyTo);
+        Assert.Equal("be-dev@default", expired.From);
     }
 
     [Fact]
