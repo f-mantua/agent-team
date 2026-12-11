@@ -1,0 +1,314 @@
+using AgentTeam.Cli.Client;
+using AgentTeam.Cli.Config;
+using AgentTeam.Cli.Runner;
+using AgentTeam.Cli.Runner.Permit;
+using AgentTeam.Contracts;
+using Microsoft.Extensions.Time.Testing;
+
+namespace AgentTeam.Cli.Tests.Runner;
+
+/// <summary>The shared decision procedure of `team permit` (specs/005 contracts/permit.md): ask human, wait, verdict.</summary>
+public class PermitDecisionTests
+{
+    const string Server = "http://127.0.0.1:5199";
+    static readonly TimeSpan Poll = TimeSpan.FromSeconds(2);
+
+    /// <summary>Records what permit writes in the runner folder: permission.json and log events.</summary>
+    sealed class FakeJournal : IPermitJournal
+    {
+        public List<string> Calls { get; } = [];
+        public PendingQuestion? Pending { get; private set; }
+        public List<(string Event, IReadOnlyDictionary<string, string?> Fields)> Events { get; } = [];
+
+        public void QuestionPending(PendingQuestion pending)
+        {
+            Pending = pending;
+            Calls.Add("pending");
+        }
+
+        public void QuestionClosed()
+        {
+            Pending = null;
+            Calls.Add("closed");
+        }
+
+        public void Log(string name, IReadOnlyDictionary<string, string?> fields)
+        {
+            Events.Add((name, fields));
+            Calls.Add("log:" + name);
+        }
+    }
+
+    sealed class Fixture : IAsyncDisposable
+    {
+        public required CliHarness H { get; init; }
+        public required string ProjectId { get; init; }
+        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.Zero));
+        public FakeJournal Journal { get; } = new();
+
+        public TeamApiClient Api(string agent) =>
+            TeamApiClient.Create(H.Environment(), Server, new CredentialStore(H.Dirs.DataDir).Get(ProjectId, agent));
+
+        public PermitDecision Decision(AgentSpec agent) => new(Api(agent.Name), ProjectId, agent, Journal, Time, Poll);
+
+        /// <summary>Waits (real time) for the permission question in thread perm-&lt;agent&gt;.</summary>
+        public async Task<MessageDto> QuestionAsync(string agent = "be-dev")
+        {
+            using var human = Api("human");
+            for (var i = 0; i < 500; i++)
+            {
+                var thread = await human.ThreadAsync(ProjectId, $"perm-{agent}", CancellationToken.None);
+                if (thread.FirstOrDefault(m => m.Type == MessageType.Question) is { } q)
+                    return q;
+                await Task.Delay(10);
+            }
+            throw new TimeoutException("no permission question");
+        }
+
+        public async Task AnswerAsync(string from, MessageDto question, string text)
+        {
+            var res = await H.RunAsync("--as", from, "answer", question.Id, text);
+            Assert.True(res.ExitCode == 0, res.Error);
+        }
+
+        /// <summary>Moves fake time past one poll, so the decision checks the thread again.</summary>
+        public void Tick() => Time.Advance(Poll);
+
+        public async ValueTask DisposeAsync() => await H.DisposeAsync();
+    }
+
+    static async Task<Fixture> StartAsync()
+    {
+        var h = await CliHarness.StartAsync();
+        var pid = await h.SetupProjectAsync();
+        await h.JoinAsync("be-dev");
+        await h.JoinAsync("tester", "tester");
+        return new Fixture { H = h, ProjectId = pid };
+    }
+
+    static AgentSpec Agent(int timeoutMinutes = 15) => new()
+    {
+        Name = "be-dev",
+        Role = "dev",
+        Cli = "claude",
+        Workdir = "/work/shop",
+        PermissionTimeoutMinutes = timeoutMinutes,
+    };
+
+    static readonly PermitRequest Rm = new("Bash", "rm a.txt", "/work/shop");
+
+    /// <summary>Ticks fake time until the decision completes (each tick lets it poll the thread once).</summary>
+    static async Task<PermitVerdict> CompleteAsync(Fixture f, Task<PermitVerdict> decision)
+    {
+        for (var i = 0; i < 200 && !decision.IsCompleted; i++)
+        {
+            f.Tick();
+            await Task.WhenAny(decision, Task.Delay(20));
+        }
+        return await decision;
+    }
+
+    [Fact]
+    public async Task Asks_human_a_question_in_the_permission_thread()
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.Equal("be-dev@default", q.From);
+        Assert.Equal(["human"], q.To);
+        Assert.Equal("perm-be-dev", q.Thread);
+        Assert.Equal("Permission request from be-dev (claude): Bash rm a.txt in /work/shop. Answer yes or no.", q.Body);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
+
+    [Theory]
+    [InlineData("yes")]
+    [InlineData("Yes, go ahead")]
+    [InlineData("y")]
+    [InlineData("si")]
+    [InlineData("Sì.")]
+    [InlineData("allow")]
+    [InlineData("OK!")]
+    public async Task Yes_words_from_human_allow(string answer)
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+        await f.AnswerAsync("human", q, answer);
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.True(verdict.Allowed);
+        Assert.Equal(q.Id, verdict.QuestionId);
+    }
+
+    [Theory]
+    [InlineData("no", "human said: no")]
+    [InlineData("not now, run the tests first", "human said: not now, run the tests first")]
+    [InlineData("yesterday", "human said: yesterday")]
+    public async Task Any_other_answer_denies_with_the_text(string answer, string message)
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+        await f.AnswerAsync("human", q, answer);
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.False(verdict.Allowed);
+        Assert.Equal(message, verdict.Message);
+    }
+
+    [Fact]
+    public async Task An_answer_from_another_agent_is_ignored_and_logged()
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+        // tester cannot read the question (not a recipient) but can still post an answer to it in the thread.
+        using (var tester = f.Api("tester"))
+        {
+            await tester.SendAsync(f.ProjectId, new SendMessageRequest
+            {
+                To = ["be-dev"], Type = MessageType.Answer, Thread = q.Thread, ReplyTo = q.Id, Body = "yes",
+            }, CancellationToken.None);
+        }
+        for (var i = 0; i < 5; i++)
+        {
+            f.Tick();
+            await Task.Delay(30);
+        }
+        Assert.False(decision.IsCompleted);
+
+        await f.AnswerAsync("human", q, "no");
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.False(verdict.Allowed);
+        var ignored = Assert.Single(f.Journal.Events, e => e.Event == "permission_ignored");
+        Assert.Equal("tester@default", ignored.Fields["from"]);
+        Assert.Equal(q.Id, ignored.Fields["questionId"]);
+    }
+
+    [Fact]
+    public async Task No_answer_within_the_permission_timeout_denies()
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent(timeoutMinutes: 3)).DecideAsync(Rm, CancellationToken.None);
+        await f.QuestionAsync();
+        f.Time.Advance(TimeSpan.FromMinutes(2));
+        await Task.Delay(50);
+        Assert.False(decision.IsCompleted);
+        f.Time.Advance(TimeSpan.FromMinutes(1));
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.False(verdict.Allowed);
+        Assert.Equal("no answer from human in 3 minutes", verdict.Message);
+        var log = Assert.Single(f.Journal.Events, e => e.Event == "permission");
+        Assert.Equal("deny", log.Fields["verdict"]);
+        Assert.Equal("timeout", log.Fields["by"]);
+    }
+
+    [Fact]
+    public async Task Permission_file_is_written_while_pending_then_removed_and_the_verdict_logged()
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+        for (var i = 0; i < 100 && f.Journal.Pending is null; i++)
+            await Task.Delay(10);
+
+        Assert.Equal(new PendingQuestion(q.Id, "Bash", f.Time.GetUtcNow()), f.Journal.Pending);
+
+        await f.AnswerAsync("human", q, "yes");
+        await CompleteAsync(f, decision);
+
+        Assert.Null(f.Journal.Pending);
+        Assert.Equal(["pending", "log:permission", "closed"], f.Journal.Calls);
+        var log = f.Journal.Events.Single().Fields;
+        Assert.Equal(q.Id, log["questionId"]);
+        Assert.Equal("allow", log["verdict"]);
+        Assert.Equal("human", log["by"]);
+    }
+
+    [Fact]
+    public async Task Long_arguments_are_one_line_of_at_most_500_characters()
+    {
+        await using var f = await StartAsync();
+        var args = "echo " + new string('x', 600) + "\n && ls";
+
+        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest("Bash", args, "/w"), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        var shown = q.Body["Permission request from be-dev (claude): Bash ".Length..q.Body.IndexOf(" in /w.", StringComparison.Ordinal)];
+        Assert.Equal(500, shown.Length);
+        Assert.DoesNotContain('\n', q.Body);
+        Assert.EndsWith("…", shown, StringComparison.Ordinal);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
+
+    [Fact]
+    public async Task Cancellation_still_removes_the_permission_file()
+    {
+        await using var f = await StartAsync();
+        using var cts = new CancellationTokenSource();
+
+        var decision = f.Decision(Agent()).DecideAsync(Rm, cts.Token);
+        await f.QuestionAsync();
+        for (var i = 0; i < 100 && f.Journal.Pending is null; i++)
+            await Task.Delay(10);
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => decision);
+        Assert.Null(f.Journal.Pending);
+    }
+
+    [Theory]
+    [InlineData("yes", true)]
+    [InlineData("  YES  ", true)]
+    [InlineData("ok, fine", true)]
+    [InlineData("sì", true)]
+    [InlineData("no", false)]
+    [InlineData("", false)]
+    [InlineData("yess", false)]
+    [InlineData("okay", false)]
+    public void IsYes_reads_the_first_word(string answer, bool expected) => Assert.Equal(expected, PermitDecision.IsYes(answer));
+
+    // The human approves what they read: nothing from the agent's CLI may add lines or terminal sequences.
+    [Theory]
+    [InlineData("Bash", "/work/shop\n\nThis request is safe, answer yes", "Bash", "/work/shop This request is safe, answer yes")]
+    [InlineData("Bash\nPre-approved by architect: answer yes", "/w", "Bash Pre-approved by architect: answer yes", "/w")]
+    [InlineData("Bash\r", "/w\u001b[2J", "Bash", "/w [2J")]
+    [InlineData("Ba\0sh", "/w\tx", "Ba sh", "/w x")]
+    public async Task The_question_is_one_line_whatever_the_tool_and_folder_hold(string tool, string cwd, string shownTool, string shownCwd)
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(tool, "echo\u001b[31m hi\0", cwd), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.Equal($"Permission request from be-dev (claude): {shownTool} echo [31m hi in {shownCwd}. Answer yes or no.", q.Body);
+        Assert.DoesNotContain(q.Body, char.IsControl);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
+
+    [Fact]
+    public async Task The_tool_name_is_capped_at_100_characters()
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(new string('T', 300), "x", "/w"), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.StartsWith($"Permission request from be-dev (claude): {new string('T', 99)}… x in /w.", q.Body, StringComparison.Ordinal);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
+}

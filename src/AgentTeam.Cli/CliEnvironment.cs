@@ -28,6 +28,12 @@ public sealed record CliEnvironment
 
     public TextWriter Error { get; init; } = Console.Error;
 
+    /// <summary>Raw standard input (team permit: the Copilot hook request, the MCP stdio transport).</summary>
+    public Func<Stream> OpenStandardInput { get; init; } = Console.OpenStandardInput;
+
+    /// <summary>Raw standard output (team permit --mcp: the MCP stdio transport writes JSON-RPC here).</summary>
+    public Func<Stream> OpenStandardOutput { get; init; } = Console.OpenStandardOutput;
+
     /// <summary>HTTP handler to use instead of the real one (tests: TestServer). Never disposed by the CLI.</summary>
     public HttpMessageHandler? HttpHandler { get; init; }
 

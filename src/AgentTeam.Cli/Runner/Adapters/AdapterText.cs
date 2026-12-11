@@ -89,6 +89,8 @@ static partial class AdapterText
         var errors = new List<(string, string)>();
         if (agent.Permissions == PermissionProfile.Trusted && !agent.AcceptRisk)
             errors.Add(("acceptRisk", "the trusted profile requires acceptRisk: true"));
+        if (agent.Model is not null && ValueError(agent.Model, "a model") is { } modelError)
+            errors.Add(("model", modelError));
         AddRuleErrors(errors, "allow", agent.Allow);
         AddRuleErrors(errors, "deny", agent.Deny);
         return errors;
@@ -104,25 +106,30 @@ static partial class AdapterText
     }
 
     /// <summary>Why a rule cannot be passed to a CLI, or null when it is safe.</summary>
-    public static string? RuleError(string rule)
+    public static string? RuleError(string rule) => ValueError(rule, "a rule");
+
+    /// <summary>Why a value passed to a CLI (rule, model) could be read as something else, or null when it is safe.</summary>
+    static string? ValueError(string value, string what)
     {
-        if (string.IsNullOrWhiteSpace(rule))
-            return "a rule cannot be empty";
-        if (rule.StartsWith('-'))
-            return $"'{rule}' starts with '-': a rule cannot be a command-line option";
-        if (rule.Any(char.IsControl))
-            return "a rule cannot contain control characters (line breaks, tabs, …)";
+        if (string.IsNullOrWhiteSpace(value))
+            return $"{what} cannot be empty";
+        if (value.StartsWith('-'))
+            return $"'{value}' starts with '-': {what} cannot be a command-line option";
+        if (value.Any(char.IsControl))
+            return $"{what} cannot contain control characters (line breaks, tabs, …)";
         return null;
     }
 
     /// <summary>
     /// Refuses to build an invocation that would weaken permissions: `trusted` without `acceptRisk`, or a rule that
-    /// could be read as an option. Callers validate first; this holds even when they did not.
+    /// could be read as an option, a model that could. Callers validate first; this holds even when they did not.
     /// </summary>
     public static void EnsureBuildable(AgentSpec agent)
     {
         if (agent.Permissions == PermissionProfile.Trusted && !agent.AcceptRisk)
             throw new InvalidOperationException($"Agent '{agent.Name}': the trusted profile requires acceptRisk: true.");
+        if (agent.Model is not null && ValueError(agent.Model, "a model") is { } modelError)
+            throw new InvalidOperationException($"Agent '{agent.Name}': {modelError}.");
         if (agent.Allow.Concat(agent.Deny).FirstOrDefault(r => RuleError(r) is not null) is { } unsafeRule)
             throw new InvalidOperationException($"Agent '{agent.Name}': {RuleError(unsafeRule)}.");
     }
