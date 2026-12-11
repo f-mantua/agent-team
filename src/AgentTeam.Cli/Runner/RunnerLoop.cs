@@ -90,7 +90,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     DateTimeOffset startedAt;
     int turnNumber;
     int serverFailures;
+    bool reconnected;
     TeamApiClient? api;
+    readonly HashSet<string> handed = new(StringComparer.Ordinal);
 
     public async Task<RunnerExit> RunAsync(CancellationToken ct)
     {
@@ -109,6 +111,17 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             // The process is shutting down (Ctrl+C on run-agent): stop as if asked to.
             Stop();
             return RunnerExit.Stopped;
+        }
+        catch (Exception ex)
+        {
+            // Nothing escapes: a server error that survived a reconnect, or anything unexpected, ends in failed.
+            if (state is null)
+            {
+                throw;
+            }
+            Save(state with { TurnInProgress = false, LastError = AdapterText.OneLine(ex.Message) });
+            await FailAsync(CancellationToken.None);
+            return RunnerExit.Failed;
         }
         finally
         {
@@ -213,6 +226,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             {
                 var result = await call(ct);
                 ServerBack();
+                reconnected = false;
                 return result;
             }
             catch (CliException ex) when (ex.Code == ErrorCodes.ServerUnreachable)
@@ -222,7 +236,28 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     return null;
                 }
             }
+            catch (CliException ex)
+            {
+                await ReconnectOnceAsync(ex, ct);
+            }
         }
+    }
+
+    /// <summary>
+    /// A server error other than unreachable (unauthorized, agent_not_found…): join again once with a new token;
+    /// the same kind of error right after the reconnect is rethrown and fails the runner (runner.md decisions).
+    /// </summary>
+    async Task ReconnectOnceAsync(CliException ex, CancellationToken ct)
+    {
+        if (reconnected)
+        {
+            throw ex;
+        }
+        reconnected = true;
+        Log("reconnect", new JsonObject { ["error"] = AdapterText.OneLine(ex.Message) });
+        var fresh = await options.Connect(ct);
+        api?.Dispose();
+        api = fresh;
     }
 
     /// <summary>Long-polls the inbox until messages arrive; null when a stop is requested (checked every Poll).</summary>
@@ -246,6 +281,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             {
                 var messages = await api!.WaitAsync(projectId, seconds, poll.Token);
                 ServerBack();
+                reconnected = false;
                 if (messages is { Count: > 0 })
                 {
                     return messages;
@@ -263,6 +299,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 {
                     return null;
                 }
+                continue;
+            }
+            catch (CliException ex)
+            {
+                await poll.CancelAsync();
+                await watcher;
+                await ReconnectOnceAsync(ex, ct);
                 continue;
             }
             finally
@@ -357,8 +400,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         try
         {
             var unacked = await api!.InboxAsync(projectId, true, 100, ct);
-            var known = messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-            var added = unacked.Where(m => !known.Contains(m.Id)).ToList();
+            var added = unacked.Where(m => !handed.Contains(m.Id)).ToList();
             if (added.Count > 0)
             {
                 Log("messages", Ids(added));
@@ -375,6 +417,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
     {
         var turn = ++turnNumber;
+        handed.UnionWith(messages.Select(m => m.Id));
         var started = time.GetUtcNow();
         Save(state with
         {
@@ -425,6 +468,16 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             report = result.Canceled
                 ? Canceled(reason, timeout.IsCancellationRequested)
                 : options.Adapter.Summarize(stdout, stderr, result.ExitCode);
+            if (report.Outcome == TurnOutcome.Ok && report.SessionId is { } reported
+                && !string.Equals(reported, state.SessionId, StringComparison.OrdinalIgnoreCase))
+            {
+                // The CLI worked on another session: never store it as ours (runner.md decisions).
+                report = report with
+                {
+                    Outcome = TurnOutcome.Failed,
+                    Error = $"CLI reported session {AdapterText.OneLine(reported)}, expected {state.SessionId}",
+                };
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -556,21 +609,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         return RunnerExit.Stopped;
     }
 
-    /// <summary>A stop request written after this runner started (an older one is stale: deleted).</summary>
-    bool StopRequested()
-    {
-        if (!File.Exists(files.StopPath))
-        {
-            return false;
-        }
-        var stop = ReadStopSafe();
-        if (stop is not null && stop.At < startedAt)
-        {
-            files.ClearStop();
-            return false;
-        }
-        return true;
-    }
+    /// <summary>Every stop file is honoured, whatever its time (up/restart delete leftovers before starting).</summary>
+    bool StopRequested() => File.Exists(files.StopPath);
 
     StopRequest? ReadStopSafe()
     {
@@ -633,7 +673,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             await api!.SetStatusAsync(projectId, status, ct);
         }
-        catch (CliException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Status is informative: a server hiccup must not fail the turn.
         }
@@ -651,9 +691,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 Body = body,
             }, ct);
         }
-        catch (CliException ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Log("server_unreachable", new JsonObject { ["error"] = AdapterText.OneLine(ex.Message) });
+            // Best effort: the runner may be failing precisely because the server refuses it.
+            Log("tell_human_failed", new JsonObject { ["error"] = AdapterText.OneLine(ex.Message) });
         }
     }
 
