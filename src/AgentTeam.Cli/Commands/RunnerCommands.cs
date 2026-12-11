@@ -116,6 +116,8 @@ public static class RunnerCommands
         var now = new Option<bool>("--now") { Description = "Interrupt the turn in progress instead of stopping after it" };
         var command = f.Create("stop", "Stop runners: after the current turn, at once when waiting (--now interrupts the turn)", async (ctx, ct) =>
         {
+            // An agent must not be able to stop the team (FR-015 extended to stop and restart).
+            RefuseInsideAgentSession(ctx, "stop");
             var wanted = ctx.Parse.GetValue(names) ?? [];
             var everyone = ctx.Parse.GetValue(all);
             if (wanted.Length == 0 && !everyone)
@@ -346,14 +348,13 @@ public static class RunnerCommands
     /// <summary>Copilot asks through a global hook file: installed when a Copilot agent uses ask or edits.</summary>
     private static void InstallCopilotHook(CommandContext ctx, IReadOnlyList<AgentSpec> agents, string team)
     {
-        var asking = agents.Where(a => a.Cli == "copilot" && a.Permissions is PermissionProfile.Ask or PermissionProfile.Edits).ToList();
-        if (asking.Count == 0)
+        if (!agents.Any(a => a.Cli == "copilot" && a.Permissions is PermissionProfile.Ask or PermissionProfile.Edits))
         {
             return;
         }
         var path = CopilotHookFile.PathFor(ctx.Env);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, CopilotHookFile.Content(team, asking.Max(a => a.PermissionTimeoutMinutes)));
+        File.WriteAllText(path, CopilotHookFile.Content(team));
     }
 
     /// <summary>Starts `team run-agent` detached unless a runner is alive; the outcome for the line.</summary>

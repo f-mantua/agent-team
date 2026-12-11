@@ -221,7 +221,7 @@ another: the dev ↔ tester scenario of 001 completes through runners only.
 - **FR-014**: `team stop [name…|--all]` MUST stop runners after the current turn (at once when
   waiting); `--now` MUST interrupt the turn (SIGINT, then the process tree); `team restart <name>`
   = stop + start on the same session.
-- **FR-015**: `team up` and `run-agent` MUST refuse to start when `TEAM_AGENT` or
+- **FR-015**: `team up`, `run-agent`, `stop` and `restart` MUST refuse to start when `TEAM_AGENT` or
   `AGENT_TEAM_RUNNER` is set in their environment.
 - **FR-016**: The runner's state, session id, lock and log MUST live in
   `~/.agent-team/runners/<projectId>/<agent>/` (formats: [contracts/runner.md](contracts/runner.md));

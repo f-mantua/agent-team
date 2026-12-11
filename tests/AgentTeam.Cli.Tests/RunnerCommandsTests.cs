@@ -186,16 +186,21 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     [Theory]
     [InlineData("TEAM_AGENT", "be-dev")]
     [InlineData("AGENT_TEAM_RUNNER", "1")]
-    public async Task Up_and_run_agent_are_refused_inside_an_agent_session(string variable, string value)
+    public async Task Up_run_agent_stop_and_restart_are_refused_inside_an_agent_session(string variable, string value)
     {
+        await using var live = new SimulatedRunner(Files("be-dev"));
         h.Variables[variable] = value;
 
-        var up = await Run("up");
-        var run = await Run("run-agent", "be-dev");
+        foreach (var args in new string[][] { ["up"], ["run-agent", "be-dev"], ["stop", "be-dev"], ["stop", "--all"], ["restart", "be-dev"] })
+        {
+            var res = await Run(args);
 
-        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), up.ExitCode);
-        Assert.Contains(variable, up.Error, StringComparison.Ordinal);
-        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), run.ExitCode);
+            Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+            Assert.Contains("refused inside an agent session", res.Error, StringComparison.Ordinal);
+            Assert.Contains(variable, res.Error, StringComparison.Ordinal);
+        }
+        Assert.Null(live.Stop);
+        Assert.False(File.Exists(Files("be-dev").StopPath));
         Assert.Empty(host.Detached);
         Assert.Empty(host.Turns);
     }
@@ -247,7 +252,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         var res = await Run("up");
 
         Assert.True(res.ExitCode == 0, res.Error);
-        Assert.Equal(CopilotHookFile.Content(Team, 20), File.ReadAllText(hook));
+        Assert.Equal(CopilotHookFile.Content(Team), File.ReadAllText(hook));
     }
 
     [Fact]
