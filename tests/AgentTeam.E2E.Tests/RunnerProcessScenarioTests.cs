@@ -190,26 +190,32 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.Equal(["--resume", session], Starts()[1].Argv.SkipWhile(a => a != "--resume").Take(2));
     }
 
-    /// <summary>FR-015: an agent's CLI cannot start runners: `team up` / `run-agent` run inside a turn are refused.</summary>
+    /// <summary>FR-015 (extended by architect, T-6): up / run-agent / restart / stop run inside a turn are refused, the team is untouched.</summary>
     [Fact]
-    public async Task An_agent_turn_cannot_start_runners()
+    public async Task An_agent_turn_cannot_start_restart_or_stop_runners()
     {
-        Script("dev-1", "claude", Exec("up", "tester"), Exec("run-agent", "tester"), Exec("restart", "tester"), Ack);
-        await TeamAsync("up", "dev-1");
+        Script("dev-1", "claude", Exec("up", "tester"), Exec("run-agent", "tester"), Exec("restart", "tester"),
+            Exec("stop", "--all", "--now"), Exec("stop", "tester"), Ack);
+        await TeamAsync("up");
         var dev = Files("dev-1");
-        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
-        await HumanSendsAsync("dev-1", "start the tester for me");
-        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 4 && dev.ReadState()?.State == RunnerStatus.Waiting, "turn done");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting && Files("tester").ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        var testerPid = Files("tester").ReadState()!.Pid;
+        await HumanSendsAsync("dev-1", "restart the tester, then stop the team");
+        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 6 && dev.ReadState()?.State == RunnerStatus.Waiting, "turn done");
         await Task.Delay(1500);
 
-        var refused = fake.ReadLog().Where(r => r.Event == "exec").Take(3).ToList();
+        var refused = fake.ReadLog().Where(r => r.Event == "exec").Take(5).ToList();
         Assert.All(refused, r =>
         {
             Assert.NotEqual(0, r.ExitCode);
             Assert.Contains("refused inside an agent session", r.Stderr, StringComparison.Ordinal);
         });
-        Assert.Null(Files("tester").ReadState());
-        Assert.False(Files("tester").IsRunnerLocked());
+        // The team is untouched: both runners alive, the tester's the same process, no stop file written.
+        Assert.True(Files("dev-1").IsRunnerLocked());
+        Assert.True(Files("tester").IsRunnerLocked());
+        Assert.Equal(testerPid, Files("tester").ReadState()!.Pid);
+        Assert.False(File.Exists(Files("tester").StopPath));
+        Assert.False(File.Exists(Files("dev-1").StopPath));
     }
 
     /// <summary>US1-8 with processes: a runner killed mid-turn shows as gone; `team up` hands the unacked messages to one recovery turn.</summary>
