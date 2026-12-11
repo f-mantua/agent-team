@@ -385,4 +385,12 @@ public class ClaudeAdapterTests
     [InlineData("""{"type":"result","subtype":"succ\u001B[2J\ness\u202E","num_turns":1}""", "result: succ [2J ess, 1 turn")]
     public void Describe_flattens_names_and_subtypes_from_the_cli(string line, string expected) =>
         Assert.Equal(expected, _adapter.Describe(line));
+
+    [Fact]
+    public void Summarize_error_is_one_line_even_with_a_hostile_subtype()
+    {
+        var report = _adapter.Summarize(["""{"type":"result","subtype":"err\u001B[2J\nfake","is_error":true}"""], [], 1);
+
+        Assert.Equal("err [2J fake", report.Error);
+    }
 }
