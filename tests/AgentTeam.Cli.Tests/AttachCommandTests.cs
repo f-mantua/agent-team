@@ -160,6 +160,7 @@ public sealed class AttachCommandTests : IDisposable
         {
             Variables = new Dictionary<string, string?> { ["PATH"] = fake.Directory },
             Processes = host,
+            TeamExecutable = "/opt/team/team",
         };
     }
 
@@ -176,6 +177,7 @@ public sealed class AttachCommandTests : IDisposable
         Assert.Equal(fake.ExecutablePath("claude"), run.FileName);
         Assert.Equal(["--resume", Session1], run.Arguments.Take(2));
         Assert.Contains("opus", run.Arguments);
+        Assert.Contains(run.Arguments, a => a.Contains("/opt/team/team", StringComparison.Ordinal));
         Assert.Equal(dirs.Project, run.WorkingDirectory);
         Assert.Equal("be-dev", run.Environment["TEAM_AGENT"]);
         Assert.Equal("1", run.Environment["AGENT_TEAM_RUNNER"]);
@@ -233,7 +235,7 @@ public sealed class AttachCommandTests : IDisposable
         var res = await Cli.RunAsync(CommandEnv(fake, host, sessionCreated: false), ["attach", "be-dev"]);
 
         Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
-        Assert.Contains("no session yet", res.Error, StringComparison.Ordinal);
+        Assert.Contains("no session yet: send be-dev a message and let its first turn run, then attach", res.Error, StringComparison.Ordinal);
         Assert.Empty(host.Interactive);
         Assert.False(files.IsSessionLocked());
     }
@@ -250,5 +252,19 @@ public sealed class AttachCommandTests : IDisposable
         Assert.Contains("claude", res.Error, StringComparison.Ordinal);
         Assert.Contains("team doctor", res.Error, StringComparison.Ordinal);
         Assert.Empty(host.Interactive);
+    }
+
+    [Fact]
+    public async Task Attach_refuses_the_dotnet_host_as_team_executable()
+    {
+        using var fake = FakeCliPath.Create("claude");
+        var host = new FakeHost { Files = files };
+
+        var res = await Cli.RunAsync(CommandEnv(fake, host) with { TeamExecutable = "/usr/share/dotnet/dotnet" }, ["attach", "be-dev"]);
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("not dotnet run", res.Error, StringComparison.Ordinal);
+        Assert.Empty(host.Interactive);
+        Assert.False(files.IsSessionLocked());
     }
 }
