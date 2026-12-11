@@ -131,7 +131,7 @@ public sealed class CopilotAdapter : ICliAdapter
             case "assistant.message":
                 return data?.Str("content") is { } text && !string.IsNullOrWhiteSpace(text) ? $"say: {AdapterText.OneLine(text)}" : null;
             case "tool.execution_start":
-                return $"tool {data?.Str("toolName") ?? "?"}: {AdapterText.ToolArgument(data?.Prop("arguments"))}";
+                return $"tool {AdapterText.OneLine(data?.Str("toolName") ?? "?")}: {AdapterText.ToolArgument(data?.Prop("arguments"))}";
             case "tool.execution_complete":
                 if (data?.Prop("success") is { ValueKind: JsonValueKind.True })
                     return "tool ok";
