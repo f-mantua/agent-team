@@ -116,7 +116,7 @@ public class PermitDecisionTests
         var decision = f.Decision(Agent()).DecideAsync(Rm, CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Equal("be-dev", q.From);
+        Assert.Equal("be-dev@default", q.From);
         Assert.Equal(["human"], q.To);
         Assert.Equal("perm-be-dev", q.Thread);
         Assert.Equal("Permission request from be-dev (claude): Bash rm a.txt in /work/shop. Answer yes or no.", q.Body);
@@ -169,7 +169,14 @@ public class PermitDecisionTests
 
         var decision = f.Decision(Agent()).DecideAsync(Rm, CancellationToken.None);
         var q = await f.QuestionAsync();
-        await f.AnswerAsync("tester", q, "yes");
+        // tester cannot read the question (not a recipient) but can still post an answer to it in the thread.
+        using (var tester = f.Api("tester"))
+        {
+            await tester.SendAsync(f.ProjectId, new SendMessageRequest
+            {
+                To = ["be-dev"], Type = MessageType.Answer, Thread = q.Thread, ReplyTo = q.Id, Body = "yes",
+            }, CancellationToken.None);
+        }
         for (var i = 0; i < 5; i++)
         {
             f.Tick();
@@ -182,7 +189,7 @@ public class PermitDecisionTests
 
         Assert.False(verdict.Allowed);
         var ignored = Assert.Single(f.Journal.Events, e => e.Event == "permission_ignored");
-        Assert.Equal("tester", ignored.Fields["from"]);
+        Assert.Equal("tester@default", ignored.Fields["from"]);
         Assert.Equal(q.Id, ignored.Fields["questionId"]);
     }
 
