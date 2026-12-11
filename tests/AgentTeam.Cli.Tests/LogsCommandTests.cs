@@ -230,4 +230,15 @@ public class LogsCommandTests
 
     static List<string> Lines(string output) =>
         output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r')).ToList();
+
+    [Fact]
+    public async Task Runner_event_names_and_fields_are_flattened()
+    {
+        await using var f = await StartAsync();
+        f.Files.AppendLog(new JsonObject { ["ts"] = "2026-12-11T20:00:00.0000000Z", ["kind"] = "runner", ["event"] = "evil\u001b[2J\nline", ["k\u202E"] = "v\r\nw" });
+
+        var lines = Lines((await f.H.RunAsync("logs", "be-dev")).Out).Select(l => l[10..]).ToList();
+
+        Assert.Equal(["evil [2J line k=v w"], lines);
+    }
 }
