@@ -65,6 +65,9 @@ public sealed record RunnerState
 /// <summary>`stop`: present = stop request; <paramref name="Now"/> interrupts the turn.</summary>
 public sealed record StopRequest(bool Now, DateTimeOffset At);
 
+/// <summary>`interrupt`: present = interrupt the turn in progress (`team attach --now`); deleted by the runner.</summary>
+public sealed record InterruptRequest(string By, DateTimeOffset At);
+
 /// <summary>`agent.json`, written by the runner at start: what `team permit` reads.</summary>
 public sealed record RunnerAgent(string ProjectId, string ServerUrl, AgentSpec Agent);
 
@@ -111,6 +114,7 @@ public sealed partial record RunnerFiles
     public string SessionLockPath => Path.Combine(Directory, "session.lock");
     public string StatePath => Path.Combine(Directory, "state.json");
     public string StopPath => Path.Combine(Directory, "stop");
+    public string InterruptPath => Path.Combine(Directory, "interrupt");
     public string PermissionPath => Path.Combine(Directory, "permission.json");
     public string AgentPath => Path.Combine(Directory, "agent.json");
     public string LogPath => Path.Combine(Directory, "log.jsonl");
@@ -188,6 +192,12 @@ public sealed partial record RunnerFiles
     public StopRequest? ReadStop() => Read<StopRequest>(StopPath);
 
     public void ClearStop() => File.Delete(StopPath);
+
+    public void RequestInterrupt(InterruptRequest request) => Write(InterruptPath, request);
+
+    public InterruptRequest? ReadInterrupt() => Read<InterruptRequest>(InterruptPath);
+
+    public void ClearInterrupt() => File.Delete(InterruptPath);
 
     public void WriteAgent(RunnerAgent agent) => Write(AgentPath, agent);
 
