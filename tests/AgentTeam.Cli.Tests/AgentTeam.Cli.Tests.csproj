@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/AgentTeam.Cli/AgentTeam.Cli.csproj" />
+    <ProjectReference Include="../AgentTeam.FakeCli/AgentTeam.FakeCli.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
   </ItemGroup>
   <ItemGroup>
