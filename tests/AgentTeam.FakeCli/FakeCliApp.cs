@@ -376,11 +376,13 @@ internal static partial class FakeCliApp
                 {
                     try
                     {
-                        using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                        // Exclusive between processes: on Unix FileMode.Append seeks to the end once at open (no O_APPEND),
+                        // so two fakes appending at once (claude and copilot --version under `team up`) overwrite each other.
+                        using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None);
                         stream.Write(bytes);
                         return;
                     }
-                    catch (IOException) when (attempt < 50)
+                    catch (IOException) when (attempt < 1000)
                     {
                         Thread.Sleep(10);
                     }
