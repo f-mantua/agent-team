@@ -311,4 +311,19 @@ public class PermitDecisionTests
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }
+
+    [Fact]
+    public async Task The_question_has_no_unicode_format_characters()
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(
+            new PermitRequest("Bash\u202Etxt.exe", "rm\u200B -rf\u2066 x\u2069", "/w\u202A\u202D\uFEFF"), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.Equal("Permission request from be-dev (claude): Bash txt.exe rm -rf x in /w. Answer yes or no.", q.Body);
+        Assert.DoesNotContain(q.Body, c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
 }

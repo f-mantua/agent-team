@@ -371,4 +371,12 @@ public class ClaudeAdapterTests
     [InlineData("claude-sonnet-5.5")]
     [InlineData("claude-opus-5-5[1m]")]
     public void Ordinary_models_are_valid(string model) => Assert.Empty(_adapter.Validate(Agent(model: model)));
+
+    [Fact]
+    public void Describe_strips_control_and_format_characters()
+    {
+        const string line = """{"type":"assistant","message":{"content":[{"type":"text","text":"done\u001b[2J \u202Eevil\u200B ok"}]}}""";
+
+        Assert.Equal("say: done [2J evil ok", _adapter.Describe(line));
+    }
 }
