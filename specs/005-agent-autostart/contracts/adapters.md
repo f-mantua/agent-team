@@ -55,7 +55,7 @@ Turn: `copilot -p <prompt> --output-format json --no-ask-user <session> <profile
 
 | Profile | Flags | Hook |
 |---|---|---|
-| `ask` | `--allow-tool <rule>` for each base and `allow` rule, one per flag (deny rules as `--deny-tool`) | permit matches `allow` and prints nothing (Copilot's own `--allow-tool` then lets it run), asks `human` for the rest |
+| `ask` | `--allow-tool=<rule>` for each base and `allow` rule, one per flag (deny rules as `--deny-tool=<rule>`) | permit matches `allow` and prints nothing (Copilot's own `--allow-tool` then lets it run), asks `human` for the rest |
 | `edits` | as `ask` + `--allow-tool write` | as `ask` |
 | `readonly` | `--available-tools view grep glob bash` + `--allow-tool shell(team:*)` (tool names to confirm on a real turn, T082) | none (permit answers nothing → denied) |
 | `trusted` | `--allow-all` (+ deny rules) | none |
@@ -85,6 +85,15 @@ Hook file (installed by `team up`, FR-025) — `$COPILOT_HOME/hooks/agent-team.j
 
 `timeoutSec` = (max permissionTimeoutMinutes of the project's agents + 1) × 60. The hook runs for
 every session of the user: permit does nothing unless `AGENT_TEAM_RUNNER=1`.
+
+## Rule safety (both adapters)
+
+`allow` / `deny` rules are data, never options. `Validate` MUST reject (field `allow[j]` /
+`deny[j]`) any rule that is empty, starts with `-`, or contains a control character (newline,
+NUL, …). `BuildTurn` / `BuildAttach` throw on such a rule even if `Validate` was skipped. Copilot
+passes rules as `--allow-tool=<rule>` / `--deny-tool=<rule>` (one token each). Found by the
+conformance suite: Claude's `--allowedTools` / `--disallowedTools` are variadic, so a rule
+`--permission-mode=bypassPermissions` would end the list and become a flag.
 
 ## Validation errors
 

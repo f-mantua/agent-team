@@ -27,7 +27,7 @@ public sealed class CopilotAdapter : ICliAdapter
         for (var j = 0; j < agent.Allow.Count; j++)
         {
             var rule = agent.Allow[j];
-            if (!string.IsNullOrWhiteSpace(rule) && !CopilotRules.IsSupported(rule))
+            if (AdapterText.RuleError(rule) is null && !CopilotRules.IsSupported(rule))
             {
                 errors.Add(($"allow[{j.ToString(CultureInfo.InvariantCulture)}]",
                     $"'{rule}' is not a rule team permit can match for Copilot: use shell, shell(<cmd>), shell(<cmd>:*), " +
@@ -41,7 +41,7 @@ public sealed class CopilotAdapter : ICliAdapter
 
     public CliInvocation BuildTurn(TurnRequest request)
     {
-        AdapterText.EnsureRiskAccepted(request.Agent);
+        AdapterText.EnsureBuildable(request.Agent);
         List<string> args = ["-p", request.Prompt, "--output-format", "json", "--no-ask-user",
             request.CreateSession ? $"--session-id={request.SessionId}" : $"--resume={request.SessionId}"];
         AddCommon(args, request.Agent);
@@ -50,7 +50,7 @@ public sealed class CopilotAdapter : ICliAdapter
 
     public CliInvocation BuildAttach(TurnRequest request)
     {
-        AdapterText.EnsureRiskAccepted(request.Agent);
+        AdapterText.EnsureBuildable(request.Agent);
         List<string> args = [$"--resume={request.SessionId}"];
         AddCommon(args, request.Agent);
         return Invocation(request, args);
