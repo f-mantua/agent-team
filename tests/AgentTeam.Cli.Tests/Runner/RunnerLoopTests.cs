@@ -208,7 +208,7 @@ public class RunnerLoopTests
         await f.SendAsync("please build");
         await Eventually(() => f.Host.Turns.Count == 1 && f.State is { State: RunnerStatus.Waiting, SessionCreated: true }, "first turn");
         await f.SendAsync("now test");
-        await Eventually(() => f.Host.Turns.Count == 2, "second turn");
+        await Eventually(() => f.Host.Turns.Count == 2 && f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "second turn done");
 
         var turns = f.Host.Turns.ToList();
         var session = f.State.SessionId;
