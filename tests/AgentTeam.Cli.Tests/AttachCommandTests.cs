@@ -1,5 +1,8 @@
 using System.Text.Json.Nodes;
 using AgentTeam.Cli.Commands;
+using AgentTeam.Cli.Config;
+using AgentTeam.Contracts;
+using AgentTeam.FakeCli;
 using AgentTeam.Cli.Runner;
 
 namespace AgentTeam.Cli.Tests;
@@ -133,5 +136,135 @@ public sealed class AttachCommandTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => attach);
         Assert.Empty(host.Interactive);
+    }
+
+    // ---- the command: team attach <name> [--now] ----------------------------------------------------------------
+
+    const string Session1 = "5f0c2f4e-0000-4000-8000-000000000001";
+
+    /// <summary>A project whose runner for be-dev wrote agent.json and state.json; PATH holds only the fake claude.</summary>
+    CliEnvironment CommandEnv(FakeCliPath fake, FakeHost host, bool sessionCreated = true, bool runner = true)
+    {
+        new ProjectConfig { ProjectId = "01PROJECT", Name = "shop", Server = "http://127.0.0.1:5199" }.Save(dirs.Project);
+        if (runner)
+        {
+            files.WriteAgent(new RunnerAgent("01PROJECT", "http://127.0.0.1:5199",
+                new AgentSpec { Name = "be-dev", Role = "dev", Cli = "claude", Workdir = dirs.Project, Model = "opus" }));
+            files.WriteState(new RunnerState
+            {
+                Agent = "be-dev", ProjectId = "01PROJECT", Cli = "claude", Pid = 1, State = RunnerStatus.Waiting,
+                Since = DateTimeOffset.UtcNow, SessionId = Session1, SessionCreated = sessionCreated,
+            });
+        }
+        return Cli.Offline(dirs) with
+        {
+            Variables = new Dictionary<string, string?> { ["PATH"] = fake.Directory },
+            Processes = host,
+            TeamExecutable = "/opt/team/team",
+        };
+    }
+
+    [Fact]
+    public async Task Attach_opens_the_cli_on_the_agent_session_with_the_runner_environment_and_returns_its_exit_code()
+    {
+        using var fake = FakeCliPath.Create("claude");
+        var host = new FakeHost { Files = files, OnRun = _ => 7 };
+
+        var res = await Cli.RunAsync(CommandEnv(fake, host), ["attach", "be-dev"]);
+
+        Assert.Equal(7, res.ExitCode);
+        var run = Assert.Single(host.Interactive);
+        Assert.Equal(fake.ExecutablePath("claude"), run.FileName);
+        Assert.Equal(["--resume", Session1], run.Arguments.Take(2));
+        Assert.Contains("opus", run.Arguments);
+        Assert.Contains(run.Arguments, a => a.Contains("/opt/team/team", StringComparison.Ordinal));
+        Assert.Equal(dirs.Project, run.WorkingDirectory);
+        Assert.Equal("be-dev", run.Environment["TEAM_AGENT"]);
+        Assert.Equal("1", run.Environment["AGENT_TEAM_RUNNER"]);
+        Assert.Equal(files.Directory, run.Environment["AGENT_TEAM_RUNNER_DIR"]);
+        Assert.Equal("01PROJECT", run.Environment["AGENT_TEAM_PROJECT"]);
+        Assert.True(host.SessionLockedDuringRun);
+        Assert.False(files.IsSessionLocked());
+        Assert.Equal(["attached", "detached"], Events());
+    }
+
+    [Fact]
+    public async Task Attach_now_during_a_turn_asks_the_runner_to_interrupt_it_and_opens_after()
+    {
+        using var fake = FakeCliPath.Create("claude");
+        var host = new FakeHost { Files = files };
+        var env = CommandEnv(fake, host);
+        var turn = files.TryLockSession()!;
+
+        var attach = Task.Run(() => Cli.RunAsync(env, ["attach", "be-dev", "--now"]));
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (files.ReadInterrupt() is null)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "no interrupt request");
+            await Task.Delay(10);
+        }
+        Assert.Empty(host.Interactive);
+        turn.Dispose();
+        var res = await attach.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Equal("attach", files.ReadInterrupt()!.By);
+        Assert.Contains(AttachSession.Interrupting, res.Out, StringComparison.Ordinal);
+        Assert.Single(host.Interactive);
+    }
+
+    [Fact]
+    public async Task Attach_without_a_runner_is_agent_not_found()
+    {
+        using var fake = FakeCliPath.Create("claude");
+        var host = new FakeHost { Files = files };
+
+        var res = await Cli.RunAsync(CommandEnv(fake, host, runner: false), ["attach", "be-dev"]);
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.AgentNotFound), res.ExitCode);
+        Assert.Contains("team up be-dev", res.Error, StringComparison.Ordinal);
+        Assert.Empty(host.Interactive);
+    }
+
+    [Fact]
+    public async Task Attach_before_the_first_turn_created_the_session_is_refused()
+    {
+        using var fake = FakeCliPath.Create("claude");
+        var host = new FakeHost { Files = files };
+
+        var res = await Cli.RunAsync(CommandEnv(fake, host, sessionCreated: false), ["attach", "be-dev"]);
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("no session yet: send be-dev a message and let its first turn run, then attach", res.Error, StringComparison.Ordinal);
+        Assert.Empty(host.Interactive);
+        Assert.False(files.IsSessionLocked());
+    }
+
+    [Fact]
+    public async Task Attach_with_the_cli_missing_from_path_is_refused()
+    {
+        using var fake = FakeCliPath.Create("copilot");
+        var host = new FakeHost { Files = files };
+
+        var res = await Cli.RunAsync(CommandEnv(fake, host), ["attach", "be-dev"]);
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("claude", res.Error, StringComparison.Ordinal);
+        Assert.Contains("team doctor", res.Error, StringComparison.Ordinal);
+        Assert.Empty(host.Interactive);
+    }
+
+    [Fact]
+    public async Task Attach_refuses_the_dotnet_host_as_team_executable()
+    {
+        using var fake = FakeCliPath.Create("claude");
+        var host = new FakeHost { Files = files };
+
+        var res = await Cli.RunAsync(CommandEnv(fake, host) with { TeamExecutable = "/usr/share/dotnet/dotnet" }, ["attach", "be-dev"]);
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("not dotnet run", res.Error, StringComparison.Ordinal);
+        Assert.Empty(host.Interactive);
+        Assert.False(files.IsSessionLocked());
     }
 }

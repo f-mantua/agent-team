@@ -366,26 +366,27 @@ public class PermitCommandTests
     }
 
     [Fact]
-    public void Hook_file_runs_permit_with_a_timeout_above_the_longest_permission_timeout()
+    public void Hook_file_runs_permit_with_a_timeout_above_the_longest_allowed_permission_timeout()
     {
-        var json = JsonNode.Parse(CopilotHookFile.Content("/opt/team/team", maxPermissionTimeoutMinutes: 60))!;
+        // Not project-dependent (the file is global): (120 + 1) x 60, 120 = max permissionTimeoutMinutes in agents.json.
+        var json = JsonNode.Parse(CopilotHookFile.Content("/opt/team/team"))!;
 
         Assert.Equal(1, (int)json["version"]!);
         var hook = json["hooks"]!["permissionRequest"]!.AsArray().Single()!;
         Assert.Equal("command", (string?)hook["type"]);
         Assert.Equal("'/opt/team/team' permit --copilot-hook", (string?)hook["bash"]);
         Assert.Equal("& '/opt/team/team' permit --copilot-hook", (string?)hook["powershell"]);
-        Assert.Equal(3660, (int)hook["timeoutSec"]!);
+        Assert.Equal(7260, (int)hook["timeoutSec"]!);
     }
 
     [Fact]
     public void Hook_file_quotes_a_path_with_quotes_for_each_shell()
     {
-        var hook = JsonNode.Parse(CopilotHookFile.Content("/home/o'neil/bin/team", 15))!["hooks"]!["permissionRequest"]![0]!;
+        var hook = JsonNode.Parse(CopilotHookFile.Content("/home/o'neil/bin/team"))!["hooks"]!["permissionRequest"]![0]!;
 
         Assert.Equal("""'/home/o'\''neil/bin/team' permit --copilot-hook""", (string?)hook["bash"]);
         Assert.Equal("& '/home/o''neil/bin/team' permit --copilot-hook", (string?)hook["powershell"]);
-        Assert.Equal(960, (int)hook["timeoutSec"]!);
+        Assert.Equal(7260, (int)hook["timeoutSec"]!);
     }
 
     [Fact]

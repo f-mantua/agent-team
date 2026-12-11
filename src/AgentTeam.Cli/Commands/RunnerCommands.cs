@@ -1,0 +1,387 @@
+using System.CommandLine;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AgentTeam.Cli.Client;
+using AgentTeam.Cli.Runner;
+using AgentTeam.Cli.Runner.Permit;
+using AgentTeam.Contracts;
+
+namespace AgentTeam.Cli.Commands;
+
+/// <summary>
+/// `team up`, `run-agent`, `stop`, `restart`, `runners` (specs/005 FR-004, FR-005, FR-014, FR-015, FR-018; contracts/cli.md).
+/// </summary>
+public static class RunnerCommands
+{
+    public static IEnumerable<Command> Build(CommandFactory f) => [Up(f), RunAgent(f), Stop(f), Restart(f), Runners(f)];
+
+    // ---- up -----------------------------------------------------------------------------------------------------
+
+    private static Command Up(CommandFactory f)
+    {
+        var names = new Argument<string[]>("name") { Description = "Agents to start (default: all of .team/agents.json)", Arity = ArgumentArity.ZeroOrMore };
+        var command = f.Create("up", "Start a runner for each agent of .team/agents.json that is not running yet", async (ctx, ct) =>
+        {
+            RefuseInsideAgentSession(ctx, "up");
+            var team = TeamExecutable.Require(ctx.Env);
+            var (project, root, agents) = await LoadAsync(ctx, ct);
+            var selected = Select(agents, ctx.Parse.GetValue(names) ?? []);
+            await CheckServerAsync(ctx, ct);
+            InstallCopilotHook(ctx, agents, team);
+            foreach (var agent in selected)
+            {
+                if (agent.Permissions == PermissionProfile.Trusted)
+                {
+                    ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
+                }
+                ctx.Printer.Line($"{agent.Name}: {Start(ctx, project, root, agent, team)}");
+            }
+            return 0;
+        });
+        command.Add(names);
+        return command;
+    }
+
+    // ---- run-agent ----------------------------------------------------------------------------------------------
+
+    private static Command RunAgent(CommandFactory f)
+    {
+        var name = new Argument<string>("name") { Description = "Agent of .team/agents.json to run" };
+        var command = f.Create("run-agent", "Run one agent's runner in the foreground (what `team up` starts); 0 when stopped, 1 when failed",
+            async (ctx, ct) =>
+            {
+                RefuseInsideAgentSession(ctx, "run-agent");
+                var team = TeamExecutable.Require(ctx.Env);
+                var (project, _, agents) = await LoadAsync(ctx, ct);
+                var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single();
+                var adapter = Adapters.Find(agent.Cli)!;
+                var cliPath = FindCli(ctx, adapter)
+                    ?? throw new CliException(ErrorCodes.ValidationError,
+                        $"'{adapter.ExecutableName}' is not on PATH. Run `team doctor` to check the CLIs.", new() { ["field"] = "cli" });
+                var files = RunnerFiles.For(ctx.Env.DataDirectory, project.Id, agent.Name, ctx.Env.Time);
+                var loop = new RunnerLoop(new RunnerLoopOptions
+                {
+                    Files = files,
+                    Agent = new RunnerAgent(project.Id, ctx.ServerUrl, agent),
+                    Adapter = adapter,
+                    Host = ctx.Env.Processes,
+                    Connect = c => JoinAsync(ctx, project.Id, agent, c),
+                    TeamExecutable = team,
+                    CliExecutable = cliPath,
+                    CliVersion = await ReadVersionAsync(adapter, cliPath, ct),
+                    Time = ctx.Env.Time,
+                    Timings = new RunnerTimings { Poll = ctx.Env.PollInterval, WaitPerCall = ctx.Env.MaxWaitPerCall },
+                });
+                ctx.Printer.Line($"{agent.Name}: runner started (log: `team logs {agent.Name} -f`, stop: `team stop {agent.Name}`).");
+                return await loop.RunAsync(ct) switch
+                {
+                    RunnerExit.Stopped => 0,
+                    RunnerExit.Failed => 1,
+                    _ => throw new CliException(ErrorCodes.ValidationError,
+                        $"A runner for '{agent.Name}' is already running. Stop it with `team stop {agent.Name}`.", new() { ["field"] = "name" }),
+                };
+            });
+        command.Add(name);
+        return command;
+    }
+
+    private static async Task<TeamApiClient> JoinAsync(CommandContext ctx, string projectId, AgentSpec agent, CancellationToken ct)
+    {
+        using var anonymous = ctx.Anonymous();
+        var res = await anonymous.JoinAsync(projectId, new JoinRequest
+        {
+            Name = agent.Name,
+            Role = agent.Role,
+            Team = agent.Team,
+            CliKind = agent.Cli == "copilot" ? CliKind.Copilot : CliKind.Claude,
+        }, ct);
+        ctx.Credentials.Save(projectId, res.Agent.Name, res.Token);
+        return TeamApiClient.Create(ctx.Env, ctx.ServerUrl, res.Token);
+    }
+
+    private static async Task<string?> ReadVersionAsync(ICliAdapter adapter, string cliPath, CancellationToken ct)
+    {
+        // Informative (team runners): a CLI that does not answer --version still runs.
+        var output = await ExecutableLocator.ReadVersionAsync(cliPath, new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        return output is null ? null : adapter.ParseVersion(output)?.ToString() ?? AdapterText.OneLine(output);
+    }
+
+    // ---- stop / restart -----------------------------------------------------------------------------------------
+
+    private static Command Stop(CommandFactory f)
+    {
+        var names = new Argument<string[]>("name") { Description = "Agents to stop", Arity = ArgumentArity.ZeroOrMore };
+        var all = new Option<bool>("--all") { Description = "Stop every runner of the project" };
+        var now = new Option<bool>("--now") { Description = "Interrupt the turn in progress instead of stopping after it" };
+        var command = f.Create("stop", "Stop runners: after the current turn, at once when waiting (--now interrupts the turn)", async (ctx, ct) =>
+        {
+            // An agent must not be able to stop the team (FR-015 extended to stop and restart).
+            RefuseInsideAgentSession(ctx, "stop");
+            var wanted = ctx.Parse.GetValue(names) ?? [];
+            var everyone = ctx.Parse.GetValue(all);
+            if (wanted.Length == 0 && !everyone)
+            {
+                throw new CliException(ErrorCodes.ValidationError, "Name the agents to stop, or use --all.", new() { ["field"] = "name" });
+            }
+            var project = await ctx.ResolveProjectAsync(ct);
+            var targets = everyone ? AllAgentNames(ctx, project) : wanted.Distinct(StringComparer.Ordinal).ToList();
+            var interrupt = ctx.Parse.GetValue(now);
+            var files = targets.Select(n => Files(ctx, project, n)).ToList();
+            var asked = files.Where(fl => fl.IsRunnerLocked()).ToList();
+            foreach (var fl in asked)
+            {
+                fl.RequestStop(new StopRequest(interrupt, ctx.Env.Time.GetUtcNow()));
+            }
+            await WaitStoppedAsync(ctx, asked, ctx.Env.StopWait, ct);
+            foreach (var fl in files)
+            {
+                var outcome = !asked.Contains(fl) ? "not running"
+                    : !fl.IsRunnerLocked() ? "stopped"
+                    : interrupt ? "stopping (interrupting the current turn)" : "stops after the current turn";
+                ctx.Printer.Line($"{fl.Agent}: {outcome}");
+            }
+            return 0;
+        });
+        command.Add(names);
+        command.Add(all);
+        command.Add(now);
+        return command;
+    }
+
+    private static Command Restart(CommandFactory f)
+    {
+        var name = new Argument<string>("name") { Description = "Agent to restart" };
+        var now = new Option<bool>("--now") { Description = "Interrupt the turn in progress instead of waiting for it" };
+        var command = f.Create("restart", "Stop an agent's runner, then start it again on the same session", async (ctx, ct) =>
+        {
+            RefuseInsideAgentSession(ctx, "restart");
+            var team = TeamExecutable.Require(ctx.Env);
+            var (project, root, agents) = await LoadAsync(ctx, ct);
+            var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single();
+            await CheckServerAsync(ctx, ct);
+            InstallCopilotHook(ctx, agents, team);
+            var files = Files(ctx, project, agent.Name);
+            if (files.IsRunnerLocked())
+            {
+                files.RequestStop(new StopRequest(ctx.Parse.GetValue(now), ctx.Env.Time.GetUtcNow()));
+                if (!await WaitStoppedAsync(ctx, [files], ctx.Env.StopWait, ct))
+                {
+                    ctx.Printer.Line($"{agent.Name}: waiting for the current turn…");
+                    await WaitStoppedAsync(ctx, [files], Timeout.InfiniteTimeSpan, ct);
+                }
+                ctx.Printer.Line($"{agent.Name}: stopped");
+            }
+            ctx.Printer.Line($"{agent.Name}: {Start(ctx, project, root, agent, team)}");
+            return 0;
+        });
+        command.Add(name);
+        command.Add(now);
+        return command;
+    }
+
+    /// <summary>True when every runner stopped within <paramref name="limit"/> (infinite: until they do).</summary>
+    private static async Task<bool> WaitStoppedAsync(CommandContext ctx, IReadOnlyList<RunnerFiles> runners, TimeSpan limit, CancellationToken ct)
+    {
+        var start = ctx.Env.Time.GetTimestamp();
+        while (runners.Any(r => r.IsRunnerLocked()))
+        {
+            if (limit != Timeout.InfiniteTimeSpan && ctx.Env.Time.GetElapsedTime(start) >= limit)
+            {
+                return false;
+            }
+            await Task.Delay(ctx.Env.PollInterval, ctx.Env.Time, ct);
+        }
+        return true;
+    }
+
+    // ---- runners ------------------------------------------------------------------------------------------------
+
+    private static Command Runners(CommandFactory f) =>
+        f.Create("runners", "List the runners of .team/agents.json: state, CLI, session, last turn, turns in the last hour, errors",
+            async (ctx, ct) =>
+            {
+                var (project, _, agents) = await LoadAsync(ctx, ct, validate: false);
+                var now = ctx.Env.Time.GetUtcNow();
+                var rows = agents.Select(a => Describe(ctx, project, a, now)).ToList();
+                ctx.Printer.Result(new JsonArray(rows.Select(r => (JsonNode)r.Json).ToArray()), () =>
+                {
+                    string[] header = ["AGENT", "STATE", "CLI", "SESSION", "LAST TURN", "TURNS/H", "PERMISSION", "ERROR"];
+                    var cells = rows.Select(r => r.Cells).Prepend(header).ToList();
+                    var widths = Enumerable.Range(0, header.Length - 1).Select(i => cells.Max(c => c[i].Length)).ToList();
+                    foreach (var row in cells)
+                    {
+                        var padded = row.Take(header.Length - 1).Select((c, i) => c.PadRight(widths[i])).Append(row[^1]);
+                        ctx.Printer.Line(string.Join("  ", padded).TrimEnd());
+                    }
+                });
+                return 0;
+            });
+
+    private static (JsonObject Json, string[] Cells) Describe(CommandContext ctx, ProjectRef project, AgentSpec agent, DateTimeOffset now)
+    {
+        var files = Files(ctx, project, agent.Name);
+        var state = files.ReadState();
+        var live = files.IsRunnerLocked();
+        var permission = live ? files.ReadPermission() : null;
+        var gone = state is not null && !live
+            && state.State is RunnerStatus.Starting or RunnerStatus.Waiting or RunnerStatus.Running or RunnerStatus.Paused;
+        var derived = state is null || gone ? "stopped"
+            : permission is not null ? "permission"
+            : live && state.State != RunnerStatus.Running && files.IsSessionLocked() ? "attached"
+            : state.State.ToString().ToLowerInvariant();
+
+        var json = state is null
+            ? new JsonObject { ["agent"] = agent.Name, ["cli"] = agent.Cli }
+            : JsonSerializer.SerializeToNode(state, RunnerFiles.JsonOptions)!.AsObject();
+        json["state"] = derived;
+        if (permission is not null)
+        {
+            json["permission"] = permission.QuestionId;
+        }
+
+        var turnsPerHour = state?.TurnStarts.Count(s => s > now.AddHours(-1)) ?? 0;
+        var lastTurn = state?.LastTurn is { } t
+            ? $"{(t.EndedAt ?? t.StartedAt).ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)} {(t.Outcome is { } o ? o.ToString().ToLowerInvariant() : "running")}"
+            : "-";
+        string[] cells =
+        [
+            agent.Name,
+            gone ? "stopped (runner gone)" : derived,
+            state?.CliVersion is { } v ? $"{agent.Cli} {v}" : agent.Cli,
+            state is null ? "-" : state.SessionId[..Math.Min(8, state.SessionId.Length)],
+            lastTurn,
+            turnsPerHour.ToString(CultureInfo.InvariantCulture),
+            permission?.QuestionId ?? "-",
+            state?.LastError is { } e ? AdapterText.OneLine(e) : "-",
+        ];
+        return (json, cells);
+    }
+
+    // ---- shared -------------------------------------------------------------------------------------------------
+
+    /// <summary>FR-015: an agent's CLI must not start runners (no agents starting agents).</summary>
+    private static void RefuseInsideAgentSession(CommandContext ctx, string command)
+    {
+        foreach (var variable in new[] { CliEnvironment.AgentVariable, RunnerEnvironment.Runner })
+        {
+            if (!string.IsNullOrEmpty(ctx.Env.Variable(variable)))
+            {
+                throw new CliException(ErrorCodes.ValidationError,
+                    $"`team {command}` is refused inside an agent session ({variable} is set): only the human starts runners.",
+                    new() { ["field"] = variable });
+            }
+        }
+    }
+
+    private static async Task<(ProjectRef Project, string Root, IReadOnlyList<AgentSpec> Agents)> LoadAsync(CommandContext ctx,
+        CancellationToken ct, bool validate = true)
+    {
+        var project = await ctx.ResolveProjectAsync(ct);
+        if (ctx.Located is not { } found || found.Config.ProjectId != project.Id)
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"Run this command in the folder of project '{project.Name}': .team/agents.json is read from there.", new() { ["field"] = "project" });
+        }
+        var agents = AgentsFile.Load(found.Root);
+        if (validate)
+        {
+            for (var i = 0; i < agents.Count; i++)
+            {
+                if (Adapters.Find(agents[i].Cli)?.Validate(agents[i]) is [var (field, message), ..])
+                {
+                    var at = $"agents[{i.ToString(CultureInfo.InvariantCulture)}].{field}";
+                    throw new CliException(ErrorCodes.ValidationError, $"Invalid agents file: {at}: {message}.", new() { ["field"] = at });
+                }
+            }
+        }
+        return (project, found.Root, agents);
+    }
+
+    private static List<AgentSpec> Select(IReadOnlyList<AgentSpec> agents, IReadOnlyList<string> names)
+    {
+        if (names.Count == 0)
+        {
+            return [.. agents];
+        }
+        var selected = new List<AgentSpec>();
+        foreach (var name in names.Distinct(StringComparer.Ordinal))
+        {
+            selected.Add(agents.FirstOrDefault(a => a.Name == name)
+                ?? throw new CliException(ErrorCodes.AgentNotFound, $"Agent '{name}' is not in .team/agents.json.", new() { ["agent"] = name }));
+        }
+        return selected;
+    }
+
+    private static List<string> AllAgentNames(CommandContext ctx, ProjectRef project)
+    {
+        var names = new List<string>();
+        if (ctx.Located is { } found && found.Config.ProjectId == project.Id && File.Exists(AgentsFile.PathIn(found.Root)))
+        {
+            names.AddRange(AgentsFile.Load(found.Root).Select(a => a.Name));
+        }
+        names.AddRange(RunnerFiles.ForProject(ctx.Env.DataDirectory, project.Id).Select(r => r.Agent).Where(n => !names.Contains(n)));
+        return names;
+    }
+
+    private static RunnerFiles Files(CommandContext ctx, ProjectRef project, string agent)
+    {
+        try
+        {
+            return RunnerFiles.For(ctx.Env.DataDirectory, project.Id, agent, ctx.Env.Time);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new CliException(ErrorCodes.ValidationError, ex.Message, new() { ["field"] = "name" });
+        }
+    }
+
+    private static async Task CheckServerAsync(CommandContext ctx, CancellationToken ct)
+    {
+        using var api = ctx.Anonymous();
+        await api.HealthAsync(ct);
+    }
+
+    private static string? FindCli(CommandContext ctx, ICliAdapter adapter) =>
+        ExecutableLocator.Find(adapter.ExecutableName, ctx.Env.Variable("PATH"), ctx.Env.Variable("PATHEXT"));
+
+    /// <summary>Copilot asks through a global hook file: installed when a Copilot agent uses ask or edits.</summary>
+    private static void InstallCopilotHook(CommandContext ctx, IReadOnlyList<AgentSpec> agents, string team)
+    {
+        if (!agents.Any(a => a.Cli == "copilot" && a.Permissions is PermissionProfile.Ask or PermissionProfile.Edits))
+        {
+            return;
+        }
+        var path = CopilotHookFile.PathFor(ctx.Env);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, CopilotHookFile.Content(team));
+    }
+
+    /// <summary>Starts `team run-agent` detached unless a runner is alive; the outcome for the line.</summary>
+    private static string Start(CommandContext ctx, ProjectRef project, string root, AgentSpec agent, string team)
+    {
+        var files = Files(ctx, project, agent.Name);
+        files.EnsureDirectory();
+        if (files.IsRunnerLocked())
+        {
+            return "already running";
+        }
+        var adapter = Adapters.Find(agent.Cli)!;
+        if (FindCli(ctx, adapter) is null)
+        {
+            return $"cannot start: '{adapter.ExecutableName}' is not on PATH (run `team doctor`)";
+        }
+        // A stop file left by an earlier stop would stop the new runner at once (runner.md decisions).
+        if (File.Exists(files.StopPath))
+        {
+            files.ClearStop();
+        }
+        ctx.Env.Processes.StartDetached(new CliInvocation(team, ["run-agent", agent.Name], root,
+            new Dictionary<string, string>
+            {
+                [CliEnvironment.ProjectVariable] = project.Id,
+                [CliEnvironment.ServerVariable] = ctx.ServerUrl,
+            }));
+        return "started";
+    }
+}

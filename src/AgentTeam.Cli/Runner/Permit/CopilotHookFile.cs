@@ -17,18 +17,21 @@ public static class CopilotHookFile
         return Path.Combine(home, "hooks", FileName);
     }
 
+    /// <summary>Largest permissionTimeoutMinutes agents.json accepts (contracts/agents-file.md).</summary>
+    public const int MaxPermissionTimeoutMinutes = 120;
+
     /// <summary>
-    /// The file's JSON. <paramref name="maxPermissionTimeoutMinutes"/> is the longest permission timeout of the
-    /// project's agents: the hook gets one more minute, so permit always answers before Copilot gives up on it.
+    /// The file's JSON. The file is global (one per user, every project): its timeout is the largest permission timeout
+    /// allowed plus one minute, so permit, which answers at each agent's own timeout, always answers before Copilot gives up.
     /// </summary>
-    public static string Content(string teamExecutable, int maxPermissionTimeoutMinutes)
+    public static string Content(string teamExecutable)
     {
         var hook = new JsonObject
         {
             ["type"] = "command",
             ["bash"] = $"{BashQuote(teamExecutable)} permit --copilot-hook",
             ["powershell"] = $"& {PowerShellQuote(teamExecutable)} permit --copilot-hook",
-            ["timeoutSec"] = (maxPermissionTimeoutMinutes + 1) * 60,
+            ["timeoutSec"] = (MaxPermissionTimeoutMinutes + 1) * 60,
         };
         var file = new JsonObject
         {
