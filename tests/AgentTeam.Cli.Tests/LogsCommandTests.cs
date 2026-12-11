@@ -69,7 +69,7 @@ public class LogsCommandTests
             $"{At(9)}  tool Bash: rm a.txt",
             $"{At(10)}  tool error: denied by spike",
             $"{At(12)}  say: The first command ran: `a.txt` was created with \"hello\" in it. The second command, `rm a.txt`, was blocked by the permission system (\"denied by spike\"), so `a.txt` is still in the working directory. T…",
-            $"{At(13)}  result: success, $0.18, 3 turns, 1 denied",
+            $"{At(13)}  result: success, est. API cost $0.18, 3 turns, 1 denied",
             $"{At(14)}  turn 2 ended: ok, exit 0, 5.3 s",
         ], Lines(res.Out));
     }
@@ -86,11 +86,11 @@ public class LogsCommandTests
         Assert.Equal([
             $"{At(0)}  turn 1 started (2 messages)",
             $"{At(2)}  say: PONG",
-            $"{At(3)}  result: success, $0.08, 1 turn",
+            $"{At(3)}  result: success, est. API cost $0.08, 1 turn",
             $"{At(4)}  turn 1 ended: ok, exit 0, 5.3 s",
             $"{At(5)}  turn 2 started (2 messages)",
             $"{At(7)}  say: PONG",
-            $"{At(8)}  result: success, $0.08, 1 turn",
+            $"{At(8)}  result: success, est. API cost $0.08, 1 turn",
             $"{At(9)}  turn 2 ended: failed, exit 0, 5.3 s",
         ], lines);
     }
