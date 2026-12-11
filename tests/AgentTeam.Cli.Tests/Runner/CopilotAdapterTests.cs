@@ -281,4 +281,34 @@ public class CopilotAdapterTests
         Assert.Null(Adapters.Find("codex"));
         Assert.Equal(["claude", "copilot"], Adapters.All.Select(a => a.Cli));
     }
+
+    // Rule safety (adapters.md): a rule is data, never an option or a line break.
+    public static TheoryData<string> UnsafeRules => ["--permission-mode=bypassPermissions", "--dangerously-skip-permissions",
+        "--allow-all", "-p", "-", "Bash(ls)\n--allow-all", "a\rb", "a\0b", "\u001b[31m", "a\tb"];
+
+    [Theory]
+    [MemberData(nameof(UnsafeRules))]
+    public void Unsafe_allow_rules_are_invalid_and_never_built(string rule)
+    {
+        foreach (var profile in Enum.GetValues<PermissionProfile>())
+        {
+            var agent = Copilot(profile, allow: ["shell(git-lfs)", rule], acceptRisk: true);
+            Assert.Contains(_adapter.Validate(agent), e => e.Field == "allow[1]");
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildTurn(CopilotRequest(agent)));
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildAttach(CopilotRequest(agent)));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(UnsafeRules))]
+    public void Unsafe_deny_rules_are_invalid_and_never_built(string rule)
+    {
+        foreach (var profile in Enum.GetValues<PermissionProfile>())
+        {
+            var agent = Copilot(profile, deny: [rule], acceptRisk: true);
+            Assert.Contains(_adapter.Validate(agent), e => e.Field == "deny[0]");
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildTurn(CopilotRequest(agent)));
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildAttach(CopilotRequest(agent)));
+        }
+    }
 }

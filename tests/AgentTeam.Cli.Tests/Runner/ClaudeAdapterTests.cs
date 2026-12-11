@@ -319,4 +319,34 @@ public class ClaudeAdapterTests
     [InlineData("")]
     [InlineData("[1,2]")]
     public void Describe_skips_lines_without_news(string line) => Assert.Null(_adapter.Describe(line));
+
+    // Rule safety (adapters.md): a rule is data, never an option or a line break.
+    public static TheoryData<string> UnsafeRules => ["--permission-mode=bypassPermissions", "--dangerously-skip-permissions",
+        "--allow-all", "-p", "-", "Bash(ls)\n--allow-all", "a\rb", "a\0b", "\u001b[31m", "a\tb"];
+
+    [Theory]
+    [MemberData(nameof(UnsafeRules))]
+    public void Unsafe_allow_rules_are_invalid_and_never_built(string rule)
+    {
+        foreach (var profile in Enum.GetValues<PermissionProfile>())
+        {
+            var agent = Agent(profile, allow: ["Edit", rule], acceptRisk: true);
+            Assert.Contains(_adapter.Validate(agent), e => e.Field == "allow[1]");
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildTurn(Request(agent)));
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildAttach(Request(agent)));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(UnsafeRules))]
+    public void Unsafe_deny_rules_are_invalid_and_never_built(string rule)
+    {
+        foreach (var profile in Enum.GetValues<PermissionProfile>())
+        {
+            var agent = Agent(profile, deny: [rule], acceptRisk: true);
+            Assert.Contains(_adapter.Validate(agent), e => e.Field == "deny[0]");
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildTurn(Request(agent)));
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildAttach(Request(agent)));
+        }
+    }
 }
