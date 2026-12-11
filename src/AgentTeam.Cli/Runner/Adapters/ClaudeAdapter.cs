@@ -1,0 +1,210 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace AgentTeam.Cli.Runner;
+
+/// <summary>Claude Code (contracts/adapters.md): `claude -p … --output-format stream-json`, permissions through `team permit --mcp`.</summary>
+public sealed class ClaudeAdapter : ICliAdapter
+{
+    /// <summary>Rules every agent gets: it talks to the team through the `team` CLI and may read the code.</summary>
+    public static readonly IReadOnlyList<string> BaseRules = ["Bash(team:*)", "Read", "Glob", "Grep"];
+
+    /// <summary>The permit MCP tool Claude calls for anything its allowed tools do not cover.</summary>
+    public const string PermitTool = "mcp__team-permit__approve";
+
+    public string Cli => "claude";
+    public string ExecutableName => "claude";
+    public Version MinimumVersion { get; } = new(2, 1, 0);
+
+    public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent) => AdapterText.CommonErrors(agent);
+
+    public Version? ParseVersion(string versionOutput) => AdapterText.ParseVersion(versionOutput);
+
+    public CliInvocation BuildTurn(TurnRequest request)
+    {
+        AdapterText.EnsureRiskAccepted(request.Agent);
+        List<string> args = ["-p", request.Prompt, "--output-format", "stream-json", "--verbose"];
+        if (request.CreateSession)
+            args.AddRange(["--session-id", request.SessionId]);
+        else
+            args.AddRange(["--resume", request.SessionId]);
+        AddCommon(args, request);
+        return Invocation(request, args);
+    }
+
+    public CliInvocation BuildAttach(TurnRequest request)
+    {
+        AdapterText.EnsureRiskAccepted(request.Agent);
+        List<string> args = ["--resume", request.SessionId];
+        AddCommon(args, request);
+        return Invocation(request, args);
+    }
+
+    /// <summary>Profile flags, model, and the permit MCP server as the only MCP server.</summary>
+    static void AddCommon(List<string> args, TurnRequest request)
+    {
+        var agent = request.Agent;
+        switch (agent.Permissions)
+        {
+            case PermissionProfile.Ask or PermissionProfile.Edits:
+                args.AddRange(["--permission-mode", agent.Permissions == PermissionProfile.Edits ? "acceptEdits" : "default"]);
+                args.Add("--allowedTools");
+                args.AddRange(BaseRules);
+                args.AddRange(agent.Allow);
+                AddDeny(args, agent);
+                args.AddRange(["--permission-prompt-tool", PermitTool]);
+                break;
+            case PermissionProfile.ReadOnly:
+                args.AddRange(["--permission-mode", "dontAsk", "--allowedTools"]);
+                args.AddRange(BaseRules);
+                AddDeny(args, agent);
+                break;
+            case PermissionProfile.Trusted:
+                args.AddRange(["--permission-mode", "bypassPermissions"]);
+                AddDeny(args, agent);
+                break;
+            default:
+                throw new InvalidOperationException($"Unknown permission profile {agent.Permissions}.");
+        }
+        if (!string.IsNullOrEmpty(agent.Model))
+            args.AddRange(["--model", agent.Model]);
+        args.AddRange(["--mcp-config", McpConfig(request.TeamExecutable, agent.Name), "--strict-mcp-config"]);
+    }
+
+    static void AddDeny(List<string> args, AgentSpec agent)
+    {
+        if (agent.Deny.Count == 0)
+            return;
+        args.Add("--disallowedTools");
+        args.AddRange(agent.Deny);
+    }
+
+    /// <summary>Inline `--mcp-config`: only `team permit --mcp --as &lt;name&gt;`.</summary>
+    static string McpConfig(string teamExecutable, string agentName)
+    {
+        using var buffer = new MemoryStream();
+        using (var w = new Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            w.WriteStartObject("mcpServers");
+            w.WriteStartObject("team-permit");
+            w.WriteString("command", teamExecutable);
+            w.WriteStartArray("args");
+            foreach (var a in (string[])["permit", "--mcp", "--as", agentName])
+                w.WriteStringValue(a);
+            w.WriteEndArray();
+            w.WriteEndObject();
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    static CliInvocation Invocation(TurnRequest request, List<string> args)
+    {
+        // Claude waits for an MCP tool at most MCP_TOOL_TIMEOUT ms: permit must be able to wait for the human.
+        var timeoutMs = (request.Agent.PermissionTimeoutMinutes + 1L) * 60_000;
+        var env = new Dictionary<string, string> { ["MCP_TOOL_TIMEOUT"] = timeoutMs.ToString(CultureInfo.InvariantCulture) };
+        return new CliInvocation(request.CliExecutable, args, request.Agent.Workdir, env);
+    }
+
+    public TurnReport Summarize(IReadOnlyList<string> stdout, IReadOnlyList<string> stderr, int exitCode)
+    {
+        string? session = null;
+        JsonElement? result = null;
+        foreach (var line in stdout)
+        {
+            if (AdapterText.ParseObject(line) is not { } o)
+                continue;
+            switch (o.Str("type"))
+            {
+                case "system" when o.Str("subtype") == "init":
+                    session = o.Str("session_id") ?? session;
+                    break;
+                case "result":
+                    result = o;
+                    session = o.Str("session_id") ?? session;
+                    break;
+            }
+        }
+
+        if (exitCode != 0 && AdapterText.IsAuthFailure(stdout.Concat(stderr)))
+            return new TurnReport { Outcome = TurnOutcome.AuthFailed, SessionId = session, Error = "authentication failed: log in to Claude Code again" };
+        if (result is not { } r)
+            return new TurnReport { Outcome = TurnOutcome.Failed, SessionId = session, Error = AdapterText.NoResult(stderr, exitCode) };
+
+        decimal? cost = r.Prop("total_cost_usd") is { ValueKind: JsonValueKind.Number } c ? c.GetDecimal() : null;
+        var subtype = r.Str("subtype") ?? "unknown";
+        var isError = r.Prop("is_error") is { ValueKind: JsonValueKind.True };
+        string? error = null;
+        if (isError || subtype != "success")
+            error = r.Str("result") is { Length: > 0 } text ? $"{subtype}: {AdapterText.OneLine(text)}" : subtype;
+        else if (exitCode != 0)
+            error = $"exit {exitCode.ToString(CultureInfo.InvariantCulture)}";
+
+        return new TurnReport
+        {
+            Outcome = error is null ? TurnOutcome.Ok : TurnOutcome.Failed,
+            SessionId = session,
+            CostUsd = cost,
+            Error = error,
+        };
+    }
+
+    public string? Describe(string stdoutLine)
+    {
+        if (AdapterText.ParseObject(stdoutLine) is not { } o)
+            return null;
+        return o.Str("type") switch
+        {
+            "assistant" => Join(Content(o).Select(DescribeAssistant)),
+            "user" => Join(Content(o).Select(DescribeToolResult)),
+            "result" => DescribeResult(o),
+            _ => null,
+        };
+    }
+
+    static IEnumerable<JsonElement> Content(JsonElement line) =>
+        line.Prop("message")?.Prop("content") is { ValueKind: JsonValueKind.Array } items ? items.EnumerateArray() : [];
+
+    static string? Join(IEnumerable<string?> parts)
+    {
+        var shown = parts.OfType<string>().ToList();
+        return shown.Count == 0 ? null : string.Join(" · ", shown);
+    }
+
+    static string? DescribeAssistant(JsonElement item) => item.Str("type") switch
+    {
+        "text" when item.Str("text") is { } t && !string.IsNullOrWhiteSpace(t) => $"say: {AdapterText.OneLine(t)}",
+        "tool_use" => $"tool {item.Str("name") ?? "?"}: {AdapterText.ToolArgument(item.Prop("input"))}",
+        _ => null,
+    };
+
+    static string? DescribeToolResult(JsonElement item)
+    {
+        if (item.Str("type") != "tool_result")
+            return null;
+        if (item.Prop("is_error") is not { ValueKind: JsonValueKind.True })
+            return "tool ok";
+        var text = item.Prop("content") switch
+        {
+            { ValueKind: JsonValueKind.String } s => s.GetString(),
+            { ValueKind: JsonValueKind.Array } a => string.Join(' ', a.EnumerateArray().Select(p => p.Str("text")).OfType<string>()),
+            _ => null,
+        };
+        return string.IsNullOrWhiteSpace(text) ? "tool error" : $"tool error: {AdapterText.OneLine(text)}";
+    }
+
+    static string DescribeResult(JsonElement o)
+    {
+        var parts = new List<string> { o.Str("subtype") ?? "unknown" };
+        if (o.Prop("total_cost_usd") is { ValueKind: JsonValueKind.Number } c)
+            parts.Add("$" + c.GetDecimal().ToString("0.00", CultureInfo.InvariantCulture));
+        if (o.Prop("num_turns") is { ValueKind: JsonValueKind.Number } n)
+            parts.Add(AdapterText.Plural(n.GetInt64(), "turn"));
+        if (o.Prop("permission_denials") is { ValueKind: JsonValueKind.Array } d && d.GetArrayLength() > 0)
+            parts.Add($"{d.GetArrayLength().ToString(CultureInfo.InvariantCulture)} denied");
+        return "result: " + string.Join(", ", parts);
+    }
+}
