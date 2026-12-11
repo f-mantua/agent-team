@@ -82,6 +82,7 @@ public static class CliApp
             LogsCommand.Build(factory),
             AttachCommand.Build(factory),
             DoctorCommand.Build(factory),
+            .. RunnerCommands.Build(factory),
         ];
         foreach (var command in commands)
         {
