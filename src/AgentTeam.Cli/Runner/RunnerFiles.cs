@@ -201,7 +201,8 @@ public sealed partial record RunnerFiles
 
     /// <summary>
     /// Appends one line to log.jsonl; when the line would take it past <see cref="LogLimitBytes"/> the file first
-    /// becomes log.1.jsonl (replacing the previous one). Only the runner writes the log.
+    /// becomes log.1.jsonl (replacing the previous one). Writers: the runner and `team permit` (event `permission`);
+    /// the file is shared for writing, and each line is a single append.
     /// </summary>
     public void AppendLog(JsonObject entry)
     {
@@ -212,7 +213,7 @@ public sealed partial record RunnerFiles
         {
             File.Move(LogPath, RotatedLogPath, overwrite: true);
         }
-        using var stream = new FileStream(LogPath, OwnerOnly(FileMode.Append, FileAccess.Write, FileShare.Read | FileShare.Delete));
+        using var stream = new FileStream(LogPath, OwnerOnly(FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete));
         stream.Write(bytes);
     }
 

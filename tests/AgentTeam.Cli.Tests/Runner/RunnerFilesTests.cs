@@ -276,6 +276,20 @@ public class RunnerFilesTests
     }
 
     [Fact]
+    public void Log_can_be_appended_while_another_process_has_it_open_for_writing()
+    {
+        // The runner and `team permit` (event `permission`) both append to log.jsonl.
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        files.LogEvent("started");
+        using var other = new FileStream(files.LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+        files.LogEvent("permission");
+
+        Assert.Equal(2, File.ReadAllLines(files.LogPath).Length);
+    }
+
+    [Fact]
     public void Log_files_lists_only_existing_files_oldest_first()
     {
         using var dirs = new TempDirs();
