@@ -11,6 +11,7 @@
 | `session.lock` | runner (during a turn), attach (while attached) | exclusive lock on the CLI session: never two processes on one session |
 | `state.json` | runner (atomic write: temp + rename) | see below; read by `runners`, `attach`, `stop`, `logs` |
 | `stop` | `team stop` | presence = stop request; content `{"now": bool, "at": "<UTC>"}`; deleted by the runner when it stops |
+| `interrupt` | `team attach --now` | presence = interrupt the turn in progress: `{"by":"attach","at":"<UTC>"}`. The runner checks it during a turn (≤ 1 s), cancels the turn (outcome `interrupted`, **no** backoff, not a failure), deletes the file; ignored and deleted when no turn runs. API: `RunnerFiles.RequestInterrupt/ReadInterrupt/ClearInterrupt` (be-dev) |
 | `permission.json` | `team permit` | present while a permission question is pending: `{"questionId","tool","since"}` |
 | `log.jsonl` | runner | events and CLI output; rotated to `log.1.jsonl` at 10 MiB |
 | `agent.json` | runner (at start) | `{"projectId","serverUrl","agent":<AgentSpec>}`: what `team permit` reads (allow rules, timeouts) |
@@ -72,6 +73,11 @@ Inherited environment, plus: `TEAM_AGENT=<name>`, `AGENT_TEAM_RUNNER=1`,
 `AGENT_TEAM_RUNNER_DIR=<runner folder>` (permit reads `agent.json` and writes `permission.json`
 there), `AGENT_TEAM_PROJECT=<projectId>`, `AGENT_TEAM_SERVER=<server url>`. Working folder:
 `AgentSpec.Workdir`.
+
+One helper builds it for both turns and attach (be-dev, `Runner/RunnerEnvironment.cs`):
+`CliInvocation RunnerEnvironment.Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent)`
+returns the invocation with its environment = adapter variables + the runner variables above
+(runner variables win on a clash). Turns and `attach` MUST both use it.
 
 `AGENT_TEAM_PROJECT` / `AGENT_TEAM_SERVER` are new for every `team` command: project resolution
 becomes `--project`, then `AGENT_TEAM_PROJECT`, then `.team/config.json`; server: `--server`, then
