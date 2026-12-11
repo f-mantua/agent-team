@@ -23,7 +23,7 @@ public sealed class ClaudeAdapter : ICliAdapter
 
     public CliInvocation BuildTurn(TurnRequest request)
     {
-        AdapterText.EnsureRiskAccepted(request.Agent);
+        AdapterText.EnsureBuildable(request.Agent);
         List<string> args = ["-p", request.Prompt, "--output-format", "stream-json", "--verbose"];
         if (request.CreateSession)
             args.AddRange(["--session-id", request.SessionId]);
@@ -35,7 +35,7 @@ public sealed class ClaudeAdapter : ICliAdapter
 
     public CliInvocation BuildAttach(TurnRequest request)
     {
-        AdapterText.EnsureRiskAccepted(request.Agent);
+        AdapterText.EnsureBuildable(request.Agent);
         List<string> args = ["--resume", request.SessionId];
         AddCommon(args, request);
         return Invocation(request, args);

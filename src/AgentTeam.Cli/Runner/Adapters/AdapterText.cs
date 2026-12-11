@@ -80,30 +80,51 @@ static partial class AdapterText
         return last is null ? $"exit {exit} without a result" : $"exit {exit} without a result: {OneLine(last)}";
     }
 
-    /// <summary>Errors common to every CLI: `trusted` needs `acceptRisk`, rules cannot be blank.</summary>
+    /// <summary>
+    /// Errors common to every CLI: `trusted` needs `acceptRisk`; a rule is data, never an option (adapters.md
+    /// "Rule safety"): not empty, not starting with '-', no control characters.
+    /// </summary>
     public static List<(string Field, string Message)> CommonErrors(AgentSpec agent)
     {
         var errors = new List<(string, string)>();
         if (agent.Permissions == PermissionProfile.Trusted && !agent.AcceptRisk)
             errors.Add(("acceptRisk", "the trusted profile requires acceptRisk: true"));
-        for (var j = 0; j < agent.Allow.Count; j++)
-        {
-            if (string.IsNullOrWhiteSpace(agent.Allow[j]))
-                errors.Add(($"allow[{j.ToString(CultureInfo.InvariantCulture)}]", "a rule cannot be empty"));
-        }
-        for (var j = 0; j < agent.Deny.Count; j++)
-        {
-            if (string.IsNullOrWhiteSpace(agent.Deny[j]))
-                errors.Add(($"deny[{j.ToString(CultureInfo.InvariantCulture)}]", "a rule cannot be empty"));
-        }
+        AddRuleErrors(errors, "allow", agent.Allow);
+        AddRuleErrors(errors, "deny", agent.Deny);
         return errors;
     }
 
-    /// <summary>Refuses to build a `trusted` invocation without `acceptRisk` (it would bypass every permission).</summary>
-    public static void EnsureRiskAccepted(AgentSpec agent)
+    static void AddRuleErrors(List<(string, string)> errors, string field, IReadOnlyList<string> rules)
+    {
+        for (var j = 0; j < rules.Count; j++)
+        {
+            if (RuleError(rules[j]) is { } message)
+                errors.Add(($"{field}[{j.ToString(CultureInfo.InvariantCulture)}]", message));
+        }
+    }
+
+    /// <summary>Why a rule cannot be passed to a CLI, or null when it is safe.</summary>
+    public static string? RuleError(string rule)
+    {
+        if (string.IsNullOrWhiteSpace(rule))
+            return "a rule cannot be empty";
+        if (rule.StartsWith('-'))
+            return $"'{rule}' starts with '-': a rule cannot be a command-line option";
+        if (rule.Any(char.IsControl))
+            return "a rule cannot contain control characters (line breaks, tabs, …)";
+        return null;
+    }
+
+    /// <summary>
+    /// Refuses to build an invocation that would weaken permissions: `trusted` without `acceptRisk`, or a rule that
+    /// could be read as an option. Callers validate first; this holds even when they did not.
+    /// </summary>
+    public static void EnsureBuildable(AgentSpec agent)
     {
         if (agent.Permissions == PermissionProfile.Trusted && !agent.AcceptRisk)
             throw new InvalidOperationException($"Agent '{agent.Name}': the trusted profile requires acceptRisk: true.");
+        if (agent.Allow.Concat(agent.Deny).FirstOrDefault(r => RuleError(r) is not null) is { } unsafeRule)
+            throw new InvalidOperationException($"Agent '{agent.Name}': {RuleError(unsafeRule)}.");
     }
 
     public static string Plural(long n, string one) =>
