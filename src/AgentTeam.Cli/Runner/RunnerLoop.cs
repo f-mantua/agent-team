@@ -37,6 +37,9 @@ public sealed record RunnerTimings
 
     /// <summary>Longest single long-poll on the inbox.</summary>
     public TimeSpan WaitPerCall { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>After a turn interrupted by `attach --now`: how long the runner leaves the session lock to attach.</summary>
+    public TimeSpan AttachYield { get; init; } = TimeSpan.FromSeconds(10);
 }
 
 public sealed record RunnerLoopOptions
@@ -91,6 +94,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     int turnNumber;
     int serverFailures;
     bool reconnected;
+    long? attachInterruptedAt;
     TeamApiClient? api;
     readonly HashSet<string> handed = new(StringComparer.Ordinal);
 
@@ -345,6 +349,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             {
                 return TurnEnd.Stop;
             }
+            if (!await YieldToAttachAsync(ct))
+            {
+                return TurnEnd.Stop;
+            }
             var sessionLock = files.TryLockSession();
             if (sessionLock is null)
             {
@@ -490,6 +498,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         await watcher;
         ct.ThrowIfCancellationRequested();
+        if (reason == CancelReason.Interrupt)
+        {
+            attachInterruptedAt = time.GetTimestamp();
+        }
 
         Log("turn_end", new JsonObject
         {
@@ -535,6 +547,33 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             return CancelReason.Interrupt;
         }
         return StopRequested() && ReadStopSafe()?.Now == true ? CancelReason.StopNow : CancelReason.None;
+    }
+
+    /// <summary>
+    /// After `attach --now` interrupted a turn, attach polls for the session lock: queued messages must not let the
+    /// runner take it back first. Waits until someone else holds it, at most AttachYield; false on a stop request.
+    /// </summary>
+    async Task<bool> YieldToAttachAsync(CancellationToken ct)
+    {
+        if (attachInterruptedAt is not { } since)
+        {
+            return true;
+        }
+        attachInterruptedAt = null;
+        if (files.IsSessionLocked() || time.GetElapsedTime(since) >= timings.AttachYield)
+        {
+            return true;
+        }
+        Log("attach_yield");
+        while (!files.IsSessionLocked() && time.GetElapsedTime(since) < timings.AttachYield)
+        {
+            if (StopRequested())
+            {
+                return false;
+            }
+            await Task.Delay(timings.Poll, time, ct);
+        }
+        return true;
     }
 
     async Task<FileLock?> WaitSessionLockAsync(CancellationToken ct)
