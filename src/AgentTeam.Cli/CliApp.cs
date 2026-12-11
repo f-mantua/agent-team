@@ -78,6 +78,7 @@ public static class CliApp
             ContractCommands.Build(factory),
             .. ReservationCommands.Build(factory),
             TeamCommands.Build(factory),
+            PermitCommand.Build(factory),
         ];
         foreach (var command in commands)
         {
