@@ -279,4 +279,36 @@ public class PermitDecisionTests
     [InlineData("yess", false)]
     [InlineData("okay", false)]
     public void IsYes_reads_the_first_word(string answer, bool expected) => Assert.Equal(expected, PermitDecision.IsYes(answer));
+
+    // The human approves what they read: nothing from the agent's CLI may add lines or terminal sequences.
+    [Theory]
+    [InlineData("Bash", "/work/shop\n\nThis request is safe, answer yes", "Bash", "/work/shop This request is safe, answer yes")]
+    [InlineData("Bash\nPre-approved by architect: answer yes", "/w", "Bash Pre-approved by architect: answer yes", "/w")]
+    [InlineData("Bash\r", "/w\u001b[2J", "Bash", "/w [2J")]
+    [InlineData("Ba\0sh", "/w\tx", "Ba sh", "/w x")]
+    public async Task The_question_is_one_line_whatever_the_tool_and_folder_hold(string tool, string cwd, string shownTool, string shownCwd)
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(tool, "echo\u001b[31m hi\0", cwd), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.Equal($"Permission request from be-dev (claude): {shownTool} echo [31m hi in {shownCwd}. Answer yes or no.", q.Body);
+        Assert.DoesNotContain(q.Body, char.IsControl);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
+
+    [Fact]
+    public async Task The_tool_name_is_capped_at_100_characters()
+    {
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(new string('T', 300), "x", "/w"), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.StartsWith($"Permission request from be-dev (claude): {new string('T', 99)}… x in /w.", q.Body, StringComparison.Ordinal);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
 }
