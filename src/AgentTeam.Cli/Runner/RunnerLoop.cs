@@ -344,9 +344,31 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     {
                         return TurnEnd.Stop;
                     }
-                    // A failed turn is retried with the same messages: wait will not return them again.
+                    // A failed turn is retried with the same messages (wait will not return them again) plus those that
+                    // arrived meanwhile; Prompts puts directives first.
+                    messages = await WithPendingAsync(messages, ct);
                     break;
             }
+        }
+    }
+
+    async Task<List<MessageDto>> WithPendingAsync(List<MessageDto> messages, CancellationToken ct)
+    {
+        try
+        {
+            var unacked = await api!.InboxAsync(projectId, true, 100, ct);
+            var known = messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+            var added = unacked.Where(m => !known.Contains(m.Id)).ToList();
+            if (added.Count > 0)
+            {
+                Log("messages", Ids(added));
+            }
+            return [.. messages, .. added];
+        }
+        catch (CliException)
+        {
+            // Server hiccup: retry with what we have; the rest arrives with the next wait.
+            return messages;
         }
     }
 
