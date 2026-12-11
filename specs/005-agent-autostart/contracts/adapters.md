@@ -91,7 +91,9 @@ every session of the user: permit does nothing unless `AGENT_TEAM_RUNNER=1`.
 `allow` / `deny` rules are data, never options. `Validate` MUST reject (field `allow[j]` /
 `deny[j]`) any rule that is empty, starts with `-`, or contains a control character (newline,
 NUL, …). `BuildTurn` / `BuildAttach` throw on such a rule even if `Validate` was skipped. Copilot
-passes rules as `--allow-tool=<rule>` / `--deny-tool=<rule>` (one token each). Found by the
+passes rules as `--allow-tool=<rule>` / `--deny-tool=<rule>` (one token each). The same applies to
+`model` (field `model`: empty when set, leading `-`, control characters → error). The prompt never
+starts with `-` (prompts in runner.md always begin with fixed text). Found by the
 conformance suite: Claude's `--allowedTools` / `--disallowedTools` are variadic, so a rule
 `--permission-mode=bypassPermissions` would end the list and become a flag.
 
