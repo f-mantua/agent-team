@@ -254,7 +254,7 @@ public sealed class ProcessHostTests : IDisposable
         }
     }
 
-    private static string SessionOf(int pid) => File.ReadAllText($"/proc/{pid}/stat").Split(')')[1].Trim().Split(' ')[4];
+    private static string SessionOf(int pid) => File.ReadAllText($"/proc/{pid}/stat").Split(')')[1].Trim().Split(' ')[3];
 
     private static void KillQuietly(int pid)
     {
