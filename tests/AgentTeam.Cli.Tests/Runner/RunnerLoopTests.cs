@@ -672,6 +672,23 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task The_runner_records_the_permissions_it_was_started_with()
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { Permissions = PermissionProfile.Edits, Allow = ["Bash(npm:*)"], Deny = ["Bash(git push:*)"], Model = "opus" };
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        var granted = f.State.GrantedPermissions!;
+        Assert.Equal(PermissionProfile.Edits, granted.Permissions);
+        Assert.False(granted.AcceptRisk);
+        Assert.Equal(["Bash(npm:*)"], granted.Allow);
+        Assert.Equal(["Bash(git push:*)"], granted.Deny);
+        Assert.Equal("opus", granted.Model);
+        Assert.Contains("\"grantedPermissions\"", File.ReadAllText(f.Files.StatePath), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_second_runner_for_the_same_agent_does_not_start()
     {
         await using var f = await StartAsync();
