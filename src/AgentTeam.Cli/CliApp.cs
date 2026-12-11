@@ -80,6 +80,7 @@ public static class CliApp
             TeamCommands.Build(factory),
             PermitCommand.Build(factory),
             LogsCommand.Build(factory),
+            DoctorCommand.Build(factory),
         ];
         foreach (var command in commands)
         {

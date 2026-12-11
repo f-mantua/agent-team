@@ -1,3 +1,4 @@
+using System.CommandLine;
 using AgentTeam.Cli.Runner;
 
 namespace AgentTeam.Cli.Commands;
@@ -105,4 +106,39 @@ public static class Doctor
         }
         return lines;
     }
+}
+
+/// <summary>The real probe: PATH (and PATHEXT) of the CLI's environment, `--version` run with that environment.</summary>
+public sealed class PathProbe(CliEnvironment env) : ICliProbe
+{
+    static readonly TimeSpan VersionTimeout = TimeSpan.FromSeconds(15);
+
+    public string? Find(string executable) => ExecutableLocator.Find(executable, env.Variable("PATH"), env.Variable("PATHEXT"));
+
+    public Task<string?> ReadVersionAsync(string path, CancellationToken ct)
+    {
+        var variables = env.Variables.Where(v => v.Value is not null).ToDictionary(v => v.Key, v => v.Value!);
+        return ExecutableLocator.ReadVersionAsync(path, variables, VersionTimeout, ct);
+    }
+}
+
+/// <summary>`team doctor [--json]` (specs/005 contracts/cli.md, FR-020): exit 1 when an agent cannot start.</summary>
+public static class DoctorCommand
+{
+    public static Command Build(CommandFactory f) =>
+        f.Create("doctor", "Check the agent CLIs (found, version) and whether each agent of .team/agents.json can start", async (ctx, ct) =>
+        {
+            IReadOnlyList<AgentSpec> agents = ctx.Located is { } found && File.Exists(AgentsFile.PathIn(found.Root))
+                ? AgentsFile.Load(found.Root)
+                : [];
+            var report = await Doctor.CheckAsync(agents, new PathProbe(ctx.Env), OperatingSystem.IsWindows(), ct);
+            ctx.Printer.Result(report, () =>
+            {
+                foreach (var line in Doctor.Format(report))
+                {
+                    ctx.Printer.Line(line);
+                }
+            });
+            return report.AllAgentsCanStart ? 0 : 1;
+        });
 }
