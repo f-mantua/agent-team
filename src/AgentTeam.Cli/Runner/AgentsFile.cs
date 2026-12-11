@@ -58,17 +58,20 @@ public static class AgentsFile
                 new JsonObject { ["file"] = path });
         }
         JsonNode? root;
+        var reader = new Reader(path, Path.GetFullPath(projectRoot));
         try
         {
-            root = JsonNode.Parse(File.ReadAllText(path),
-                documentOptions: new JsonDocumentOptions { AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Skip });
+            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
+            // JsonObject would throw ArgumentException on a repeated key: report it as a field error instead.
+            reader.RejectDuplicates(document.RootElement, "");
+            root = JsonNode.Parse(document.RootElement.GetRawText());
         }
         catch (JsonException ex)
         {
             throw new CliException(ErrorCodes.ValidationError, $"Invalid agents file: {path} is not valid JSON ({ex.Message}).",
                 new JsonObject { ["file"] = path });
         }
-        return new Reader(path, Path.GetFullPath(projectRoot)).Read(root);
+        return reader.Read(root);
     }
 
     private sealed class Reader(string file, string projectRoot)
@@ -196,6 +199,31 @@ public static class AgentsFile
                     ?? defaults.PermissionTimeoutMinutes,
                 TurnTimeoutMinutes = Int(obj, "turnTimeoutMinutes", $"{at}.turnTimeoutMinutes", 1, 720) ?? defaults.TurnTimeoutMinutes,
             };
+        }
+
+        public void RejectDuplicates(JsonElement element, string at)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                var i = 0;
+                foreach (var item in element.EnumerateArray())
+                {
+                    RejectDuplicates(item, $"{at}[{i++}]");
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.Object)
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    var field = at.Length == 0 ? property.Name : $"{at}.{property.Name}";
+                    if (!seen.Add(property.Name))
+                    {
+                        throw Error(field, "is repeated: write each property once.");
+                    }
+                    RejectDuplicates(property.Value, field);
+                }
+            }
         }
 
         private void RejectUnknown(JsonObject obj, string[] known, string at)

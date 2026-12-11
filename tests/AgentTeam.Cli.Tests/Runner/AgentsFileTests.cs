@@ -165,6 +165,10 @@ public class AgentsFileTests
         { """{ "version": 1, "defaults": { "maxTurns": 3 }, "agents": [ { "name": "a", "role": "dev", "cli": "claude" } ] }""", "defaults.maxTurns" },
         { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "claude", "modle": "opus" } ] }""", "agents[0].modle" },
         { """{ "version": 1, "defaults": { "acceptRisk": true }, "agents": [ { "name": "a", "role": "dev", "cli": "claude" } ] }""", "defaults.acceptRisk" },
+        // a repeated property must not be silently resolved either way
+        { """{ "version": 1, "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "claude" } ] }""", "version" },
+        { """{ "version": 1, "defaults": { "permissions": "ask", "permissions": "edits" }, "agents": [ { "name": "a", "role": "dev", "cli": "claude" } ] }""", "defaults.permissions" },
+        { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "claude" }, { "name": "b", "role": "dev", "cli": "claude", "permissions": "readonly", "permissions": "trusted", "acceptRisk": true } ] }""", "agents[1].permissions" },
     };
 
     [Theory]
