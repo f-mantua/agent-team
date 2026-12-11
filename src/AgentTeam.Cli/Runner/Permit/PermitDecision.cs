@@ -55,6 +55,9 @@ public sealed class PermitDecision(
     /// <summary>Longest arguments text shown to the human.</summary>
     public const int MaxArguments = 500;
 
+    /// <summary>Longest tool name shown to the human.</summary>
+    public const int MaxTool = 100;
+
     static readonly HashSet<string> YesWords = new(StringComparer.Ordinal) { "yes", "y", "si", "sì", "allow", "ok" };
 
     public async Task<PermitVerdict> DecideAsync(PermitRequest request, CancellationToken ct)
@@ -64,8 +67,9 @@ public sealed class PermitDecision(
             To = [Identity.Human],
             Type = MessageType.Question,
             Thread = $"perm-{agent.Name}",
-            Body = $"Permission request from {agent.Name} ({agent.Cli}): {request.Tool} {OneLine(request.Arguments)} " +
-                   $"in {request.Cwd}. Answer yes or no.",
+            // The human approves what they read: every part from the agent's CLI is one line, without control characters.
+            Body = $"Permission request from {agent.Name} ({agent.Cli}): {OneLine(request.Tool, MaxTool)} " +
+                   $"{OneLine(request.Arguments, MaxArguments)} in {OneLine(request.Cwd, MaxArguments)}. Answer yes or no.",
         }, ct);
         journal.QuestionPending(new PendingQuestion(question.Id, request.Tool, time.GetUtcNow()));
         try
@@ -99,7 +103,7 @@ public sealed class PermitDecision(
                 if (answer.From == Identity.Human)
                 {
                     var allowed = IsYes(answer.Body);
-                    var message = allowed ? null : $"human said: {OneLine(answer.Body.Trim())}";
+                    var message = allowed ? null : $"human said: {OneLine(answer.Body, MaxArguments)}";
                     return (new PermitVerdict(allowed, message, question.Id), allowed, Identity.Human);
                 }
                 // Only the human decides: an answer from anyone else is recorded and ignored.
@@ -130,10 +134,14 @@ public sealed class PermitDecision(
         return YesWords.Contains(first.TrimEnd('.', ',', '!', ';', ':').ToLowerInvariant());
     }
 
-    /// <summary>Whitespace collapsed to single spaces, cut at <see cref="MaxArguments"/> characters with an ellipsis.</summary>
-    static string OneLine(string text)
+    /// <summary>
+    /// Control characters (line breaks, ESC, NUL, …) become spaces, whitespace collapses to single spaces, and the text is
+    /// cut at <paramref name="max"/> characters with an ellipsis.
+    /// </summary>
+    static string OneLine(string text, int max)
     {
-        var flat = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return flat.Length <= MaxArguments ? flat : string.Concat(flat.AsSpan(0, MaxArguments - 1), "…");
+        var cleaned = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+        var flat = string.Join(' ', cleaned.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return flat.Length <= max ? flat : string.Concat(flat.AsSpan(0, max - 1), "…");
     }
 }
