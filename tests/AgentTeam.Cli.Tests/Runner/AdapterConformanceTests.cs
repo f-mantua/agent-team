@@ -442,6 +442,40 @@ public sealed class AdapterConformanceTests : IDisposable
         Assert.Equal(TurnOutcome.Failed, adapter.Summarize(["garbage"], ["oops"], 0).Outcome);
     }
 
+    /// <summary>
+    /// `team logs` prints Describe's text to a terminal: nothing coming from the CLI output (text, tool names, arguments,
+    /// errors) may carry control or Unicode format characters (ESC sequences, line breaks, bidi overrides, zero-width).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Clis))]
+    public void Describe_output_never_holds_control_or_format_characters(string cli)
+    {
+        var adapter = Adapters.Find(cli)!;
+        var evil = System.Text.Json.JsonSerializer.Serialize("x\u001b[2J\r\nfake line\u202Egnp.exe\u200B\u0000")[1..^1]; // JSON-escaped, quotes removed
+        string[] lines = cli == "claude"
+            ?
+            [
+                "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"" + evil + "\"}]}}",
+                "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"" + evil + "\",\"input\":{\"command\":\"" + evil + "\"}}]}}",
+                "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"is_error\":true,\"content\":\"" + evil + "\"}]}}",
+                "{\"type\":\"result\",\"subtype\":\"" + evil + "\",\"total_cost_usd\":0.1}",
+            ]
+            :
+            [
+                "{\"type\":\"assistant.message\",\"data\":{\"content\":\"" + evil + "\"}}",
+                "{\"type\":\"tool.execution_start\",\"data\":{\"toolName\":\"" + evil + "\",\"arguments\":{\"command\":\"" + evil + "\"}}}",
+                "{\"type\":\"tool.execution_complete\",\"data\":{\"success\":false,\"error\":{\"message\":\"" + evil + "\"}}}",
+            ];
+
+        foreach (var line in lines)
+        {
+            var text = adapter.Describe(line);
+            Assert.NotNull(text);
+            Assert.False(text.Any(c => char.IsControl(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format),
+                $"{cli}: '{text}' from {line}");
+        }
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private AgentSpec Agent(string cli, PermissionProfile profile, string[]? allow = null, string[]? deny = null) => new()
