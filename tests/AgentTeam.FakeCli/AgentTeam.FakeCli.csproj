@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Fake `claude` / `copilot` for runner, process host and E2E tests (specs/005-agent-autostart, T030). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>AgentTeam.FakeCli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Default replay scripts: the sanitized recordings of the spike, copied next to the executable. -->
+    <None Include="../AgentTeam.Cli.Tests/Runner/Recorded/*.jsonl" Link="Recorded/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
