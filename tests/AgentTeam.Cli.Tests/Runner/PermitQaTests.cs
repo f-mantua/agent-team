@@ -73,6 +73,24 @@ public sealed class PermitQaTests : IAsyncLifetime
         Assert.EndsWith(". Answer yes or no.", q.Body, StringComparison.Ordinal);
     }
 
+    /// <summary>Architect decision on T-5: the tool name is capped at 100 characters in the question.</summary>
+    [Fact]
+    public async Task A_long_tool_name_is_capped_at_100_characters()
+    {
+        var decision = Decision(timeoutMinutes: 1);
+        var tool = "mcp__srv__" + new string('x', 290);
+
+        var pending = decision.DecideAsync(new PermitRequest(tool, "echo hi", "/work/shop"), CancellationToken.None);
+        var q = await QuestionAsync(1);
+        await AnswerAsync(q, "no");
+        await CompleteAsync(pending);
+
+        const string prefix = "Permission request from be-dev (claude): ";
+        var shownTool = q.Body[prefix.Length..q.Body.IndexOf(" echo hi", StringComparison.Ordinal)];
+        Assert.InRange(shownTool.Length, 1, 100);
+        Assert.StartsWith("mcp__srv__", shownTool, StringComparison.Ordinal);
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private PermitDecision Decision(int timeoutMinutes) => new(
