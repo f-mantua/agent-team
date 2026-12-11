@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using AgentTeam.Cli.Commands;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
 
@@ -128,6 +129,57 @@ public class ConfigTests
         Assert.Contains("team init", human.Error);
         Assert.Equal(4, json.ExitCode);
         Assert.Equal("project_not_found", (string?)JsonNode.Parse(json.Out)!["code"]);
+    }
+
+    [Fact]
+    public async Task Project_comes_from_option_then_AGENT_TEAM_PROJECT_then_config()
+    {
+        // A worktree beside the repository has no .team/config.json: the runner passes the project in the environment.
+        await using var h = await CliHarness.StartAsync();
+        await h.InitAsync("shop");
+        var shop = ProjectConfig.Find(h.Dirs.Project)!.Value.Config.ProjectId;
+        var appRoot = h.Dirs.NewDir("app");
+        Assert.Equal(0, (await h.RunInAsync(appRoot, "init", "--name", "app")).ExitCode);
+        var app = ProjectConfig.Find(appRoot)!.Value.Config.ProjectId;
+        var worktree = h.Dirs.NewDir("shop-be");
+
+        h.Variables[CliEnvironment.ProjectVariable] = shop;
+        var fromEnv = (await h.RunInAsync(worktree, "status", "--json")).Json<StatusResult>();
+        var envOverConfig = (await h.RunInAsync(appRoot, "status", "--json")).Json<StatusResult>();
+        var optionOverEnv = (await h.RunInAsync(worktree, "--project", "app", "status", "--json")).Json<StatusResult>();
+        h.Variables[CliEnvironment.ProjectVariable] = "";
+        var blankIgnored = (await h.RunInAsync(appRoot, "status", "--json")).Json<StatusResult>();
+        h.Variables[CliEnvironment.ProjectVariable] = "nope";
+        var unknown = await h.RunInAsync(worktree, "status");
+
+        Assert.Equal(shop, fromEnv.Project.Id);
+        Assert.Equal(shop, envOverConfig.Project.Id);
+        Assert.Equal(app, optionOverEnv.Project.Id);
+        Assert.Equal(app, blankIgnored.Project.Id);
+        Assert.Equal(4, unknown.ExitCode);
+        Assert.StartsWith("error[project_not_found]", unknown.Error);
+    }
+
+    [Fact]
+    public async Task Server_comes_from_option_then_AGENT_TEAM_SERVER_then_config_then_default()
+    {
+        await using var h = await CliHarness.StartAsync();
+        new ProjectConfig { ProjectId = "01PID", Name = "shop", Server = "http://127.0.0.1:5101" }.Save(h.Dirs.Project);
+        var outside = h.Dirs.NewDir("outside");
+
+        var fromConfig = await h.RunAsync("health");
+        var fromDefault = await h.RunInAsync(outside, "health");
+        h.Variables[CliEnvironment.ServerVariable] = "http://127.0.0.1:5102";
+        var envOverConfig = await h.RunAsync("health");
+        var optionOverEnv = await h.RunAsync("--server", "http://localhost:5103", "health");
+        h.Variables[CliEnvironment.ServerVariable] = " ";
+        var blankIgnored = await h.RunAsync("health");
+
+        Assert.EndsWith("· http://127.0.0.1:5101", fromConfig.Out.Trim());
+        Assert.EndsWith("· http://127.0.0.1:5199", fromDefault.Out.Trim());
+        Assert.EndsWith("· http://127.0.0.1:5102", envOverConfig.Out.Trim());
+        Assert.EndsWith("· http://localhost:5103", optionOverEnv.Out.Trim());
+        Assert.EndsWith("· http://127.0.0.1:5101", blankIgnored.Out.Trim());
     }
 
     [Fact]

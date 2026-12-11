@@ -11,9 +11,9 @@ namespace AgentTeam.Cli.Commands;
 public sealed class GlobalOptions
 {
     public Option<string?> As { get; } = new("--as") { Description = "Agent running the command (default: TEAM_AGENT or human)", Recursive = true };
-    public Option<string?> Project { get; } = new("--project") { Description = "Project (id or name); default: .team/config.json", Recursive = true };
+    public Option<string?> Project { get; } = new("--project") { Description = "Project (id or name); default: AGENT_TEAM_PROJECT, then .team/config.json", Recursive = true };
     public Option<bool> Json { get; } = new("--json") { Description = "JSON output for agents and scripts", Recursive = true };
-    public Option<string?> Server { get; } = new("--server") { Description = "Server URL (default: from .team/config.json)", Recursive = true };
+    public Option<string?> Server { get; } = new("--server") { Description = "Server URL (default: AGENT_TEAM_SERVER, then .team/config.json)", Recursive = true };
 
     public void AddTo(Command root)
     {
@@ -38,8 +38,8 @@ public sealed class CommandContext
         Env = env;
         Printer = new Printer(env, parse.GetValue(globals.Json));
         Agent = Identity.Resolve(parse.GetValue(globals.As), env);
-        ProjectOption = parse.GetValue(globals.Project);
-        ServerOption = parse.GetValue(globals.Server);
+        ProjectOption = NonBlank(parse.GetValue(globals.Project)) ?? NonBlank(env.Variable(CliEnvironment.ProjectVariable));
+        ServerOption = NonBlank(parse.GetValue(globals.Server)) ?? NonBlank(env.Variable(CliEnvironment.ServerVariable));
         Credentials = new CredentialStore(env.DataDirectory);
         located = new(() => ProjectConfig.Find(env.CurrentDirectory));
     }
@@ -48,19 +48,24 @@ public sealed class CommandContext
     public CliEnvironment Env { get; }
     public Printer Printer { get; }
     public string Agent { get; }
+    /// <summary>--project, otherwise AGENT_TEAM_PROJECT (set by the runner: a worktree beside the repository has no config).</summary>
     public string? ProjectOption { get; }
+
+    /// <summary>--server, otherwise AGENT_TEAM_SERVER.</summary>
     public string? ServerOption { get; }
     public CredentialStore Credentials { get; }
 
     /// <summary>`.team/config.json` found by walking up from the current folder, if any.</summary>
     public (ProjectConfig Config, string Root)? Located => located.Value;
 
-    /// <summary>--server, otherwise the server given in `.team/config.json`, otherwise 127.0.0.1:5199.</summary>
+    /// <summary>--server, otherwise AGENT_TEAM_SERVER, otherwise the server given in `.team/config.json`, otherwise 127.0.0.1:5199.</summary>
     public string ServerUrl => ServerOption ?? Located?.Config.Server ?? $"http://127.0.0.1:{ServerOptions.DefaultPort}";
+
+    private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     public TeamApiClient Anonymous() => TeamApiClient.Create(Env, ServerUrl);
 
-    /// <summary>Project from --project (id or name, resolved with GET /projects) or from `.team/config.json`.</summary>
+    /// <summary>Project from --project or AGENT_TEAM_PROJECT (id or name, resolved with GET /projects) or from `.team/config.json`.</summary>
     public async Task<ProjectRef> ResolveProjectAsync(CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(ProjectOption))

@@ -11,6 +11,12 @@ public sealed record CliEnvironment
     public const string HomeVariable = "AGENT_TEAM_HOME";
     public const string AgentVariable = "TEAM_AGENT";
 
+    /// <summary>Project (id or name) when there is no --project: set by the runner for its CLI (specs/005 runner.md).</summary>
+    public const string ProjectVariable = "AGENT_TEAM_PROJECT";
+
+    /// <summary>Server URL when there is no --server: set by the runner for its CLI (specs/005 runner.md).</summary>
+    public const string ServerVariable = "AGENT_TEAM_SERVER";
+
     public required string CurrentDirectory { get; init; }
 
     /// <summary>The user's home folder (the default data folder is ~/.agent-team).</summary>
