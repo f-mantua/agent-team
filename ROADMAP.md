@@ -25,6 +25,13 @@
   provenance attestations, SBOM, base images pinned by digest, browser tests in CI.
 - What is and is not protected: [SECURITY.md](SECURITY.md).
 
+### 005 — Agent autostart (done: `specs/005-agent-autostart`)
+- `team up` / `stop` / `restart` / `runners` / `logs` / `attach` / `doctor`: a runner per agent waits
+  with no model involved and runs a headless turn of Claude Code or Copilot CLI on the agent's own
+  session when messages arrive; permissions as questions to the human (`team permit`).
+- Next steps: agent activity on the web board (runner output and CLI hooks, `POST agents/{name}/activity`);
+  Codex and Gemini/Antigravity adapters; runner state in the agents' DTOs.
+
 ### Next: 004 — Network and phone
 Prerequisites before the server may listen beyond loopback:
 - **Invitations**: `team invite dev-1 --role dev` (one use, short-lived, bound to project, name, role
@@ -44,8 +51,6 @@ Then the features:
   credentials, so the server's role checks hold even against a manipulated agent.
 - **Reliable notifications**: a task change, its event and its notifications recorded together
   (outbox), so a crash cannot lose a notification; needed before an external board (v2).
-- **Agent identity on restart**: `TEAM_AGENT=<name>` in the agent's environment so a new session
-  resumes its identity without being told.
 - **Wake-up support matrix**: which CLI versions resume a turn when `team wait` exits, tested.
 - **Data**: export and delete a project; an optional filter that refuses common secret patterns in
   messages (tokens, private keys).
