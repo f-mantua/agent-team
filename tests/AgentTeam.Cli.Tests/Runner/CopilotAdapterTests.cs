@@ -272,4 +272,13 @@ public class CopilotAdapterTests
     [InlineData("""{"type":"tool.execution_complete","data":{"success":false}}""", "tool error")]
     [InlineData("""{"type":"result","sessionId":"s","exitCode":1}""", "result: exit 1")]
     public void Describe_lines(string line, string expected) => Assert.Equal(expected, _adapter.Describe(line));
+
+    [Fact]
+    public void Registry_finds_each_adapter_by_its_cli()
+    {
+        Assert.IsType<ClaudeAdapter>(Adapters.Find("claude"));
+        Assert.IsType<CopilotAdapter>(Adapters.Find("copilot"));
+        Assert.Null(Adapters.Find("codex"));
+        Assert.Equal(["claude", "copilot"], Adapters.All.Select(a => a.Cli));
+    }
 }
