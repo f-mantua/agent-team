@@ -84,8 +84,25 @@ public sealed class RunnerLoopQaTests : IAsyncLifetime
 
         var state = files.ReadState()!;
         Assert.False(state.SessionCreated);
-        Assert.NotEqual(TurnOutcome.Ok, state.LastTurn!.Outcome);
-        Assert.Contains("session", state.LastError ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(TurnOutcome.Failed, state.LastTurn!.Outcome);
+        Assert.True(state.ConsecutiveFailures >= 1);
+        Assert.Matches(@"^CLI reported session [0-9a-f-]{36}, expected " + state.SessionId + "$", state.LastError ?? "");
+    }
+
+    /// <summary>runner.md decision: a session mismatch counts towards the 3 failures (normal backoff, then failed).</summary>
+    [Fact]
+    public async Task Repeated_session_mismatches_fail_the_runner_after_three_turns()
+    {
+        adapter.ReportedSession = _ => Guid.NewGuid().ToString();
+        Start();
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await SendAsync("please build");
+        var exit = await run!.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(RunnerExit.Failed, exit);
+        Assert.Equal(3, host.Turns.Count);
+        Assert.Equal(RunnerStatus.Failed, files.ReadState()!.State);
     }
 
     [Fact]
@@ -123,9 +140,25 @@ public sealed class RunnerLoopQaTests : IAsyncLifetime
         }
 
         var state = files.ReadState()!;
-        Assert.True(state.State is RunnerStatus.Failed or RunnerStatus.Stopped,
-            $"state.json says {state.State} after the runner ended (exit {exit}, exception {error?.GetType().Name}: {error?.Message})");
+        Assert.True(error is null, $"no exception may escape RunAsync: {error?.GetType().Name}: {error?.Message}");
+        Assert.Equal(RunnerExit.Failed, exit);
+        Assert.Equal(RunnerStatus.Failed, state.State);
         Assert.False(string.IsNullOrEmpty(state.LastError), "lastError should say why");
+        Assert.Contains("failed", File.ReadAllText(files.LogPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>runner.md decision: the runner honours every stop file, whatever its time (no "stale" heuristics).</summary>
+    [Fact]
+    public async Task A_stop_file_older_than_the_runner_is_honoured()
+    {
+        files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow.AddHours(-1)));
+        Start();
+
+        var exit = await run!.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(RunnerExit.Stopped, exit);
+        Assert.Empty(host.Turns);
+        Assert.False(File.Exists(files.StopPath));
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------
