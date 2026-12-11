@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using AgentTeam.Cli.Runner.Permit;
 
 namespace AgentTeam.Cli.Runner;
 
 /// <summary>GitHub Copilot CLI (contracts/adapters.md): `copilot -p … --output-format json`, permissions through the permit hook.</summary>
-public sealed partial class CopilotAdapter : ICliAdapter
+public sealed class CopilotAdapter : ICliAdapter
 {
     /// <summary>The rule every agent gets: it talks to the team through the `team` CLI.</summary>
     public const string BaseRule = "shell(team:*)";
@@ -13,21 +13,9 @@ public sealed partial class CopilotAdapter : ICliAdapter
     /// <summary>Tools offered to a `readonly` agent: reading and searching, and the shell for `team` and read-only commands.</summary>
     public static readonly IReadOnlyList<string> ReadOnlyTools = ["view", "grep", "glob", "bash"];
 
-    static readonly HashSet<string> NotServers = new(StringComparer.Ordinal) { "shell", "write", "read", "url", "memory" };
-
     public string Cli => "copilot";
     public string ExecutableName => "copilot";
     public Version MinimumVersion { get; } = new(1, 0, 100);
-
-    // The subset of Copilot's rule syntax that `team permit` can match itself (contracts/permit.md).
-    [GeneratedRegex(@"^shell(\([^()]+\))?$")]
-    private static partial Regex ShellRule();
-
-    [GeneratedRegex(@"^write(\([^()]+\))?$")]
-    private static partial Regex WriteRule();
-
-    [GeneratedRegex(@"^(?<server>[A-Za-z0-9_-]+)(\([A-Za-z0-9_-]+\))?$")]
-    private static partial Regex ServerRule();
 
     /// <summary>
     /// Fields are relative to the agent (`allow[1]`, `acceptRisk`): whoever reads `agents.json` prefixes `agents[i].`.
@@ -39,7 +27,7 @@ public sealed partial class CopilotAdapter : ICliAdapter
         for (var j = 0; j < agent.Allow.Count; j++)
         {
             var rule = agent.Allow[j];
-            if (!string.IsNullOrWhiteSpace(rule) && !IsPermitRule(rule))
+            if (!string.IsNullOrWhiteSpace(rule) && !CopilotRules.IsSupported(rule))
             {
                 errors.Add(($"allow[{j.ToString(CultureInfo.InvariantCulture)}]",
                     $"'{rule}' is not a rule team permit can match for Copilot: use shell, shell(<cmd>), shell(<cmd>:*), " +
@@ -47,14 +35,6 @@ public sealed partial class CopilotAdapter : ICliAdapter
             }
         }
         return errors;
-    }
-
-    static bool IsPermitRule(string rule)
-    {
-        if (ShellRule().IsMatch(rule) || WriteRule().IsMatch(rule))
-            return true;
-        var m = ServerRule().Match(rule);
-        return m.Success && !NotServers.Contains(m.Groups["server"].Value);
     }
 
     public Version? ParseVersion(string versionOutput) => AdapterText.ParseVersion(versionOutput);
