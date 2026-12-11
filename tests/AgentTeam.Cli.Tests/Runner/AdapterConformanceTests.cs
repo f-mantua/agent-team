@@ -282,6 +282,54 @@ public sealed class AdapterConformanceTests : IDisposable
         }
     }
 
+    public static TheoryData<string, string> UnsafeModels()
+    {
+        string[] models = ["", "  ", "--permission-mode=bypassPermissions", "--allow-all", "-p", "opus\n--yolo", "opus\0", "op\tus"];
+        var data = new TheoryData<string, string>();
+        foreach (var adapter in Adapters.All)
+        {
+            foreach (var model in models)
+            {
+                data.Add(adapter.Cli, model);
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>adapters.md "Rule safety" applies to `model` too: it follows `--model` and must never be read as an option.</summary>
+    [Theory]
+    [MemberData(nameof(UnsafeModels))]
+    public void A_model_that_is_empty_an_option_or_has_control_characters_is_invalid_and_never_built(string cli, string model)
+    {
+        var adapter = Adapters.Find(cli)!;
+        foreach (var profile in Enum.GetValues<PermissionProfile>())
+        {
+            var agent = Agent(cli, profile) with { Model = model, AcceptRisk = true };
+
+            Assert.Contains(adapter.Validate(agent), e => e.Field == "model");
+            Assert.Throws<InvalidOperationException>(() => adapter.BuildTurn(Turn(agent, true, "p")));
+            Assert.Throws<InvalidOperationException>(() => adapter.BuildAttach(Turn(agent, false)));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Clis))]
+    public void Ordinary_models_stay_valid_and_absent_model_adds_no_flag(string cli)
+    {
+        var adapter = Adapters.Find(cli)!;
+        foreach (var model in new[] { "opus", "claude-sonnet-5.5", "gpt-5.1-codex", "claude-opus-5-5[1m]" })
+        {
+            var agent = Agent(cli, PermissionProfile.Ask) with { Model = model };
+            Assert.Empty(adapter.Validate(agent));
+            var args = adapter.BuildTurn(Turn(agent, true, "p")).Arguments;
+            Assert.Contains(args, a => a == model || a == "--model=" + model);
+        }
+
+        var none = adapter.BuildTurn(Turn(Agent(cli, PermissionProfile.Ask), true, "p")).Arguments;
+        Assert.DoesNotContain(none, a => a.StartsWith("--model", StringComparison.Ordinal));
+    }
+
     [Theory]
     [MemberData(nameof(Clis))]
     public void Rules_with_dashes_inside_spaces_and_globs_stay_valid(string cli)
