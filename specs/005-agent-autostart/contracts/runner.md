@@ -64,7 +64,8 @@ One JSON object per line, `ts` UTC:
 
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
-`server_unreachable`. `args` in `turn_start` is the full argument list (SC-005): the prompt is
+`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `permission_expired`
+(`questionId`; written by the runner) and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 
 ## Environment of the CLI process (turns and attach)
@@ -93,6 +94,8 @@ Read TEAM.md and follow it. You are <name>, role <role>, team <team>; you have a
 You are managed by `team up`: follow the section "If you are managed by team up" of TEAM.md.
 
 <messages block>
+
+Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.
 ```
 
 Later turns:
@@ -104,11 +107,22 @@ New messages for <name>:
 
 Handle them following TEAM.md (directives first), acknowledge the ones you handled
 (`team --as <name> ack <id>`), then end your turn.
+
+Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.
 ```
 
 Messages block: the same text `team inbox` prints for those messages (`Printer.Messages`),
 directives first. Recovery turn: first line `Messages you received before a restart and did not
-acknowledge:`.
+acknowledge:`. Every prompt ends with the rules paragraph above (`Prompts.Rules`, from T082).
+
+## Turn timeout and permission questions (T082)
+
+- `turnTimeoutMinutes` counts working time only: the turn clock is paused while `permission.json`
+  exists (a question waits for human), so a slow human never turns a turn into a timeout.
+- A question still pending when a turn ends (permit killed with the CLI: timeout, `--now`, crash of
+  the CLI) is closed by the runner: it deletes `permission.json`, logs `permission_expired`, and
+  sends `human` a `status` in thread `perm-<agent>` with `replyTo` = the question:
+  `permission question <id> expired: denied`.
 
 ## Exit codes of the new commands
 
