@@ -215,7 +215,7 @@ public static class LogsCommand
 
         static string DescribeEvent(JsonObject entry)
         {
-            var name = (string?)entry["event"] ?? "event";
+            var name = AdapterText.OneLine(entry["event"] is JsonValue ev && ev.TryGetValue<string>(out var n) ? n : "event");
             switch (name)
             {
                 case "turn_start":
@@ -227,7 +227,7 @@ public static class LogsCommand
                         : "";
                     return $"turn {Text(entry["turn"])} ended: {Text(entry["outcome"])}, exit {Text(entry["exitCode"])}{seconds}";
                 default:
-                    var fields = entry.Where(p => p.Key is not ("ts" or "kind" or "event")).Select(p => $"{p.Key}={Text(p.Value)}");
+                    var fields = entry.Where(p => p.Key is not ("ts" or "kind" or "event")).Select(p => $"{AdapterText.OneLine(p.Key)}={Text(p.Value)}");
                     return string.Join(' ', new[] { name }.Concat(fields));
             }
         }

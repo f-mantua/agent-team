@@ -333,4 +333,9 @@ public class CopilotAdapterTests
     [InlineData("claude-sonnet-5.5")]
     [InlineData("claude-opus-5-5[1m]")]
     public void Ordinary_models_are_valid(string model) => Assert.Empty(_adapter.Validate(Copilot(model: model)));
+
+    [Fact]
+    public void Describe_flattens_the_tool_name() =>
+        Assert.Equal("tool x [2J fake line gnp.exe: ls", _adapter.Describe(
+            """{"type":"tool.execution_start","data":{"toolName":"x\u001B[2J\r\nfake line\u202Egnp.exe","arguments":{"command":"ls"}}}"""));
 }

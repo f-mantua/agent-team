@@ -135,7 +135,7 @@ public sealed class ClaudeAdapter : ICliAdapter
             return new TurnReport { Outcome = TurnOutcome.Failed, SessionId = session, Error = AdapterText.NoResult(stderr, exitCode) };
 
         decimal? cost = r.Prop("total_cost_usd") is { ValueKind: JsonValueKind.Number } c ? c.GetDecimal() : null;
-        var subtype = r.Str("subtype") ?? "unknown";
+        var subtype = AdapterText.OneLine(r.Str("subtype") ?? "unknown");
         var isError = r.Prop("is_error") is { ValueKind: JsonValueKind.True };
         string? error = null;
         if (isError || subtype != "success")
@@ -177,7 +177,7 @@ public sealed class ClaudeAdapter : ICliAdapter
     static string? DescribeAssistant(JsonElement item) => item.Str("type") switch
     {
         "text" when item.Str("text") is { } t && !string.IsNullOrWhiteSpace(t) => $"say: {AdapterText.OneLine(t)}",
-        "tool_use" => $"tool {item.Str("name") ?? "?"}: {AdapterText.ToolArgument(item.Prop("input"))}",
+        "tool_use" => $"tool {AdapterText.OneLine(item.Str("name") ?? "?")}: {AdapterText.ToolArgument(item.Prop("input"))}",
         _ => null,
     };
 
@@ -198,7 +198,7 @@ public sealed class ClaudeAdapter : ICliAdapter
 
     static string DescribeResult(JsonElement o)
     {
-        var parts = new List<string> { o.Str("subtype") ?? "unknown" };
+        var parts = new List<string> { AdapterText.OneLine(o.Str("subtype") ?? "unknown") };
         if (o.Prop("total_cost_usd") is { ValueKind: JsonValueKind.Number } c)
             parts.Add("$" + c.GetDecimal().ToString("0.00", CultureInfo.InvariantCulture));
         if (o.Prop("num_turns") is { ValueKind: JsonValueKind.Number } n)
