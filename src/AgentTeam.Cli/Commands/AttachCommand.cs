@@ -67,6 +67,7 @@ public static class AttachCommand
             async (ctx, ct) =>
             {
                 var agentName = ctx.Parse.GetValue(name)!;
+                var team = TeamExecutable.Require(ctx.Env);
                 var project = await ctx.ResolveProjectAsync(ct);
                 RunnerFiles files;
                 try
@@ -87,7 +88,7 @@ public static class AttachCommand
                 if (!state.SessionCreated)
                 {
                     throw new CliException(ErrorCodes.ValidationError,
-                        $"'{agentName}' has no session yet: its first turn creates it. Send it a message, then attach.",
+                        $"'{agentName}' has no session yet: send {agentName} a message and let its first turn run, then attach.",
                         new() { ["field"] = "name" });
                 }
                 var adapter = Adapters.Find(runnerAgent.Agent.Cli)
@@ -103,7 +104,7 @@ public static class AttachCommand
                         // Read again once the lock is held: the turn we waited for may have stored the session.
                         SessionId = files.ReadState()?.SessionId ?? state.SessionId,
                         CreateSession = false,
-                        TeamExecutable = Environment.ProcessPath ?? "team",
+                        TeamExecutable = team,
                         CliExecutable = cliPath,
                     }), files, runnerAgent),
                     () => files.RequestInterrupt(new InterruptRequest("attach", ctx.Env.Time.GetUtcNow())),
