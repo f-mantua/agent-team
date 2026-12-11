@@ -240,34 +240,63 @@ public sealed class AdapterConformanceTests : IDisposable
         }
     }
 
+    /// <summary>Rules that must never reach a CLI (adapters.md "Rule safety").</summary>
+    public static TheoryData<string, string, bool> UnsafeRules()
+    {
+        string[] rules =
+        [
+            "--permission-mode=bypassPermissions", "--dangerously-skip-permissions", "--allow-all", "-p", "-",
+            "Bash(ls)\n--permission-mode=bypassPermissions", "Bash(ls)\r", "Read\0", "Bash(\u001b[31m)", "Bash(a\tb)",
+        ];
+        var data = new TheoryData<string, string, bool>();
+        foreach (var adapter in Adapters.All)
+        {
+            foreach (var rule in rules)
+            {
+                data.Add(adapter.Cli, rule, true);
+                data.Add(adapter.Cli, rule, false);
+            }
+        }
+
+        return data;
+    }
+
     /// <summary>
-    /// A rule is CLI syntax passed verbatim (agents-file.md), but it must stay a rule: a rule that looks like an option
-    /// must be rejected by Validate or passed so that the CLI cannot read it as a flag (e.g. `--flag=rule`).
-    /// Otherwise `allow: ["--permission-mode=bypassPermissions"]` on an `ask` agent switches every check off.
+    /// Rules are data, never options (adapters.md "Rule safety", found by this suite): otherwise
+    /// `allow: ["--permission-mode=bypassPermissions"]` ends Claude's variadic `--allowedTools` and becomes a flag.
     /// </summary>
     [Theory]
-    [MemberData(nameof(NonTrusted))]
-    public void A_rule_that_looks_like_an_option_cannot_become_a_flag(string cli, PermissionProfile profile)
+    [MemberData(nameof(UnsafeRules))]
+    public void A_rule_that_is_an_option_or_has_control_characters_is_invalid_and_never_built(string cli, string rule, bool asAllow)
     {
         var adapter = Adapters.Find(cli)!;
-        string[] injections = ["--permission-mode=bypassPermissions", "--dangerously-skip-permissions", "--allow-all", "-p"];
-
-        foreach (var injection in injections)
+        foreach (var profile in Enum.GetValues<PermissionProfile>())
         {
-            var baseline = adapter.BuildTurn(Turn(Agent(cli, profile), true, "p")).Arguments.Count(a => a == injection);
-            foreach (var (allow, deny, field) in new[] { (new[] { injection }, Array.Empty<string>(), "allow[0]"), (Array.Empty<string>(), new[] { injection }, "deny[0]") })
-            {
-                var agent = Agent(cli, profile, allow: allow, deny: deny);
-                if (adapter.Validate(agent).Any(e => e.Field == field))
-                {
-                    continue; // rejected: the runner never builds it
-                }
+            var agent = Agent(cli, profile, allow: asAllow ? ["Read", rule] : [], deny: asAllow ? [] : ["Read", rule]) with { AcceptRisk = true };
+            var field = asAllow ? "allow[1]" : "deny[1]";
 
-                var args = adapter.BuildTurn(Turn(agent, true, "p")).Arguments;
-                Assert.False(args.Count(a => a == injection) > baseline,
-                    $"{cli}/{profile}: {field} = '{injection}' is accepted by Validate and passed as a separate argument: " +
-                    $"the CLI reads it as an option. Args: {string.Join(' ', args)}");
-            }
+            Assert.Contains(adapter.Validate(agent), e => e.Field == field);
+            Assert.Throws<InvalidOperationException>(() => adapter.BuildTurn(Turn(agent, true, "p")));
+            Assert.Throws<InvalidOperationException>(() => adapter.BuildTurn(Turn(agent, false, "p")));
+            Assert.Throws<InvalidOperationException>(() => adapter.BuildAttach(Turn(agent, false)));
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Clis))]
+    public void Rules_with_dashes_inside_spaces_and_globs_stay_valid(string cli)
+    {
+        var adapter = Adapters.Find(cli)!;
+        string[] rules = cli == "claude"
+            ? ["Bash(git log --oneline:*)", "Bash(./scripts/check.sh --browser)", "Edit(src/**/*.cs)", "mcp__srv__tool-name"]
+            : ["shell(git log --oneline:*)", "shell(./scripts/check.sh)", "write(src/**/*.cs)", "my-server(tool-name)"];
+        var agent = Agent(cli, PermissionProfile.Ask, allow: rules, deny: rules);
+
+        Assert.Empty(adapter.Validate(agent));
+        var args = adapter.BuildTurn(Turn(agent, true, "p")).Arguments;
+        foreach (var rule in rules)
+        {
+            Assert.Contains(args, a => a == rule || a.EndsWith("=" + rule, StringComparison.Ordinal));
         }
     }
 
