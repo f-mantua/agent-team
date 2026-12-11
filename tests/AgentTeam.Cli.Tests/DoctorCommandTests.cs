@@ -1,4 +1,8 @@
+using System.Text.Json;
 using AgentTeam.Cli.Commands;
+using AgentTeam.Cli.Config;
+using AgentTeam.Contracts;
+using AgentTeam.FakeCli;
 using AgentTeam.Cli.Runner;
 
 namespace AgentTeam.Cli.Tests;
@@ -165,5 +169,98 @@ public class DoctorCommandTests
         var report = new DoctorReport([new CliCheck("claude", "/usr/bin/claude", "2.1.341", "2.1.0", true, null)], []);
 
         Assert.Equal("No agents: create .team/agents.json (see `team up --help`).", Doctor.Format(report)[^1]);
+    }
+
+    // ---- the command, with FakeCli on a temporary PATH -----------------------------------------------------------
+
+    const string AgentsJson = """
+        {"version":1,"agents":[
+          {"name":"be-dev","role":"dev","cli":"claude"},
+          {"name":"fe-dev","role":"dev","cli":"copilot"}]}
+        """;
+
+    /// <summary>A project with agents.json and an environment whose PATH holds only the fake CLIs.</summary>
+    static CliEnvironment Project(TempDirs dirs, FakeCliPath fake, string? version = null, bool agents = true)
+    {
+        new ProjectConfig { ProjectId = "01PROJECT", Name = "shop", Server = "http://127.0.0.1:5199" }.Save(dirs.Project);
+        if (agents)
+            File.WriteAllText(Path.Combine(dirs.Project, ".team", "agents.json"), AgentsJson);
+        var variables = new Dictionary<string, string?> { ["PATH"] = fake.Directory, ["FAKE_CLI_LOG"] = fake.LogFile };
+        if (version is not null)
+            variables["FAKE_CLI_VERSION"] = version;
+        return Cli.Offline(dirs) with { Variables = variables };
+    }
+
+    static List<string> Lines(string output) => output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r')).ToList();
+
+    [Fact]
+    public async Task Doctor_with_both_clis_reports_them_ok_and_every_agent_can_start()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+
+        var res = await Cli.RunAsync(Project(dirs, fake), ["doctor"]);
+
+        Assert.True(res.ExitCode == 0, res.Error + res.Out);
+        var lines = Lines(res.Out);
+        Assert.Equal($"claude    ok       2.1.341 (minimum 2.1.0)  {fake.ExecutablePath("claude")}", lines[0]);
+        Assert.Equal($"copilot   ok       1.0.117 (minimum 1.0.100)  {fake.ExecutablePath("copilot")}", lines[1]);
+        Assert.Equal(["be-dev    claude   can start", "fe-dev    copilot  can start"], lines[2..]);
+    }
+
+    [Fact]
+    public async Task Doctor_with_copilot_missing_exits_1_naming_the_agent()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create("claude");
+
+        var res = await Cli.RunAsync(Project(dirs, fake), ["doctor"]);
+
+        Assert.Equal(1, res.ExitCode);
+        Assert.Contains("copilot   problem  not found on PATH (minimum 1.0.100)", res.Out, StringComparison.Ordinal);
+        Assert.Contains("be-dev    claude   can start", res.Out, StringComparison.Ordinal);
+        Assert.Contains("fe-dev    copilot  cannot start: copilot: not found on PATH", res.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Doctor_reports_a_cli_older_than_the_minimum()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+
+        var res = await Cli.RunAsync(Project(dirs, fake, version: "2.0.1"), ["doctor"]);
+
+        Assert.Equal(1, res.ExitCode);
+        Assert.Contains("claude    problem  version 2.0.1 is older than the minimum 2.1.0 (minimum 2.1.0)", res.Out, StringComparison.Ordinal);
+        Assert.Contains("be-dev    claude   cannot start: claude: version 2.0.1 is older than the minimum 2.1.0", res.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Doctor_json_is_the_report()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create("claude");
+
+        var res = await Cli.RunAsync(Project(dirs, fake), ["doctor", "--json"]);
+
+        Assert.Equal(1, res.ExitCode);
+        var report = JsonSerializer.Deserialize<DoctorReport>(res.Out, TeamJson.Options)!;
+        Assert.Equal(["claude", "copilot"], report.Clis.Select(c => c.Cli));
+        Assert.True(report.Clis[0].Ok);
+        Assert.Equal("not found on PATH", report.Clis[1].Problem);
+        Assert.Equal([true, false], report.Agents.Select(a => a.CanStart));
+        Assert.False(JsonDocument.Parse(res.Out).RootElement.GetProperty("allAgentsCanStart").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Doctor_without_agents_json_checks_the_clis_only()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+
+        var res = await Cli.RunAsync(Project(dirs, fake, agents: false), ["doctor"]);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Equal("No agents: create .team/agents.json (see `team up --help`).", Lines(res.Out)[^1]);
     }
 }
