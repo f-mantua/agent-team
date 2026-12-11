@@ -4,4 +4,8 @@
     <ProjectReference Include="../AgentTeam.FakeCli/AgentTeam.FakeCli.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- CLI output recorded in the 005 spike: adapters are tested on it (contracts/adapters.md). -->
+    <None Include="Runner/Recorded/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
