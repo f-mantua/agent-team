@@ -115,3 +115,20 @@ acknowledge:`.
 `up`, `stop`, `restart`, `attach`, `runners`, `logs`, `doctor`: 0 ok; 2 `validation_error`; 20
 `server_unreachable` (only `up`); `attach` returns the CLI's exit code; `doctor` 1 when an agent
 cannot start. `run-agent`: 0 when stopped, 1 when `failed`.
+
+## Error handling decisions (from T-4 review)
+
+- **Retry**: a failed turn is retried after its backoff with the same messages **plus** those that
+  arrived meanwhile (fetched without waiting: unacknowledged messages of the agent not yet handed
+  to a turn), directives first.
+- **Session id mismatch**: when the adapter reports a `SessionId` different from `state.sessionId`,
+  the turn is a failure (`outcome: failed`, normal backoff, counts towards the 3), `sessionCreated`
+  stays false, `lastError` = `CLI reported session <x>, expected <y>`.
+- **Server errors other than unreachable** (`unauthorized`, `agent_not_found`, `forbidden`, any
+  other error code): the runner reconnects once (`Connect`: join/resume with a new token); if the
+  error repeats it stops in state `failed` with `lastError`, logs `failed`, and tries (best effort)
+  to send `human` a `bug`. No exception escapes `RunAsync`: an unexpected exception also ends in
+  `failed` with its message.
+- **Stop file**: the runner honours every `stop` file it finds, whatever its time; `team up` and
+  `team restart` delete a leftover `stop` file **before** starting a runner (T-6). No "stale"
+  heuristics.
