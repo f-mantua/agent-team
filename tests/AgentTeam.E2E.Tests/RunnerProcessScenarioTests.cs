@@ -243,6 +243,65 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.Empty(await InboxAsync("dev-1"));
     }
 
+    /// <summary>T081 / SC-004 through `team up`: dev (claude) hands off to tester (copilot), who reports to human; no human action in between.</summary>
+    [Fact]
+    public async Task Dev_and_tester_runners_started_by_up_complete_a_handoff_round()
+    {
+        Script("dev-1", "claude", Ack,
+            Exec("--as", "${TEAM_AGENT}", "send", "tester", "login ready", "--type", "handoff", "--thread", "login", "--ref", "branch:feat/login"));
+        Script("tester", "copilot", Ack, Exec("--as", "${TEAM_AGENT}", "send", "human", "PASS: login", "--type", "status", "--thread", "login"));
+        Assert.Equal(0, (await TeamAsync("up")).ExitCode);
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
+
+        var sent = await TeamAsync("send", "dev-1", "implement login", "--type", "task", "--thread", "login");
+        Assert.True(sent.ExitCode == 0, sent.Error);
+        await EventuallyAsync(async () => (await InboxAsync("human")).Any(m => m.Type == MessageType.Status), "tester's status", 30);
+
+        var thread = (await h.TeamAsync(dir, "--json", "thread", "login")).Json<List<MessageDto>>();
+        Assert.Equal([MessageType.Task, MessageType.Handoff, MessageType.Status], thread.Select(m => m.Type));
+        Assert.Equal(["dev-1@default", "tester@default"], thread.Skip(1).Select(m => m.From));
+        Assert.Equal(["claude", "copilot"], Starts().Select(s => s.Cli));
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting again");
+        Assert.Empty(await InboxAsync("dev-1"));
+        Assert.Empty(await InboxAsync("tester"));
+    }
+
+    /// <summary>US1-7 / FR-011: two agents that keep answering each other: the one that would exceed maxTurnsPerHour pauses and tells human once.</summary>
+    [Fact]
+    public async Task Agents_answering_each_other_hit_max_turns_per_hour_the_runner_pauses_and_tells_human_once()
+    {
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"defaults":{"maxTurnsPerHour":3},"agents":[
+              {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits"},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+        Script("dev-1", "claude", Ack, Exec("--as", "${TEAM_AGENT}", "send", "tester", "ping", "--thread", "loop"));
+        Script("tester", "copilot", Ack, Exec("--as", "${TEAM_AGENT}", "send", "dev-1", "pong", "--thread", "loop"));
+        Assert.Equal(0, (await TeamAsync("up")).ExitCode);
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
+
+        await TeamAsync("send", "dev-1", "start", "--thread", "loop");
+        // dev-1 gets start + 3 pongs: the 4th message pauses it; tester got 3 pings, ran 3 turns and has nothing pending.
+        await EventuallyAsync(async () => (await RunnersAsync()).Single(r => r.Agent == "dev-1").State == "paused", "dev-1 paused", 40);
+        await Task.Delay(3000);
+
+        Assert.Equal(3, Starts().Count(s => s.Cli == "claude"));
+        Assert.Equal(3, Starts().Count(s => s.Cli == "copilot"));
+        var notice = Assert.Single(await InboxAsync("human"));
+        Assert.Equal("dev-1@default", notice.From);
+        Assert.Contains("paused", notice.Body, StringComparison.Ordinal);
+        Assert.Contains("maxTurnsPerHour", notice.Body, StringComparison.Ordinal);
+        var runners = await RunnersAsync();
+        Assert.Equal("paused", runners.Single(r => r.Agent == "dev-1").State);
+        Assert.Equal("waiting", runners.Single(r => r.Agent == "tester").State);
+        Assert.Single(await InboxAsync("dev-1")); // the pong that hit the limit waits, unhandled
+
+        // A paused runner stops at once.
+        var stop = await TeamAsync("stop", "--all");
+        Assert.Contains("dev-1: stopped", stop.Out, StringComparison.Ordinal);
+        Assert.Contains("tester: stopped", stop.Out, StringComparison.Ordinal);
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
