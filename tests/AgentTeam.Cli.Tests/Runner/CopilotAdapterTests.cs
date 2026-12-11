@@ -311,4 +311,26 @@ public class CopilotAdapterTests
             Assert.Throws<InvalidOperationException>(() => _adapter.BuildAttach(CopilotRequest(agent)));
         }
     }
+
+    // Rule safety covers the model too (adapters.md): it is passed as the value of --model.
+    public static TheoryData<string> UnsafeModels => ["", "  ", "--permission-mode=bypassPermissions", "--allow-all", "-p", "opus\n--allow-all", "a\0b", "a\tb"];
+
+    [Theory]
+    [MemberData(nameof(UnsafeModels))]
+    public void Unsafe_models_are_invalid_and_never_built(string model)
+    {
+        foreach (var profile in Enum.GetValues<PermissionProfile>())
+        {
+            var agent = Copilot(profile, model: model, acceptRisk: true);
+            Assert.Contains(_adapter.Validate(agent), e => e.Field == "model");
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildTurn(CopilotRequest(agent)));
+            Assert.Throws<InvalidOperationException>(() => _adapter.BuildAttach(CopilotRequest(agent)));
+        }
+    }
+
+    [Theory]
+    [InlineData("opus")]
+    [InlineData("claude-sonnet-5.5")]
+    [InlineData("claude-opus-5-5[1m]")]
+    public void Ordinary_models_are_valid(string model) => Assert.Empty(_adapter.Validate(Copilot(model: model)));
 }
