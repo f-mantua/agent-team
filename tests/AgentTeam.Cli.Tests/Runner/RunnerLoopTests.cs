@@ -23,6 +23,7 @@ public class RunnerLoopTests
         TurnTimeoutUnit = TimeSpan.FromMilliseconds(200),
         Poll = TimeSpan.FromMilliseconds(10),
         WaitPerCall = TimeSpan.FromSeconds(1),
+        AttachYield = TimeSpan.FromMilliseconds(300),
     };
 
     /// <summary>A CLI that turns a request into `fake turn --session-id|--resume &lt;id&gt; -p &lt;prompt&gt;`.</summary>
@@ -196,6 +197,7 @@ public class RunnerLoopTests
         Assert.Equal(TimeSpan.FromMinutes(1), t.TurnTimeoutUnit);
         Assert.Equal(TimeSpan.FromSeconds(1), t.Poll);
         Assert.Equal(TimeSpan.FromSeconds(60), t.WaitPerCall);
+        Assert.Equal(TimeSpan.FromSeconds(10), t.AttachYield);
     }
 
     [Fact]
@@ -482,6 +484,64 @@ public class RunnerLoopTests
         Assert.Single(f.Host.Turns);
         await f.SendAsync("again");
         await Eventually(() => f.Host.Turns.Count == 2, "next turn");
+    }
+
+    [Fact]
+    public async Task After_an_interrupt_the_runner_leaves_the_session_to_attach_even_with_messages_queued()
+    {
+        await using var f = await StartAsync();
+        f.Timings = Fast with { AttachYield = TimeSpan.FromSeconds(10) };
+        f.Host.Turn = async (_, ct) =>
+        {
+            if (f.Host.Turns.Count == 1)
+                await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+        await f.SendAsync("queued while the turn runs");
+
+        // attach --now: asks for the interrupt, then polls for the lock more slowly than the runner does.
+        f.Files.RequestInterrupt(new InterruptRequest("attach", DateTimeOffset.UtcNow));
+        FileLock? attached = null;
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (attached is null && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(200);
+            attached = f.Files.TryLockSession();
+        }
+
+        Assert.NotNull(attached);
+        await Task.Delay(200);
+        Assert.Single(f.Host.Turns);
+        attached.Dispose();
+        await Eventually(() => f.Host.Turns.Count == 2, "turn after attach left");
+        Assert.Contains("queued while the turn runs", Arg(f.Host.Turns.ToList()[1], 4), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task After_an_interrupt_nobody_takes_the_runner_waits_at_most_attach_yield()
+    {
+        await using var f = await StartAsync();
+        f.Host.Turn = async (_, ct) =>
+        {
+            if (f.Host.Turns.Count == 1)
+                await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+        await f.SendAsync("queued");
+
+        f.Files.RequestInterrupt(new InterruptRequest("attach", DateTimeOffset.UtcNow));
+        await Eventually(() => f.State.LastTurn?.Outcome == TurnOutcome.Interrupted, "interrupted");
+        var interrupted = DateTime.UtcNow;
+        await Eventually(() => f.Host.Turns.Count == 2, "next turn after the yield");
+
+        Assert.True(DateTime.UtcNow - interrupted >= TimeSpan.FromMilliseconds(250), "the runner did not yield to attach");
+        Assert.Contains("attach_yield", f.Events());
     }
 
     [Fact]
