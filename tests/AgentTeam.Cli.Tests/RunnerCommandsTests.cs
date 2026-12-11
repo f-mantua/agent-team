@@ -284,6 +284,20 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Empty(host.Detached);
     }
 
+    [Fact]
+    public async Task Up_and_run_agent_refuse_the_dotnet_host_as_team_executable()
+    {
+        var env = Env() with { TeamExecutable = "/usr/share/dotnet/dotnet" };
+
+        var up = await Cli.RunAsync(env, ["up"]);
+        var run = await Cli.RunAsync(env, ["run-agent", "be-dev"]);
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), up.ExitCode);
+        Assert.Contains("not dotnet run", up.Error, StringComparison.Ordinal);
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), run.ExitCode);
+        Assert.Empty(host.Detached);
+    }
+
     // ---- stop ---------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -425,7 +439,8 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.DoesNotContain("5f0c2f4e-0000", Row("be-dev"), StringComparison.Ordinal);
         Assert.Contains(" 2 ", Row("be-dev"), StringComparison.Ordinal);
         Assert.Contains("attached", Row("fe-dev"), StringComparison.Ordinal);
-        Assert.Contains("stopped", Row("qa"), StringComparison.Ordinal);
+        Assert.Contains("stopped (runner gone)", Row("qa"), StringComparison.Ordinal);
+        Assert.DoesNotContain("runner gone", Row("docs"), StringComparison.Ordinal);
         Assert.Contains("failed", Row("ops"), StringComparison.Ordinal);
         Assert.Contains("exit 1 without a result", Row("ops"), StringComparison.Ordinal);
         Assert.Contains("stopped", Row("docs"), StringComparison.Ordinal);
