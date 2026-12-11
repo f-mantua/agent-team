@@ -559,6 +559,23 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task A_refused_token_reconnects_once_and_the_runner_keeps_working()
+    {
+        await using var f = await StartAsync();
+        var connects = 0;
+        f.Connect = _ => Task.FromResult(Interlocked.Increment(ref connects) == 1
+            ? TeamApiClient.Create(f.H.Environment(), Server, "not-a-token")
+            : f.Api("be-dev"));
+        f.Start();
+
+        await f.SendAsync("hi");
+        await Eventually(() => f.Host.Turns.Count == 1 && f.State.State == RunnerStatus.Waiting, "turn after reconnect");
+
+        Assert.Equal(2, connects);
+        Assert.Contains("reconnect", f.Events());
+    }
+
+    [Fact]
     public async Task The_log_records_the_runner_events_and_the_cli_output()
     {
         await using var f = await StartAsync();
