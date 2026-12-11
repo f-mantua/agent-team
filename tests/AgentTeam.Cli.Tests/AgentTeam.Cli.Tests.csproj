@@ -3,6 +3,7 @@
     <ProjectReference Include="../../src/AgentTeam.Cli/AgentTeam.Cli.csproj" />
     <ProjectReference Include="../AgentTeam.FakeCli/AgentTeam.FakeCli.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
   <ItemGroup>
     <!-- CLI output recorded in the 005 spike: adapters are tested on it (contracts/adapters.md). -->
