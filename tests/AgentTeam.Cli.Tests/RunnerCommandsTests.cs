@@ -663,6 +663,22 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.False(File.Exists(fe.StopPath));
     }
 
+    [Theory]
+    [InlineData("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","workdir":"deleted-folder"}]}""")]
+    [InlineData("""{"version":1,"agents":[{"name":"be-dev",""")]
+    public async Task Stop_all_still_stops_the_runners_when_agents_json_is_invalid(string invalid)
+    {
+        // PR #14 item 10: during an edit, or after a workdir was deleted, the live runners must stay stoppable.
+        await using var live = new SimulatedRunner(Files("be-dev"));
+        Files("fe-dev");
+        Agents(invalid);
+
+        var res = await Run("stop", "--all");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Equal(["be-dev: stopped", "fe-dev: not running"], Lines(res.Out));
+    }
+
     [Fact]
     public async Task Stop_needs_names_or_all()
     {
