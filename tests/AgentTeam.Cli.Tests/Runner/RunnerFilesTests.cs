@@ -397,7 +397,7 @@ public class RunnerFilesTests
             Assert.Equal(Folder, File.GetUnixFileMode(dir));
         }
         var all = Directory.GetFiles(files.Directory);
-        Assert.Equal(8, all.Length);
+        Assert.Equal(9, all.Length); // log.lock included (PR #14 item 11)
         foreach (var file in all)
         {
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));

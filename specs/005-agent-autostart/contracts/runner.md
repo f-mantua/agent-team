@@ -60,7 +60,9 @@ OS releases them when the process dies.
 
 ## `log.jsonl`
 
-One JSON object per line, `ts` UTC:
+One JSON object per line, `ts` UTC. Several processes write it (the runner's stdout and stderr,
+`attach`, `team permit`): each holds `log.lock` (owner-only, next to it) across the size check, the
+rotation to `log.1.jsonl` and the append; a writer that cannot get it within 2 s writes anyway (PR #14).
 
 ```json
 {"ts":"…","kind":"runner","event":"turn_start","turn":7,"messages":["01K…"],"args":["-p","…"]}
