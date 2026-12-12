@@ -14,7 +14,10 @@ links), `attach`, `runners`, and `logs` of another agent (its own log is allowed
 is compared with the defaults (ask or narrower, no `allow`, no `acceptRisk`, workdir inside the
 project; `deny` only narrows): each thing beyond them is listed (`<name>: first start: permissions
 <p>` / `acceptRisk true` / `workdir <w> (outside the project)` / `allow <rule>`) and needs the same
-confirmation as a widening (`--accept-wider` without a terminal) (HOTFIX-005). `contract publish <name> <file>` there reads only a file inside the agent's working folder (its
+confirmation as a widening (`--accept-wider` without a terminal) (HOTFIX-005). Terminal output (every command,
+stdout and stderr): control characters (C0, C1) except newline, tab and `\r\n`, Unicode format
+characters (bidi, zero-width), line/paragraph separators and lone surrogates are written as
+`\uxxxx` (the rules of the permit question); in `--json` output that is the same JSON string. `contract publish <name> <file>` there reads only a file inside the agent's working folder (its
 runner's `workdir` from `agent.json`, otherwise the current folder), both resolved with links
 followed: otherwise validation_error `Inside an agent session `team contract publish` reads only files
 inside your working folder <folder>: <path> is not.` None of these commands

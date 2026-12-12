@@ -29,12 +29,14 @@ public class TerminalTextTests
     [InlineData("a\rb", "a\\u000db")]
     [InlineData("nul\0", "nul\\u0000")]
     [InlineData("ok 😀 è", "ok 😀 è")]
-    [InlineData("lone \ud800 x", "lone \\ud800 x")]
     public void Unsafe_characters_become_visible_escapes(string text, string shown) => Assert.Equal(shown, Through(text));
 
     [Fact]
     public void Pairs_split_across_writes_are_kept()
     {
+        // A lone surrogate (not in InlineData: xUnit would serialize it as U+FFFD).
+        Assert.Equal("lone \\ud800 x", Through("lone \ud800 x"));
+        Assert.Equal("\\udc00", Through("\udc00"));
         Assert.Equal("😀", Through("\ud83d", "\ude00"));
         Assert.Equal("a\r\nb", Through("a\r", "\nb"));
         Assert.Equal("a\\u000d", Through("a\r"));

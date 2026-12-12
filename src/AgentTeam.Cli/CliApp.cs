@@ -14,6 +14,22 @@ public static class CliApp
 
     public static async Task<int> RunAsync(string[] args, CliEnvironment env, CancellationToken ct = default)
     {
+        // HOTFIX-005: agents' text reaches the human's terminal escaped (no control or bidi characters).
+        var terminalOut = new TerminalWriter(env.Out);
+        var terminalError = new TerminalWriter(env.Error);
+        try
+        {
+            return await RunEscapedAsync(args, env with { Out = terminalOut, Error = terminalError }, ct);
+        }
+        finally
+        {
+            terminalOut.Flush();
+            terminalError.Flush();
+        }
+    }
+
+    static async Task<int> RunEscapedAsync(string[] args, CliEnvironment env, CancellationToken ct)
+    {
         var globals = new GlobalOptions();
         var root = BuildRoot(env, globals);
         // No response files: "@all" and "@team" are addresses, not files to expand.
