@@ -47,7 +47,9 @@ allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, o
    `team ask --wait`); answers from anyone else are ignored (recorded in the runner log).
 4. Yes words (`yes`, `y`, `si`, `sì`, `allow`, `ok`; case-insensitive, first word) → allow; any
    other answer → deny with `human said: <answer>`; no answer within `permissionTimeoutMinutes`
-   → deny with `no answer from human in N minutes`.
+   → deny with `no answer from human in N minutes`, and a `status` to `human` in the same thread with
+   `replyTo` = the question: `permission question <id> expired: denied` (so it does not stay open in
+   human's inbox; the runner sends the same for a question left pending when a turn ends, runner.md).
 5. Delete `permission.json`; append `{"kind":"runner","event":"permission","questionId","verdict","by"}`
    to the runner log.
 

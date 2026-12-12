@@ -243,6 +243,8 @@ public static class RunnerCommands
         var turnsPerHour = state?.TurnStarts.Count(s => s > now.AddHours(-1)) ?? 0;
         var lastTurn = state?.LastTurn is { } t
             ? $"{(t.EndedAt ?? t.StartedAt).ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)} {(t.Outcome is { } o ? o.ToString().ToLowerInvariant() : "running")}"
+              // costUsd is an estimate at API prices, not a charge (subscription logins pay nothing extra).
+              + (t.CostUsd is { } cost ? $", est. API cost ${cost.ToString("0.00", CultureInfo.InvariantCulture)}" : "")
             : "-";
         string[] cells =
         [

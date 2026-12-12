@@ -75,6 +75,10 @@ public sealed class PermitDecision(
         try
         {
             var verdict = await WaitForHumanAsync(question, ct);
+            if (verdict.By == "timeout")
+            {
+                await ExpiredAsync(api, projectId, agent.Name, question.Id, ct);
+            }
             journal.Log("permission", new Dictionary<string, string?>
             {
                 ["questionId"] = question.Id,
@@ -86,6 +90,28 @@ public sealed class PermitDecision(
         finally
         {
             journal.QuestionClosed();
+        }
+    }
+
+    /// <summary>
+    /// Closes a permission question nobody answered (contracts/permit.md): a status to human in its thread, so it does
+    /// not stay open in their inbox. Best effort: the verdict is already deny.
+    /// </summary>
+    public static async Task ExpiredAsync(TeamApiClient api, string projectId, string agent, string questionId, CancellationToken ct)
+    {
+        try
+        {
+            await api.SendAsync(projectId, new SendMessageRequest
+            {
+                To = [Identity.Human],
+                Type = MessageType.Status,
+                Thread = $"perm-{agent}",
+                ReplyTo = questionId,
+                Body = $"permission question {questionId} expired: denied",
+            }, ct);
+        }
+        catch (CliException)
+        {
         }
     }
 
