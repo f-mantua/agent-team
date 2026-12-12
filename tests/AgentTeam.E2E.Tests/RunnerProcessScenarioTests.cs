@@ -344,6 +344,81 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.DoesNotContain(copilot, a => a is "--allow-all-tools" or "--allow-tool=shell" or "--yolo");
     }
 
+    /// <summary>
+    /// T-14 item 11: a turn that leaves a background child ('sleep 300 &amp;') and exits by itself: the runner kills what is
+    /// left in the turn's process group and logs turn_children_killed {turn, count: 1}; the next turn still works.
+    /// </summary>
+    [Fact]
+    public async Task What_a_turn_leaves_running_in_its_group_is_killed_at_turn_end()
+    {
+        Script("dev-1", "claude",
+            new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("/bin/sleep", "300"), ["wait"] = false }.ToJsonString(),
+            Ack);
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "start something in the background");
+        await Eventually(() => fake.ReadLog().Any(r => r.Event == "exec" && r.ExecArgv is ["/bin/sleep", ..]), "sleep started");
+        var sleepPid = fake.ReadLog().First(r => r.Event == "exec" && r.ExecArgv is ["/bin/sleep", ..]).ExecPid!.Value;
+        try
+        {
+            await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+            await Eventually(() => !IsAlive(sleepPid), "background sleep killed", 15);
+            var killed = Assert.Single(Log(dev), e => (string?)e["event"] == "turn_children_killed");
+            Assert.Equal(1, (int)killed["turn"]!);
+            Assert.Equal(1, (int)killed["count"]!);
+            Assert.Equal(0, dev.ReadState()!.ConsecutiveFailures);
+
+            Script("dev-1", "claude", Ack);
+            await HumanSendsAsync("dev-1", "again");
+            await Eventually(() => Starts().Count == 2 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "second turn done");
+            Assert.Single(Log(dev), e => (string?)e["event"] == "turn_children_killed"); // nothing left the second time
+        }
+        finally
+        {
+            if (IsAlive(sleepPid))
+            {
+                using var p = Process.GetProcessById(sleepPid);
+                if (p.ProcessName == "sleep")
+                    p.Kill();
+            }
+        }
+    }
+
+    /// <summary>
+    /// T-14 item 10: 'team runners' (a lock probe) run in a loop while 'team up' starts the agents never makes a
+    /// just-spawned runner exit as already running: every agent is started and holds its lock.
+    /// </summary>
+    [Fact]
+    public async Task Probing_the_runners_while_up_starts_them_never_makes_a_runner_fail()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            using var stopProbing = new CancellationTokenSource();
+            var probes = 0;
+            var probing = Task.Run(async () =>
+            {
+                while (!stopProbing.IsCancellationRequested)
+                {
+                    var r = await TeamAsync("runners");
+                    Assert.Equal(0, r.ExitCode);
+                    probes++;
+                }
+            });
+            var up = await TeamAsync("up");
+            Assert.True(up.ExitCode == 0, up.Out + up.Error);
+            Assert.Contains("dev-1: started", up.Out, StringComparison.Ordinal);
+            Assert.Contains("tester: started", up.Out, StringComparison.Ordinal);
+            await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), $"round {round}: both waiting");
+            await stopProbing.CancelAsync();
+            await probing;
+            Assert.True(probes > 0);
+            Assert.True(Files("dev-1").IsRunnerLocked() && Files("tester").IsRunnerLocked(), $"round {round}");
+            Assert.Contains("stopped", (await TeamAsync("stop", "--all")).Out, StringComparison.Ordinal);
+            await Eventually(() => !Files("dev-1").IsRunnerLocked() && !Files("tester").IsRunnerLocked(), $"round {round}: stopped");
+        }
+    }
+
     /// <summary>US1-8 with processes: a runner killed mid-turn shows as gone; `team up` hands the unacked messages to one recovery turn.</summary>
     [Fact]
     public async Task A_runner_killed_mid_turn_is_shown_gone_and_up_runs_one_recovery_turn()
