@@ -41,7 +41,7 @@ public static class ContractCommands
                         $"Inside an agent session `team contract publish` never reads files in the Agent Team data folder {data}: {path} is there.",
                         new() { ["field"] = "file" });
                 }
-                var folder = WorkingFolder(ctx);
+                var folder = await WorkingFolderAsync(ctx, ct);
                 if (!Runner.WiderPermissions.IsInside(path, folder))
                 {
                     throw new CliException(ErrorCodes.ValidationError,
@@ -133,12 +133,32 @@ public static class ContractCommands
     }
 
     /// <summary>
-    /// The agent's working folder: its runner's workdir (agent.json), otherwise the project root (the folder holding
-    /// .team/config.json; PR #15 review 3: not the current folder, which follows a cd), otherwise the current folder.
+    /// The agent's working folder: its runner's workdir (agent.json), otherwise the root of the project folder (the one
+    /// holding .team/config.json; PR #15 review 3: not the current folder, which follows a cd); no project folder, or
+    /// one of another project, is refused (T-16).
     /// </summary>
-    static string WorkingFolder(CommandContext ctx) =>
-        ctx.Env.Variable(Runner.RunnerEnvironment.RunnerDir) is { Length: > 0 } dir
-        && Runner.RunnerFiles.At(dir).ReadAgent() is { } runner
-            ? runner.Agent.Workdir
-            : ctx.Located?.Root ?? ctx.Env.CurrentDirectory;
+    static async Task<string> WorkingFolderAsync(CommandContext ctx, CancellationToken ct)
+    {
+        if (ctx.Env.Variable(Runner.RunnerEnvironment.RunnerDir) is { Length: > 0 } dir
+            && Runner.RunnerFiles.At(dir).ReadAgent() is { } runner)
+        {
+            return runner.Agent.Workdir;
+        }
+        // T-16 (PR #15 second pass): no fallback to the current folder, and the folder a cd reached must hold the
+        // project this command acts on (--project, AGENT_TEAM_PROJECT or that same folder).
+        if (ctx.Located is not { } found)
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"Inside an agent session `team contract publish` needs your project folder: no project folder (.team/config.json) above {ctx.Env.CurrentDirectory}.",
+                new() { ["field"] = "file" });
+        }
+        var project = await ctx.ResolveProjectAsync(ct);
+        if (found.Config.ProjectId != project.Id)
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"Inside an agent session `team contract publish` reads only files of your project folder: {found.Root} belongs to another project, not to {project.Name}.",
+                new() { ["field"] = "file" });
+        }
+        return found.Root;
+    }
 }

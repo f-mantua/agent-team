@@ -138,7 +138,8 @@ public static class TaskCommands
                     if (t.Description.Length > 0)
                     {
                         ctx.Printer.Line();
-                        ctx.Printer.Line(t.Description);
+                        // T-16: every line indented, so no description line can look like a message header.
+                        ctx.Printer.Line(Printer.Indented(t.Description));
                     }
                     if (t.History is { Count: > 0 } history)
                     {
@@ -240,7 +241,8 @@ public static class TaskCommands
                     foreach (var c in comments)
                     {
                         var at = c.CreatedAt.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
-                        ctx.Printer.Line($"[{at}] {c.Author}: {c.Body}");
+                        // T-16: continuation lines indented, so no comment line can look like a message header.
+                        ctx.Printer.Line($"[{at}] {c.Author}: {Printer.Indented(c.Body, skip: 1)}");
                     }
                 });
             }

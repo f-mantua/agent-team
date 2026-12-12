@@ -53,7 +53,9 @@ agent):
     Login ready on feat/login
   refs: branch:feat/login (pushed) · commit:abc123
 ```
-Every body line is indented by 4 spaces (PR #15 review 7): only a header starts a line with `[`.
+Every body line is indented by 4 spaces (PR #15 review 7): only a header starts a line with `[`. The same
+indent applies to every line of a task description in `task show` and to every line after the
+first of a comment in `task comments` (T-16).
 
 ## Tasks, contracts, reservations
 
