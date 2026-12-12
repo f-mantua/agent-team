@@ -110,6 +110,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     long? attachInterruptedAt;
     TeamApiClient? api;
     readonly HashSet<string> handed = new(StringComparer.Ordinal);
+    /// <summary>Messages of the last batch that did not fit its prompt: the next turn, without waiting.</summary>
+    List<MessageDto> carried = [];
 
     /// <summary>Unacknowledged messages read per recovery turn (the server's largest inbox page).</summary>
     const int RecoveryPage = 500;
@@ -241,23 +243,33 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             Save(state with { TurnInProgress = false });
         }
 
+        carried = [];
         while (!StopRequested())
         {
-            Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
-            Log("waiting");
-            var messages = await WaitForMessagesAsync(ct);
-            if (messages is null)
+            List<MessageDto>? messages;
+            if (carried.Count > 0)
             {
-                break;
+                // What did not fit the last prompt: already delivered and pending, so no wait.
+                messages = carried;
             }
-            messages = await WithoutPermitAnswersAsync(messages, ct);
-            if (messages.Count == 0)
+            else
             {
-                continue;
+                Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
+                Log("waiting");
+                messages = await WaitForMessagesAsync(ct);
+                if (messages is null)
+                {
+                    break;
+                }
+                messages = await WithoutPermitAnswersAsync(messages, ct);
+                if (messages.Count == 0)
+                {
+                    continue;
+                }
+                Log("messages", Ids(messages));
+                // Delivered: wait will not return them again, so they stay pending until their turn succeeds (PR #14).
+                Save(state with { PendingMessages = [.. state.PendingMessages.Union(messages.Select(m => m.Id), StringComparer.Ordinal)] });
             }
-            Log("messages", Ids(messages));
-            // Delivered: wait will not return them again, so they stay pending until their turn succeeds (PR #14).
-            Save(state with { PendingMessages = [.. state.PendingMessages.Union(messages.Select(m => m.Id), StringComparer.Ordinal)] });
             var end = await TurnAsync(messages, recovery: false, ct);
             if (end == TurnEnd.Failed)
             {
@@ -401,6 +413,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     async Task<TurnEnd> TurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
     {
+        carried = [];
         while (true)
         {
             if (!await RespectRateLimitAsync(ct))
@@ -433,6 +446,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 {
                     Log("batch_already_handled");
                     return TurnEnd.Done;
+                }
+                // One prompt is one CLI argument: bounded (PR #14 second review); the rest stays pending, unacked, for
+                // the turn that follows at once.
+                (messages, carried) = Prompts.Fit(messages, m => PromptFor(m, recovery), Prompts.MaxPromptBytes);
+                if (carried.Count > 0)
+                {
+                    Log("batch_deferred", Ids(carried));
                 }
                 (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct);
             }
@@ -570,6 +590,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         return [.. messages.Where(m => !ids.Contains(m.Id))];
     }
 
+    string PromptFor(IReadOnlyList<MessageDto> messages, bool recovery)
+    {
+        var create = !state.SessionCreated;
+        return recovery ? Prompts.Recovery(agent, messages, create)
+            : create ? Prompts.First(agent, messages) : Prompts.Later(agent, messages);
+    }
+
     async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
     {
         var turn = ++turnNumber;
@@ -586,8 +613,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         await SetStatusAsync(AgentStatus.Busy, ct);
 
         var create = !state.SessionCreated;
-        var prompt = recovery ? Prompts.Recovery(agent, messages, create)
-            : create ? Prompts.First(agent, messages) : Prompts.Later(agent, messages);
+        var prompt = PromptFor(messages, recovery);
         var request = new TurnRequest
         {
             Agent = agent,

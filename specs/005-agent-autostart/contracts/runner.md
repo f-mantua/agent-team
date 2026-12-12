@@ -63,6 +63,11 @@ OS releases them when the process dies.
   `batch_already_handled` (PR #14 second review). Recovery batches are added to `pendingMessages`
   before their turn, like normal deliveries; the previous `cliProcess` stays in `state.json` until
   its cleanup is over.
+- A turn's prompt is at most 96 KiB of UTF-8 (it is one CLI argument; Linux refuses one over
+  128 KiB). Messages are taken in prompt order (directives first) while the prompt fits; the rest
+  (event `batch_deferred` `{ids}`) stay pending and unacknowledged and make the next turn, at once,
+  without waiting. A single message that does not fit alone is cut, its body ending with the line
+  `message truncated: read it whole with team inbox`.
 - A confirmed `cli` change (claude ↔ copilot) starts a new session: new `sessionId`,
   `sessionCreated` false, event `session_reset` `{from, to}` (the other CLI has no such session).
 - `turnStarts`: start times within the last 60 minutes (for `maxTurnsPerHour`).
@@ -95,7 +100,7 @@ rotation to `log.1.jsonl` and the append; a writer that cannot get it within 2 s
 
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
-`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `session_reset`, `batch_already_handled`, `permission_expired`
+`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `session_reset`, `batch_already_handled`, `batch_deferred` `{ids}`, `permission_expired`
 (`questionId`), `permission_answer` (the acked answers, as in `messages`), written by the runner, and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 
