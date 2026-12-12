@@ -304,6 +304,25 @@ public class PermitDecisionTests
     }
 
     [Fact]
+    public async Task Waiting_for_human_reads_only_the_replies_to_the_question()
+    {
+        // T-14 (review 9): perm-<agent> grows with every permission ever asked; the poll asks for the replies only.
+        await using var f = await StartAsync();
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var gate = new Gate { Hold = r => { if (r.Method == HttpMethod.Get) reads.Enqueue(r.RequestUri!.PathAndQuery); return false; } };
+
+        var decision = f.Decision(Agent(), gate).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+        await f.AnswerAsync("human", q, "yes");
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.True(verdict.Allowed);
+        var threadReads = reads.Where(p => p.Contains("/threads/", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(threadReads);
+        Assert.All(threadReads, p => Assert.EndsWith($"/threads/perm-be-dev?replyTo={q.Id}", p, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_thread_read_that_hangs_does_not_delay_the_timeout_deny()
     {
         // PR #14 second review (item 1): polling and its HTTP calls are cut at the deadline.
