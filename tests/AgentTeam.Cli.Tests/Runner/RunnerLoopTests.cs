@@ -505,6 +505,31 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task An_expired_question_does_not_pause_the_turn_clock_and_is_announced_at_turn_end()
+    {
+        // T-14 (review 12): permit denied on timeout but could not send the notice before it exited.
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
+        var question = await f.QuestionAsync();
+        f.Host.Turn = async (_, ct) =>
+        {
+            f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow, Expired: true));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Timeout }, "timed out");
+
+        Assert.Null(f.Files.ReadPermission());
+        Assert.Contains("permission_expired", f.Events());
+        using var human = f.Api("human");
+        var thread = await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None);
+        Assert.Equal(question.Id, Assert.Single(thread, m => m.Type == MessageType.Status).ReplyTo);
+    }
+
+    [Fact]
     public async Task The_pause_for_one_question_lasts_at_most_its_permission_timeout()
     {
         // permit gives up after permissionTimeoutMinutes: a permission.json left behind (permit died, the CLI went on)

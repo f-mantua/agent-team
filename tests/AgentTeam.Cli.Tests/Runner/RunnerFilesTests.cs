@@ -124,6 +124,28 @@ public class RunnerFilesTests
         Assert.NotNull(again);
     }
 
+    [Fact]
+    public void Permits_journal_marks_an_expired_question_and_closes_only_its_own()
+    {
+        // T-14 (review 12): a late notice must not delete the file of a newer question.
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        var journal = new AgentTeam.Cli.Runner.Permit.RunnerJournal(files);
+        journal.QuestionPending(new AgentTeam.Cli.Runner.Permit.PendingQuestion("01Q1", "Bash", T0));
+
+        journal.QuestionExpired("01Q1");
+        Assert.Equal(new PendingPermission("01Q1", "Bash", T0, Expired: true), files.ReadPermission());
+
+        journal.QuestionPending(new AgentTeam.Cli.Runner.Permit.PendingQuestion("01Q2", "Bash", T0));
+        journal.QuestionClosed("01Q1");
+        Assert.Equal("01Q2", files.ReadPermission()!.QuestionId);
+        journal.QuestionExpired("01Q1");
+        Assert.False(files.ReadPermission()!.Expired);
+
+        journal.QuestionClosed("01Q2");
+        Assert.Null(files.ReadPermission());
+    }
+
     /// <summary>What a status probe (team runners, stop, attach) holds for a moment: a shared lock on the file.</summary>
     static FileStream ProbeLike(string path) => new(path, FileMode.OpenOrCreate, FileAccess.Read, FileShare.ReadWrite);
 
