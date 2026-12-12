@@ -1,0 +1,332 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AgentTeam.Cli.Config;
+using AgentTeam.Contracts;
+using AgentTeam.Core.Domain;
+
+namespace AgentTeam.Cli.Runner;
+
+/// <summary>
+/// `.team/agents.json` (specs/005 contracts/agents-file.md): the agents `team up` starts. Strict: unknown properties
+/// and wrong types are errors (a typo must not be silent); every error names the file and the JSON path of the field.
+/// </summary>
+public static class AgentsFile
+{
+    public const string FileName = "agents.json";
+
+    /// <summary>A valid file to start from, printed when the file is missing.</summary>
+    public const string Example = """
+        {
+          "version": 1,
+          "defaults": { "permissions": "ask", "maxTurnsPerHour": 20 },
+          "agents": [
+            { "name": "architect", "role": "lead", "cli": "claude" },
+            { "name": "dev-1", "role": "dev", "cli": "claude" },
+            { "name": "tester", "role": "tester", "cli": "copilot" }
+          ]
+        }
+        """;
+
+    private static readonly string[] RootProperties = ["version", "defaults", "agents"];
+    private static readonly string[] DefaultsProperties = ["permissions", "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes"];
+    private static readonly string[] AgentProperties =
+    [
+        "name", "role", "team", "cli", "model", "workdir", "permissions", "allow", "deny", "acceptRisk",
+        "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes",
+    ];
+
+    private static readonly string[] Clis = ["claude", "copilot"];
+
+    private static readonly Dictionary<string, PermissionProfile> Profiles = new()
+    {
+        ["ask"] = PermissionProfile.Ask,
+        ["edits"] = PermissionProfile.Edits,
+        ["readonly"] = PermissionProfile.ReadOnly,
+        ["trusted"] = PermissionProfile.Trusted,
+    };
+
+    public static string PathIn(string projectRoot) => Path.Combine(projectRoot, ProjectConfig.DirectoryName, FileName);
+
+    /// <summary>The agents of the file in <paramref name="projectRoot"/>, defaults applied; <c>validation_error</c> otherwise.</summary>
+    public static IReadOnlyList<AgentSpec> Load(string projectRoot)
+    {
+        var path = PathIn(projectRoot);
+        if (!File.Exists(path))
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"No agents file: {path} is missing. Create it listing the agents to start, for example:\n{Example}",
+                new JsonObject { ["file"] = path });
+        }
+        JsonNode? root;
+        var reader = new Reader(path, Path.GetFullPath(projectRoot));
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
+            // JsonObject would throw ArgumentException on a repeated key: report it as a field error instead.
+            reader.RejectDuplicates(document.RootElement, "");
+            root = JsonNode.Parse(document.RootElement.GetRawText());
+        }
+        catch (JsonException ex)
+        {
+            throw new CliException(ErrorCodes.ValidationError, $"Invalid agents file: {path} is not valid JSON ({ex.Message}).",
+                new JsonObject { ["file"] = path });
+        }
+        return reader.Read(root);
+    }
+
+    private sealed class Reader(string file, string projectRoot)
+    {
+        public IReadOnlyList<AgentSpec> Read(JsonNode? root)
+        {
+            if (root is not JsonObject obj)
+            {
+                throw new CliException(ErrorCodes.ValidationError, $"Invalid agents file: {file} must contain a JSON object.",
+                    new JsonObject { ["file"] = file });
+            }
+            RejectUnknown(obj, RootProperties, "");
+
+            if (Int(obj, "version", "version", null, null) is not 1)
+            {
+                throw Error("version", "must be 1.");
+            }
+
+            var defaults = ReadDefaults(obj["defaults"]);
+
+            if (obj["agents"] is not JsonArray agents || agents.Count == 0)
+            {
+                throw Error("agents", "must be a non-empty array of agents.");
+            }
+            var names = new HashSet<string>();
+            var result = new List<AgentSpec>(agents.Count);
+            for (var i = 0; i < agents.Count; i++)
+            {
+                var spec = ReadAgent(agents[i], $"agents[{i}]", defaults);
+                if (!names.Add(spec.Name))
+                {
+                    throw Error($"agents[{i}].name", $"'{spec.Name}' is listed twice.");
+                }
+                result.Add(spec);
+            }
+            return result;
+        }
+
+        private AgentSpec ReadDefaults(JsonNode? node)
+        {
+            var defaults = new AgentSpec { Name = "", Role = "", Cli = "", Workdir = projectRoot };
+            if (node is null)
+            {
+                return defaults;
+            }
+            if (node is not JsonObject obj)
+            {
+                throw Error("defaults", "must be an object.");
+            }
+            RejectUnknown(obj, DefaultsProperties, "defaults");
+            return defaults with
+            {
+                Permissions = Profile(obj, "defaults.permissions") ?? defaults.Permissions,
+                MaxTurnsPerHour = Int(obj, "maxTurnsPerHour", "defaults.maxTurnsPerHour", 1, 600) ?? defaults.MaxTurnsPerHour,
+                PermissionTimeoutMinutes = Int(obj, "permissionTimeoutMinutes", "defaults.permissionTimeoutMinutes", 1, 120)
+                    ?? defaults.PermissionTimeoutMinutes,
+                TurnTimeoutMinutes = Int(obj, "turnTimeoutMinutes", "defaults.turnTimeoutMinutes", 1, 720) ?? defaults.TurnTimeoutMinutes,
+            };
+        }
+
+        private AgentSpec ReadAgent(JsonNode? node, string at, AgentSpec defaults)
+        {
+            if (node is not JsonObject obj)
+            {
+                throw Error(at, "must be an object.");
+            }
+            RejectUnknown(obj, AgentProperties, at);
+
+            var name = String(obj, "name", $"{at}.name") ?? throw Error($"{at}.name", "is required.");
+            if (!Names.IsValidAgentSegment(name))
+            {
+                throw Error($"{at}.name", $"'{name}' is not a valid agent name: use 1-63 lowercase letters, digits or '-'.");
+            }
+            if (Names.IsReserved(name))
+            {
+                throw Error($"{at}.name", $"'{name}' is a reserved name.");
+            }
+
+            var role = String(obj, "role", $"{at}.role") ?? throw Error($"{at}.role", "is required.");
+            Check($"{at}.role", () => Names.ValidateRole(role));
+
+            var team = String(obj, "team", $"{at}.team") ?? Names.DefaultTeam;
+            Check($"{at}.team", () => Names.ValidateTeam(team));
+
+            var cli = String(obj, "cli", $"{at}.cli") ?? throw Error($"{at}.cli", "is required: claude or copilot.");
+            if (!Clis.Contains(cli))
+            {
+                throw Error($"{at}.cli", $"'{cli}' is not supported: use claude or copilot.");
+            }
+
+            var model = String(obj, "model", $"{at}.model");
+
+            var workdir = projectRoot;
+            if (String(obj, "workdir", $"{at}.workdir") is { } relative)
+            {
+                // The folder the CLI really works in: links resolved before '..', as the OS does (PR #14 item 7);
+                // GetFullPath would fold 'out/..' back into the project even when out leads elsewhere.
+                workdir = WiderPermissions.RealPath(Path.Combine(projectRoot, relative));
+                if (!Directory.Exists(workdir))
+                {
+                    throw Error($"{at}.workdir", $"folder '{workdir}' does not exist.");
+                }
+            }
+
+            var permissions = Profile(obj, $"{at}.permissions") ?? defaults.Permissions;
+            var acceptRisk = Bool(obj, "acceptRisk", $"{at}.acceptRisk") ?? false;
+            if (permissions == PermissionProfile.Trusted && !acceptRisk)
+            {
+                throw Error($"{at}.acceptRisk",
+                    "must be true with the trusted profile: the agent runs every command without asking.");
+            }
+
+            return new AgentSpec
+            {
+                Name = name,
+                Role = role,
+                Team = team,
+                Cli = cli,
+                Model = model,
+                Workdir = workdir,
+                Permissions = permissions,
+                Allow = Strings(obj, "allow", $"{at}.allow"),
+                Deny = Strings(obj, "deny", $"{at}.deny"),
+                AcceptRisk = acceptRisk,
+                MaxTurnsPerHour = Int(obj, "maxTurnsPerHour", $"{at}.maxTurnsPerHour", 1, 600) ?? defaults.MaxTurnsPerHour,
+                PermissionTimeoutMinutes = Int(obj, "permissionTimeoutMinutes", $"{at}.permissionTimeoutMinutes", 1, 120)
+                    ?? defaults.PermissionTimeoutMinutes,
+                TurnTimeoutMinutes = Int(obj, "turnTimeoutMinutes", $"{at}.turnTimeoutMinutes", 1, 720) ?? defaults.TurnTimeoutMinutes,
+            };
+        }
+
+        public void RejectDuplicates(JsonElement element, string at)
+        {
+            if (element.ValueKind == JsonValueKind.Array)
+            {
+                var i = 0;
+                foreach (var item in element.EnumerateArray())
+                {
+                    RejectDuplicates(item, $"{at}[{i++}]");
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.Object)
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var property in element.EnumerateObject())
+                {
+                    var field = at.Length == 0 ? property.Name : $"{at}.{property.Name}";
+                    if (!seen.Add(property.Name))
+                    {
+                        throw Error(field, "is repeated: write each property once.");
+                    }
+                    RejectDuplicates(property.Value, field);
+                }
+            }
+        }
+
+        private void RejectUnknown(JsonObject obj, string[] known, string at)
+        {
+            foreach (var (key, _) in obj)
+            {
+                if (!known.Contains(key))
+                {
+                    var field = at.Length == 0 ? key : $"{at}.{key}";
+                    throw Error(field, $"unknown property (known: {string.Join(", ", known)}).");
+                }
+            }
+        }
+
+        /// <summary>A non-empty string, or null when the property is absent.</summary>
+        private string? String(JsonObject obj, string key, string field)
+        {
+            if (!obj.TryGetPropertyValue(key, out var node) || node is null)
+            {
+                return null;
+            }
+            if (node is not JsonValue value || !value.TryGetValue<string>(out var text))
+            {
+                throw Error(field, "must be a string.");
+            }
+            return string.IsNullOrWhiteSpace(text) ? throw Error(field, "must not be empty.") : text;
+        }
+
+        private int? Int(JsonObject obj, string key, string field, int? min, int? max)
+        {
+            if (!obj.TryGetPropertyValue(key, out var node) || node is null)
+            {
+                return null;
+            }
+            if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.Number || !value.TryGetValue<int>(out var number))
+            {
+                throw Error(field, min is null ? "must be an integer." : $"must be an integer from {min} to {max}.");
+            }
+            if (number < min || number > max)
+            {
+                throw Error(field, $"must be from {min} to {max}.");
+            }
+            return number;
+        }
+
+        private bool? Bool(JsonObject obj, string key, string field)
+        {
+            if (!obj.TryGetPropertyValue(key, out var node) || node is null)
+            {
+                return null;
+            }
+            return node is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : throw Error(field, "must be true or false.");
+        }
+
+        private PermissionProfile? Profile(JsonObject obj, string field)
+        {
+            var text = String(obj, "permissions", field);
+            if (text is null)
+            {
+                return null;
+            }
+            return Profiles.TryGetValue(text, out var profile)
+                ? profile
+                : throw Error(field, $"'{text}' is not a profile: use {string.Join(", ", Profiles.Keys)}.");
+        }
+
+        private string[] Strings(JsonObject obj, string key, string field)
+        {
+            if (!obj.TryGetPropertyValue(key, out var node) || node is null)
+            {
+                return [];
+            }
+            if (node is not JsonArray array)
+            {
+                throw Error(field, "must be an array of strings.");
+            }
+            var result = new string[array.Count];
+            for (var j = 0; j < array.Count; j++)
+            {
+                result[j] = array[j] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text)
+                    ? text
+                    : throw Error($"{field}[{j}]", "must be a non-empty string.");
+            }
+            return result;
+        }
+
+        /// <summary>Turns a domain validation error (Names) into one on <paramref name="field"/> of this file.</summary>
+        private void Check(string field, Action validate)
+        {
+            try
+            {
+                validate();
+            }
+            catch (TeamException ex)
+            {
+                throw Error(field, ex.Message);
+            }
+        }
+
+        private CliException Error(string field, string message) =>
+            new(ErrorCodes.ValidationError, $"Invalid agents file {file}: {field}: {message}",
+                new JsonObject { ["field"] = field, ["file"] = file });
+    }
+}

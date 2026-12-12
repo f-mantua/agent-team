@@ -38,6 +38,36 @@ What follows from it:
   they are kept in `team.db` in plain text. They may also end up in the context sent to the
   agents' model providers.
 
+## Agents started by `team up`
+
+`team up` runs agents with nobody watching, which makes the limits above matter more.
+
+- **Permissions are explicit on every turn.** Each profile (`ask`, `edits`, `readonly`, `trusted`)
+  becomes explicit CLI flags, visible in `team logs --raw`. `allow` / `deny` rules are passed as
+  data and can never become CLI options. `trusted` (no prompts at all) needs `"acceptRisk": true`
+  and is warned about at every start: do not use it on real repositories.
+- **Only you approve.** With `ask`, an action outside the allow list becomes a question to `human`;
+  only an answer from `human` to that very question allows it, and no answer means no. The question
+  is one line without control or invisible characters, so what you read is what you approve. The
+  limit stated above still applies: an agent that reads your human token can answer as you.
+- **Wider permissions need you.** `agents.json` is in the project, where agents can write. When an
+  entry gives an agent more than at its last start, `up` and `restart` show the change and ask for
+  confirmation (without a terminal they refuse unless `--accept-wider`). `up`, `run-agent`,
+  `restart` and `stop` refuse to run inside an agent session.
+- **Fewer tools in reach.** Headless Claude turns load only Agent Team's permission server
+  (`--strict-mcp-config`), not your other MCP servers and connectors.
+- **No shell in between.** CLIs are started directly, never through a shell: on Windows a batch
+  launcher (`.cmd`/`.bat`) would need `cmd.exe`, whose quoting makes arguments injectable, so it is
+  refused (known limit: install the native executable).
+- **Every turn in its own process group.** On Unix a turn's CLI runs under `setsid` (or, without it,
+  a fixed `perl` one-liner doing the same; the CLI and its arguments are passed as separate
+  arguments, never interpolated), so a CLI left behind by a killed runner can be stopped with all its
+  children before anyone reuses its session; with neither, turns and `team attach` are refused
+  rather than run unisolated.
+- **Your CLIs, your login.** The runners start the unmodified `claude` / `copilot` with your login;
+  Agent Team never reads, stores or forwards their credentials. The Copilot hook file in
+  `~/.copilot/hooks/agent-team.json` acts only in sessions started by a runner.
+
 ## Data
 
 | What | Where | Notes |
@@ -45,6 +75,7 @@ What follows from it:
 | Messages, tasks, comments, contracts, events | `team.db` in `~/.agent-team` or the Docker volume | Plain text, kept while the project exists |
 | Token hashes | `team.db` | SHA-256 of 32-byte random tokens; tokens themselves are not stored by the server |
 | Your human token and the agents' CLI tokens | `~/.agent-team/credentials.json` | Owner-only file, never commit it |
+| Runner state, session ids and logs of `team up` | `~/.agent-team/runners/` | Owner-only; logs hold the turns' prompts and the CLIs' output |
 | Board links | your browser | The token is in the `#fragment` (not sent to the server's logs), scoped to the board, 24 hours |
 
 ## Releases

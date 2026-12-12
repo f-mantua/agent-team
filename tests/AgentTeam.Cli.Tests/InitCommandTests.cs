@@ -97,6 +97,22 @@ public class InitCommandTests
     }
 
     [Fact]
+    public async Task TEAM_md_tells_agents_managed_by_team_up_not_to_wait()
+    {
+        await using var h = await CliHarness.StartAsync();
+
+        await h.InitAsync("shop");
+
+        var text = File.ReadAllText(Path.Combine(h.Dirs.Project, "TEAM.md"));
+        Assert.Contains("## 12. If you are managed by `team up`", text);
+        Assert.Contains("AGENT_TEAM_RUNNER=1", text);
+        Assert.Contains("do **not** start `team wait`", text);
+        Assert.Contains("end your turn", text);
+        // The golden rule points to the exception, so a runner-managed agent reading §3 is not misled.
+        Assert.Contains("unless you are managed by `team up` (§12)", text);
+    }
+
+    [Fact]
     public async Task Init_does_not_reinitialize_an_existing_project()
     {
         await using var h = await CliHarness.StartAsync();

@@ -1,0 +1,1 @@
+{"method":"tools/call","params":{"name":"approve","arguments":{"tool_name":"Bash","input":{"command":"echo hello > a.txt","description":"Write hello to a.txt"},"tool_use_id":"toolu_016v6BcFiz4GjidyhS6gXE1z"},"_meta":{"claudecode/toolUseId":"toolu_016v6BcFiz4GjidyhS6gXE1z","progressToken":2}},"jsonrpc":"2.0","id":2}

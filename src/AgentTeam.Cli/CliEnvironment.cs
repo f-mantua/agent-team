@@ -11,6 +11,12 @@ public sealed record CliEnvironment
     public const string HomeVariable = "AGENT_TEAM_HOME";
     public const string AgentVariable = "TEAM_AGENT";
 
+    /// <summary>Project (id or name) when there is no --project: set by the runner for its CLI (specs/005 runner.md).</summary>
+    public const string ProjectVariable = "AGENT_TEAM_PROJECT";
+
+    /// <summary>Server URL when there is no --server: set by the runner for its CLI (specs/005 runner.md).</summary>
+    public const string ServerVariable = "AGENT_TEAM_SERVER";
+
     public required string CurrentDirectory { get; init; }
 
     /// <summary>The user's home folder (the default data folder is ~/.agent-team).</summary>
@@ -21,6 +27,27 @@ public sealed record CliEnvironment
     public TextWriter Out { get; init; } = Console.Out;
 
     public TextWriter Error { get; init; } = Console.Error;
+
+    /// <summary>Raw standard input (team permit: the Copilot hook request, the MCP stdio transport).</summary>
+    public Func<Stream> OpenStandardInput { get; init; } = Console.OpenStandardInput;
+
+    /// <summary>Standard input as text (answers to confirmations such as up's wider-permissions question).</summary>
+    public TextReader In { get; init; } = Console.In;
+
+    /// <summary>True when standard input is a terminal: only then may a command ask the person a question.</summary>
+    public bool InputIsTerminal { get; init; } = !Console.IsInputRedirected;
+
+    /// <summary>Raw standard output (team permit --mcp: the MCP stdio transport writes JSON-RPC here).</summary>
+    public Func<Stream> OpenStandardOutput { get; init; } = Console.OpenStandardOutput;
+
+    /// <summary>Starts the agent CLIs (runner turns, attach, up); tests use a fake.</summary>
+    public Runner.IProcessHost Processes { get; init; } = new Runner.ProcessHost();
+
+    /// <summary>The running `team` executable: what `up` starts as `run-agent` and what turns put in the permit MCP config and hook.</summary>
+    public string TeamExecutable { get; init; } = Environment.ProcessPath ?? "team";
+
+    /// <summary>How long `team stop` waits for runners to stop (contracts/cli.md: 10 s).</summary>
+    public TimeSpan StopWait { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>HTTP handler to use instead of the real one (tests: TestServer). Never disposed by the CLI.</summary>
     public HttpMessageHandler? HttpHandler { get; init; }

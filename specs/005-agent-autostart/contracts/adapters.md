@@ -1,0 +1,113 @@
+# Contract: CLI adapters
+
+An adapter turns an `AgentSpec` and a turn into a process invocation, and the CLI's output into
+runner facts. Interface: `src/AgentTeam.Cli/Runner/Contracts.cs` (`ICliAdapter`), committed in
+Phase 0. Adapters are pure (no process, no I/O): unit-tested on arguments and on recorded output
+in `tests/AgentTeam.Cli.Tests/Runner/Recorded/` (captured in the spike, see research.md).
+
+## Common rules
+
+- Arguments are a list (`ProcessStartInfo.ArgumentList`), never a shell string.
+- Every turn passes the profile's flags explicitly (FR-021), the model if set, and the session
+  (`--session-id <uuid>` on the creating turn, `--resume <uuid>` afterwards).
+- Base allow rules always added (agents talk to the team through the `team` CLI):
+  Claude `Bash(team:*)`, `Read`, `Glob`, `Grep`; Copilot `shell(team:*)`.
+- `ExtraEnvironment`: Claude `MCP_TOOL_TIMEOUT` = (permissionTimeoutMinutes + 1) × 60 000 ms.
+
+## Claude Code (minimum version 2.1.0)
+
+Turn: `claude -p <prompt> --output-format stream-json --verbose <session> <profile flags>
+[--model m] --mcp-config <json> --strict-mcp-config`
+
+- `<session>`: `--session-id <uuid>` (creating) or `--resume <uuid>`.
+- `--mcp-config` is inline JSON:
+  `{"mcpServers":{"team-permit":{"command":"<path of team>","args":["permit","--mcp","--as","<name>"]}}}`.
+  `--strict-mcp-config` keeps the user's other MCP servers and connectors (mail, drive, …) away
+  from unattended agents; agents use the `team` CLI.
+
+| Profile | Flags |
+|---|---|
+| `ask` | `--permission-mode default --allowedTools <base+allow> [--disallowedTools <deny>] --permission-prompt-tool mcp__team-permit__approve` |
+| `edits` | as `ask` with `--permission-mode acceptEdits` |
+| `readonly` | `--permission-mode dontAsk --allowedTools <base>` (no permit) |
+| `trusted` | `--permission-mode bypassPermissions` (+ deny rules) |
+
+Output (stream-json, one object per line), observed with 2.1.341:
+
+| Line | Use |
+|---|---|
+| `{"type":"system","subtype":"init","session_id",…}` | session id check (must equal ours) |
+| `{"type":"assistant","message":{"content":[{type:"text"|"tool_use"|"thinking"…}]}}` | log lines: text, `tool_use` name + input |
+| `{"type":"user","message":{"content":[{"type":"tool_result","is_error"…}]}}` | log: tool result ok/error |
+| `{"type":"result","subtype":"success"|…,"is_error","result","total_cost_usd","permission_denials":[…],"session_id"}` | turn outcome, cost, denials |
+
+Attach: `claude --resume <uuid> <profile flags> [--model m] --mcp-config <json> --strict-mcp-config`
+(no `-p`, no output format).
+
+Auth failure: exit ≠ 0 and output/stderr containing `Invalid API key`, `Please run /login`,
+`authentication_error`, or `"error":"authentication_failed"` → `auth_failed`.
+
+## GitHub Copilot CLI (minimum version 1.0.100)
+
+Turn: `copilot -p <prompt> --output-format json --no-ask-user <session> <profile flags> [--model m]`
+
+- `<session>`: `--session-id=<uuid>` (creating) or `--resume=<uuid>`.
+
+| Profile | Flags | Hook |
+|---|---|---|
+| `ask` | `--allow-tool=<rule>` for each base and `allow` rule, one per flag (deny rules as `--deny-tool=<rule>`) | permit matches `allow` and prints nothing (Copilot's own `--allow-tool` then lets it run), asks `human` for the rest |
+| `edits` | as `ask` + `--allow-tool write` | as `ask` |
+| `readonly` | `--available-tools view grep glob bash` + `--allow-tool shell(team:*)` (tool names to confirm on a real turn, T082) | none (permit answers nothing → denied) |
+| `trusted` | `--allow-all` (+ deny rules) | none |
+
+Output (JSONL), observed with 1.0.117:
+
+| Line | Use |
+|---|---|
+| `{"type":"session.start","data":{"sessionId",…}}` / `session.resume` | session id check |
+| `{"type":"assistant.message","data":{"content","toolRequests":[…]}}` | log: text |
+| `{"type":"tool.execution_start","data":{"toolName","arguments"}}` | log: tool call |
+| `{"type":"tool.execution_complete","data":{"success","error":{"message"}}}` | log: tool result |
+| `{"type":"result","sessionId","exitCode","usage":{"premiumRequests",…}}` | turn outcome, usage |
+| lines with `"ephemeral":true` | ignored by `logs` (deltas, status) |
+
+Attach: `copilot --resume=<uuid> <profile flags> [--model m]`.
+
+Hook file (installed by `team up`, FR-025) — `$COPILOT_HOME/hooks/agent-team.json` or
+`~/.copilot/hooks/agent-team.json`:
+
+```json
+{ "version": 1,
+  "hooks": { "permissionRequest": [
+    { "type": "command", "bash": "'<path of team>' permit --copilot-hook",
+      "powershell": "& '<path of team>' permit --copilot-hook", "timeoutSec": 7260 } ] } }
+```
+
+`timeoutSec` = 7260 fixed ((120 + 1) × 60, 120 = the maximum `permissionTimeoutMinutes`), so the
+file is the same for every project; permit answers at each agent's own timeout. The hook runs for
+every session of the user: permit does nothing unless `AGENT_TEAM_RUNNER=1`.
+
+## Rule safety (both adapters)
+
+`allow` / `deny` rules are data, never options. `Validate` MUST reject (field `allow[j]` /
+`deny[j]`) any rule that is empty, starts with `-`, or contains a control character (newline,
+NUL, …). `BuildTurn` / `BuildAttach` throw on such a rule even if `Validate` was skipped. Copilot
+passes rules as `--allow-tool=<rule>` / `--deny-tool=<rule>` (one token each). The same applies to
+`model` (field `model`: empty when set, leading `-`, control characters → error). The prompt never
+starts with `-` (prompts in runner.md always begin with fixed text). Found by the
+conformance suite: Claude's `--allowedTools` / `--disallowedTools` are variadic, so a rule
+`--permission-mode=bypassPermissions` would end the list and become a flag.
+
+## Validation errors
+
+`Validate` returns fields relative to the agent (`allow[2]`, `acceptRisk`); `AgentsFile` / `team up`
+prefix them with `agents[i].`. `BuildTurn` / `BuildAttach` throw for an agent that does not
+validate (callers validate first).
+
+## Describe (for `team logs`)
+
+`Describe(line) → string?`: one readable line or null (skip). Examples:
+`tool Bash: dotnet test`, `tool ok`, `tool error: Permission denied …`, `say: The build is green…`
+(first 200 characters), `result: success, est. API cost $0.08, 3 turns, 1 denied` (`total_cost_usd` / `costUsd` is an
+estimate at API prices, not a charge: a subscription login pays nothing extra; `team runners` shows it
+the same way), `result: exit 0, 2 premium requests`.

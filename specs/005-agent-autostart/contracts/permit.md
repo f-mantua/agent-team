@@ -1,0 +1,72 @@
+# Contract: `team permit`
+
+One command, two entry points, one decision procedure. Runs as the agent (`TEAM_AGENT` from the
+runner's environment, or `--as`).
+
+## Entry points
+
+### `team permit --mcp` (Claude Code)
+
+A stdio MCP server (ModelContextProtocol SDK, stdio transport) with one tool:
+
+- name `approve`; input `{ "tool_name": string, "input": object, "tool_use_id": string }`
+  (observed: Claude 2.1.341 sends exactly these);
+- result: one text content holding JSON:
+  allow `{"behavior":"allow","updatedInput":<input unchanged>}`,
+  deny `{"behavior":"deny","message":"<reason>"}`.
+
+Claude calls it only for actions its `--allowedTools` do not cover; permit asks `human`.
+
+### `team permit --copilot-hook` (Copilot CLI)
+
+Reads one JSON object on stdin (event `permissionRequest`), observed with 1.0.117:
+`{"hookName":"permissionRequest","sessionId","timestamp","cwd","toolName":"bash","toolInput":{"command":"…"},"permissionSuggestions":[]}`.
+
+Writes one JSON object on stdout and exits 0:
+allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, or **nothing**
+(Copilot then applies its own rules; with `--no-ask-user` anything not allowed is denied).
+
+- `AGENT_TEAM_RUNNER` not set → print nothing, exit 0 (sessions not started by a runner).
+- Copilot calls this hook also for actions its `--allow-tool` rules allow (observed). So permit
+  first matches the request against the agent's `allow` rules (subset below) and prints nothing
+  when one matches; otherwise it asks `human`.
+- Copilot rule subset matched by permit: `shell`, `shell(<cmd>)`, `shell(<cmd>:*)` against
+  `toolInput.command` (first word, or first two for tools that take a subcommand: git, gh, npm,
+  pnpm, yarn, cargo, go, pip, mvn, gradle, dotnet), `write`, `write(<glob>)` against
+  `toolInput.path`/`fileName`, `<server>` and `<server>(<tool>)` for MCP tools. Any other rule in
+  `allow` of a Copilot agent → `validation_error` at `team up`.
+- A failure of permit (exception, server down) → print a deny with the reason, exit 0 (never
+  rely on Copilot's failure handling).
+
+## Decision procedure (shared)
+
+1. Write `permission.json` in `AGENT_TEAM_RUNNER_DIR` (if set).
+2. Send `human` a `question` (thread `perm-<agent>`):
+   `Permission request from <agent> (<cli>): tool "<tool>", arguments "<arguments>", in "<cwd>". Answer yes or no.`
+   Each value is JSON-quoted on one line (PR #14): `"` `\` escaped, `\n` `\r` `\t` and every other
+   control, format (bidi overrides, zero-width), line/paragraph separator as `\uxxxx`, spaces kept, so
+   the human sees what really runs. Tool max 100 characters, arguments and cwd max 500; a longer value
+   shows its start followed by `[truncated: N characters]`.
+3. Wait for an `answer` with `replyTo` = that question and `from` = `human` (same polling as
+   `team ask --wait`); answers from anyone else are ignored (recorded in the runner log). The
+   monotonic deadline is checked before an answer is accepted: one read after it, even a yes, is a
+   timeout deny.
+4. Yes words (`yes`, `y`, `si`, `sì`, `allow`, `ok`; case-insensitive, first word) → allow; any
+   other answer → deny with `human said: <answer>`; no answer within `permissionTimeoutMinutes`
+   → deny with `no answer from human in N minutes`, and a `status` to `human` in the same thread with
+   `replyTo` = the question: `permission question <id> expired: denied` (so it does not stay open in
+   human's inbox; the runner sends the same for a question left pending when a turn ends, runner.md).
+   Every call (sending the question, each thread read, the poll delay) uses a token cut at the
+   deadline, so a stalled response cannot hold the deny past `permissionTimeoutMinutes`. The
+   expired notice is sent only after the deny has been given to the CLI (printed and flushed by the
+   hook; returned by the MCP tool), best-effort and bounded to 5 s (PR #14 second review).
+5. Delete `permission.json`; append `{"kind":"runner","event":"permission","questionId","verdict","by"}`
+   to the runner log.
+
+## Tests (TDD, before implementation)
+
+- MCP: initialize + tools/list + tools/call against the in-process server; yes / no / timeout /
+  answer from another agent.
+- Hook: stdin samples recorded in the spike; no `AGENT_TEAM_RUNNER` → empty output; allow-rule
+  match → empty output; yes / no / timeout; server down → deny.
+- Rule matcher: table-driven cases for each rule form.

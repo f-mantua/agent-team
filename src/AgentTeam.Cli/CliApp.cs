@@ -78,6 +78,11 @@ public static class CliApp
             ContractCommands.Build(factory),
             .. ReservationCommands.Build(factory),
             TeamCommands.Build(factory),
+            PermitCommand.Build(factory),
+            LogsCommand.Build(factory),
+            AttachCommand.Build(factory),
+            DoctorCommand.Build(factory),
+            .. RunnerCommands.Build(factory),
         ];
         foreach (var command in commands)
         {
