@@ -48,8 +48,14 @@ What follows from it:
   and is warned about at every start: do not use it on real repositories.
 - **Only you approve.** With `ask`, an action outside the allow list becomes a question to `human`;
   only an answer from `human` to that very question allows it, and no answer means no. The question
-  is one line without control or invisible characters, so what you read is what you approve. The
-  limit stated above still applies: an agent that reads your human token can answer as you.
+  is one line without control or invisible characters, so what you read is what you approve.
+- **An agent is only itself.** Inside an agent session (`TEAM_AGENT` or `AGENT_TEAM_RUNNER` set)
+  `team --as` accepts only that agent's own name, and your human token is never used to resume an
+  agent; Claude turns allow without asking only `team --as <name> …` (Copilot's rules cannot be
+  that narrow: it allows `team`, and the same check refuses the rest). This stops the path that
+  was allowed without a question (`team --as human answer <id> yes`). It is not a boundary: an agent
+  that reads `credentials.json` itself (a permission question under `ask`, or freely under
+  `trusted`) can still act as you. The real boundary is running agents under a separate OS user.
 - **Wider permissions need you.** `agents.json` is in the project, where agents can write. When an
   entry gives an agent more than at its last start, `up` and `restart` show the change and ask for
   confirmation (without a terminal they refuse unless `--accept-wider`). `up`, `run-agent`,

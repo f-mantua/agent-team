@@ -1,6 +1,11 @@
 # Contract: new `team` commands (005)
 
-Global options as in 001 (`--as`, `--project`, `--json`, `--server`). None of these commands
+Global options as in 001 (`--as`, `--project`, `--json`, `--server`). HOTFIX-005: inside an agent
+session (`TEAM_AGENT` or `AGENT_TEAM_RUNNER` set) `--as` must be `TEAM_AGENT` (case-insensitive),
+otherwise every command fails with validation_error `refused inside an agent session: you are
+<TEAM_AGENT>.` (`AGENT_TEAM_RUNNER` without `TEAM_AGENT`: `refused inside an agent session:
+AGENT_TEAM_RUNNER is set without TEAM_AGENT.`); without `--as` the command acts as `TEAM_AGENT`; and the human token is
+never used there to resume an agent the CLI has no token for (unauthorized instead). None of these commands
 calls a new REST endpoint: they use the existing ones (join, status, inbox/wait, ack, messages,
 questions) and the files of [runner.md](runner.md).
 

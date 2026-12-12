@@ -14,22 +14,25 @@ public static class Prompts
 
     /// <summary>
     /// Last paragraph of every prompt (T082): reading files through the shell costs a permission question under `ask`,
-    /// and retrying a denied command asks human again until the turn times out.
+    /// and retrying a denied command asks human again until the turn times out. HOTFIX-005: only `team --as &lt;name&gt;` is
+    /// allowed without a question.
     /// </summary>
-    public const string Rules =
-        "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.";
+    public static string Rules(AgentSpec agent) =>
+        "Read files with your file-viewing tool, not the shell. " +
+        $"Run team only as `team --as {agent.Name} …`: any other form needs a permission question, and another name after --as is refused. " +
+        $"A denied permission is final: do not retry it in this turn; tell human what you needed with `team --as {agent.Name} send human`.";
 
     /// <summary>The turn that creates the session.</summary>
     public static string First(AgentSpec agent, IReadOnlyList<MessageDto> messages) =>
-        Introduction(agent) + "\n" + MessagesBlock(messages) + "\n\n" + Rules;
+        Introduction(agent) + "\n" + MessagesBlock(messages) + "\n\n" + Rules(agent);
 
     /// <summary>Every later turn on the session.</summary>
     public static string Later(AgentSpec agent, IReadOnlyList<MessageDto> messages) =>
-        $"New messages for {agent.Name}:\n\n" + MessagesBlock(messages) + "\n\n" + Closing(agent) + "\n\n" + Rules;
+        $"New messages for {agent.Name}:\n\n" + MessagesBlock(messages) + "\n\n" + Closing(agent) + "\n\n" + Rules(agent);
 
     /// <summary>After a crash during a turn (FR-013): the unacknowledged messages, once.</summary>
     public static string Recovery(AgentSpec agent, IReadOnlyList<MessageDto> messages, bool createSession) =>
-        (createSession ? Introduction(agent) + "\n" : "") + RecoveryLine + "\n\n" + MessagesBlock(messages) + "\n\n" + Closing(agent) + "\n\n" + Rules;
+        (createSession ? Introduction(agent) + "\n" : "") + RecoveryLine + "\n\n" + MessagesBlock(messages) + "\n\n" + Closing(agent) + "\n\n" + Rules(agent);
 
     /// <summary>What `team inbox` prints for <paramref name="messages"/>, directives first (otherwise in order).</summary>
     public static string MessagesBlock(IReadOnlyList<MessageDto> messages) =>
