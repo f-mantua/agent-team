@@ -81,8 +81,10 @@ public static class ExecutableLocator
                 var line = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
                 return process.ExitCode == 0 ? line : null;
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
+                // Timeout or the caller's cancellation alike: kill the probe and reap it (Dispose alone leaves it
+                // running, PR #14), then report the timeout as unreadable and let the caller's cancellation through.
                 try
                 {
                     process.Kill(entireProcessTree: true);
@@ -90,6 +92,17 @@ public static class ExecutableLocator
                 catch (InvalidOperationException)
                 {
                 }
+                using (var reap = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                {
+                    try
+                    {
+                        await process.WaitForExitAsync(reap.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                }
+                ct.ThrowIfCancellationRequested();
                 return null;
             }
         }
