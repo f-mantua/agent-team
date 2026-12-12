@@ -169,4 +169,52 @@ public class AgentSessionGuardTests
         Assert.DoesNotContain("refused inside an agent session", logs.Error, StringComparison.Ordinal);
         Assert.True(board.ExitCode == 0, board.Error);
     }
+
+    [Fact]
+    public async Task Inside_an_agent_session_contract_publish_reads_only_files_in_the_working_folder()
+    {
+        // Architect (HOTFIX-005 7): publishing ~/.agent-team/credentials.json would hand human's token to every agent.
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = "dev-1";
+        var inside = Path.Combine(h.Dirs.Project, "api.md");
+        File.WriteAllText(inside, "# api");
+        var credentials = Path.Combine(h.Dirs.DataDir, "credentials.json");
+        var link = Path.Combine(h.Dirs.Project, "innocent.md");
+        File.CreateSymbolicLink(link, credentials);
+
+        var ok = await h.RunAsync("contract", "publish", "api", "api.md");
+        var outside = await h.RunAsync("contract", "publish", "creds", credentials);
+        var viaLink = await h.RunAsync("contract", "publish", "creds", "innocent.md");
+        var viaDots = await h.RunAsync("contract", "publish", "creds", Path.Combine("..", "home", ".agent-team", "credentials.json"));
+
+        Assert.True(ok.ExitCode == 0, ok.Error);
+        Assert.All([outside, viaLink, viaDots], r =>
+        {
+            Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), r.ExitCode);
+            Assert.Contains("only files inside your working folder", r.Error, StringComparison.Ordinal);
+        });
+        h.Variables.Remove("TEAM_AGENT");
+        Assert.DoesNotContain("creds", (await h.RunAsync("contract", "list")).Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Under_a_runner_the_working_folder_is_the_agent_s_workdir()
+    {
+        await using var h = await StartAsync();
+        var work = h.Dirs.NewDir("dev-1-worktree");
+        File.WriteAllText(Path.Combine(work, "api.md"), "# api");
+        File.WriteAllText(Path.Combine(h.Dirs.Project, "other.md"), "# other");
+        var files = AgentTeam.Cli.Runner.RunnerFiles.At(h.Dirs.NewDir("runner-dev-1"));
+        files.WriteAgent(new AgentTeam.Cli.Runner.RunnerAgent("p", "http://127.0.0.1:5199",
+            new AgentTeam.Cli.Runner.AgentSpec { Name = "dev-1", Role = "dev", Cli = "claude", Workdir = work }));
+        h.Variables["TEAM_AGENT"] = "dev-1";
+        h.Variables["AGENT_TEAM_RUNNER"] = "1";
+        h.Variables["AGENT_TEAM_RUNNER_DIR"] = files.Directory;
+
+        var inWorkdir = await h.RunAsync("contract", "publish", "api", Path.Combine(work, "api.md"));
+        var inProject = await h.RunAsync("contract", "publish", "other", "other.md");
+
+        Assert.True(inWorkdir.ExitCode == 0, inWorkdir.Error);
+        Assert.Contains("only files inside your working folder", inProject.Error, StringComparison.Ordinal);
+    }
 }
