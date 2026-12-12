@@ -78,13 +78,13 @@ Owners: **[A]** architect, **[BE]** be-dev, **[FE]** fe-dev, **[QA]** tester.
 
 - [x] T080 [QA] E2E `RunnerScenarioTests.cs` (real server in-process, FakeCli on PATH, real `run-agent` processes): US1 scenarios 1–8 that are observable end to end; SC-002 (turn ≤ 5 s); no turn while attached (SC-006, attach driven through a fake interactive run)
 - [x] T081 [QA] E2E dev ↔ tester through two runners (`claude` + `copilot` fakes), no human action (SC-004, US5)
-- [ ] T082 [QA] Manual check with the real `claude` and `copilot` (one short turn each, permit yes/no); report in the task
+- [x] T082 [QA] Manual check with the real `claude` and `copilot` (one short turn each, permit yes/no); report in the task
 
 ## Phase 5: Polish (architect)
 
 - [x] T090 [A] README section "Start the team with `team up`", SECURITY.md (unattended agents, profiles, hook file), ROADMAP (005 done, phase 2/3), `specs/001…/contracts/cli.md` pointer to 005
-- [ ] T090b [FE] (board task T-9; human chose: SECURITY note + confirmation) Escalation through `agents.json`: an agent with edit rights can change its own profile (e.g. to `trusted` + `acceptRisk`) before the next `up`/`restart`. Decide with the human: SECURITY.md note at minimum; option: `up`/`restart` print the profile of each agent and ask confirmation when it got wider since the last start (stored in state.json)
-- [ ] T091 [A] Final review, `check.sh --browser` on the integration branch, hand over to the human for `main`
+- [x] T090b [FE] (board task T-9; human chose: SECURITY note + confirmation) Escalation through `agents.json`: an agent with edit rights can change its own profile (e.g. to `trusted` + `acceptRisk`) before the next `up`/`restart`. Decide with the human: SECURITY.md note at minimum; option: `up`/`restart` print the profile of each agent and ask confirmation when it got wider since the last start (stored in state.json)
+- [x] T091 [A] Final review, `check.sh --browser` on the integration branch, hand over to the human for `main`
 
 ## Dependencies
 
