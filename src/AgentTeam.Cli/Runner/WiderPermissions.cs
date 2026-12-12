@@ -12,13 +12,16 @@ public sealed record GrantedPermissions
     /// <summary>The CLI the runner started (claude, copilot): another CLI has other rules and defaults.</summary>
     public string? Cli { get; init; }
 
-    /// <summary>Absolute working folder: `edits` accepts writes and every profile reads inside it.</summary>
+    /// <summary>
+    /// Absolute working folder, links resolved at start: `edits` accepts writes and every profile reads inside it.
+    /// Resolved so that retargeting a link in the path later does not keep the same string for another folder.
+    /// </summary>
     public string? Workdir { get; init; }
 
     public static GrantedPermissions From(AgentSpec agent) => new()
     {
         Cli = agent.Cli,
-        Workdir = agent.Workdir,
+        Workdir = WiderPermissions.RealPath(agent.Workdir),
         Permissions = agent.Permissions,
         AcceptRisk = agent.AcceptRisk,
         Allow = [.. agent.Allow],
@@ -76,13 +79,52 @@ public static class WiderPermissions
         return changes;
     }
 
-    /// <summary>True when <paramref name="path"/> is <paramref name="granted"/> or below it (whole folder names, resolved).</summary>
+    /// <summary>
+    /// True when <paramref name="path"/> is <paramref name="granted"/> or below it: whole folder names, both paths
+    /// resolved with every link in them (a link inside the workdir can lead anywhere, T-9 QA).
+    /// </summary>
     static bool SameOrInside(string path, string granted)
     {
         var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        var g = Path.TrimEndingDirectorySeparator(Path.GetFullPath(granted));
+        var p = RealPath(path);
+        var g = RealPath(granted);
         return string.Equals(p, g, comparison) || p.StartsWith(g + Path.DirectorySeparatorChar, comparison);
+    }
+
+    /// <summary>
+    /// Absolute path with every link resolved, component by component (like realpath); the part that does not exist
+    /// yet is kept as written. A link that cannot be resolved (loop, no access) is kept as is.
+    /// </summary>
+    public static string RealPath(string path) => Path.TrimEndingDirectorySeparator(Resolve(Path.GetFullPath(path), 0));
+
+    static string Resolve(string full, int depth)
+    {
+        var root = Path.GetPathRoot(full)!;
+        var current = root;
+        var parts = full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        foreach (var part in parts)
+        {
+            current = part switch
+            {
+                "." => current,
+                ".." => Path.GetDirectoryName(current) ?? current,
+                _ => Path.Combine(current, part),
+            };
+            string? target = null;
+            try
+            {
+                target = new FileInfo(current).LinkTarget;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+            if (target is not null && depth < 40)
+            {
+                // A relative target is relative to the link's folder; the target can itself go through links.
+                current = Resolve(Path.GetFullPath(target, Path.GetDirectoryName(current) ?? root), depth + 1);
+            }
+        }
+        return current;
     }
 
     static int Rank(PermissionProfile profile) => profile switch

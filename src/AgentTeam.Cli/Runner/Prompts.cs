@@ -16,7 +16,7 @@ public static class Prompts
     /// and retrying a denied command asks human again until the turn times out.
     /// </summary>
     public const string Rules =
-        "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.";
+        "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.";
 
     /// <summary>The turn that creates the session.</summary>
     public static string First(AgentSpec agent, IReadOnlyList<MessageDto> messages) =>
