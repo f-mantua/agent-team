@@ -62,7 +62,8 @@ What follows from it:
   `human` (or `all`, `lead`) is refused too. A command that changes its own variables first
   (`TEAM_AGENT=x team …`, `env -u TEAM_AGENT team …`) does not start with `team`, so it is never
   allowed without asking: it reaches you as a permission question under `ask` and `edits`; under
-  `trusted` nothing stops it. It is not a boundary: an agent
+  `trusted` nothing stops it (verified with the real Claude Code CLI; not yet verified with the real
+  Copilot CLI). It is not a boundary: an agent
   that reads `credentials.json` itself (a permission question under `ask`, or freely under
   `trusted`) can still act as you. The real boundary is running agents under a separate OS user.
 - **Wider permissions need you.** `agents.json` is in the project, where agents can write. When an
