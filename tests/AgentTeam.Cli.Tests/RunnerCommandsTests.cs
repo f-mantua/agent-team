@@ -153,8 +153,8 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
             Assert.Equal("http://127.0.0.1:5199", s.Environment["AGENT_TEAM_SERVER"]);
             Assert.False(s.Environment.ContainsKey("TEAM_AGENT"));
         });
-        Assert.Equal(["run-agent", "be-dev"], starts[0].Arguments);
-        Assert.Equal(["run-agent", "fe-dev"], starts[1].Arguments);
+        Assert.Equal(["run-agent", "be-dev", "--spec-file", Files("be-dev").SpecPath], starts[0].Arguments);
+        Assert.Equal(["run-agent", "fe-dev", "--spec-file", Files("fe-dev").SpecPath], starts[1].Arguments);
     }
 
     [Fact]
@@ -164,12 +164,12 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
 
         var all = await Run("up");
         Assert.Contains("be-dev: already running", Lines(all.Out));
-        Assert.Equal(["run-agent", "fe-dev"], Assert.Single(host.Detached).Arguments);
+        Assert.Equal("fe-dev", Assert.Single(host.Detached).Arguments[1]);
 
         host.Detached.Clear();
         var named = await Run("up", "fe-dev");
         Assert.True(named.ExitCode == 0, named.Error);
-        Assert.Equal(["run-agent", "fe-dev"], Assert.Single(host.Detached).Arguments);
+        Assert.Equal("fe-dev", Assert.Single(host.Detached).Arguments[1]);
         Assert.DoesNotContain(Lines(named.Out), l => l.StartsWith("be-dev", StringComparison.Ordinal));
     }
 
@@ -277,7 +277,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
 
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.Contains(Lines(res.Out), l => l.StartsWith("fe-dev: cannot start:", StringComparison.Ordinal) && l.Contains("copilot", StringComparison.Ordinal));
-        Assert.Equal(["run-agent", "be-dev"], Assert.Single(host.Detached).Arguments);
+        Assert.Equal("be-dev", Assert.Single(host.Detached).Arguments[1]);
     }
 
     [Fact]
@@ -302,6 +302,114 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Contains("not dotnet run", up.Error, StringComparison.Ordinal);
         Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), run.ExitCode);
         Assert.Empty(host.Detached);
+    }
+
+    // ---- the confirmed spec reaches the runner (PR #14 item 1) ------------------------------------------------
+
+    [Fact]
+    public async Task Up_hands_the_runner_the_agent_it_confirmed_in_an_owner_only_spec_file()
+    {
+        var res = await Run("up", "be-dev");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        var files = Files("be-dev");
+        Assert.Equal(["run-agent", "be-dev", "--spec-file", files.SpecPath], Assert.Single(host.Detached).Arguments);
+        var spec = files.ReadSpec();
+        Assert.NotNull(spec);
+        Assert.Equal(("be-dev", "claude", PermissionProfile.Ask, h.Dirs.Project), (spec.Name, spec.Cli, spec.Permissions, spec.Workdir));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(files.SpecPath));
+        }
+    }
+
+    /// <summary>Starts `team run-agent` in-process with the fake host and waits for its runner to be waiting.</summary>
+    async Task<(RunningCli Run, RunnerFiles Files)> RunAgentAsync(params string[] args)
+    {
+        var run = Cli.Start(Env(), ["run-agent", .. args]);
+        var files = Files(args[0]);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (files.ReadState()?.State != RunnerStatus.Waiting && !run.Completion.IsCompleted)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "run-agent did not reach waiting");
+            await Task.Delay(10);
+        }
+        Assert.False(run.Completion.IsCompleted, run.Completion.IsCompleted ? run.Completion.Result.Error : "");
+        return (run, files);
+    }
+
+    static async Task StopAsync(RunningCli run, RunnerFiles files)
+    {
+        files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow));
+        var res = await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(res.ExitCode == 0, res.Error);
+        run.Dispose();
+    }
+
+    string WriteSpecOf(string agent)
+    {
+        var files = Files(agent);
+        files.WriteSpec(AgentsFile.Load(h.Dirs.Project).Single(a => a.Name == agent));
+        return files.SpecPath;
+    }
+
+    [Fact]
+    public async Task Run_agent_with_a_spec_file_runs_that_spec_even_if_agents_json_changed_since()
+    {
+        var spec = WriteSpecOf("be-dev");
+        Agents("""
+            {"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","permissions":"trusted","acceptRisk":true}]}
+            """);
+
+        var (run, files) = await RunAgentAsync("be-dev", "--spec-file", spec);
+
+        Assert.Equal(PermissionProfile.Ask, files.ReadState()!.GrantedPermissions!.Permissions);
+        Assert.Equal(PermissionProfile.Ask, files.ReadAgent()!.Agent.Permissions);
+        Assert.False(File.Exists(spec));
+        await StopAsync(run, files);
+    }
+
+    [Fact]
+    public async Task Run_agent_takes_a_spec_file_only_from_its_runner_folder_and_for_that_agent()
+    {
+        var other = Path.Combine(h.Dirs.Home, "spec.json");
+        File.Copy(WriteSpecOf("be-dev"), other);
+        var fe = Files("fe-dev");
+        File.Copy(Files("be-dev").SpecPath, fe.SpecPath);
+
+        var outside = await Run("run-agent", "be-dev", "--spec-file", other);
+        var wrongAgent = await Run("run-agent", "fe-dev", "--spec-file", fe.SpecPath);
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), outside.ExitCode);
+        Assert.Contains("spec-file", outside.Error, StringComparison.Ordinal);
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), wrongAgent.ExitCode);
+        Assert.Null(Files("be-dev").ReadState());
+        Assert.Null(fe.ReadState());
+    }
+
+    [Fact]
+    public async Task Run_agent_without_a_terminal_refuses_wider_permissions_by_itself()
+    {
+        // FR-015 rests on environment variables an agent can unset: run-agent checks on its own, under runner.lock.
+        WidenBeDev();
+
+        var res = await Run("run-agent", "be-dev");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("be-dev: permissions readonly -> edits", Lines(res.Out));
+        Assert.Contains("--accept-wider", res.Error, StringComparison.Ordinal);
+        Assert.Equal(PermissionProfile.ReadOnly, Files("be-dev").ReadState()!.GrantedPermissions!.Permissions);
+    }
+
+    [Fact]
+    public async Task Run_agent_with_accept_wider_starts_with_the_wider_permissions()
+    {
+        WidenBeDev();
+
+        var (run, files) = await RunAgentAsync("be-dev", "--accept-wider");
+
+        Assert.Equal(PermissionProfile.Edits, files.ReadState()!.GrantedPermissions!.Permissions);
+        await StopAsync(run, files);
     }
 
     // ---- wider permissions (T-9) ---------------------------------------------------------------------------
@@ -339,7 +447,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Contains("be-dev: cannot start: wider permissions need confirmation, run with --accept-wider", lines);
         Assert.Contains("fe-dev: started", lines);
         Assert.DoesNotContain("Start with wider permissions?", res.Out, StringComparison.Ordinal);
-        Assert.Equal(["run-agent", "fe-dev"], Assert.Single(host.Detached).Arguments);
+        Assert.Equal("fe-dev", Assert.Single(host.Detached).Arguments[1]);
     }
 
     [Fact]
@@ -551,7 +659,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.NotNull(live.Stop);
         Assert.False(File.Exists(files.StopPath));
-        Assert.Equal(["run-agent", "be-dev"], Assert.Single(host.Detached).Arguments);
+        Assert.Equal("be-dev", Assert.Single(host.Detached).Arguments[1]);
         Assert.Equal("5f0c2f4e-0000-4000-8000-000000000001", files.ReadState()!.SessionId);
         Assert.Contains("be-dev: started", Lines(res.Out));
     }
