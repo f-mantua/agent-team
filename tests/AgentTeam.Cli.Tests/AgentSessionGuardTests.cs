@@ -135,4 +135,38 @@ public class AgentSessionGuardTests
 
         Assert.True(res.ExitCode == 0, res.Error);
     }
+
+    [Theory]
+    [InlineData("serve")]
+    [InlineData("init", "shop")]
+    [InlineData("board", "--web", "--no-open")]
+    [InlineData("attach", "tester")]
+    [InlineData("attach", "dev-1")]
+    [InlineData("runners")]
+    [InlineData("logs", "tester")]
+    public async Task Human_only_commands_are_refused_inside_an_agent_session(params string[] args)
+    {
+        // Architect (HOTFIX-005 6): the server, a new project, board links, another session, the team's runners.
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = "dev-1";
+
+        var res = await h.RunAsync(args);
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains($"`team {args[0]}", res.Error, StringComparison.Ordinal);
+        Assert.Contains("refused inside an agent session", res.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Its_own_logs_and_the_plain_board_stay_allowed()
+    {
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = "dev-1";
+
+        var logs = await h.RunAsync("logs", "dev-1");
+        var board = await h.RunAsync("board");
+
+        Assert.DoesNotContain("refused inside an agent session", logs.Error, StringComparison.Ordinal);
+        Assert.True(board.ExitCode == 0, board.Error);
+    }
 }
