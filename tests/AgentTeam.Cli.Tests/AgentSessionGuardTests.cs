@@ -73,6 +73,26 @@ public class AgentSessionGuardTests
         });
     }
 
+    [Theory]
+    [InlineData(" ")]
+    [InlineData("\t")]
+    public async Task A_blank_TEAM_AGENT_is_a_session_for_every_check(string blank)
+    {
+        // PR #15 review 6: one helper decides 'in an agent session'; a blank TEAM_AGENT is not 'no session'.
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = blank;
+
+        var asHuman = await h.RunAsync("--as", "human", "inbox");
+        var plain = await h.RunAsync("inbox");
+
+        Assert.All([asHuman, plain], r =>
+        {
+            Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), r.ExitCode);
+            Assert.Contains("refused inside an agent session: TEAM_AGENT is set but blank", r.Error, StringComparison.Ordinal);
+        });
+        Assert.True(AgentTeam.Cli.Config.Identity.InAgentSession(h.Environment()));
+    }
+
     [Fact]
     public async Task Inside_a_runner_without_TEAM_AGENT_every_identity_is_refused()
     {
