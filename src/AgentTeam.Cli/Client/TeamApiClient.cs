@@ -348,6 +348,6 @@ public sealed class TeamApiClient : IDisposable
             >= 400 and < 500 => ErrorCodes.ValidationError,
             _ => ErrorCodes.InternalError,
         };
-        return new CliException(code, $"The server responded HTTP {status} {res.ReasonPhrase}.");
+        return new CliException(code, $"The server responded HTTP {status} {res.ReasonPhrase}.", new() { ["status"] = status });
     }
 }

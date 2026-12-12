@@ -1,5 +1,6 @@
 using System.CommandLine;
 using AgentTeam.Contracts;
+using AgentTeam.Cli.Client;
 
 namespace AgentTeam.Cli.Commands;
 
@@ -22,7 +23,7 @@ public static class WaitCommand
         {
             Description = "Wait with no timeout until a message arrives (never exits 10); retries an unreachable server for 2 minutes",
         };
-        var command = f.Create("wait", "Wait for new messages (run it in the background); exits 0 when one arrives, 10 on timeout", async (ctx, ct) =>
+        var command = f.Create("wait", "Wait for new messages (run it in the background); exits 0 when one arrives, 10 on timeout; --until-message: no timeout", async (ctx, ct) =>
         {
             if (ctx.Parse.GetValue(untilMessage))
             {
@@ -63,34 +64,65 @@ public static class WaitCommand
 
     static async Task<int> UntilMessageAsync(CommandContext ctx, CancellationToken ct)
     {
-        var (api, project) = await ctx.AuthenticatedAsync(ct);
+        var time = ctx.Env.Time;
+        long? goneSince = null;
+        // A restart of the server is not a reason to wake the agent; a server gone for good is (pr-t15 review 2: the
+        // window covers authentication too, client timeouts and gateway errors).
+        async Task RideOutAsync(CliException ex)
+        {
+            goneSince ??= time.GetTimestamp();
+            if (time.GetElapsedTime(goneSince.Value) >= ctx.Env.ServerGoneLimit)
+            {
+                throw ex.Code == ErrorCodes.ServerUnreachable
+                    ? ex
+                    : new CliException(ErrorCodes.ServerUnreachable, $"Server unreachable at {ctx.ServerUrl} ({ex.Message}). {TeamApiClient.StartHint}");
+            }
+            await Task.Delay(ctx.Env.PollInterval, time, ct);
+        }
+
+        TeamApiClient? api = null;
+        ProjectRef? project = null;
+        while (api is null)
+        {
+            try
+            {
+                (api, project) = await ctx.AuthenticatedAsync(ct);
+            }
+            catch (CliException ex) when (Transient(ex))
+            {
+                await RideOutAsync(ex);
+            }
+        }
         using (api)
         {
-            var time = ctx.Env.Time;
             var poll = Math.Max(1, (int)ctx.Env.MaxWaitPerCall.TotalSeconds);
-            long? goneSince = null;
             while (true)
             {
                 try
                 {
-                    if (await api.WaitAsync(project.Id, poll, ct) is { Count: > 0 } messages)
+                    var started = time.GetTimestamp();
+                    if (await api.WaitAsync(project!.Id, poll, ct) is { Count: > 0 } messages)
                     {
                         ctx.Printer.Messages(messages, "");
                         return 0;
                     }
                     goneSince = null;
-                }
-                catch (CliException ex) when (ex.Code == ErrorCodes.ServerUnreachable)
-                {
-                    // A restart of the server is not a reason to wake the agent; a server gone for good is.
-                    goneSince ??= time.GetTimestamp();
-                    if (time.GetElapsedTime(goneSince.Value) >= ctx.Env.ServerGoneLimit)
+                    // pr-t15 review 3: an empty answer that came back at once must not make a busy loop.
+                    if (time.GetElapsedTime(started) < TimeSpan.FromSeconds(1))
                     {
-                        throw;
+                        await Task.Delay(ctx.Env.PollInterval, time, ct);
                     }
-                    await Task.Delay(ctx.Env.PollInterval, time, ct);
+                }
+                catch (CliException ex) when (Transient(ex))
+                {
+                    await RideOutAsync(ex);
                 }
             }
         }
     }
+
+    /// <summary>Unreachable (refused, client timeout) or a gateway in front of a restarting server (502/503/504).</summary>
+    static bool Transient(CliException ex) =>
+        ex.Code == ErrorCodes.ServerUnreachable
+        || ex.Details?["status"]?.GetValue<int>() is 502 or 503 or 504;
 }
