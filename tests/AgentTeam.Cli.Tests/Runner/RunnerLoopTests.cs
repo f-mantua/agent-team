@@ -128,9 +128,9 @@ public class RunnerLoopTests
         }
 
         /// <summary>human answers in perm-be-dev, replying to <paramref name="replyTo"/>.</summary>
-        public async Task<MessageDto> AnswerAsync(string replyTo, string body, string thread = "perm-be-dev")
+        public async Task<MessageDto> AnswerAsync(string replyTo, string body, string thread = "perm-be-dev", string from = "human")
         {
-            using var human = Api("human");
+            using var human = Api(from);
             return await human.SendAsync(ProjectId, new SendMessageRequest
             {
                 To = ["be-dev"], Type = MessageType.Answer, Thread = thread, ReplyTo = replyTo, Body = body,
@@ -545,6 +545,28 @@ public class RunnerLoopTests
         Assert.Contains("real work", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
         using var agent = f.Api("be-dev");
         Assert.DoesNotContain(await agent.InboxAsync(f.ProjectId, true, 100, CancellationToken.None), m => m.Id == answer.Id);
+    }
+
+    [Fact]
+    public async Task Another_agents_answer_in_the_permission_thread_runs_a_turn()
+    {
+        // Architect: only human answers permit; an agent's answer there is a normal message for the agent.
+        await using var f = await StartAsync();
+        await f.H.JoinAsync("tester");
+        using var agent = f.Api("be-dev");
+        var question = await agent.SendAsync(f.ProjectId, new SendMessageRequest
+        {
+            To = ["human", "tester"], Type = MessageType.Question, Thread = "perm-be-dev",
+            Body = "Permission request from be-dev (fake): Bash rm x in /w. Answer yes or no.",
+        }, CancellationToken.None);
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await f.AnswerAsync(question.Id, "an-answer-from-tester", from: "tester");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        Assert.Contains("an-answer-from-tester", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+        Assert.DoesNotContain("permission_answer", f.Events());
     }
 
     [Fact]
