@@ -617,6 +617,79 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.Equal(Path.GetFullPath(Path.Combine(h.Root, "other")), Path.GetFullPath(Starts()[^1].Cwd));
     }
 
+    /// <summary>
+    /// T-11 item 12: a confirmed cli change (claude -> copilot) starts a new session: the old Claude session id is not
+    /// resumed by Copilot; 'session_reset' is logged.
+    /// </summary>
+    [Fact]
+    public async Task A_confirmed_cli_change_starts_a_new_session()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "claude session created");
+        var claudeSession = dev.ReadState()!.SessionId;
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"copilot","permissions":"edits"},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+        Script("dev-1", "copilot", Ack);
+        var up = await TeamAsync("up", "dev-1", "--accept-wider");
+        Assert.Contains("dev-1: cli claude -> copilot", up.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: started", up.Out, StringComparison.Ordinal);
+        await Eventually(() => dev.IsRunnerLocked() && dev.ReadState()?.State == RunnerStatus.Waiting, "copilot runner waiting");
+
+        await HumanSendsAsync("dev-1", "second");
+        await Eventually(() => Starts().Count == 2 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "copilot turn");
+        var copilotTurn = Starts()[1];
+        Assert.Equal("copilot", copilotTurn.Cli);
+        Assert.DoesNotContain(copilotTurn.Argv, a => a.Contains(claudeSession, StringComparison.OrdinalIgnoreCase));
+        Assert.NotEqual(claudeSession, dev.ReadState()!.SessionId);
+        Assert.Contains(Log(dev), e => (string?)e["event"] == "session_reset");
+    }
+
+    /// <summary>
+    /// T-11 item 14: the recovery turn gets every unacknowledged message, not only the first page of the inbox (later
+    /// ones would never start a turn: wait only wakes on new messages).
+    /// </summary>
+    [Fact]
+    public async Task The_recovery_turn_gets_every_unacknowledged_message_beyond_one_page()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "session created");
+
+        Script("dev-1", "claude", Sleep(120_000));
+        await HumanSendsAsync("dev-1", "msg-000");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running && Starts().Count == 2, "turn running");
+        Kill(dev.ReadState()!.Pid);
+        Kill(Starts()[1].Pid);
+        await Eventually(() => !dev.IsRunnerLocked(), "runner gone");
+
+        // 120 more while the runner is down: 121 unacknowledged in all.
+        for (var i = 1; i <= 120; i++)
+        {
+            var res = await h.TeamAsync(dir, "--as", "human", "send", "dev-1", $"msg-{i:000}");
+            Assert.Equal(0, res.ExitCode);
+        }
+
+        Script("dev-1", "claude", Ack);
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        await Eventually(() => Starts().Count >= 3 && dev.ReadState() is { State: RunnerStatus.Waiting, TurnInProgress: false }, "recovery turn done", 30);
+
+        var recovery = string.Join(' ', Starts()[2].Argv);
+        Assert.Contains(Prompts.RecoveryLine, recovery, StringComparison.Ordinal);
+        var missing = Enumerable.Range(0, 121).Select(i => $"msg-{i:000}").Where(m => !recovery.Contains(m, StringComparison.Ordinal)).ToList();
+        Assert.True(missing.Count == 0, $"{missing.Count} unacknowledged messages not in the recovery turn: {string.Join(", ", missing.Take(10))}");
+        Assert.Empty(await InboxAsync("dev-1"));
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
