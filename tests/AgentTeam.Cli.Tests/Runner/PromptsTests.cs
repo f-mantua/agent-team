@@ -99,6 +99,66 @@ public class PromptsTests
             p => Assert.False(p.StartsWith('-')));
     }
 
+    // PR #14 second review (item 6): one -p argument must stay well under Linux's 128 KiB per-argument limit.
+    private static int Bytes(string s) => System.Text.Encoding.UTF8.GetByteCount(s);
+
+    private static string Later(IReadOnlyList<MessageDto> m) => Prompts.Later(Agent, m);
+
+    [Fact]
+    public void A_batch_is_cut_where_its_prompt_would_pass_the_bound_and_the_rest_waits()
+    {
+        var big = new string('a', 50 * 1024);
+        var batch = new[] { Message("01A", MessageType.Info, "x", big), Message("01B", MessageType.Info, "x", big), Message("01C", MessageType.Info, "x", "small") };
+
+        var (taken, rest) = Prompts.Fit(batch, Later, Prompts.MaxPromptBytes);
+
+        Assert.Equal(96 * 1024, Prompts.MaxPromptBytes);
+        Assert.Equal(["01A"], taken.Select(m => m.Id));
+        Assert.Equal(["01B", "01C"], rest.Select(m => m.Id));
+        Assert.Equal(big, taken[0].Body);
+        Assert.True(Bytes(Later(taken)) <= Prompts.MaxPromptBytes);
+    }
+
+    [Fact]
+    public void Directives_are_taken_first_when_the_batch_is_cut()
+    {
+        var big = new string('a', 60 * 1024);
+        var batch = new[] { Message("01A", MessageType.Info, "x", big), Message("01B", MessageType.Directive, "human", big) };
+
+        var (taken, rest) = Prompts.Fit(batch, Later, Prompts.MaxPromptBytes);
+
+        Assert.Equal(["01B"], taken.Select(m => m.Id));
+        Assert.Equal(["01A"], rest.Select(m => m.Id));
+    }
+
+    [Fact]
+    public void A_batch_that_fits_is_left_whole()
+    {
+        var (taken, rest) = Prompts.Fit([Status, Directive, Task], Later, Prompts.MaxPromptBytes);
+
+        Assert.Equal([Status, Directive, Task], taken);
+        Assert.Empty(rest);
+    }
+
+    [Fact]
+    public void A_single_message_over_the_bound_is_cut_with_a_line_saying_so()
+    {
+        var huge = Message("01A", MessageType.Info, "x", string.Concat(Enumerable.Repeat("é😀", 40 * 1024)));
+        var other = Message("01B", MessageType.Info, "x", "small");
+
+        var (taken, rest) = Prompts.Fit([huge, other], Later, Prompts.MaxPromptBytes);
+
+        var cut = Assert.Single(taken);
+        Assert.Equal("01A", cut.Id);
+        Assert.EndsWith("\n" + Prompts.TruncatedLine, cut.Body, StringComparison.Ordinal);
+        Assert.StartsWith(cut.Body[..^(Prompts.TruncatedLine.Length + 1)], huge.Body, StringComparison.Ordinal);
+        Assert.False(char.IsHighSurrogate(cut.Body[^(Prompts.TruncatedLine.Length + 2)]), "no half surrogate pair");
+        Assert.True(Bytes(Later(taken)) <= Prompts.MaxPromptBytes);
+        Assert.True(Bytes(Later(taken)) > Prompts.MaxPromptBytes - 64, "cut no shorter than needed");
+        Assert.Equal(["01B"], rest.Select(m => m.Id));
+        Assert.Equal("message truncated: read it whole with team inbox", Prompts.TruncatedLine);
+    }
+
     private static MessageDto Message(string id, MessageType type, string from, string body) => new()
     {
         Id = id,

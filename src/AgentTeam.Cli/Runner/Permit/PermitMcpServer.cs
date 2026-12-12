@@ -64,17 +64,39 @@ public static class PermitMcpServer
         }
         else
         {
+            PermitSession? session = null;
             try
             {
-                using var session = await open(ct);
+                session = await open(ct);
                 var verdict = await session.DecideAsync(new PermitRequest(tool, PermitSession.ArgumentsOf(toolInput), cwd), ct);
                 verdictJson = verdict.Allowed
                     ? new JsonObject { ["behavior"] = "allow", ["updatedInput"] = JsonNode.Parse(toolInput.GetRawText()) }
                     : PermitSession.Deny(verdict.Message);
+                if (verdict.AfterReply is { } after)
+                {
+                    // After the reply (PR #14 second review): the notice runs on its own, bounded, then closes the session.
+                    var owned = session;
+                    session = null;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await after();
+                        }
+                        finally
+                        {
+                            owned.Dispose();
+                        }
+                    }, CancellationToken.None);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 verdictJson = PermitSession.Deny($"team permit failed: {ex.Message}");
+            }
+            finally
+            {
+                session?.Dispose();
             }
         }
         return new CallToolResult { Content = [new TextContentBlock { Text = verdictJson.ToJsonString() }] };

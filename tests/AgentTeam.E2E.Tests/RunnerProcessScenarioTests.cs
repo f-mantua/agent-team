@@ -749,6 +749,76 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.False(Files("tester").IsRunnerLocked());
     }
 
+    // ---- T-12: PR #14 second review (red until fixed) -----------------------------------------------------------
+
+    /// <summary>
+    /// T-12 item 6: a batch's prompt is bounded (96 KiB): three 60 KB messages that arrived together do not make one
+    /// 180 KB argument (over Linux's 128 KiB per argument, the CLI would not even start); the rest waits for the next turn.
+    /// </summary>
+    [Fact]
+    public async Task A_batch_larger_than_the_prompt_bound_is_split_over_turns()
+    {
+        Script("dev-1", "claude"); // no ack: messages left out of a prompt must stay pending
+        Assert.Equal(0, (await TeamAsync("up", "dev-1")).ExitCode);
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+
+        for (var i = 1; i <= 3; i++)
+        {
+            await HumanSendsAsync("dev-1", $"BIG-{i} " + new string('x', 60_000));
+        }
+
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        await Eventually(() => Enumerable.Range(1, 3).All(i => Starts().Any(t => string.Join(' ', t.Argv).Contains($"BIG-{i} ", StringComparison.Ordinal)))
+            && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "every big message handed to a turn", 30);
+
+        Assert.All(Starts(), t =>
+        {
+            var prompt = t.Argv[t.Argv.ToList().IndexOf("-p") + 1];
+            Assert.True(System.Text.Encoding.UTF8.GetByteCount(prompt) <= 96 * 1024, $"prompt of {System.Text.Encoding.UTF8.GetByteCount(prompt)} bytes");
+        });
+        Assert.True(Starts().Count >= 2);
+        Assert.Equal(0, dev.ReadState()!.ConsecutiveFailures);
+    }
+
+    /// <summary>
+    /// T-12 item 5: the recovery batch is persisted like a normal delivery: a runner killed again during its recovery
+    /// turn recovers the same messages once more on the next start.
+    /// </summary>
+    [Fact]
+    public async Task A_runner_killed_during_its_recovery_turn_recovers_the_messages_again()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "session created");
+
+        Script("dev-1", "claude", Sleep(120_000));
+        await HumanSendsAsync("dev-1", "survives two crashes");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running && Starts().Count == 2, "turn running");
+        Kill(dev.ReadState()!.Pid);
+        Kill(Starts()[1].Pid);
+        await Eventually(() => !dev.IsRunnerLocked(), "runner gone");
+
+        // Recovery turn, killed again.
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running && Starts().Count == 3, "recovery turn running");
+        Assert.Contains(Prompts.RecoveryLine, string.Join(' ', Starts()[2].Argv), StringComparison.Ordinal);
+        Kill(dev.ReadState()!.Pid);
+        Kill(Starts()[2].Pid);
+        await Eventually(() => !dev.IsRunnerLocked(), "runner gone again");
+
+        Script("dev-1", "claude", Ack);
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        await Eventually(() => Starts().Count >= 4 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "second recovery", 30);
+        var second = string.Join(' ', Starts()[3].Argv);
+        Assert.Contains(Prompts.RecoveryLine, second, StringComparison.Ordinal);
+        Assert.Contains("survives two crashes", second, StringComparison.Ordinal);
+        Assert.Empty(await InboxAsync("dev-1"));
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");

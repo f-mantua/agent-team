@@ -90,7 +90,9 @@ public static class WiderPermissions
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var p = RealPath(path);
         var g = Path.TrimEndingDirectorySeparator(granted);
-        return string.Equals(p, g, comparison) || p.StartsWith(g + Path.DirectorySeparatorChar, comparison);
+        // A root keeps its separator ("/", "C:\\"): the prefix reuses it instead of doubling it (PR #14).
+        var prefix = Path.EndsInDirectorySeparator(g) ? g : g + Path.DirectorySeparatorChar;
+        return string.Equals(p, g, comparison) || p.StartsWith(prefix, comparison);
     }
 
     /// <summary>

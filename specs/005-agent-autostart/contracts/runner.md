@@ -56,6 +56,18 @@ OS releases them when the process dies.
   leave it false): the unacknowledged messages go to recovery turns, 500 at a time (the server's
   largest page; the inbox has no cursor), until none is left that no recovery turn has had; ids no
   longer unacknowledged are dropped.
+- Once a turn holds `session.lock`, the runner re-reads the unacknowledged messages: those of the
+  batch acknowledged meanwhile (handled in `team attach`) are dropped from the batch and from
+  `pendingMessages`; unacknowledged ones no turn has had (an attached session that read its inbox
+  made them delivered, so wait would not return them) join it; nothing left → no turn, event
+  `batch_already_handled` (PR #14 second review). Recovery batches are added to `pendingMessages`
+  before their turn, like normal deliveries; the previous `cliProcess` stays in `state.json` until
+  its cleanup is over.
+- A turn's prompt is at most 96 KiB of UTF-8 (it is one CLI argument; Linux refuses one over
+  128 KiB). Messages are taken in prompt order (directives first) while the prompt fits; the rest
+  (event `batch_deferred` `{ids}`) stay pending and unacknowledged and make the next turn, at once,
+  without waiting. A single message that does not fit alone is cut, its body ending with the line
+  `message truncated: read it whole with team inbox`.
 - A confirmed `cli` change (claude ↔ copilot) starts a new session: new `sessionId`,
   `sessionCreated` false, event `session_reset` `{from, to}` (the other CLI has no such session).
 - `turnStarts`: start times within the last 60 minutes (for `maxTurnsPerHour`).
@@ -68,7 +80,11 @@ OS releases them when the process dies.
   keeps working on the session (PR #14): a new runner at start, and `team attach` before taking
   `session.lock` when no runner holds `runner.lock`, stop it if it is still alive (same id and start
   time; on Unix a group whose leader exited counts): SIGINT to the group, then SIGKILL after the grace
-  period (Windows: tree kill by pid); event `orphan_cli_killed` `{pid}`.
+  period (Windows: tree kill by pid); event `orphan_cli_killed` `{pid}`. On Unix the group comes from
+  `setsid <cli> <args…>`, else (macOS) `perl -MPOSIX -e <fixed new-session-then-exec code> -- <cli>
+  <args…>` (argv only, never interpolated); with neither on the CLI's PATH no turn and no attach
+  starts (validation_error `no process isolation: neither setsid nor perl is on PATH; …`), with no
+  unisolated fallback (PR #14 second review).
 - `outcome`: `ok` | `failed` | `auth_failed` | `timeout` | `interrupted`.
 
 ## `log.jsonl`
@@ -86,7 +102,7 @@ rotation to `log.1.jsonl` and the append; a writer that cannot get it within 2 s
 
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
-`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `session_reset`, `permission_expired`
+`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `session_reset`, `batch_already_handled`, `batch_deferred` `{ids}`, `permission_expired`
 (`questionId`), `permission_answer` (the acked answers, as in `messages`), written by the runner, and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 

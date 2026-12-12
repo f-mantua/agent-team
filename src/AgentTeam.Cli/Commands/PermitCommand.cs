@@ -43,10 +43,12 @@ public static class PermitCommand
             {
                 input = await reader.ReadToEndAsync(ct);
             }
-            if (await CopilotHook.RunAsync(input, c => OpenAsync(ctx, "copilot", c), ct) is { } output)
+            // The verdict is printed (and flushed) before the expired notice is sent (PR #14 second review).
+            await CopilotHook.RunAsync(input, c => OpenAsync(ctx, "copilot", c), async output =>
             {
                 await env.Out.WriteLineAsync(output);
-            }
+                await env.Out.FlushAsync(ct);
+            }, ct);
             return 0;
         });
         command.Add(mcp);

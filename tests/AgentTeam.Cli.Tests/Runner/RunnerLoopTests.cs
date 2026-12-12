@@ -71,11 +71,14 @@ public class RunnerLoopTests
 
         public bool IsAlive(CliProcess process) => Alive.ContainsKey(process);
 
-        public Task KillAsync(CliProcess process, CancellationToken ct)
+        /// <summary>Awaited inside KillAsync: a slow orphan cleanup (the CLI ignores SIGINT for the grace period).</summary>
+        public Task KillDelay { get; set; } = Task.CompletedTask;
+
+        public async Task KillAsync(CliProcess process, CancellationToken ct)
         {
             Killed.Enqueue(process);
+            await KillDelay.WaitAsync(ct);
             Alive.TryRemove(process, out _);
-            return Task.CompletedTask;
         }
 
         public ConcurrentQueue<CliInvocation> Turns { get; } = new();
@@ -655,6 +658,27 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task The_orphan_stays_in_the_state_until_its_cleanup_is_over()
+    {
+        // PR #14 second review (item 4): a runner killed during the cleanup must leave the orphan's identity behind.
+        await using var f = await StartAsync();
+        var orphan = new CliProcess(777, DateTimeOffset.UtcNow.AddMinutes(-3));
+        WriteOrphanState(f, orphan);
+        f.Host.Alive[orphan] = true;
+        var release = new TaskCompletionSource();
+        f.Host.KillDelay = release.Task;
+        f.Start();
+
+        await Eventually(() => !f.Host.Killed.IsEmpty, "cleanup started");
+        await Task.Delay(100);
+        Assert.Equal(orphan, f.State.CliProcess);
+        release.SetResult();
+
+        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
+        Assert.Null(f.State.CliProcess);
+    }
+
+    [Fact]
     public async Task On_start_a_CLI_that_already_ended_is_left_alone()
     {
         await using var f = await StartAsync();
@@ -962,6 +986,27 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task A_recovery_batch_is_pending_before_its_turn_so_a_stop_meanwhile_keeps_it()
+    {
+        // PR #14 second review (item 5): recovery reads mark the messages delivered; a stop while waiting for the
+        // session lock clears turnInProgress, so only pendingMessages can bring them back.
+        await using var f = await StartAsync();
+        await f.SendAsync("recover me");
+        await DeliverAsync(f);
+        f.Files.EnsureDirectory();
+        f.Files.WriteState(Previous(f, turnInProgress: true));
+        using var attach = f.Files.TryLockSession();
+        f.Start();
+
+        await Eventually(() => f.Events().Contains("attach_wait"), "recovery waits for the session lock");
+        Assert.Equal(RunnerExit.Stopped, await f.StopAsync());
+
+        Assert.Empty(f.Host.Turns);
+        Assert.False(f.State.TurnInProgress);
+        Assert.Single(f.State.PendingMessages);
+    }
+
+    [Fact]
     public async Task Recovery_hands_over_every_unacknowledged_message_not_only_the_first_hundred()
     {
         // PR #14 item 14.
@@ -980,6 +1025,76 @@ public class RunnerLoopTests
 
         var prompts = string.Join("\n", f.Host.Turns.Select(t => Arg(t, 4)));
         Assert.All(Enumerable.Range(0, 130), i => Assert.Contains($"message-{i:D3}", prompts, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_batch_too_big_for_one_prompt_runs_in_several_turns_without_new_messages()
+    {
+        // PR #14 second review (item 6): three 50 KiB bodies in one -p argument would fail with E2BIG.
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        var attach = f.Files.TryLockSession()!;
+        f.Start();
+        await f.SendAsync("one " + new string('a', 50 * 1024));
+        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
+        await f.SendAsync("two " + new string('b', 50 * 1024));
+        await f.SendAsync("three " + new string('c', 50 * 1024));
+        attach.Dispose();
+
+        await Eventually(() => f.Host.Turns.Count == 3, "three turns");
+
+        var prompts = f.Host.Turns.Select(t => Arg(t, 4)).ToList();
+        Assert.All(prompts, p => Assert.True(System.Text.Encoding.UTF8.GetByteCount(p) <= Prompts.MaxPromptBytes));
+        Assert.Equal(["one", "two", "three"], prompts.Select(p => new[] { "one", "two", "three" }.Single(w => p.Contains(w + " ", StringComparison.Ordinal))));
+        await Eventually(() => f.State.State == RunnerStatus.Waiting && f.State.PendingMessages.Count == 0, "all handled");
+    }
+
+    [Fact]
+    public async Task A_batch_acknowledged_while_attach_held_the_session_runs_no_turn()
+    {
+        // PR #14 second review (item 8): the human handled it in the attached session.
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        var attach = f.Files.TryLockSession()!;
+        f.Start();
+        await f.SendAsync("handled while attached");
+        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
+        using (var agent = f.Api("be-dev"))
+        {
+            var inbox = await agent.InboxAsync(f.ProjectId, true, 50, CancellationToken.None);
+            await agent.AckAsync(f.ProjectId, [.. inbox.Select(m => m.Id)], CancellationToken.None);
+        }
+
+        attach.Dispose();
+        await Eventually(() => f.Events().Contains("batch_already_handled"), "batch_already_handled");
+        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
+
+        Assert.Empty(f.Host.Turns);
+        Assert.Empty(f.State.PendingMessages);
+    }
+
+    [Fact]
+    public async Task Only_the_messages_still_unacknowledged_after_attach_reach_the_turn()
+    {
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        var attach = f.Files.TryLockSession()!;
+        f.Start();
+        await f.SendAsync("first-handled");
+        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
+        await f.SendAsync("second-open");
+        using (var agent = f.Api("be-dev"))
+        {
+            var inbox = await agent.InboxAsync(f.ProjectId, true, 50, CancellationToken.None);
+            await agent.AckAsync(f.ProjectId, [inbox.Single(m => m.Body == "first-handled").Id], CancellationToken.None);
+        }
+
+        attach.Dispose();
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        // second-open was read (so delivered) by the attached session's inbox: wait will not return it, the turn must.
+        Assert.DoesNotContain("first-handled", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+        Assert.Contains("second-open", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
     }
 
     [Fact]

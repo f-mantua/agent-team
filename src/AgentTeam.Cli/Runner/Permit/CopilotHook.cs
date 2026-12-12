@@ -9,28 +9,70 @@ namespace AgentTeam.Cli.Runner.Permit;
 /// </summary>
 public static class CopilotHook
 {
-    /// <summary>The JSON to print, or null to print nothing.</summary>
+    /// <summary>The JSON to print, or null to print nothing (the work after the reply runs before this returns).</summary>
     public static async Task<string?> RunAsync(string input, Func<CancellationToken, Task<PermitSession>> open, CancellationToken ct)
     {
+        string? output = null;
+        await RunAsync(input, open, line =>
+        {
+            output = line;
+            return Task.CompletedTask;
+        }, ct);
+        return output;
+    }
+
+    /// <summary>
+    /// Writes the verdict with <paramref name="write"/> (nothing to let Copilot's rules decide), then runs the verdict's
+    /// after-reply work (the expired notice: Copilot is not kept waiting for it), then closes the session.
+    /// </summary>
+    public static async Task RunAsync(string input, Func<CancellationToken, Task<PermitSession>> open, Func<string, Task> write,
+        CancellationToken ct)
+    {
+        PermitSession? session = null;
         try
         {
-            if (!TryRead(input, out var tool, out var toolInput, out var cwd))
-                return Deny("team permit: unreadable permission request");
-            using var session = await open(ct);
-            var agent = session.Agent;
-            // readonly and trusted have no permit: Copilot's own rules decide (contracts/adapters.md).
-            if (agent.Permissions is not (PermissionProfile.Ask or PermissionProfile.Edits))
-                return null;
-            if (CopilotRules.MatchesAny(RulesOf(agent), tool, toolInput))
-                return null;
-            var verdict = await session.DecideAsync(new PermitRequest(tool, PermitSession.ArgumentsOf(toolInput), cwd ?? agent.Workdir), ct);
-            return verdict.Allowed ? new JsonObject { ["behavior"] = "allow" }.ToJsonString() : Deny(verdict.Message);
+            string? output;
+            Func<Task>? after = null;
+            try
+            {
+                output = await DecideAsync(input, open, s => session = s, v => after = v.AfterReply, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Never rely on Copilot's handling of a failed hook.
+                output = Deny($"team permit failed: {ex.Message}");
+            }
+            if (output is not null)
+            {
+                await write(output);
+            }
+            if (after is not null)
+            {
+                await after();
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        finally
         {
-            // Never rely on Copilot's handling of a failed hook.
-            return Deny($"team permit failed: {ex.Message}");
+            session?.Dispose();
         }
+    }
+
+    static async Task<string?> DecideAsync(string input, Func<CancellationToken, Task<PermitSession>> open, Action<PermitSession> opened,
+        Action<PermitVerdict> decided, CancellationToken ct)
+    {
+        if (!TryRead(input, out var tool, out var toolInput, out var cwd))
+            return Deny("team permit: unreadable permission request");
+        var session = await open(ct);
+        opened(session);
+        var agent = session.Agent;
+        // readonly and trusted have no permit: Copilot's own rules decide (contracts/adapters.md).
+        if (agent.Permissions is not (PermissionProfile.Ask or PermissionProfile.Edits))
+            return null;
+        if (CopilotRules.MatchesAny(RulesOf(agent), tool, toolInput))
+            return null;
+        var verdict = await session.DecideAsync(new PermitRequest(tool, PermitSession.ArgumentsOf(toolInput), cwd ?? agent.Workdir), ct);
+        decided(verdict);
+        return verdict.Allowed ? new JsonObject { ["behavior"] = "allow" }.ToJsonString() : Deny(verdict.Message);
     }
 
     /// <summary>The rules Copilot itself was given for this agent (CopilotAdapter): base, `write` for edits, `allow`.</summary>

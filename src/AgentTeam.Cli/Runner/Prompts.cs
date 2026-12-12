@@ -1,3 +1,4 @@
+using System.Text;
 using AgentTeam.Cli.Output;
 using AgentTeam.Contracts;
 
@@ -32,7 +33,74 @@ public static class Prompts
 
     /// <summary>What `team inbox` prints for <paramref name="messages"/>, directives first (otherwise in order).</summary>
     public static string MessagesBlock(IReadOnlyList<MessageDto> messages) =>
-        string.Concat(messages.OrderBy(m => m.Type == MessageType.Directive ? 0 : 1).Select(Printer.Format)).TrimEnd('\n');
+        string.Concat(InPromptOrder(messages).Select(Printer.Format)).TrimEnd('\n');
+
+    /// <summary>
+    /// The largest prompt (UTF-8 bytes) of one turn: both CLIs take it as one argument, and Linux refuses an argument
+    /// over 128 KiB (E2BIG) (PR #14 second review).
+    /// </summary>
+    public const int MaxPromptBytes = 96 * 1024;
+
+    /// <summary>The last line of a message cut to fit <see cref="MaxPromptBytes"/>.</summary>
+    public const string TruncatedLine = "message truncated: read it whole with team inbox";
+
+    /// <summary>
+    /// The messages, in prompt order (directives first), whose prompt <paramref name="build"/> stays within
+    /// <paramref name="maxBytes"/>, and the rest from the first one that does not fit (for a later turn). When not even
+    /// the first fits alone, it goes cut, ending with <see cref="TruncatedLine"/>.
+    /// </summary>
+    public static (List<MessageDto> Taken, List<MessageDto> Later) Fit(IReadOnlyList<MessageDto> messages,
+        Func<IReadOnlyList<MessageDto>, string> build, int maxBytes)
+    {
+        var ordered = InPromptOrder(messages).ToList();
+        var taken = new List<MessageDto>();
+        foreach (var m in ordered)
+        {
+            if (Encoding.UTF8.GetByteCount(build([.. taken, m])) <= maxBytes)
+            {
+                taken.Add(m);
+                continue;
+            }
+            if (taken.Count == 0)
+            {
+                taken.Add(Cut(m, build, maxBytes));
+            }
+            break;
+        }
+        if (taken.Count == ordered.Count)
+        {
+            // Nothing cut: the batch as given (the prompt orders it anyway).
+            return ([.. messages], []);
+        }
+        return (taken, ordered.Skip(taken.Count).ToList());
+    }
+
+    /// <summary><paramref name="m"/> with the longest start of its body for which the prompt fits, plus the line.</summary>
+    static MessageDto Cut(MessageDto m, Func<IReadOnlyList<MessageDto>, string> build, int maxBytes)
+    {
+        MessageDto With(int length)
+        {
+            // Never half a surrogate pair.
+            if (length > 0 && length < m.Body.Length && char.IsHighSurrogate(m.Body[length - 1]))
+            {
+                length--;
+            }
+            return m with { Body = m.Body[..length] + "\n" + TruncatedLine };
+        }
+        int low = 0, high = m.Body.Length;
+        while (low < high)
+        {
+            var mid = low + (high - low + 1) / 2;
+            if (Encoding.UTF8.GetByteCount(build([With(mid)])) <= maxBytes)
+                low = mid;
+            else
+                high = mid - 1;
+        }
+        return With(low);
+    }
+
+    static IEnumerable<MessageDto> InPromptOrder(IEnumerable<MessageDto> messages) =>
+        messages.OrderBy(m => m.Type == MessageType.Directive ? 0 : 1);
 
     private static string Introduction(AgentSpec agent) =>
         $"Read TEAM.md and follow it. You are {agent.Name}, role {agent.Role}, team {agent.Team}; you have already joined.\n" +

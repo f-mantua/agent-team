@@ -82,4 +82,41 @@ public sealed class RunnerSupportTests : IDisposable
 
         Assert.Equal("2.1.341 (Claude Code)", output);
     }
+
+    [Fact]
+    public async Task A_version_probe_cancelled_by_the_caller_is_killed_and_reaped()
+    {
+        // PR #14 second review (item 7): Ctrl+C on doctor/up/run-agent must not leave a hung `--version` behind.
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("sh script");
+            return;
+        }
+        var pidFile = Path.Combine(dirs.Root, "probe.pid");
+        var script = Path.Combine(dirs.Root, "hung");
+        File.WriteAllText(script, $"#!/bin/sh\necho $$ > '{pidFile}'\nexec sleep 60\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using var cts = new CancellationTokenSource();
+
+        var probe = ExecutableLocator.ReadVersionAsync(script, new Dictionary<string, string>(), TimeSpan.FromSeconds(60), cts.Token);
+        for (var i = 0; i < 500 && !(File.Exists(pidFile) && File.ReadAllText(pidFile).Trim().Length > 0); i++)
+            await Task.Delay(10);
+        var pid = int.Parse(File.ReadAllText(pidFile).Trim(), System.Globalization.CultureInfo.InvariantCulture);
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(Directory.Exists($"/proc/{pid}"), "the probe should be killed and reaped");
+    }
+
+    [Theory]
+    [InlineData(@"C:\npm\copilot.cmd", true)]
+    [InlineData(@"C:\npm\copilot.BAT", true)]
+    [InlineData(@"C:\npm\copilot.exe", false)]
+    [InlineData("/usr/bin/claude", false)]
+    public void Batch_launchers_are_not_supported(string path, bool batch)
+    {
+        // PR #14 second review (item 2): never run through cmd.exe.
+        Assert.Equal(batch ? $"batch launcher {path} is not supported; install the native executable" : null,
+            ExecutableLocator.BatchLauncherProblem(path));
+    }
 }
