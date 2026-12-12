@@ -53,9 +53,30 @@ public class RunnerLoopTests
     }
 
     /// <summary>Runs each turn with <see cref="Turn"/>; records invocations and the highest number of turns at once.</summary>
-    sealed class FakeHost : IProcessHost
+    sealed class FakeHost : IProcessHost, IProcessGroupHost
     {
         int running;
+
+        /// <summary>The CLI process each turn reports as started.</summary>
+        public static readonly CliProcess Started = new(4242, new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero));
+        public ConcurrentDictionary<CliProcess, bool> Alive { get; } = new();
+        public ConcurrentQueue<CliProcess> Killed { get; } = new();
+
+        public Task<ProcessResult> RunAsync(CliInvocation invocation, Action<CliProcess> onStarted, Action<string> onStdout,
+            Action<string> onStderr, CancellationToken ct)
+        {
+            onStarted(Started);
+            return RunAsync(invocation, onStdout, onStderr, ct);
+        }
+
+        public bool IsAlive(CliProcess process) => Alive.ContainsKey(process);
+
+        public Task KillAsync(CliProcess process, CancellationToken ct)
+        {
+            Killed.Enqueue(process);
+            Alive.TryRemove(process, out _);
+            return Task.CompletedTask;
+        }
 
         public ConcurrentQueue<CliInvocation> Turns { get; } = new();
         public int MaxConcurrent { get; private set; }
@@ -587,6 +608,63 @@ public class RunnerLoopTests
 
         Assert.Contains("an-answer-to-something-else", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
         Assert.DoesNotContain("permission_answer", f.Events());
+    }
+
+    [Fact]
+    public async Task A_turn_records_its_CLI_process_in_the_state_until_it_ends()
+    {
+        // PR #14 item 4: a runner killed mid-turn leaves the CLI running; the next start must find it.
+        await using var f = await StartAsync();
+        CliProcess? during = null;
+        f.Host.Turn = (_, _) =>
+        {
+            during = f.State.CliProcess;
+            return Task.FromResult(0);
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Equal(FakeHost.Started, during);
+        Assert.Null(f.State.CliProcess);
+    }
+
+    void WriteOrphanState(Fixture f, CliProcess orphan) => f.Files.WriteState(new RunnerState
+    {
+        Agent = "be-dev", ProjectId = f.ProjectId, Cli = "fake", Pid = 1, State = RunnerStatus.Running,
+        Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001", SessionCreated = true,
+        CliProcess = orphan,
+    });
+
+    [Fact]
+    public async Task On_start_a_CLI_left_running_by_a_killed_runner_is_stopped_and_logged()
+    {
+        await using var f = await StartAsync();
+        var orphan = new CliProcess(777, DateTimeOffset.UtcNow.AddMinutes(-3));
+        WriteOrphanState(f, orphan);
+        f.Host.Alive[orphan] = true;
+        f.Start();
+
+        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
+
+        Assert.Equal([orphan], f.Host.Killed);
+        var killed = Assert.Single(f.Log(), e => (string?)e["event"] == "orphan_cli_killed");
+        Assert.Equal(777, (int)killed["pid"]!);
+        Assert.Null(f.State.CliProcess);
+    }
+
+    [Fact]
+    public async Task On_start_a_CLI_that_already_ended_is_left_alone()
+    {
+        await using var f = await StartAsync();
+        WriteOrphanState(f, new CliProcess(777, DateTimeOffset.UtcNow.AddMinutes(-3)));
+        f.Start();
+
+        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
+
+        Assert.Empty(f.Host.Killed);
+        Assert.DoesNotContain("orphan_cli_killed", f.Events());
     }
 
     [Fact]

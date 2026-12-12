@@ -100,6 +100,33 @@ public sealed class ProcessHostTests : IDisposable
     }
 
     [Fact]
+    public async Task A_turn_reports_its_process_which_can_be_found_alive_and_killed_with_its_children()
+    {
+        // PR #14 item 4: what a new runner or attach does with the CLI of a runner that was killed.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "uses sleep");
+        var script = Script("""{"type":"system","subtype":"init"}""", """{"fake":"exec","argv":["sleep","300"],"wait":false}""",
+            """{"fake":"stdout","text":"child started"}""", """{"fake":"sleep","ms":300000}""");
+        var started = new TaskCompletionSource<CliProcess>();
+        var output = new TaskCompletionSource();
+        var run = host.RunAsync(Turn(new() { ["FAKE_CLI_SCRIPT"] = script, ["FAKE_CLI_IGNORE_SIGINT"] = "1" }), p => started.TrySetResult(p),
+            line => { if (line == "child started") output.TrySetResult(); }, _ => { }, CancellationToken.None);
+        var cli = await started.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await output.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var grandchild = fake.ReadLog().Single(r => r.Event == "exec").ExecPid!.Value;
+
+        Assert.Equal(fake.ReadLog().First(r => r.Event == "start").Pid, cli.Id);
+        Assert.True(host.IsAlive(cli));
+        Assert.False(host.IsAlive(cli with { StartedAt = cli.StartedAt.AddMinutes(-5) }), "another process with a reused id is not ours");
+
+        await host.KillAsync(cli, TestContext.Current.CancellationToken);
+        await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Contains(fake.ReadLog(), r => r.Event == "sigint");
+        Assert.True(await GoneAsync(grandchild), "the child of the CLI is still running");
+        Assert.False(host.IsAlive(cli));
+    }
+
+    [Fact]
     public async Task Interactive_run_returns_the_exit_code()
     {
         var code = await host.RunInteractiveAsync(
