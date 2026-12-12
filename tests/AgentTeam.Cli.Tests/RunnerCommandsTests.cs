@@ -313,7 +313,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         {
             Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Stopped,
             Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001", SessionCreated = true,
-            GrantedPermissions = new GrantedPermissions { Permissions = granted, Allow = ["Read"] },
+            GrantedPermissions = new GrantedPermissions { Permissions = granted, Allow = ["Read"], Cli = "claude", Workdir = h.Dirs.Project },
         });
         Agents("""
             {"version":1,"agents":[
@@ -393,7 +393,10 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         WidenBeDev(granted: PermissionProfile.Trusted);
         Files("be-dev").WriteState(Files("be-dev").ReadState()! with
         {
-            GrantedPermissions = new GrantedPermissions { Permissions = PermissionProfile.Trusted, AcceptRisk = true, Allow = ["Read", "Bash(rm:*)"] },
+            GrantedPermissions = new GrantedPermissions
+            {
+                Permissions = PermissionProfile.Trusted, AcceptRisk = true, Allow = ["Read", "Bash(rm:*)"], Cli = "claude", Workdir = h.Dirs.Project,
+            },
         });
 
         var res = await RunWithInput("", "up");
@@ -401,6 +404,44 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.DoesNotContain("Start with wider permissions?", res.Out, StringComparison.Ordinal);
         Assert.Equal(["be-dev: started", "fe-dev: started"], Lines(res.Out));
+    }
+
+    [Fact]
+    public async Task Up_treats_a_workdir_moved_out_of_the_granted_one_as_wider()
+    {
+        // T-9 bug: an agent under `edits` could widen its edit scope by pointing its workdir at a parent folder.
+        Files("be-dev").WriteState(new RunnerState
+        {
+            Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Stopped,
+            Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001",
+            GrantedPermissions = new GrantedPermissions { Permissions = PermissionProfile.Edits, Cli = "claude", Workdir = h.Dirs.Project },
+        });
+        Agents("""
+            {"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","permissions":"edits","workdir":".."}]}
+            """);
+
+        var res = await RunWithInput(null, "up");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains(Lines(res.Out), l => l.StartsWith($"be-dev: workdir {h.Dirs.Project} -> ", StringComparison.Ordinal));
+        Assert.Contains("be-dev: cannot start: wider permissions need confirmation, run with --accept-wider", Lines(res.Out));
+        Assert.Empty(host.Detached);
+    }
+
+    [Fact]
+    public async Task Up_asks_when_the_state_has_no_granted_permissions()
+    {
+        Files("be-dev").WriteState(new RunnerState
+        {
+            Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Stopped,
+            Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001",
+        });
+
+        var res = await RunWithInput(null, "up", "be-dev");
+
+        Assert.Contains("be-dev: permissions of the last start not recorded", Lines(res.Out));
+        Assert.Contains("be-dev: cannot start: wider permissions need confirmation, run with --accept-wider", Lines(res.Out));
+        Assert.Empty(host.Detached);
     }
 
     [Fact]
