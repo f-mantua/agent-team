@@ -223,6 +223,44 @@ public class AgentSessionGuardTests
     }
 
     [Fact]
+    public async Task Outside_a_runner_the_working_folder_is_the_project_root_and_the_data_directory_is_always_refused()
+    {
+        // PR #15 review 3: the scope followed a cd (cd ~/.agent-team && team contract publish c credentials.json).
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = "dev-1";
+        File.WriteAllText(Path.Combine(h.Dirs.Project, "api.md"), "# api");
+        var sub = Directory.CreateDirectory(Path.Combine(h.Dirs.Project, "docs")).FullName;
+
+        var fromSub = await h.RunInAsync(sub, "contract", "publish", "api", Path.Combine("..", "api.md"));
+        var inDataDir = await h.RunInAsync(h.Dirs.DataDir, "contract", "publish", "creds", "credentials.json");
+
+        Assert.True(fromSub.ExitCode == 0, fromSub.Error);
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), inDataDir.ExitCode);
+        Assert.Contains("never reads files in the Agent Team data folder", inDataDir.Error, StringComparison.Ordinal);
+        h.Variables.Remove("TEAM_AGENT");
+        Assert.DoesNotContain("creds", (await h.RunAsync("contract", "list")).Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Under_a_runner_the_data_directory_is_refused_even_inside_the_workdir()
+    {
+        // A workdir above the data folder (e.g. the home folder) still never reaches credentials.json.
+        await using var h = await StartAsync();
+        var work = Path.GetDirectoryName(h.Dirs.DataDir)!;
+        var files = AgentTeam.Cli.Runner.RunnerFiles.At(h.Dirs.NewDir("runner-dev-1"));
+        files.WriteAgent(new AgentTeam.Cli.Runner.RunnerAgent("p", "http://127.0.0.1:5199",
+            new AgentTeam.Cli.Runner.AgentSpec { Name = "dev-1", Role = "dev", Cli = "claude", Workdir = work }));
+        h.Variables["TEAM_AGENT"] = "dev-1";
+        h.Variables["AGENT_TEAM_RUNNER"] = "1";
+        h.Variables["AGENT_TEAM_RUNNER_DIR"] = files.Directory;
+
+        var res = await h.RunAsync("contract", "publish", "creds", Path.Combine(h.Dirs.DataDir, "credentials.json"));
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("never reads files in the Agent Team data folder", res.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Under_a_runner_the_working_folder_is_the_agent_s_workdir()
     {
         await using var h = await StartAsync();
