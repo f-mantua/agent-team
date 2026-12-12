@@ -89,6 +89,54 @@ public class WiderPermissionsTests
         Assert.Equal(["first start: permissions edits"], WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.Edits)));
     }
 
+    static void Git(string cwd, params string[] args)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in (string[])["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", .. args])
+            info.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(info)!;
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, $"git {string.Join(' ', args)}: {p.StandardError.ReadToEnd()}");
+    }
+
+    [Fact]
+    public void A_first_start_in_a_git_worktree_of_the_project_s_repository_counts_as_inside()
+    {
+        // PR #15 review 5: this team's layout (../agent-team-review beside the repository) must not ask at every first start.
+        using var dirs = new TempDirs();
+        var repo = Directory.CreateDirectory(Path.Combine(dirs.Root, "repo")).FullName;
+        Git(repo, "init", "-q");
+        Git(repo, "commit", "-q", "--allow-empty", "-m", "init");
+        var worktree = Path.Combine(dirs.Root, "repo-review");
+        Git(repo, "worktree", "add", "-q", "--detach", worktree);
+        var other = Directory.CreateDirectory(Path.Combine(dirs.Root, "other")).FullName;
+        Git(other, "init", "-q");
+        Git(other, "commit", "-q", "--allow-empty", "-m", "init");
+        var otherTree = Path.Combine(dirs.Root, "other-wt");
+        Git(other, "worktree", "add", "-q", "--detach", otherTree);
+
+        Assert.Empty(WiderPermissions.ForStart(null, repo, Spec(workdir: worktree)));
+        Assert.Empty(WiderPermissions.ForStart(null, repo, Spec(workdir: Path.Combine(worktree, "src"))));
+        Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: otherTree)));
+        Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: dirs.Root)));
+    }
+
+    [Fact]
+    public void A_dot_git_file_pointing_at_a_worktree_it_is_not_does_not_count()
+    {
+        // The agent could write a .git file in any folder: the repository's back-link must name that folder.
+        using var dirs = new TempDirs();
+        var repo = Directory.CreateDirectory(Path.Combine(dirs.Root, "repo")).FullName;
+        Git(repo, "init", "-q");
+        Git(repo, "commit", "-q", "--allow-empty", "-m", "init");
+        var worktree = Path.Combine(dirs.Root, "repo-review");
+        Git(repo, "worktree", "add", "-q", "--detach", worktree);
+        var forged = Directory.CreateDirectory(Path.Combine(dirs.Root, "home")).FullName;
+        File.Copy(Path.Combine(worktree, ".git"), Path.Combine(forged, ".git"));
+
+        Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: forged)));
+    }
+
     [Theory]
     [InlineData(PermissionProfile.ReadOnly, PermissionProfile.Ask)]
     [InlineData(PermissionProfile.Ask, PermissionProfile.Edits)]
