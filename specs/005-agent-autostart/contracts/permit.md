@@ -45,12 +45,11 @@ allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, o
    `Permission request from <agent> (<cli>): tool "<tool>", input <name>="<value>", <name>="<value>"…, in "<cwd>". Answer yes or no.`
    Every field of the tool input is shown (HOTFIX-005), in order, as `name="value"` (strings as they
    are, other values as their JSON text; a name outside `[A-Za-z0-9_.-]` is quoted too; no fields:
-   `input (none)`). `content`, `new_string` and `body` longer than 200 characters are shown as
-   `name=<N characters, sha256 <first 12 hex of the UTF-8 SHA-256>, starts "<first 200>">`. Each
+   `input (none)`). Every value is shown whole, never summarized (PR #15 review 2). Each
    value is JSON-quoted on one line (PR #14): `"` `\` escaped, `\n` `\r` `\t` and every other
-   control, format (bidi overrides, zero-width), line/paragraph separator as `\uxxxx`, spaces kept, so
-   the human sees what really runs. Nothing is ever cut: a tool name over 100 characters, a value or
-   cwd over 2000, or a question over 8000 → no question, deny with
+   control, format (bidi overrides, zero-width, and supplementary ones such as Unicode tags, as their
+   surrogate pair), line/paragraph separator as `\uxxxx`, spaces kept, so the human sees what really
+   runs. Nothing is ever cut: a tool name over 100 characters, or a question over 8000 → no question, deny with
    `request too long to show; ask human in a message` (runner log `permission` `by: too_long`).
 3. Wait for an `answer` with `replyTo` = that question and `from` = `human` (same polling as
    `team ask --wait`); answers from anyone else are ignored (recorded in the runner log). The

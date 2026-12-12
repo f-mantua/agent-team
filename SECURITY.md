@@ -49,9 +49,9 @@ What follows from it:
 - **Only you approve.** With `ask`, an action outside the allow list becomes a question to `human`;
   only an answer from `human` to that very question allows it, and only if the whole answer is
   `yes` (or `y`, `si`, `sì`, `ok`); anything else, and no answer, means no. The question shows every
-  field of the request on one line without control or invisible characters (long file contents as
-  size, hash and start), and is never cut: a request too long to show is denied without asking,
-  so what you read is what you approve.
+  field of the request whole, on one line, without control or invisible characters (they appear as
+  `\uxxxx`), and is never cut or summarized: a request too long to show (over 8000 characters, such
+  as a large file write) is denied without asking, so what you read is what you approve.
 - **An agent is only itself.** Inside an agent session (`TEAM_AGENT` or `AGENT_TEAM_RUNNER` set)
   `team --as` accepts only that agent's own name, and your human token is never used to resume an
   agent; Claude turns allow without asking only the agent's own protocol commands

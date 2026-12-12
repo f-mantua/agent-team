@@ -88,17 +88,11 @@ public sealed partial class PermitDecision(
     /// <summary>Longest tool name shown to the human.</summary>
     public const int MaxTool = 100;
 
-    /// <summary>Longest field value (and folder) shown to the human; longer: denied without asking (HOTFIX-005).</summary>
-    public const int MaxField = 2000;
-
-    /// <summary>Longest question; longer: denied without asking.</summary>
+    /// <summary>
+    /// Longest question; longer: denied without asking. Every field is shown whole, never summarized (PR #15 review 2:
+    /// what human reads is what they approve).
+    /// </summary>
     public const int MaxQuestion = 8000;
-
-    /// <summary>Text fields shown as size, hash and start when longer than <see cref="LongStart"/> (file contents, bodies).</summary>
-    static readonly HashSet<string> LongFields = new(StringComparer.Ordinal) { "content", "new_string", "body" };
-
-    /// <summary>How much of a long text field is shown.</summary>
-    public const int LongStart = 200;
 
     /// <summary>The verdict when the request cannot be shown whole.</summary>
     public const string TooLong = "request too long to show; ask human in a message";
@@ -274,16 +268,10 @@ public sealed partial class PermitDecision(
         var parts = fields.Select(f =>
         {
             var name = PlainName().IsMatch(f.Key) ? f.Key : Shown(f.Key, 64);
-            if (LongFields.Contains(f.Key) && f.Value.Length > LongStart)
-            {
-                var start = f.Value[..(char.IsHighSurrogate(f.Value[LongStart - 1]) ? LongStart - 1 : LongStart)];
-                var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(f.Value)))[..12];
-                return $"{name}=<{f.Value.Length.ToString(CultureInfo.InvariantCulture)} characters, sha256 {hash}, starts {Quote(start, LongStart)}>";
-            }
-            return $"{name}={Shown(f.Value, MaxField)}";
+            return $"{name}={Shown(f.Value, MaxQuestion)}";
         }).ToList();
         var body = $"Permission request from {agent.Name} ({agent.Cli}): tool {Shown(request.Tool, MaxTool)}, " +
-                   $"input {(parts.Count == 0 ? "(none)" : string.Join(", ", parts))}, in {Shown(request.Cwd, MaxField)}. Answer yes or no.";
+                   $"input {(parts.Count == 0 ? "(none)" : string.Join(", ", parts))}, in {Shown(request.Cwd, MaxQuestion)}. Answer yes or no.";
         return (body, complete && body.Length <= MaxQuestion);
     }
 
