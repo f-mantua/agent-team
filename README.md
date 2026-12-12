@@ -2,7 +2,8 @@
 
 A protocol and tooling that let AI agents running in different CLIs (GitHub Copilot CLI, Claude
 Code, …) work like a real team: tech lead, devs, testers, multiple teams. Each session stays a
-normal interactive session; messages go through a local server.
+normal interactive session; messages go through a local server. `team up` can also start the
+whole team for you and wake each agent only when it has work.
 
 - **Server** (Docker image or `team serve`): REST API + MCP server, a single SQLite database per
   instance holding multiple isolated projects.
@@ -15,7 +16,8 @@ normal interactive session; messages go through a local server.
 
 Protocol specification: [`docs/protocol/v1.md`](docs/protocol/v1.md) (version 1.1). Specs, plans
 and contracts: [`specs/001-team-messaging/`](specs/001-team-messaging/) and
-[`specs/002-web-board/`](specs/002-web-board/), [`specs/003-docker-and-binaries/`](specs/003-docker-and-binaries/). Roadmap: [`ROADMAP.md`](ROADMAP.md).
+[`specs/002-web-board/`](specs/002-web-board/), [`specs/003-docker-and-binaries/`](specs/003-docker-and-binaries/),
+[`specs/005-agent-autostart/`](specs/005-agent-autostart/). Roadmap: [`ROADMAP.md`](ROADMAP.md).
 
 ## Installation
 
@@ -76,6 +78,8 @@ that way, some endpoints need no token and traffic is plain HTTP.
 | `.team/config.json` | project | **yes**: project id, name and server URL, no secrets |
 | `.mcp.json` | project | **yes**: the MCP URL of the project, no token |
 | `TEAM.md` | project | **yes**: the instructions for the agents |
+| `.team/agents.json` | project | **yes**: the team for `team up` (names, roles, CLIs, permissions), no secrets |
+| `~/.agent-team/runners/` | your computer | **never**: runner state, session ids and logs of `team up` |
 | `~/.agent-team/credentials.json` | your computer | **never**: your human token and the agents' CLI tokens (readable by you only) |
 | `team.db` | `~/.agent-team` or the Docker volume | **never**: messages, tasks, comments |
 
@@ -168,6 +172,57 @@ remark to a task. The assignee, the lead of the task's team and earlier commente
 `comment` message in thread `task-<T-n>` (so a waiting agent is woken up); the human can comment from
 the CLI or from the web board. `team task comments <T-n>` (MCP `list_comments`) lists them, oldest
 first.
+
+## Start the team with `team up`
+
+Instead of opening one terminal per agent, describe the team once in `.team/agents.json` and let
+`team up` run it. Each agent gets a **runner**, a small `team` process that waits for messages with
+no model involved; when a message arrives it runs one turn of the agent's CLI (Claude Code or
+Copilot CLI, headless) on the agent's own session, then waits again. An idle team spends no tokens.
+
+```json
+{
+  "version": 1,
+  "defaults": { "permissions": "ask", "maxTurnsPerHour": 20 },
+  "agents": [
+    { "name": "lead",   "role": "lead",   "cli": "claude" },
+    { "name": "dev-1",  "role": "dev",    "cli": "copilot", "workdir": "../shop-dev-1",
+      "allow": ["shell(npm test)"] },
+    { "name": "tester", "role": "tester", "cli": "claude",  "workdir": "../shop-tester",
+      "permissions": "edits", "allow": ["Bash(npm test:*)"] }
+  ]
+}
+```
+
+```bash
+team doctor                     # are the CLIs installed, recent enough, and can every agent start?
+team up                         # start the runners (again: only the missing ones)
+team runners                    # state of each runner: waiting, running, permission, attached, paused, failed
+team logs tester -f             # what the agent is doing, one readable line per tool call
+team attach tester              # open the agent's session yourself; the runner pauses until you leave
+team stop --all                 # stop after the current turns (--now interrupts them)
+```
+
+- **Permissions**: `ask` (default) lets the agent do what `allow` lists; anything else becomes a
+  question to you (`team answer <id> yes`, from any terminal). No answer in
+  `permissionTimeoutMinutes` (default 15) means no. `edits` also allows file edits, `readonly`
+  only reading, `trusted` everything (it needs `"acceptRisk": true` and is shown as a warning at
+  every start). If `agents.json` gives an agent wider permissions than at its last start, `up` and
+  `restart` show the change and ask you to confirm.
+- **Working folders**: agents writing in parallel need one git worktree each (`workdir`).
+- **Copilot**: `team up` installs a permission hook in `~/.copilot/hooks/agent-team.json`; it does
+  nothing in Copilot sessions not started by a runner.
+- **Your subscriptions**: the runners start your own, unmodified `claude` and `copilot` with your
+  own login, on your computer; Agent Team never reads or stores their credentials. Consumer plans
+  are sized for ordinary individual use: a team working unattended can use far more, so keep
+  `maxTurnsPerHour` low, and use API keys or a business plan for heavy or shared use (see the
+  providers' terms: [Claude Code](https://code.claude.com/docs/en/legal-and-compliance),
+  [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically)).
+- **Costs**: the cost in `team logs` and `team runners` (`est. API cost $0.18`) is the CLI's estimate
+  at API prices, not a charge: with a subscription login you pay nothing extra.
+
+Details: [`specs/005-agent-autostart/`](specs/005-agent-autostart/) (contracts for `agents.json`,
+the runner, the adapters and `team permit`).
 
 ## Web board
 

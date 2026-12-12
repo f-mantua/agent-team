@@ -291,7 +291,7 @@ public class ClaudeAdapterTests
             "tool Bash: rm a.txt",
             "tool error: denied by spike",
             "say: The first command ran: `a.txt` was created with \"hello\" in it. The second command, `rm a.txt`, was blocked by the permission system (\"denied by spike\"), so `a.txt` is still in the working directory. T…",
-            "result: success, $0.18, 3 turns, 1 denied",
+            "result: success, est. API cost $0.18, 3 turns, 1 denied",
         ], lines);
     }
 
@@ -300,7 +300,7 @@ public class ClaudeAdapterTests
     {
         var lines = Recorded("claude-first-turn.jsonl").Select(_adapter.Describe).OfType<string>().ToList();
 
-        Assert.Equal(["say: PONG", "result: success, $0.08, 1 turn"], lines);
+        Assert.Equal(["say: PONG", "result: success, est. API cost $0.08, 1 turn"], lines);
     }
 
     [Theory]

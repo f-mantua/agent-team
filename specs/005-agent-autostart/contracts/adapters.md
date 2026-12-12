@@ -108,4 +108,6 @@ validate (callers validate first).
 
 `Describe(line) → string?`: one readable line or null (skip). Examples:
 `tool Bash: dotnet test`, `tool ok`, `tool error: Permission denied …`, `say: The build is green…`
-(first 200 characters), `result: success, $0.08, 3 turns, 1 denied`, `result: exit 0, 2 premium requests`.
+(first 200 characters), `result: success, est. API cost $0.08, 3 turns, 1 denied` (`total_cost_usd` / `costUsd` is an
+estimate at API prices, not a charge: a subscription login pays nothing extra; `team runners` shows it
+the same way), `result: exit 0, 2 premium requests`.

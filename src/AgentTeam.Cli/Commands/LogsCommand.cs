@@ -177,6 +177,15 @@ public static class LogsCommand
     /// <summary>One log line as text: `HH:mm:ss  &lt;what happened&gt;` (local time), or the JSON with --raw.</summary>
     sealed class LogPrinter(CommandContext ctx, ICliAdapter? adapter, bool raw)
     {
+        /// <summary>Harmless notices a CLI prints on every turn: hidden from the readable view, kept by --raw.</summary>
+        static readonly string[] Notices =
+        [
+            // Copilot, when the agent's folder is not a trusted folder (T082).
+            "Skipped workspace MCP servers",
+        ];
+
+        static bool IsNotice(string line) => Notices.Any(n => line.Contains(n, StringComparison.Ordinal));
+
         public void Print(string line)
         {
             if (raw)
@@ -199,11 +208,12 @@ public static class LogsCommand
             switch ((string?)entry["kind"])
             {
                 case "cli":
-                    return entry["line"] is JsonValue v && v.TryGetValue<string>(out var cliLine)
+                    return entry["line"] is JsonValue v && v.TryGetValue<string>(out var cliLine) && !IsNotice(cliLine)
                         ? adapter is null ? AdapterText.OneLine(cliLine) : adapter.Describe(cliLine)
                         : null;
                 case "cli_err":
                     return entry["line"] is JsonValue e && e.TryGetValue<string>(out var errLine) && !string.IsNullOrWhiteSpace(errLine)
+                        && !IsNotice(errLine)
                         ? $"stderr: {AdapterText.OneLine(errLine)}"
                         : null;
                 case "runner":

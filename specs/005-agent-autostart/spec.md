@@ -209,9 +209,11 @@ another: the dev ↔ tester scenario of 001 completes through runners only.
 - **FR-008**: The first turn MUST create the session with an id the runner chooses
   (`--session-id`, both CLIs) and store it; every later turn and `attach` MUST resume it.
 - **FR-009**: The CLI's environment MUST contain `TEAM_AGENT=<name>` and `AGENT_TEAM_RUNNER=1`.
-- **FR-010**: A failed turn (exit code ≠ 0) MUST be retried after a backoff (30 s, 2 min, 8 min);
-  after 3 consecutive failures, or at once on an authentication error, the runner MUST stop in
-  state `failed` and send `human` a `bug` message.
+- **FR-010**: A failed turn (exit code ≠ 0, or a session id different from the runner's) MUST be
+  retried with the same messages plus those that arrived meanwhile: after 30 s on the first
+  failure, after 2 min on the second; the third consecutive failure, or at once an authentication
+  error, MUST stop the runner in state `failed` and send `human` a `bug` message. A successful
+  turn resets the count. An unreachable server is retried after 30 s, 2 min, then every 8 min.
 - **FR-011**: A runner MUST NOT start more than `maxTurnsPerHour` turns (default 20) in any 60
   minutes; when the limit is reached it MUST pause, tell `human` once, and resume when the window
   allows.

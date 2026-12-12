@@ -1,5 +1,7 @@
 # CLI `team` v1
 
+> 005 additions (`team up`, `run-agent`, `stop`, `restart`, `runners`, `logs`, `attach`, `doctor`, `permit`): [`specs/005-agent-autostart/contracts/cli.md`](../../005-agent-autostart/contracts/cli.md).
+>
 > 002 additions (`team board --web`, `team task comment`, `team task comments`): [`specs/002-web-board/contracts/cli.md`](../../002-web-board/contracts/cli.md).
 
 Installation: `dotnet tool install -g AgentTeam.Cli` (command `team`). Global options:

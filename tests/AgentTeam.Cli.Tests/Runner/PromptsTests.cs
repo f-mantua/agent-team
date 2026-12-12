@@ -29,7 +29,9 @@ public class PromptsTests
             "Read TEAM.md and follow it. You are be-dev, role dev, team core; you have already joined.\n" +
             "You are managed by `team up`: follow the section \"If you are managed by team up\" of TEAM.md.\n" +
             "\n" +
-            Prompts.MessagesBlock([Status, Directive]),
+            Prompts.MessagesBlock([Status, Directive]) + "\n" +
+            "\n" +
+            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.",
             prompt);
     }
 
@@ -44,7 +46,9 @@ public class PromptsTests
             Prompts.MessagesBlock([Task]) + "\n" +
             "\n" +
             "Handle them following TEAM.md (directives first), acknowledge the ones you handled\n" +
-            "(`team --as be-dev ack <id>`), then end your turn.",
+            "(`team --as be-dev ack <id>`), then end your turn.\n" +
+            "\n" +
+            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.",
             prompt);
     }
 
@@ -59,7 +63,9 @@ public class PromptsTests
             Prompts.MessagesBlock([Task, Directive]) + "\n" +
             "\n" +
             "Handle them following TEAM.md (directives first), acknowledge the ones you handled\n" +
-            "(`team --as be-dev ack <id>`), then end your turn.",
+            "(`team --as be-dev ack <id>`), then end your turn.\n" +
+            "\n" +
+            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.",
             prompt);
     }
 
@@ -70,6 +76,16 @@ public class PromptsTests
 
         Assert.StartsWith("Read TEAM.md and follow it. You are be-dev, role dev, team core; you have already joined.\n", prompt);
         Assert.Contains("\n\nMessages you received before a restart and did not acknowledge:\n\n" + Prompts.MessagesBlock([Task]), prompt);
+    }
+
+    [Fact]
+    public void Every_prompt_ends_with_the_file_reading_and_denied_permission_rules()
+    {
+        // T082: Copilot read TEAM.md with `cat` (a permission question each time); Claude retried a denied command.
+        Assert.All(
+            [Prompts.First(Agent, [Task]), Prompts.Later(Agent, [Task]), Prompts.Recovery(Agent, [Task], true), Prompts.Recovery(Agent, [Task], false)],
+            p => Assert.EndsWith("\n\n" + Prompts.Rules, p, StringComparison.Ordinal));
+        Assert.Equal("Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.", Prompts.Rules);
     }
 
     [Fact]

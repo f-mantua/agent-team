@@ -115,6 +115,28 @@ public sealed class FakeCliTests : IDisposable
         Assert.Equal(["claude", "copilot"], fake.ReadLog().Where(r => r.Event == "start").Select(r => r.Cli));
     }
 
+    /// <summary>Regression: fakes started together (team up: claude and copilot --version) must not overwrite each other's records.</summary>
+    [Fact]
+    public async Task Fakes_writing_at_the_same_time_keep_every_record_whole()
+    {
+        var runs = Enumerable.Range(0, 20).Select(i => RunFakeAsync(i % 2 == 0 ? "claude" : "copilot", ["--version"])).ToList();
+        var reading = Task.Run(async () =>
+        {
+            while (!runs.All(r => r.IsCompleted))
+            {
+                _ = fake.ReadLog(); // never a torn record, even mid-write
+                await Task.Delay(1);
+            }
+        });
+        await Task.WhenAll(runs);
+        await reading;
+
+        var log = fake.ReadLog();
+        Assert.Equal(20, log.Count(r => r.Event == "start"));
+        Assert.Equal(20, log.Count(r => r.Event == "exit"));
+        Assert.Equal(20, log.Select(r => r.Pid).Distinct().Count());
+    }
+
     [Fact]
     public async Task Claude_turn_replays_the_first_turn_recording_with_our_session_id()
     {

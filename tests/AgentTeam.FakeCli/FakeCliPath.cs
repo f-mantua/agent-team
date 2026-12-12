@@ -59,18 +59,31 @@ public sealed class FakeCliPath : IDisposable
             return [];
         }
 
-        using var stream = new FileStream(LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        var records = new List<FakeCliRecord>();
-        while (reader.ReadLine() is { } line)
+        var text = ReadAllText();
+
+        // Only complete records: a fake may be writing the last line right now.
+        var complete = text[..(text.LastIndexOf('\n') + 1)];
+        return complete.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonSerializer.Deserialize<FakeCliRecord>(line, FakeCliRecord.Json)!)
+            .ToList();
+    }
+
+    /// <summary>The fakes write under an exclusive lock (see FakeCliApp's Log): wait for it briefly.</summary>
+    private string ReadAllText()
+    {
+        for (var attempt = 0; ; attempt++)
         {
-            if (line.Length > 0)
+            try
             {
-                records.Add(JsonSerializer.Deserialize<FakeCliRecord>(line, FakeCliRecord.Json)!);
+                using var stream = new FileStream(LogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                return reader.ReadToEnd();
+            }
+            catch (IOException) when (attempt < 1000)
+            {
+                Thread.Sleep(5);
             }
         }
-
-        return records;
     }
 
     public void Dispose()
