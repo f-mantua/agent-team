@@ -62,7 +62,8 @@ What follows from it:
   that reads `credentials.json` itself (a permission question under `ask`, or freely under
   `trusted`) can still act as you. The real boundary is running agents under a separate OS user.
 - **Wider permissions need you.** `agents.json` is in the project, where agents can write. When an
-  entry gives an agent more than at its last start, `up` and `restart` show the change and ask for
+  entry gives an agent more than at its last start, or a new agent more than the defaults (`ask`,
+  nothing allowed, working folder inside the project), `up` and `restart` show it and ask for
   confirmation (without a terminal they refuse unless `--accept-wider`). `up`, `run-agent`,
   `restart` and `stop` refuse to run inside an agent session, as do `serve`, `init`, `attach`,
   `runners`, `board --web` and the logs of other agents. There, `contract publish` reads only files inside the

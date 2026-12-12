@@ -228,7 +228,8 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
             {"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","permissions":"trusted","acceptRisk":true}]}
             """);
 
-        var res = await Run("up");
+        // A first start with more than the defaults needs confirmation (HOTFIX-005).
+        var res = await Run("up", "--accept-wider");
 
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.Contains(Lines(res.Out).Concat(Lines(res.Error)), l => l.StartsWith("warning:", StringComparison.Ordinal) && l.Contains("be-dev", StringComparison.Ordinal) && l.Contains("trusted", StringComparison.Ordinal));
@@ -420,7 +421,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Agents("""{"version":1,"agents":[{"name":"fe-dev","role":"dev","cli":"copilot","permissions":"edits"}]}""");
         var hook = CopilotHookFile.PathFor(Env());
 
-        var (run, files) = await RunAgentAsync("fe-dev");
+        var (run, files) = await RunAgentAsync("fe-dev", "--accept-wider");
 
         Assert.Equal(CopilotHookFile.Content(Team), File.ReadAllText(hook));
         await StopAsync(run, files);

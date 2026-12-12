@@ -37,7 +37,7 @@ public static class RunnerCommands
                     ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
                 }
                 var files = Files(ctx, project, agent.Name);
-                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider));
+                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, root, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider));
                 ctx.Printer.Line($"{agent.Name}: {refused ?? await StartAsync(ctx, project, root, agent, team, ct)}");
             }
             return 0;
@@ -76,11 +76,11 @@ public static class RunnerCommands
                 else
                 {
                     // FR-015 rests on environment variables an agent can unset: a direct start checks by itself.
-                    var (loaded, _, agents) = await LoadAsync(ctx, ct);
+                    var (loaded, loadedRoot, agents) = await LoadAsync(ctx, ct);
                     project = loaded;
                     agent = Select(agents, [wanted]).Single();
                     var accept = ctx.Parse.GetValue(acceptWider);
-                    admit = state => (refused = ConfirmWider(ctx, agent, state, accept)) is null;
+                    admit = state => (refused = ConfirmWider(ctx, loadedRoot, agent, state, accept)) is null;
                 }
                 var adapter = Adapters.Find(agent.Cli)!;
                 var cliPath = FindCli(ctx, adapter)
@@ -259,7 +259,7 @@ public static class RunnerCommands
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
             // Asked before stopping: a refusal leaves the running runner as it is.
-            if (ConfirmWider(ctx, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider)) is { } refused)
+            if (ConfirmWider(ctx, root, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider)) is { } refused)
             {
                 ctx.Printer.Line($"{agent.Name}: {refused}");
                 return 0;
@@ -291,9 +291,9 @@ public static class RunnerCommands
     /// T-9: lists what got wider since the runner's last start; null when the agent may start (nothing wider, first start,
     /// --accept-wider, or a yes on the terminal), otherwise the outcome line. Without a terminal it never asks.
     /// </summary>
-    private static string? ConfirmWider(CommandContext ctx, AgentSpec agent, RunnerState? state, bool acceptWider)
+    private static string? ConfirmWider(CommandContext ctx, string projectRoot, AgentSpec agent, RunnerState? state, bool acceptWider)
     {
-        var changes = WiderPermissions.ForStart(state, agent);
+        var changes = WiderPermissions.ForStart(state, projectRoot, agent);
         if (changes.Count == 0)
         {
             return null;
