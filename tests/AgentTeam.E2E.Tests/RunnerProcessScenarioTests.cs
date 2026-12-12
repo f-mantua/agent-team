@@ -583,12 +583,18 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// T-11 item 7: 'out/..' where out points outside the project. agents.json folds the path lexically (as written), so
-    /// the CLI really runs in the project root: no widening, and it must never run in the folder the link leads to.
+    /// T-11 item 7: links are resolved component by component before '..' is applied: 'out/..' where out points
+    /// outside the project is outside (GetFullPath would fold it back into the project root), so it is wider; with
+    /// --accept-wider the CLI really runs there.
     /// </summary>
     [Fact]
-    public async Task A_workdir_going_up_through_a_symlink_runs_where_it_is_written_not_where_the_link_leads()
+    public async Task A_workdir_going_up_through_a_symlink_is_resolved_before_the_dot_dot()
     {
+        Assert.Equal(0, (await TeamAsync("up", "dev-1")).ExitCode);
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+
         var outside = Directory.CreateDirectory(Path.Combine(h.Root, "other", "sub")).FullName;
         File.CreateSymbolicLink(Path.Combine(dir, "out"), outside);
         await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
@@ -596,16 +602,19 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
               {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits","workdir":"out/.."},
               {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
             """);
-        Script("dev-1", "claude", Ack);
 
-        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
-        var dev = Files("dev-1");
-        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        var up = await TeamAsync("up", "dev-1");
+        Assert.Contains("dev-1: cannot start: wider permissions need confirmation", up.Out, StringComparison.Ordinal);
+        await Task.Delay(1000);
+        Assert.False(dev.IsRunnerLocked());
+
+        // Accepted: the CLI runs where the path really leads, the folder above the link's target.
+        Script("dev-1", "claude", Ack);
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1", "--accept-wider")).Out, StringComparison.Ordinal);
+        await Eventually(() => dev.IsRunnerLocked() && dev.ReadState()?.State == RunnerStatus.Waiting, "waiting again");
         await HumanSendsAsync("dev-1", "where are you");
         await Eventually(() => Starts().Count == 1 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
-
-        Assert.Equal(Path.GetFullPath(dir), Path.GetFullPath(Starts()[0].Cwd));
-        Assert.NotEqual(Path.GetFullPath(Path.Combine(h.Root, "other")), Path.GetFullPath(Starts()[0].Cwd));
+        Assert.Equal(Path.GetFullPath(Path.Combine(h.Root, "other")), Path.GetFullPath(Starts()[^1].Cwd));
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------
