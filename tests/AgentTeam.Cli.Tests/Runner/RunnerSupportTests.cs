@@ -107,4 +107,16 @@ public sealed class RunnerSupportTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.False(Directory.Exists($"/proc/{pid}"), "the probe should be killed and reaped");
     }
+
+    [Theory]
+    [InlineData(@"C:\npm\copilot.cmd", true)]
+    [InlineData(@"C:\npm\copilot.BAT", true)]
+    [InlineData(@"C:\npm\copilot.exe", false)]
+    [InlineData("/usr/bin/claude", false)]
+    public void Batch_launchers_are_not_supported(string path, bool batch)
+    {
+        // PR #14 second review (item 2): never run through cmd.exe.
+        Assert.Equal(batch ? $"batch launcher {path} is not supported; install the native executable" : null,
+            ExecutableLocator.BatchLauncherProblem(path));
+    }
 }
