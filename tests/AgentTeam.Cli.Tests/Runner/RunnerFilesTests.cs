@@ -76,7 +76,8 @@ public class RunnerFilesTests
         Assert.True(read.TurnInProgress);
         Assert.Equal(state.LastTurn, read.LastTurn);
         Assert.Equal(state.TurnStarts, read.TurnStarts);
-        Assert.Equal(state with { State = RunnerStatus.Running, TurnInProgress = true, TurnStarts = read.TurnStarts }, read);
+        Assert.Equal(state.PendingMessages, read.PendingMessages);
+        Assert.Equal(state with { State = RunnerStatus.Running, TurnInProgress = true, TurnStarts = read.TurnStarts, PendingMessages = read.PendingMessages }, read);
         Assert.Equal(["state.json"], Directory.GetFiles(files.Directory).Select(Path.GetFileName));
 
         var json = JsonNode.Parse(File.ReadAllText(files.StatePath))!;

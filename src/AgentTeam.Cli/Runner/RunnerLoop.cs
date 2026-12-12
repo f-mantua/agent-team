@@ -111,6 +111,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     TeamApiClient? api;
     readonly HashSet<string> handed = new(StringComparer.Ordinal);
 
+    /// <summary>Unacknowledged messages read per recovery turn (the server's largest inbox page).</summary>
+    const int RecoveryPage = 500;
+
     public async Task<RunnerExit> RunAsync(CancellationToken ct)
     {
         files.EnsureDirectory();
@@ -150,6 +153,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     {
         startedAt = time.GetUtcNow();
         var previous = files.ReadState();
+        var cliChanged = previous is not null && !string.Equals(previous.Cli, agent.Cli, StringComparison.Ordinal);
         if (options.Admit is { } admit && !admit(previous))
         {
             return RunnerExit.NotAdmitted;
@@ -163,8 +167,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             Pid = options.Pid,
             State = RunnerStatus.Starting,
             Since = startedAt,
-            SessionId = previous?.SessionId ?? Guid.NewGuid().ToString(),
-            SessionCreated = previous?.SessionCreated ?? false,
+            // Another CLI has no such session (PR #14 item 12): a confirmed cli change starts a new one.
+            SessionId = previous is not null && !cliChanged ? previous.SessionId : Guid.NewGuid().ToString(),
+            SessionCreated = !cliChanged && (previous?.SessionCreated ?? false),
+            PendingMessages = previous?.PendingMessages ?? [],
             TurnInProgress = previous?.TurnInProgress ?? false,
             LastTurn = previous?.LastTurn,
             TurnStarts = previous?.TurnStarts ?? [],
@@ -173,6 +179,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         files.WriteAgent(options.Agent);
         Save(state);
         Log("started");
+        if (cliChanged)
+        {
+            Log("session_reset", new JsonObject { ["from"] = previous!.Cli, ["to"] = agent.Cli });
+        }
         // A runner killed mid-turn left its CLI working on the session: stop it before anything else (PR #14).
         await OrphanCli.StopAsync(options.Host, files, previous?.CliProcess, ct);
 
@@ -183,19 +193,34 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         Log("joined");
 
-        if (state.TurnInProgress)
+        if (state.TurnInProgress || state.PendingMessages.Count > 0)
         {
-            // The previous runner crashed during a turn (FR-013): the unacknowledged messages get one recovery turn.
-            var unacked = await WithServerAsync(c => api.InboxAsync(projectId, true, 100, c), ct);
-            if (unacked is null)
+            // The previous runner crashed during a turn (FR-013), or left a delivered batch unfinished (retries used up,
+            // stopped while paused or waiting for attach; PR #14 item 13): wait will not return those messages again,
+            // so the unacknowledged ones go to recovery turns, a page at a time until none is left that no turn has
+            // had (item 14: the inbox has no cursor; an agent that acks its page lets the next one through).
+            var first = true;
+            while (true)
             {
-                return Stop();
-            }
-            unacked = await WithoutPermitAnswersAsync(unacked, ct);
-            if (unacked.Count > 0)
-            {
-                Log("messages", Ids(unacked));
-                var end = await TurnAsync(unacked, recovery: true, ct);
+                var unacked = await WithServerAsync(c => api.InboxAsync(projectId, true, RecoveryPage, c), ct);
+                if (unacked is null)
+                {
+                    return Stop();
+                }
+                if (first && unacked.Count < RecoveryPage)
+                {
+                    // Pending ids acked meanwhile are done.
+                    var open = unacked.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+                    Save(state with { PendingMessages = [.. state.PendingMessages.Where(open.Contains)] });
+                }
+                first = false;
+                var fresh = await WithoutPermitAnswersAsync([.. unacked.Where(m => !handed.Contains(m.Id))], ct);
+                if (fresh.Count == 0)
+                {
+                    break;
+                }
+                Log("messages", Ids(fresh));
+                var end = await TurnAsync(fresh, recovery: true, ct);
                 if (end == TurnEnd.Failed)
                 {
                     return RunnerExit.Failed;
@@ -205,10 +230,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     return Stop();
                 }
             }
-            else
-            {
-                Save(state with { TurnInProgress = false });
-            }
+            Save(state with { TurnInProgress = false });
         }
 
         while (!StopRequested())
@@ -226,6 +248,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 continue;
             }
             Log("messages", Ids(messages));
+            // Delivered: wait will not return them again, so they stay pending until their turn succeeds (PR #14).
+            Save(state with { PendingMessages = [.. state.PendingMessages.Union(messages.Select(m => m.Id), StringComparer.Ordinal)] });
             var end = await TurnAsync(messages, recovery: false, ct);
             if (end == TurnEnd.Failed)
             {
@@ -400,7 +424,14 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             switch (report.Outcome)
             {
                 case TurnOutcome.Ok or TurnOutcome.Interrupted:
-                    Save(state with { TurnInProgress = false, ConsecutiveFailures = 0, LastError = null });
+                    var done = report.Outcome == TurnOutcome.Ok ? messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal) : [];
+                    Save(state with
+                    {
+                        TurnInProgress = false,
+                        ConsecutiveFailures = 0,
+                        LastError = null,
+                        PendingMessages = [.. state.PendingMessages.Where(id => !done.Contains(id))],
+                    });
                     return TurnEnd.Done;
                 case TurnOutcome.AuthFailed:
                     Save(state with { TurnInProgress = false, ConsecutiveFailures = state.ConsecutiveFailures + 1, LastError = report.Error });
@@ -438,6 +469,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             if (added.Count > 0)
             {
                 Log("messages", Ids(added));
+                Save(state with { PendingMessages = [.. state.PendingMessages.Union(added.Select(m => m.Id), StringComparer.Ordinal)] });
             }
             return [.. messages, .. added];
         }

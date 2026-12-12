@@ -37,6 +37,7 @@ OS releases them when the process dies.
   "turnStarts": ["2026-12-11T19:58:00Z"],
   "consecutiveFailures": 0,
   "lastError": null,
+  "pendingMessages": [],
   "cliProcess": null
 }
 ```
@@ -49,6 +50,14 @@ OS releases them when the process dies.
   creates it again with `--session-id`).
 - `turnInProgress` true from just before the CLI starts until its outcome is written: on start,
   `true` means the previous runner crashed mid-turn → recovery turn (FR-013).
+- `pendingMessages`: ids delivered to the runner (wait does not return them again) whose turn has not
+  ended `ok` yet; set at delivery, removed when their turn ends ok (PR #14). On start, a non-empty
+  list recovers like `turnInProgress` (retries used up, a stop while paused or waiting for attach
+  leave it false): the unacknowledged messages go to recovery turns, 500 at a time (the server's
+  largest page; the inbox has no cursor), until none is left that no recovery turn has had; ids no
+  longer unacknowledged are dropped.
+- A confirmed `cli` change (claude ↔ copilot) starts a new session: new `sessionId`,
+  `sessionCreated` false, event `session_reset` `{from, to}` (the other CLI has no such session).
 - `turnStarts`: start times within the last 60 minutes (for `maxTurnsPerHour`).
 - `grantedPermissions.workdir`: the folder the runner started in, links resolved before `..` (the CLI
   runs where the path really leads); at the next `up`/`restart`/`run-agent` the new workdir, resolved
@@ -77,7 +86,7 @@ rotation to `log.1.jsonl` and the append; a writer that cannot get it within 2 s
 
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
-`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `permission_expired`
+`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `session_reset`, `permission_expired`
 (`questionId`), `permission_answer` (the acked answers, as in `messages`), written by the runner, and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 
