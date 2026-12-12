@@ -127,6 +127,16 @@ public class RunnerLoopTests
             }, CancellationToken.None);
         }
 
+        /// <summary>human answers in perm-be-dev, replying to <paramref name="replyTo"/>.</summary>
+        public async Task<MessageDto> AnswerAsync(string replyTo, string body, string thread = "perm-be-dev")
+        {
+            using var human = Api("human");
+            return await human.SendAsync(ProjectId, new SendMessageRequest
+            {
+                To = ["be-dev"], Type = MessageType.Answer, Thread = thread, ReplyTo = replyTo, Body = body,
+            }, CancellationToken.None);
+        }
+
         public async Task SendAsync(string body)
         {
             var res = await H.RunAsync("send", "be-dev", body);
@@ -514,6 +524,47 @@ public class RunnerLoopTests
         var elapsed = DateTime.UtcNow - started;
         Assert.True(elapsed < TimeSpan.FromMilliseconds(2200), $"paused beyond the per-turn cap: {elapsed}");
         Assert.True(elapsed >= TimeSpan.FromMilliseconds(1300), $"the questions did not pause the clock: {elapsed}");
+    }
+
+    [Fact]
+    public async Task The_answer_to_a_permit_question_is_acked_without_a_turn()
+    {
+        // T-8 QA (architect decision): permit has already consumed the answer; a turn on it only confuses the agent.
+        await using var f = await StartAsync();
+        var question = await f.QuestionAsync();
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        var answer = await f.AnswerAsync(question.Id, "yes-permit-answer");
+        await Eventually(() => f.Events().Contains("permission_answer"), "answer acked");
+        await f.SendAsync("real work");
+        await Eventually(() => f.Host.Turns.Count == 1 && f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Single(f.Host.Turns);
+        Assert.DoesNotContain("yes-permit-answer", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+        Assert.Contains("real work", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+        using var agent = f.Api("be-dev");
+        Assert.DoesNotContain(await agent.InboxAsync(f.ProjectId, true, 100, CancellationToken.None), m => m.Id == answer.Id);
+    }
+
+    [Fact]
+    public async Task An_answer_to_a_question_outside_the_permission_thread_runs_a_turn()
+    {
+        await using var f = await StartAsync();
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        // The agent's own question to human in a work thread: the answer is for the agent, not for permit.
+        using var agent = f.Api("be-dev");
+        var question = await agent.SendAsync(f.ProjectId, new SendMessageRequest
+        {
+            To = ["human"], Type = MessageType.Question, Thread = "design", Body = "which db?",
+        }, CancellationToken.None);
+        await f.AnswerAsync(question.Id, "an-answer-to-something-else", thread: "design");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        Assert.Contains("an-answer-to-something-else", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+        Assert.DoesNotContain("permission_answer", f.Events());
     }
 
     [Fact]

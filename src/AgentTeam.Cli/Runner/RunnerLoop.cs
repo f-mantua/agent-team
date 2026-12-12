@@ -176,6 +176,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             {
                 return Stop();
             }
+            unacked = await WithoutPermitAnswersAsync(unacked, ct);
             if (unacked.Count > 0)
             {
                 Log("messages", Ids(unacked));
@@ -203,6 +204,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             if (messages is null)
             {
                 break;
+            }
+            messages = await WithoutPermitAnswersAsync(messages, ct);
+            if (messages.Count == 0)
+            {
+                continue;
             }
             Log("messages", Ids(messages));
             var end = await TurnAsync(messages, recovery: false, ct);
@@ -413,7 +419,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         try
         {
             var unacked = await api!.InboxAsync(projectId, true, 100, ct);
-            var added = unacked.Where(m => !handed.Contains(m.Id)).ToList();
+            var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !handed.Contains(m.Id))], ct);
             if (added.Count > 0)
             {
                 Log("messages", Ids(added));
@@ -425,6 +431,39 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             // Server hiccup: retry with what we have; the rest arrives with the next wait.
             return messages;
         }
+    }
+
+    /// <summary>
+    /// Architect (T-8 QA): human's answer to a permit question (thread perm-&lt;agent&gt;, replyTo = a question of this
+    /// agent there) has already been consumed by permit: the runner acks it and logs `permission_answer`, no turn.
+    /// The other messages of the batch go on as usual. If the ack fails the answer stays out of the turn anyway.
+    /// </summary>
+    async Task<List<MessageDto>> WithoutPermitAnswersAsync(List<MessageDto> messages, CancellationToken ct)
+    {
+        var thread = $"perm-{agent.Name}";
+        var answers = new List<MessageDto>();
+        foreach (var m in messages)
+        {
+            if (m.Type == MessageType.Answer && m.Thread == thread && m.ReplyTo is { } replyTo && await IsOurQuestionAsync(replyTo, ct))
+            {
+                answers.Add(m);
+            }
+        }
+        if (answers.Count == 0)
+        {
+            return messages;
+        }
+        var ids = answers.Select(m => m.Id).ToList();
+        handed.UnionWith(ids);
+        try
+        {
+            await api!.AckAsync(projectId, ids, ct);
+        }
+        catch (CliException)
+        {
+        }
+        Log("permission_answer", Ids(answers));
+        return [.. messages.Where(m => !ids.Contains(m.Id))];
     }
 
     async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
