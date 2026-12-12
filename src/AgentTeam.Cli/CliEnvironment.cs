@@ -58,6 +58,9 @@ public sealed record CliEnvironment
     /// <summary>Maximum duration of a single `team wait` long-poll.</summary>
     public TimeSpan MaxWaitPerCall { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>How long `team wait --until-message` keeps retrying an unreachable server before it fails (T-15).</summary>
+    public TimeSpan ServerGoneLimit { get; init; } = TimeSpan.FromMinutes(2);
+
     /// <summary>Maximum duration of a single POST questions call of `team ask` (server limit: 120 s).</summary>
     public TimeSpan MaxAskPerCall { get; init; } = TimeSpan.FromSeconds(120);
 

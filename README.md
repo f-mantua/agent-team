@@ -150,7 +150,7 @@ Without MCP, agents can still use the `team` CLI alone (every operation exists i
 ```bash
 team join dev-1 --role dev --cli copilot             # the agent joins the team
 team --as dev-1 send tester "Login ready" --type handoff --ref branch:feat/login --ref commit:<sha>
-team --as tester wait --timeout 600                  # in the background: exits when new messages arrive
+team --as tester wait --until-message               # in the background: exits only when new messages arrive
 team --as tester inbox --ack                         # read and acknowledge
 team send dev-1 "logout first" --type directive      # you (human): priority order
 team send @all "release at 6pm" --type directive     # broadcast: human and leads only

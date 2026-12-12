@@ -40,7 +40,7 @@ shown.
 | `team send @all "<text>" --type directive` | `POST messages` (`human` and `lead` only) |
 | `team inbox [--all] [--limit 50] [--ack]` | `GET inbox` (`--ack` reads and acknowledges) |
 | `team ack <id>... \| --all` | `POST messages/ack` |
-| `team wait [--timeout 600]` | repeated `GET inbox/wait`; prints only the new messages and exits 0, or exits 10 on timeout |
+| `team wait [--timeout 600 \| --until-message]` | repeated `GET inbox/wait`; prints only the new messages and exits 0, or exits 10 on timeout. `--until-message` (alias `--forever`, T-15): no timeout, never exits 10; an unreachable server is retried every second and fails with `server_unreachable` (20) only after 2 minutes; with `--timeout` too: `validation_error` |
 | `team ask <to> "<question>" [--wait 300]` | repeated `POST questions` |
 | `team answer <questionId> "<text>"` | `POST messages` |
 | `team thread <thread>` | `GET threads/{thread}` |
