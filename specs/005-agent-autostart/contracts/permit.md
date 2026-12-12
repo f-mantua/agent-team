@@ -42,9 +42,15 @@ allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, o
 
 1. Write `permission.json` in `AGENT_TEAM_RUNNER_DIR` (if set).
 2. Send `human` a `question` (thread `perm-<agent>`):
-   `Permission request from <agent> (<cli>): <tool> <one-line arguments, max 500 chars> in <cwd>. Answer yes or no.`
+   `Permission request from <agent> (<cli>): tool "<tool>", arguments "<arguments>", in "<cwd>". Answer yes or no.`
+   Each value is JSON-quoted on one line (PR #14): `"` `\` escaped, `\n` `\r` `\t` and every other
+   control, format (bidi overrides, zero-width), line/paragraph separator as `\uxxxx`, spaces kept, so
+   the human sees what really runs. Tool max 100 characters, arguments and cwd max 500; a longer value
+   shows its start followed by `[truncated: N characters]`.
 3. Wait for an `answer` with `replyTo` = that question and `from` = `human` (same polling as
-   `team ask --wait`); answers from anyone else are ignored (recorded in the runner log).
+   `team ask --wait`); answers from anyone else are ignored (recorded in the runner log). The
+   monotonic deadline is checked before an answer is accepted: one read after it, even a yes, is a
+   timeout deny.
 4. Yes words (`yes`, `y`, `si`, `sì`, `allow`, `ok`; case-insensitive, first word) → allow; any
    other answer → deny with `human said: <answer>`; no answer within `permissionTimeoutMinutes`
    → deny with `no answer from human in N minutes`, and a `status` to `human` in the same thread with

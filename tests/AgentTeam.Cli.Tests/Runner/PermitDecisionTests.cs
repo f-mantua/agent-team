@@ -361,7 +361,7 @@ public class PermitDecisionTests
             new PermitRequest("Bash\u202Etxt.exe", "rm\u200B -rf\u2066 x\u2069", "/w\u202A\u202D\uFEFF"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\\u202Etxt.exe\", arguments \"rm\\u200B -rf\\u2066 x\\u2069\", in \"/w\\u202A\\u202D\\uFEFF\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\\u202etxt.exe\", arguments \"rm\\u200b -rf\\u2066 x\\u2069\", in \"/w\\u202a\\u202d\\ufeff\". Answer yes or no.", q.Body);
         Assert.DoesNotContain(q.Body, c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
