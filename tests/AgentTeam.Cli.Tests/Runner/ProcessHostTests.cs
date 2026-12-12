@@ -99,6 +99,51 @@ public sealed class ProcessHostTests : IDisposable
         KillQuietly(fake.ReadLog().Single(r => r.Event == "exec").ExecPid!.Value);
     }
 
+    [Fact]
+    public async Task Ending_a_group_seen_empty_sends_no_kill()
+    {
+        // T-14 review (pr-t14 1): once the group is seen empty its id may be reused; no signal may follow.
+        var counts = new Queue<int>([2, 2, 0, 3]);
+        var signals = new List<string>();
+        var ending = new ProcessHost
+        {
+            TermGrace = TimeSpan.FromSeconds(5), GroupPoll = TimeSpan.FromMilliseconds(1),
+            CountGroup = _ => counts.Count > 0 ? counts.Dequeue() : 3,
+            SignalGroup = (signal, _) => { signals.Add(signal); return true; },
+        };
+
+        var left = await ending.EndGroupAsync(new CliProcess(4242, DateTimeOffset.UnixEpoch), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, left);
+        Assert.Equal(["TERM"], signals);
+    }
+
+    [Fact]
+    public async Task A_group_still_alive_after_the_grace_is_killed_after_a_check_right_before()
+    {
+        var checks = 0;
+        var signals = new List<string>();
+        var ending = new ProcessHost
+        {
+            TermGrace = TimeSpan.FromMilliseconds(30), GroupPoll = TimeSpan.FromMilliseconds(5),
+            CountGroup = _ => { checks++; return 1; },
+            SignalGroup = (signal, _) => { signals.Add($"{signal}@{checks}"); return true; },
+        };
+
+        await ending.EndGroupAsync(new CliProcess(4242, DateTimeOffset.UnixEpoch), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, signals.Count);
+        Assert.Equal("TERM@2", signals[0]); // counted, then checked again right before the TERM
+        Assert.StartsWith("KILL@", signals[1], StringComparison.Ordinal);
+        Assert.Equal(checks, int.Parse(signals[1]["KILL@".Length..], System.Globalization.CultureInfo.InvariantCulture)); // the last check precedes the KILL
+    }
+
+    [Fact]
+    public void The_group_poll_is_cheaper_where_ps_is_used()
+    {
+        Assert.Equal(OperatingSystem.IsLinux() ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromMilliseconds(250), new ProcessHost().GroupPoll);
+    }
+
     /// <summary>T-14 (review 11): what a turn left running in its group after it ended (a dev server started with &amp;).</summary>
     [Theory]
     [InlineData(false)]
