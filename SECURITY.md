@@ -51,8 +51,10 @@ What follows from it:
   is one line without control or invisible characters, so what you read is what you approve.
 - **An agent is only itself.** Inside an agent session (`TEAM_AGENT` or `AGENT_TEAM_RUNNER` set)
   `team --as` accepts only that agent's own name, and your human token is never used to resume an
-  agent; Claude turns allow without asking only `team --as <name> …` (Copilot's rules cannot be
-  that narrow: it allows `team`, and the same check refuses the rest). This stops the path that
+  agent; Claude turns allow without asking only the agent's own protocol commands
+  (`team --as <name> inbox`, `send`, `ack`, …, one by one) and reading inside its working folder;
+  everything else asks. Copilot's rules cannot be that narrow (they name a command and at most its
+  first subcommand), so Copilot turns allow `team`, and the same check refuses the rest. This stops the path that
   was allowed without a question (`team --as human answer <id> yes`). It is not a boundary: an agent
   that reads `credentials.json` itself (a permission question under `ask`, or freely under
   `trusted`) can still act as you. The real boundary is running agents under a separate OS user.

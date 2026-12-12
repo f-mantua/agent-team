@@ -8,11 +8,20 @@ namespace AgentTeam.Cli.Runner;
 public sealed class ClaudeAdapter : ICliAdapter
 {
     /// <summary>Rules every agent gets: it talks to the team through the `team` CLI and may read the code.</summary>
+    /// <summary>The `team` subcommands an agent uses for the protocol; any other `team` command is a permission question.</summary>
+    public static readonly IReadOnlyList<string> ProtocolCommands =
+    [
+        "status", "members", "busy", "idle", "send", "inbox", "ack", "thread", "ask", "answer", "board", "task",
+        "contract show", "contract list", "contract subscribe", "reserve", "release", "reservations",
+    ];
+
     /// <summary>
-    /// Always allowed: the agent's own `team --as &lt;name&gt;` (HOTFIX-005: not any `team`, which allowed
-    /// `team --as human …`), and reading.
+    /// Always allowed (HOTFIX-005): the agent's own protocol commands, `team --as &lt;name&gt; &lt;subcommand&gt;` one by one (not any
+    /// `team`, which allowed `team --as human …`), and reading inside the working folder: `Read(./**)`, which Claude
+    /// also applies to Glob and Grep (`Glob(path)`/`Grep(path)` rules are not matched); outside it asks.
     /// </summary>
-    public static IReadOnlyList<string> BaseRules(string agent) => [$"Bash(team --as {agent}:*)", "Read", "Glob", "Grep"];
+    public static IReadOnlyList<string> BaseRules(string agent) =>
+        [.. ProtocolCommands.Select(c => $"Bash(team --as {agent} {c}:*)"), "Read(./**)"];
 
     /// <summary>The permit MCP tool Claude calls for anything its allowed tools do not cover.</summary>
     public const string PermitTool = "mcp__team-permit__approve";

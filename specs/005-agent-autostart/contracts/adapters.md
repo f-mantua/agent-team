@@ -11,7 +11,11 @@ in `tests/AgentTeam.Cli.Tests/Runner/Recorded/` (captured in the spike, see rese
 - Every turn passes the profile's flags explicitly (FR-021), the model if set, and the session
   (`--session-id <uuid>` on the creating turn, `--resume <uuid>` afterwards).
 - Base allow rules always added (agents talk to the team through the `team` CLI):
-  Claude `Bash(team --as <name>:*)`, `Read`, `Glob`, `Grep`; Copilot `shell(team:*)` (Copilot's
+  Claude: `Bash(team --as <name> <sub>:*)` for each protocol subcommand (status, members, busy,
+  idle, send, inbox, ack, thread, ask, answer, board, task, contract show/list/subscribe, reserve,
+  release, reservations; any other `team` command asks) and `Read(./**)` (reading inside the working
+  folder; Claude applies Read rules to Glob and Grep, `Glob(path)`/`Grep(path)` rules are not
+  matched, so reading elsewhere asks); Copilot `shell(team:*)` (Copilot's
   shell rules name a command and at most its first subcommand, so they cannot be narrowed to
   `team --as <name>`: the CLI's own guard refuses any other `--as` inside an agent session,
   HOTFIX-005).
