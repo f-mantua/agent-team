@@ -571,6 +571,37 @@ public class RunnerLoopTests
         Assert.DoesNotContain(await agent.InboxAsync(f.ProjectId, true, 100, CancellationToken.None), m => m.Id == answer.Id);
     }
 
+    /// <summary>Records the paths the runner's API client requests.</summary>
+    sealed class Recorder : DelegatingHandler
+    {
+        public ConcurrentQueue<string> Paths { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Paths.Enqueue(request.Method + " " + request.RequestUri!.AbsolutePath);
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public async Task Checking_a_permit_question_reads_that_message_not_the_whole_thread()
+    {
+        // T-14 (review 9): perm-<agent> grows with every permission ever asked.
+        await using var f = await StartAsync();
+        var recorder = new Recorder { InnerHandler = f.H.Environment().HttpHandler! };
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = recorder }, Server,
+            new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev")));
+        var question = await f.QuestionAsync();
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await f.AnswerAsync(question.Id, "yes-permit-answer");
+        await Eventually(() => f.Events().Contains("permission_answer"), "answer acked");
+
+        Assert.DoesNotContain(recorder.Paths, p => p.Contains("/threads/", StringComparison.Ordinal));
+        Assert.Contains(recorder.Paths, p => p == $"GET /api/v1/projects/{f.ProjectId}/messages/{question.Id}");
+    }
+
     [Fact]
     public async Task Another_agents_answer_in_the_permission_thread_runs_a_turn()
     {
