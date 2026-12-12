@@ -64,7 +64,7 @@ public static class WiderPermissions
         {
             lines.Add("first start: acceptRisk true");
         }
-        if (!IsInside(agent.Workdir, projectRoot))
+        if (!IsInside(agent.Workdir, projectRoot) && !InWorktreeOfSameRepository(agent.Workdir, projectRoot))
         {
             lines.Add($"first start: workdir {AdapterText.OneLine(agent.Workdir)} (outside the project)");
         }
@@ -109,6 +109,57 @@ public static class WiderPermissions
     /// snapshot recorded at start, compared as stored: resolving it again would follow a link that replaced it later
     /// (PR #14). Case counts except on Windows: macOS volumes can be case-sensitive.
     /// </summary>
+    /// <summary>
+    /// PR #15 review 5: <paramref name="workdir"/> is inside a git worktree (or the main checkout) of the repository that
+    /// holds <paramref name="projectRoot"/>, read from the .git files as `git worktree list` does. A linked worktree
+    /// counts only if the repository's back-link (`.git/worktrees/&lt;name&gt;/gitdir`) names that very folder, so a
+    /// .git file copied elsewhere does not.
+    /// </summary>
+    public static bool InWorktreeOfSameRepository(string workdir, string projectRoot) =>
+        GitCheckout(projectRoot) is { } project && GitCheckout(workdir) is { } work
+        && string.Equals(project.Common, work.Common, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>The checkout holding <paramref name="path"/>: its root and the repository's common git folder; null if none or forged.</summary>
+    static (string Root, string Common)? GitCheckout(string path)
+    {
+        try
+        {
+            for (var dir = RealPath(path); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+            {
+                var dotGit = Path.Combine(dir, ".git");
+                if (Directory.Exists(dotGit))
+                {
+                    return (dir, RealPath(dotGit));
+                }
+                if (!File.Exists(dotGit))
+                {
+                    continue;
+                }
+                var line = File.ReadAllText(dotGit).Trim();
+                if (!line.StartsWith("gitdir:", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+                var gitDir = RealPath(Relative(dir, line["gitdir:".Length..].Trim()));
+                var back = Path.Combine(gitDir, "gitdir");
+                if (!File.Exists(back) || !string.Equals(RealPath(Relative(gitDir, File.ReadAllText(back).Trim())), RealPath(dotGit),
+                        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                {
+                    return null;
+                }
+                var commonFile = Path.Combine(gitDir, "commondir");
+                var common = File.Exists(commonFile) ? File.ReadAllText(commonFile).Trim() : ".";
+                return (dir, RealPath(Relative(gitDir, common)));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+        }
+        return null;
+    }
+
+    static string Relative(string folder, string path) => Path.IsPathFullyQualified(path) ? path : Path.Combine(folder, path);
+
     static bool SameOrInside(string path, string granted)
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
