@@ -9,8 +9,19 @@ public sealed record GrantedPermissions
     public IReadOnlyList<string> Deny { get; init; } = [];
     public string? Model { get; init; }
 
+    /// <summary>The CLI the runner started (claude, copilot): another CLI has other rules and defaults.</summary>
+    public string? Cli { get; init; }
+
+    /// <summary>
+    /// Absolute working folder, links resolved at start: `edits` accepts writes and every profile reads inside it.
+    /// Resolved so that retargeting a link in the path later does not keep the same string for another folder.
+    /// </summary>
+    public string? Workdir { get; init; }
+
     public static GrantedPermissions From(AgentSpec agent) => new()
     {
+        Cli = agent.Cli,
+        Workdir = WiderPermissions.RealPath(agent.Workdir),
         Permissions = agent.Permissions,
         AcceptRisk = agent.AcceptRisk,
         Allow = [.. agent.Allow],
@@ -21,10 +32,22 @@ public sealed record GrantedPermissions
 
 /// <summary>
 /// T-9 (T090b, human decision): an agent that edits .team/agents.json must not silently gain permissions. Wider =
-/// a higher profile (readonly &lt; ask &lt; edits &lt; trusted), acceptRisk false → true, a new allow rule, a removed deny rule.
+/// a higher profile (readonly &lt; ask &lt; edits &lt; trusted), acceptRisk false → true, a new allow rule, a removed deny rule,
+/// another CLI, a workdir that is not the granted one or inside it.
 /// </summary>
 public static class WiderPermissions
 {
+    public const string NotRecorded = "permissions of the last start not recorded";
+
+    /// <summary>
+    /// What up/restart check: no state.json = a first start (state lives outside the agents' folders); a state.json
+    /// without grantedPermissions (deleted, edited, or older) is wider: nothing proves what was granted.
+    /// </summary>
+    public static IReadOnlyList<string> ForStart(RunnerState? state, AgentSpec agent) =>
+        state is null ? []
+        : state.GrantedPermissions is { } granted ? Changes(granted, agent)
+        : [NotRecorded];
+
     /// <summary>One line per widening, in a stable order; empty when nothing got wider or on a first start (no granted).</summary>
     public static IReadOnlyList<string> Changes(GrantedPermissions? granted, AgentSpec agent)
     {
@@ -41,11 +64,67 @@ public static class WiderPermissions
         {
             changes.Add("acceptRisk false -> true");
         }
+        if (!string.Equals(granted.Cli, agent.Cli, StringComparison.Ordinal))
+        {
+            changes.Add($"cli {granted.Cli ?? "(not recorded)"} -> {agent.Cli}");
+        }
+        if (granted.Workdir is null || !SameOrInside(agent.Workdir, granted.Workdir))
+        {
+            changes.Add($"workdir {AdapterText.OneLine(granted.Workdir ?? "(not recorded)")} -> {AdapterText.OneLine(agent.Workdir)}");
+        }
         changes.AddRange(agent.Allow.Distinct(StringComparer.Ordinal).Where(r => !granted.Allow.Contains(r, StringComparer.Ordinal))
             .Select(r => $"allow + {AdapterText.OneLine(r)}"));
         changes.AddRange(granted.Deny.Distinct(StringComparer.Ordinal).Where(r => !agent.Deny.Contains(r, StringComparer.Ordinal))
             .Select(r => $"deny - {AdapterText.OneLine(r)}"));
         return changes;
+    }
+
+    /// <summary>
+    /// True when <paramref name="path"/> is <paramref name="granted"/> or below it: whole folder names, both paths
+    /// resolved with every link in them (a link inside the workdir can lead anywhere, T-9 QA).
+    /// </summary>
+    static bool SameOrInside(string path, string granted)
+    {
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var p = RealPath(path);
+        var g = RealPath(granted);
+        return string.Equals(p, g, comparison) || p.StartsWith(g + Path.DirectorySeparatorChar, comparison);
+    }
+
+    /// <summary>
+    /// Absolute path with every link resolved, component by component (like realpath); the part that does not exist
+    /// yet is kept as written. A link that cannot be resolved (loop, no access) is kept as is.
+    /// </summary>
+    public static string RealPath(string path) => Path.TrimEndingDirectorySeparator(Resolve(Path.GetFullPath(path), 0));
+
+    static string Resolve(string full, int depth)
+    {
+        var root = Path.GetPathRoot(full)!;
+        var current = root;
+        var parts = full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+        foreach (var part in parts)
+        {
+            current = part switch
+            {
+                "." => current,
+                ".." => Path.GetDirectoryName(current) ?? current,
+                _ => Path.Combine(current, part),
+            };
+            string? target = null;
+            try
+            {
+                target = new FileInfo(current).LinkTarget;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+            if (target is not null && depth < 40)
+            {
+                // A relative target is relative to the link's folder; the target can itself go through links.
+                current = Resolve(Path.GetFullPath(target, Path.GetDirectoryName(current) ?? root), depth + 1);
+            }
+        }
+        return current;
     }
 
     static int Rank(PermissionProfile profile) => profile switch

@@ -468,13 +468,21 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         // The turn clock counts working time only: it is paused while a permission question waits for human (T082).
         var limit = timings.TurnTimeoutUnit * agent.TurnTimeoutMinutes;
         var worked = TimeSpan.Zero;
+        // Architect (T-10): one question after another must not pause a turn for ever.
+        var maxPaused = timings.PermissionTimeoutUnit * (2 * agent.PermissionTimeoutMinutes);
+        var paused = TimeSpan.Zero;
         var last = time.GetTimestamp();
         async Task<CancelReason> CheckAsync()
         {
             var now = time.GetTimestamp();
-            if (!await WaitingForHumanAsync(now, ct))
+            var elapsed = time.GetElapsedTime(last, now);
+            if (paused < maxPaused && await WaitingForHumanAsync(now, ct))
             {
-                worked += time.GetElapsedTime(last, now);
+                paused += elapsed;
+            }
+            else
+            {
+                worked += elapsed;
             }
             last = now;
             return worked >= limit ? CancelReason.Timeout : TurnCancelReason();

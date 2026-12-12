@@ -95,7 +95,7 @@ You are managed by `team up`: follow the section "If you are managed by team up"
 
 <messages block>
 
-Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.
+Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.
 ```
 
 Later turns:
@@ -108,7 +108,7 @@ New messages for <name>:
 Handle them following TEAM.md (directives first), acknowledge the ones you handled
 (`team --as <name> ack <id>`), then end your turn.
 
-Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.
+Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.
 ```
 
 Messages block: the same text `team inbox` prints for those messages (`Printer.Messages`),
@@ -117,8 +117,11 @@ acknowledge:`. Every prompt ends with the rules paragraph above (`Prompts.Rules`
 
 ## Turn timeout and permission questions (T082)
 
-- `turnTimeoutMinutes` counts working time only: the turn clock is paused while `permission.json`
-  exists (a question waits for human), so a slow human never turns a turn into a timeout.
+- `turnTimeoutMinutes` counts working time only: the turn clock is paused while a question waits for
+  human, so a slow human never turns a turn into a timeout. `permission.json` is writable by the agent,
+  so the pause is bounded: only for a question that exists in `perm-<agent>`, of type `question`, sent
+  by this agent; at most `permissionTimeoutMinutes + 1` per question (from when the runner first sees
+  it) and at most `2 x permissionTimeoutMinutes` in all per turn; then the clock runs again.
 - A question still pending when a turn ends (permit killed with the CLI: timeout, `--now`, crash of
   the CLI) is closed by the runner: it deletes `permission.json`, logs `permission_expired`, and
   sends `human` a `status` in thread `perm-<agent>` with `replyTo` = the question:
