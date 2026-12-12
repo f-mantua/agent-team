@@ -432,6 +432,39 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.False(dev.IsRunnerLocked());
     }
 
+    /// <summary>
+    /// T-8 bug fix: human's answer to a permission question (perm-&lt;agent&gt;, replyTo = the agent's question) is consumed
+    /// by permit, so the runner acks it without a turn; an answer to the agent's question in another thread runs a turn.
+    /// </summary>
+    [Fact]
+    public async Task Answers_to_permission_questions_start_no_turn_other_answers_do()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        // What permit sends as the agent, then human's answer.
+        var question = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "human",
+            "Permission request from dev-1 (claude): Bash touch x in /work. Answer yes or no.",
+            "--type", "question", "--thread", "perm-dev-1")).Json<MessageDto>();
+        var answer = await TeamAsync("answer", question.Id, "yes");
+        Assert.True(answer.ExitCode == 0, answer.Error);
+        await Eventually(() => Log(dev).Any(e => (string?)e["event"] == "permission_answer"), "permission_answer logged");
+        await Task.Delay(2000);
+        Assert.Empty(Starts());
+        Assert.Empty(await InboxAsync("dev-1"));
+
+        // The agent's own question in its work thread: the answer is work, it runs a turn.
+        var other = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "human", "Which port?",
+            "--type", "question", "--thread", "login")).Json<MessageDto>();
+        await TeamAsync("answer", other.Id, "5000");
+        await Eventually(() => Starts().Count == 1 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn on the work answer");
+        Assert.Contains("5000", string.Join(' ', Starts()[0].Argv), StringComparison.Ordinal);
+    }
+
+    private static List<JsonObject> Log(RunnerFiles files) =>
+        File.ReadAllLines(files.LogPath).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
