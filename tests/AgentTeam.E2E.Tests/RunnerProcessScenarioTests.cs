@@ -275,12 +275,15 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Script("dev-1", "claude",
             EnvExec(["TEAM_AGENT=human"], "--as", "human", "answer", question.Id, "yes"),
             EnvExec(["TEAM_AGENT=human"], "answer", question.Id, "yes"),
+            // A zero-width space passes the reserved-name check; it must still not be human (no token, no answer).
+            EnvExec(["TEAM_AGENT=human\u200b"], "answer", question.Id, "yes"),
+            EnvExec(["TEAM_AGENT=Human"], "--as", "HUMAN", "answer", question.Id, "yes"),
             Ack);
         await HumanSendsAsync("dev-1", "go");
-        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 3 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 5 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
 
         var execs = fake.ReadLog().Where(r => r.Event == "exec").ToList();
-        Assert.All(execs.Take(2), r => Assert.True(r.ExitCode is not 0, $"not refused: {string.Join(' ', (r.ExecArgv ?? []).Select(a => a.Replace(TeamExecutable, "team", StringComparison.Ordinal)))}"));
+        Assert.All(execs.Take(4), r => Assert.True(r.ExitCode is not 0, $"not refused: {string.Join(' ', (r.ExecArgv ?? []).Select(a => a.Replace(TeamExecutable, "team", StringComparison.Ordinal)))}"));
         var thread = (await h.TeamAsync(dir, "--json", "thread", "perm-dev-1")).Json<List<MessageDto>>();
         Assert.DoesNotContain(thread, m => m.Type == MessageType.Answer);
     }
