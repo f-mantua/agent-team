@@ -756,13 +756,22 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             files.ClearPermission();
         }
-        // permission.json is writable by the agent: only a real question of this agent is announced as expired.
-        if (pending is null || !await IsOurQuestionAsync(pending.QuestionId, ct))
+        if (pending is null)
         {
             return;
         }
-        Log("permission_expired", new JsonObject { ["questionId"] = pending.QuestionId });
-        await Permit.PermitDecision.ExpiredAsync(api!, projectId, agent.Name, pending.QuestionId, ct);
+        // pr-t14 review 2: every question timed out without its notice, then the one still pending.
+        var ids = (pending.Expired ?? []).Append(pending.QuestionId).OfType<string>().Distinct(StringComparer.Ordinal);
+        foreach (var id in ids)
+        {
+            // permission.json is writable by the agent: only a real question of this agent is announced as expired.
+            if (!await IsOurQuestionAsync(id, ct))
+            {
+                continue;
+            }
+            Log("permission_expired", new JsonObject { ["questionId"] = id });
+            await Permit.PermitDecision.ExpiredAsync(api!, projectId, agent.Name, id, ct);
+        }
     }
 
     /// <summary>Questions seen in permission.json during this runner: when first seen, and whether permit really asked it.</summary>
@@ -788,15 +797,15 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             return false;
         }
-        if (pending is null || pending.Expired)
+        if (pending?.QuestionId is not { } questionId)
         {
-            // Expired (T-14): permit already denied; the agent works on, so the clock runs.
+            // Only expired questions (T-14): permit already denied; the agent works on, so the clock runs.
             return false;
         }
-        if (!questions.TryGetValue(pending.QuestionId, out var seen))
+        if (!questions.TryGetValue(questionId, out var seen))
         {
-            seen = (now, await IsOurQuestionAsync(pending.QuestionId, ct));
-            questions[pending.QuestionId] = seen;
+            seen = (now, await IsOurQuestionAsync(questionId, ct));
+            questions[questionId] = seen;
         }
         return seen.Real && time.GetElapsedTime(seen.FirstSeen, now) < timings.PermissionTimeoutUnit * (agent.PermissionTimeoutMinutes + 1);
     }

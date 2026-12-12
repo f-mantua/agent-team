@@ -43,35 +43,52 @@ public sealed class PermitSession(AgentSpec agent, Func<PermitRequest, Cancellat
 /// <summary>permit's traces in the runner folder: permission.json while a question waits, events in log.jsonl.</summary>
 public sealed class RunnerJournal(RunnerFiles files) : IPermitJournal
 {
+    // pr-t14 review 2: a new question keeps the expired ones whose notice is not sent yet.
     public void QuestionPending(PendingQuestion pending) =>
-        files.WritePermission(new PendingPermission(pending.QuestionId, pending.Tool, pending.Since));
+        Save(new PendingPermission(pending.QuestionId, pending.Tool, pending.Since, Current()?.Expired));
 
     public void QuestionExpired(string questionId)
     {
-        if (Holds(questionId) is { } pending)
+        if (Current() is { } current && current.QuestionId == questionId)
         {
-            files.WritePermission(pending with { Expired = true });
+            Save(new PendingPermission(null, null, null, [.. current.Expired ?? [], questionId]));
         }
     }
 
     public void QuestionClosed(string questionId)
     {
-        if (Holds(questionId) is not null)
+        if (Current() is not { } current)
         {
-            files.ClearPermission();
+            return;
         }
+        var expired = (current.Expired ?? []).Where(id => id != questionId).ToList();
+        Save(current.QuestionId == questionId
+            ? new PendingPermission(null, null, null, expired)
+            : current with { Expired = expired });
     }
 
-    /// <summary>permission.json when it names <paramref name="questionId"/>; an unreadable file is not ours to keep or close.</summary>
-    PendingPermission? Holds(string questionId)
+    /// <summary>permission.json; an unreadable file is not ours to keep or close.</summary>
+    PendingPermission? Current()
     {
         try
         {
-            return files.ReadPermission() is { } pending && pending.QuestionId == questionId ? pending : null;
+            return files.ReadPermission();
         }
         catch (CliException)
         {
             return null;
+        }
+    }
+
+    void Save(PendingPermission permission)
+    {
+        if (permission.QuestionId is null && permission.Expired is not { Count: > 0 })
+        {
+            files.ClearPermission();
+        }
+        else
+        {
+            files.WritePermission(permission);
         }
     }
 
