@@ -95,6 +95,9 @@ public static class WiderPermissions
         return string.Equals(p, g, comparison) || p.StartsWith(prefix, comparison);
     }
 
+    /// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or inside it, both with every link resolved.</summary>
+    public static bool IsInside(string path, string folder) => SameOrInside(path, RealPath(folder));
+
     /// <summary>
     /// Absolute path with every link resolved, component by component (like realpath); the part that does not exist
     /// yet is kept as written. A link that cannot be resolved (loop, no access) is kept as is. `..` is applied to the

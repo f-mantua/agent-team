@@ -29,6 +29,13 @@ public static class ContractCommands
             {
                 throw new CliException(ErrorCodes.ValidationError, $"File not found: {ctx.Parse.GetValue(file)} ({path}).", new() { ["field"] = "file" });
             }
+            // HOTFIX-005 (7): an agent publishes only what is in its working folder (credentials.json is not a contract).
+            if (Config.Identity.InAgentSession(ctx.Env) && WorkingFolder(ctx) is var folder && !Runner.WiderPermissions.IsInside(path, folder))
+            {
+                throw new CliException(ErrorCodes.ValidationError,
+                    $"Inside an agent session `team contract publish` reads only files inside your working folder {folder}: {path} is not.",
+                    new() { ["field"] = "file" });
+            }
             var content = await File.ReadAllTextAsync(path, ct);
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
@@ -111,4 +118,11 @@ public static class ContractCommands
         command.Add(name);
         return command;
     }
+
+    /// <summary>The agent's working folder: its runner's workdir (agent.json), otherwise the current folder.</summary>
+    static string WorkingFolder(CommandContext ctx) =>
+        ctx.Env.Variable(Runner.RunnerEnvironment.RunnerDir) is { Length: > 0 } dir
+        && Runner.RunnerFiles.At(dir).ReadAgent() is { } runner
+            ? runner.Agent.Workdir
+            : ctx.Env.CurrentDirectory;
 }

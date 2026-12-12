@@ -10,7 +10,10 @@ accepts only `TEAM_AGENT` too (same error). A parse error (unknown or repeated o
 a validation_error, never an unhandled exception. Also refused there (validation_error ``team <command>` is refused
 inside an agent session (<VARIABLE> is set): …`): `serve`, `init`, `board --web` (open or revoke
 links), `attach`, `runners`, and `logs` of another agent (its own log is allowed), besides `up`,
-`run-agent`, `stop`, `restart` (FR-015). None of these commands
+`run-agent`, `stop`, `restart` (FR-015). `contract publish <name> <file>` there reads only a file inside the agent's working folder (its
+runner's `workdir` from `agent.json`, otherwise the current folder), both resolved with links
+followed: otherwise validation_error `Inside an agent session `team contract publish` reads only files
+inside your working folder <folder>: <path> is not.` None of these commands
 calls a new REST endpoint: they use the existing ones (join, status, inbox/wait, ack, messages,
 questions) and the files of [runner.md](runner.md).
 

@@ -65,7 +65,9 @@ What follows from it:
   entry gives an agent more than at its last start, `up` and `restart` show the change and ask for
   confirmation (without a terminal they refuse unless `--accept-wider`). `up`, `run-agent`,
   `restart` and `stop` refuse to run inside an agent session, as do `serve`, `init`, `attach`,
-  `runners`, `board --web` and the logs of other agents.
+  `runners`, `board --web` and the logs of other agents. There, `contract publish` reads only files inside the
+  agent's working folder (links followed), so a file such as `credentials.json` cannot be
+  published to the other agents.
 - **Fewer tools in reach.** Headless Claude turns load only Agent Team's permission server
   (`--strict-mcp-config`), not your other MCP servers and connectors.
 - **No shell in between.** CLIs are started directly, never through a shell: on Windows a batch
