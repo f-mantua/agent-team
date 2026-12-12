@@ -63,6 +63,9 @@ public sealed record RunnerState
 
     /// <summary>The permissions this runner was started with: up/restart ask before starting with wider ones (T-9).</summary>
     public GrantedPermissions? GrantedPermissions { get; init; }
+
+    /// <summary>The CLI of the turn in progress (PR #14): a runner killed mid-turn leaves it running.</summary>
+    public CliProcess? CliProcess { get; init; }
 }
 
 /// <summary>`stop`: present = stop request; <paramref name="Now"/> interrupts the turn.</summary>
