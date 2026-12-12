@@ -138,7 +138,7 @@ public class AgentSessionGuardTests
 
     [Theory]
     [InlineData("serve")]
-    [InlineData("init", "shop")]
+    [InlineData("init")]
     [InlineData("board", "--web", "--no-open")]
     [InlineData("attach", "tester")]
     [InlineData("attach", "dev-1")]

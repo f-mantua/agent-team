@@ -339,6 +339,8 @@ public static class RunnerCommands
         f.Create("runners", "List the runners of .team/agents.json: state, CLI, session, last turn, turns in the last hour, errors",
             async (ctx, ct) =>
             {
+                // HOTFIX-005: every agent's state, errors and permission questions: the human's view.
+                ctx.RefuseInsideAgentSession("runners", "it shows every agent; use `team logs <your name>`");
                 var (project, _, agents) = await LoadAsync(ctx, ct, validate: false);
                 var now = ctx.Env.Time.GetUtcNow();
                 var rows = agents.Select(a => Describe(ctx, project, a, now)).ToList();
@@ -401,18 +403,8 @@ public static class RunnerCommands
     // ---- shared -------------------------------------------------------------------------------------------------
 
     /// <summary>FR-015: an agent's CLI must not start runners (no agents starting agents).</summary>
-    private static void RefuseInsideAgentSession(CommandContext ctx, string command)
-    {
-        foreach (var variable in new[] { CliEnvironment.AgentVariable, RunnerEnvironment.Runner })
-        {
-            if (!string.IsNullOrEmpty(ctx.Env.Variable(variable)))
-            {
-                throw new CliException(ErrorCodes.ValidationError,
-                    $"`team {command}` is refused inside an agent session ({variable} is set): only the human starts runners.",
-                    new() { ["field"] = variable });
-            }
-        }
-    }
+    private static void RefuseInsideAgentSession(CommandContext ctx, string command) =>
+        ctx.RefuseInsideAgentSession(command, "only the human starts runners");
 
     private static async Task<(ProjectRef Project, string Root, IReadOnlyList<AgentSpec> Agents)> LoadAsync(CommandContext ctx,
         CancellationToken ct, bool validate = true)

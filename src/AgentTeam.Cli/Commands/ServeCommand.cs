@@ -22,6 +22,7 @@ public static class ServeCommand
         var dataDir = new Option<string?>("--data-dir") { Description = "The instance's data folder (default AGENT_TEAM_HOME or ~/.agent-team)" };
         var command = f.Create("serve", "Start the Agent Team server (REST + MCP) in the foreground", async (ctx, ct) =>
         {
+            ctx.RefuseInsideAgentSession("serve", "only the human runs the server");
             var portValue = ctx.Parse.GetValue(port);
             if (portValue is < 1 or > 65535)
             {

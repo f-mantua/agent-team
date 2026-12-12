@@ -64,7 +64,8 @@ What follows from it:
 - **Wider permissions need you.** `agents.json` is in the project, where agents can write. When an
   entry gives an agent more than at its last start, `up` and `restart` show the change and ask for
   confirmation (without a terminal they refuse unless `--accept-wider`). `up`, `run-agent`,
-  `restart` and `stop` refuse to run inside an agent session.
+  `restart` and `stop` refuse to run inside an agent session, as do `serve`, `init`, `attach`,
+  `runners`, `board --web` and the logs of other agents.
 - **Fewer tools in reach.** Headless Claude turns load only Agent Team's permission server
   (`--strict-mcp-config`), not your other MCP servers and connectors.
 - **No shell in between.** CLIs are started directly, never through a shell: on Windows a batch

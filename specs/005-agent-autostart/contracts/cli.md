@@ -7,7 +7,10 @@ otherwise every command fails with validation_error `refused inside an agent ses
 AGENT_TEAM_RUNNER is set without TEAM_AGENT.`); without `--as` the command acts as `TEAM_AGENT`; and the human token is
 never used there to resume an agent the CLI has no token for (unauthorized instead). `team join <name>` there
 accepts only `TEAM_AGENT` too (same error). A parse error (unknown or repeated option, …) is always
-a validation_error, never an unhandled exception. None of these commands
+a validation_error, never an unhandled exception. Also refused there (validation_error ``team <command>` is refused
+inside an agent session (<VARIABLE> is set): …`): `serve`, `init`, `board --web` (open or revoke
+links), `attach`, `runners`, and `logs` of another agent (its own log is allowed), besides `up`,
+`run-agent`, `stop`, `restart` (FR-015). None of these commands
 calls a new REST endpoint: they use the existing ones (join, status, inbox/wait, ack, messages,
 questions) and the files of [runner.md](runner.md).
 
