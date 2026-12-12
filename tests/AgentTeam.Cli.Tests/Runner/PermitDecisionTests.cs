@@ -463,17 +463,19 @@ public class PermitDecisionTests
     }
 
     [Fact]
-    public async Task A_long_text_field_is_shown_as_size_hash_and_start()
+    public async Task A_long_text_field_is_shown_whole()
     {
+        // PR #15 review 2: no summaries; what human reads is what they approve (the payload may come after any start).
         await using var f = await StartAsync();
         var content = new string('x', 150) + new string('y', 4850);
-        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(content)))[..12];
-        var input = System.Text.Json.JsonSerializer.SerializeToElement(new { file_path = "/work/shop/a.txt", content });
+        var input = System.Text.Json.JsonSerializer.SerializeToElement(new { file_path = "/work/shop/a.txt", content, body = new string('b', 2500) });
 
         var decision = f.Decision(Agent()).DecideAsync(PermitRequest.FromInput("Write", input, "/work/shop"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Contains($"content=<5000 characters, sha256 {hash}, starts \"{new string('x', 150) + new string('y', 50)}\">", q.Body, StringComparison.Ordinal);
+        Assert.Contains($"content=\"{content}\"", q.Body, StringComparison.Ordinal);
+        Assert.Contains($"body=\"{new string('b', 2500)}\"", q.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("sha256", q.Body, StringComparison.Ordinal);
         Assert.Contains("file_path=\"/work/shop/a.txt\"", q.Body, StringComparison.Ordinal);
         await f.AnswerAsync("human", q, "yes");
         Assert.True((await CompleteAsync(f, decision)).Allowed);
@@ -483,7 +485,7 @@ public class PermitDecisionTests
     public async Task A_field_too_long_to_show_is_denied_without_asking_and_logged()
     {
         await using var f = await StartAsync();
-        var input = System.Text.Json.JsonSerializer.SerializeToElement(new { command = "echo " + new string('a', 5000) });
+        var input = System.Text.Json.JsonSerializer.SerializeToElement(new { command = "echo " + new string('a', 8000) });
 
         var verdict = await f.Decision(Agent()).DecideAsync(PermitRequest.FromInput("Bash", input, "/w"), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(10));
