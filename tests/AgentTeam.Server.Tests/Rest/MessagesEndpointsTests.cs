@@ -134,6 +134,11 @@ public class MessagesEndpointsTests
         var empty = await dev.GetAsync(thread + "?replyTo=");
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, empty.StatusCode);
         Assert.Contains("replyTo", await empty.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        foreach (var bad in new[] { "?replyTo=%20%20", $"?replyTo={q.Id}&replyTo={inThread.Id}" })
+        {
+            var res = await dev.GetAsync(thread + bad);
+            Assert.True(res.StatusCode == System.Net.HttpStatusCode.BadRequest, $"{bad}: {(int)res.StatusCode}");
+        }
 
         // Another project with its own question: its id read through this project gives nothing, and the other way round.
         var pid2 = (await app.InitProjectAsync("other-shop")).Project.Id;
