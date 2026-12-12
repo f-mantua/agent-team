@@ -4,7 +4,9 @@ Global options as in 001 (`--as`, `--project`, `--json`, `--server`). HOTFIX-005
 session (`TEAM_AGENT` or `AGENT_TEAM_RUNNER` set) `--as` must be `TEAM_AGENT` (case-insensitive),
 otherwise every command fails with validation_error `refused inside an agent session: you are
 <TEAM_AGENT>.` (`AGENT_TEAM_RUNNER` without `TEAM_AGENT`: `refused inside an agent session:
-AGENT_TEAM_RUNNER is set without TEAM_AGENT.`); without `--as` the command acts as `TEAM_AGENT`; and the human token is
+AGENT_TEAM_RUNNER is set without TEAM_AGENT.`; `TEAM_AGENT` set to a reserved name, `human`, `all`
+or `lead`: `refused inside an agent session: <name> is a reserved name, not an agent.`, with or
+without `--as`); without `--as` the command acts as `TEAM_AGENT`; and the human token is
 never used there to resume an agent the CLI has no token for (unauthorized instead). `team join <name>` there
 accepts only `TEAM_AGENT` too (same error). A parse error (unknown or repeated option, …) is always
 a validation_error, never an unhandled exception. Also refused there (validation_error ``team <command>` is refused

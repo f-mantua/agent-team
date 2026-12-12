@@ -18,6 +18,11 @@ public static class Identity
         {
             return inRunner ? $"refused inside an agent session: {RunnerVariable} is set without {CliEnvironment.AgentVariable}" : null;
         }
+        if (AgentTeam.Core.Domain.Names.IsReserved(self))
+        {
+            // Tester's bug on T-13: a turn can rewrite TEAM_AGENT in its own command (TEAM_AGENT=human team answer ...).
+            return $"refused inside an agent session: {self} is a reserved name, not an agent";
+        }
         if (string.IsNullOrWhiteSpace(asOption) || asOption.Trim().ToLowerInvariant() == self)
         {
             return null;

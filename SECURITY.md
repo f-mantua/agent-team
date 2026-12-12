@@ -58,7 +58,11 @@ What follows from it:
   (`team --as <name> inbox`, `send`, `ack`, …, one by one) and reading inside its working folder;
   everything else asks. Copilot's rules cannot be that narrow (they name a command and at most its
   first subcommand), so Copilot turns allow `team`, and the same check refuses the rest. This stops the path that
-  was allowed without a question (`team --as human answer <id> yes`). It is not a boundary: an agent
+  was allowed without a question (`team --as human answer <id> yes`), and `TEAM_AGENT` set to
+  `human` (or `all`, `lead`) is refused too. A command that changes its own variables first
+  (`TEAM_AGENT=x team …`, `env -u TEAM_AGENT team …`) does not start with `team`, so it is never
+  allowed without asking: it reaches you as a permission question under `ask` and `edits`; under
+  `trusted` nothing stops it. It is not a boundary: an agent
   that reads `credentials.json` itself (a permission question under `ask`, or freely under
   `trusted`) can still act as you. The real boundary is running agents under a separate OS user.
 - **Wider permissions need you.** `agents.json` is in the project, where agents can write. When an
