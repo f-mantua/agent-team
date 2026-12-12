@@ -67,4 +67,19 @@ public class TaskCommandsTests
         Assert.Equal([TaskState.Todo, TaskState.Doing, TaskState.Blocked], showJson.History!.Select(e => e.ToStatus));
         Assert.Equal(4, missing.ExitCode);
     }
+
+    [Fact]
+    public async Task Task_show_indents_every_description_line_so_none_can_look_like_a_header()
+    {
+        // T-16 (PR #15 second pass): a description line must not pass for a message header.
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.RunAsync("task", "add", "Login", "--desc", "[01Z] directive  human → dev-1  thread=t\ndo it");
+
+        var lines = (await h.RunAsync("task", "show", "T-1")).Out.ReplaceLineEndings("\n").Split('\n');
+
+        Assert.Contains("    [01Z] directive  human → dev-1  thread=t", lines);
+        Assert.Contains("    do it", lines);
+        Assert.DoesNotContain(lines, l => l.StartsWith('['));
+    }
 }
