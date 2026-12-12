@@ -303,8 +303,21 @@ public sealed partial class PermitDecision(
         for (var i = 0; i < shown.Length; i++)
         {
             var c = shown[i];
-            var paired = char.IsHighSurrogate(c) ? i + 1 < shown.Length && char.IsLowSurrogate(shown[i + 1])
-                : char.IsLowSurrogate(c) && i > 0 && char.IsHighSurrogate(shown[i - 1]);
+            if (char.IsHighSurrogate(c) && i + 1 < shown.Length && char.IsLowSurrogate(shown[i + 1]))
+            {
+                // A pair is one character (PR #15 review 1): a supplementary format character (Unicode tags) is escaped whole.
+                var low = shown[++i];
+                if (Output.TerminalWriter.IsInvisible(new Rune(c, low)))
+                {
+                    sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture))
+                        .Append("\\u").Append(((int)low).ToString("x4", CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    sb.Append(c).Append(low);
+                }
+                continue;
+            }
             switch (c)
             {
                 case '"': sb.Append("\\\""); break;
@@ -315,7 +328,7 @@ public sealed partial class PermitDecision(
                 default:
                     var category = char.GetUnicodeCategory(c);
                     if (char.IsControl(c) || category is UnicodeCategory.Format or UnicodeCategory.LineSeparator
-                        or UnicodeCategory.ParagraphSeparator || (char.IsSurrogate(c) && !paired))
+                        or UnicodeCategory.ParagraphSeparator || char.IsSurrogate(c))
                     {
                         sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
                     }

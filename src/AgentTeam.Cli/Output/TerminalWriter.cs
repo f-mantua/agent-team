@@ -30,6 +30,14 @@ public sealed class TerminalWriter(TextWriter inner) : TextWriter
         (char.IsControl(c) && c is not '\n' and not '\t')
         || char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
+    /// <summary>
+    /// A character outside the BMP that must be shown as escapes (PR #15 review 1): format characters such as the Unicode
+    /// tags U+E0001 and U+E0020..U+E007F, which hide ASCII text. Judged as one Rune, not as two surrogates.
+    /// </summary>
+    public static bool IsInvisible(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format or UnicodeCategory.Control
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
+
     public override void Write(char value)
     {
         if (held is { } h)
@@ -42,8 +50,16 @@ public sealed class TerminalWriter(TextWriter inner) : TextWriter
             }
             if (char.IsHighSurrogate(h) && char.IsLowSurrogate(value))
             {
-                inner.Write(h);
-                inner.Write(value);
+                if (IsInvisible(new Rune(h, value)))
+                {
+                    Escape(h);
+                    Escape(value);
+                }
+                else
+                {
+                    inner.Write(h);
+                    inner.Write(value);
+                }
                 return;
             }
             Escape(h);
