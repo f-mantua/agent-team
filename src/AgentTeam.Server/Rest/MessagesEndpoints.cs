@@ -56,7 +56,7 @@ public static class MessagesEndpoints
         project.MapGet("/messages/{messageId}", (string messageId, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Messaging.GetAsync(http.Caller(), messageId, ct));
 
-        project.MapGet("/threads/{thread}", (string thread, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Messaging.GetThreadAsync(http.Caller(), thread, ct));
+        project.MapGet("/threads/{thread}", (string thread, string? replyTo, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Messaging.GetThreadAsync(http.Caller(), thread, ct, replyTo));
     }
 }

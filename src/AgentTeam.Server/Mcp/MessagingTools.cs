@@ -96,11 +96,12 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
 
     [McpServerTool(Name = McpToolNames.GetThread, ReadOnly = true)]
     [Description("Full history of a conversation (thread), in chronological order. Useful to recover the " +
-        "context before replying.")]
+        "context before replying. With replyTo, only the replies to that message.")]
     public Task<CallToolResult> GetThread(
         McpServer server,
         [Description("Thread name (e.g. 'login').")] string thread,
+        [Description("Optional: id of a message; only the thread's replies to it are returned.")] string? replyTo = null,
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
-            await core.Messaging.GetThreadAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), thread, cancellationToken));
+            await core.Messaging.GetThreadAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), thread, cancellationToken, replyTo));
 }
