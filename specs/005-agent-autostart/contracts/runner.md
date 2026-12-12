@@ -75,7 +75,9 @@ OS releases them when the process dies.
   keeps working on the session (PR #14): a new runner at start, and `team attach` before taking
   `session.lock` when no runner holds `runner.lock`, stop it if it is still alive (same id and start
   time; on Unix a group whose leader exited counts): SIGINT to the group, then SIGKILL after the grace
-  period (Windows: tree kill by pid); event `orphan_cli_killed` `{pid}`.
+  period (Windows: tree kill by pid); event `orphan_cli_killed` `{pid}`. On Unix the group comes from
+  `setsid`: without it on the CLI's PATH no turn and no attach starts (validation_error
+  `setsid not found: …`), with no fallback (PR #14 second review).
 - `outcome`: `ok` | `failed` | `auth_failed` | `timeout` | `interrupted`.
 
 ## `log.jsonl`
