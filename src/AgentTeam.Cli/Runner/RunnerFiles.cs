@@ -64,6 +64,12 @@ public sealed record RunnerState
     /// <summary>The permissions this runner was started with: up/restart ask before starting with wider ones (T-9).</summary>
     public GrantedPermissions? GrantedPermissions { get; init; }
 
+    /// <summary>
+    /// Messages delivered to this runner whose turn has not succeeded yet (PR #14): set at delivery, cleared when their
+    /// turn ends ok; the next start recovers them even when turnInProgress is false.
+    /// </summary>
+    public IReadOnlyList<string> PendingMessages { get; init; } = [];
+
     /// <summary>The CLI of the turn in progress (PR #14): a runner killed mid-turn leaves it running.</summary>
     public CliProcess? CliProcess { get; init; }
 }
