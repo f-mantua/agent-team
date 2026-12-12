@@ -80,22 +80,26 @@ public static class WiderPermissions
     }
 
     /// <summary>
-    /// True when <paramref name="path"/> is <paramref name="granted"/> or below it: whole folder names, both paths
-    /// resolved with every link in them (a link inside the workdir can lead anywhere, T-9 QA).
+    /// True when <paramref name="path"/> is <paramref name="granted"/> or below it: whole folder names. The new path is
+    /// resolved with every link in it (a link inside the workdir can lead anywhere, T-9 QA); the granted one is the
+    /// snapshot recorded at start, compared as stored: resolving it again would follow a link that replaced it later
+    /// (PR #14). Case counts except on Windows: macOS volumes can be case-sensitive.
     /// </summary>
     static bool SameOrInside(string path, string granted)
     {
-        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var p = RealPath(path);
-        var g = RealPath(granted);
+        var g = Path.TrimEndingDirectorySeparator(granted);
         return string.Equals(p, g, comparison) || p.StartsWith(g + Path.DirectorySeparatorChar, comparison);
     }
 
     /// <summary>
     /// Absolute path with every link resolved, component by component (like realpath); the part that does not exist
-    /// yet is kept as written. A link that cannot be resolved (loop, no access) is kept as is.
+    /// yet is kept as written. A link that cannot be resolved (loop, no access) is kept as is. `..` is applied to the
+    /// folder reached so far, links already resolved, as the operating system does (no GetFullPath collapse first).
     /// </summary>
-    public static string RealPath(string path) => Path.TrimEndingDirectorySeparator(Resolve(Path.GetFullPath(path), 0));
+    public static string RealPath(string path) =>
+        Path.TrimEndingDirectorySeparator(Resolve(Path.IsPathFullyQualified(path) ? path : Path.Combine(Environment.CurrentDirectory, path), 0));
 
     static string Resolve(string full, int depth)
     {
@@ -121,7 +125,7 @@ public static class WiderPermissions
             if (target is not null && depth < 40)
             {
                 // A relative target is relative to the link's folder; the target can itself go through links.
-                current = Resolve(Path.GetFullPath(target, Path.GetDirectoryName(current) ?? root), depth + 1);
+                current = Resolve(Path.Combine(Path.GetDirectoryName(current) ?? root, target), depth + 1);
             }
         }
         return current;
