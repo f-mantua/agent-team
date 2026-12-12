@@ -32,6 +32,16 @@ public class TerminalTextTests
     public void Unsafe_characters_become_visible_escapes(string text, string shown) => Assert.Equal(shown, Through(text));
 
     [Fact]
+    public void Supplementary_format_characters_are_escaped_as_their_surrogate_pair()
+    {
+        // PR #15 review 1: Unicode tag characters (U+E0001, U+E0020..U+E007F) hide ASCII text; the pair is judged whole.
+        Assert.Equal("a\\udb40\\udc41b", Through("a\U000E0041b"));
+        Assert.Equal("\\udb40\\udc01", Through("\udb40", "\udc01"));
+        Assert.Equal("\\ud834\\udd73", Through("\U0001D173"));
+        Assert.Equal("ok 😀 𝄞", Through("ok 😀 𝄞"));
+    }
+
+    [Fact]
     public void Pairs_split_across_writes_are_kept()
     {
         // A lone surrogate (not in InlineData: xUnit would serialize it as U+FFFD).

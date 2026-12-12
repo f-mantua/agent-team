@@ -129,6 +129,13 @@ public class PermitDecisionTests
 
     static readonly PermitRequest Rm = new("Bash", "rm a.txt", "/work/shop");
 
+    [Fact]
+    public void A_question_shows_supplementary_format_characters_as_escapes()
+    {
+        // PR #15 review 1: tag characters would smuggle invisible text into the command human approves.
+        Assert.Equal("\"rm x\\udb40\\udc41\\udb40\\udc7f 😀\"", PermitDecision.Quote("rm x\U000E0041\U000E007F 😀", 100));
+    }
+
     /// <summary>Ticks fake time until the decision completes (each tick lets it poll the thread once).</summary>
     static async Task<PermitVerdict> CompleteAsync(Fixture f, Task<PermitVerdict> decision)
     {
