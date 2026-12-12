@@ -1028,6 +1028,52 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task A_batch_acknowledged_while_attach_held_the_session_runs_no_turn()
+    {
+        // PR #14 second review (item 8): the human handled it in the attached session.
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        var attach = f.Files.TryLockSession()!;
+        f.Start();
+        await f.SendAsync("handled while attached");
+        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
+        using (var agent = f.Api("be-dev"))
+        {
+            var inbox = await agent.InboxAsync(f.ProjectId, true, 50, CancellationToken.None);
+            await agent.AckAsync(f.ProjectId, [.. inbox.Select(m => m.Id)], CancellationToken.None);
+        }
+
+        attach.Dispose();
+        await Eventually(() => f.Events().Contains("batch_already_handled"), "batch_already_handled");
+        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
+
+        Assert.Empty(f.Host.Turns);
+        Assert.Empty(f.State.PendingMessages);
+    }
+
+    [Fact]
+    public async Task Only_the_messages_still_unacknowledged_after_attach_reach_the_turn()
+    {
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        var attach = f.Files.TryLockSession()!;
+        f.Start();
+        await f.SendAsync("first-handled");
+        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
+        await f.SendAsync("second-open");
+        using (var agent = f.Api("be-dev"))
+        {
+            var inbox = await agent.InboxAsync(f.ProjectId, true, 50, CancellationToken.None);
+            await agent.AckAsync(f.ProjectId, [inbox.Single(m => m.Body == "first-handled").Id], CancellationToken.None);
+        }
+
+        attach.Dispose();
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        Assert.DoesNotContain("first-handled", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task No_turn_starts_while_someone_holds_the_session_lock()
     {
         await using var f = await StartAsync();
