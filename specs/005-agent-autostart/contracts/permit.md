@@ -65,7 +65,9 @@ allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, o
    deadline, so a stalled response cannot hold the deny past `permissionTimeoutMinutes`. The
    expired notice is sent only after the deny has been given to the CLI (printed and flushed by the
    hook; returned by the MCP tool), best-effort and bounded to 5 s (PR #14 second review).
-5. Delete `permission.json`; append `{"kind":"runner","event":"permission","questionId","verdict","by"}`
+5. Delete `permission.json` (only if it still names this question: a newer one may be waiting);
+   on a timeout deny it stays, `"expired": true`, until the notice is sent, so if permit exits
+   first the runner sends the notice at turn end (T-14); append `{"kind":"runner","event":"permission","questionId","verdict","by"}`
    to the runner log.
 
 ## Tests (TDD, before implementation)

@@ -84,7 +84,8 @@ public sealed record InterruptRequest(string By, DateTimeOffset At);
 public sealed record RunnerAgent(string ProjectId, string ServerUrl, AgentSpec Agent);
 
 /// <summary>`permission.json`: present while `team permit` waits for the human's answer.</summary>
-public sealed record PendingPermission(string QuestionId, string Tool, DateTimeOffset Since);
+/// <summary>permission.json. <c>Expired</c>: denied on timeout, the notice to human not sent yet (T-14); it does not pause the turn clock.</summary>
+public sealed record PendingPermission(string QuestionId, string Tool, DateTimeOffset Since, bool Expired = false);
 
 /// <summary>An exclusive OS lock on a file, held until disposed (or until the process dies).</summary>
 public sealed class FileLock(FileStream stream) : IDisposable

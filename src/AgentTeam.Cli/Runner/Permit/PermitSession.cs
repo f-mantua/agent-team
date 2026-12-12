@@ -46,7 +46,34 @@ public sealed class RunnerJournal(RunnerFiles files) : IPermitJournal
     public void QuestionPending(PendingQuestion pending) =>
         files.WritePermission(new PendingPermission(pending.QuestionId, pending.Tool, pending.Since));
 
-    public void QuestionClosed() => files.ClearPermission();
+    public void QuestionExpired(string questionId)
+    {
+        if (Holds(questionId) is { } pending)
+        {
+            files.WritePermission(pending with { Expired = true });
+        }
+    }
+
+    public void QuestionClosed(string questionId)
+    {
+        if (Holds(questionId) is not null)
+        {
+            files.ClearPermission();
+        }
+    }
+
+    /// <summary>permission.json when it names <paramref name="questionId"/>; an unreadable file is not ours to keep or close.</summary>
+    PendingPermission? Holds(string questionId)
+    {
+        try
+        {
+            return files.ReadPermission() is { } pending && pending.QuestionId == questionId ? pending : null;
+        }
+        catch (CliException)
+        {
+            return null;
+        }
+    }
 
     public void Log(string name, IReadOnlyDictionary<string, string?> fields)
     {

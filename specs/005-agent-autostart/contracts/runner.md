@@ -12,7 +12,7 @@
 | `state.json` | runner (atomic write: temp + rename) | see below; read by `runners`, `attach`, `stop`, `logs` |
 | `stop` | `team stop` | presence = stop request; content `{"now": bool, "at": "<UTC>"}`; deleted by the runner when it stops |
 | `interrupt` | `team attach --now` | presence = interrupt the turn in progress: `{"by":"attach","at":"<UTC>"}`. The runner checks it during a turn (≤ 1 s), cancels the turn (outcome `interrupted`, **no** backoff, not a failure), deletes the file; ignored and deleted when no turn runs. API: `RunnerFiles.RequestInterrupt/ReadInterrupt/ClearInterrupt` (be-dev) |
-| `permission.json` | `team permit` | present while a permission question is pending: `{"questionId","tool","since"}` |
+| `permission.json` | `team permit` | present while a permission question is pending: `{"questionId","tool","since"}`; `"expired": true` after a timeout deny until permit has sent the notice (T-14) |
 | `log.jsonl` | runner | events and CLI output; rotated to `log.1.jsonl` at 10 MiB |
 | `agent.json` | runner (at start) | `{"projectId","serverUrl","agent":<AgentSpec>}`: what `team permit` reads (allow rules, timeouts) |
 
@@ -171,9 +171,11 @@ acknowledge:`. Every prompt ends with the rules paragraph (`Prompts.Rules(agent)
   human, so a slow human never turns a turn into a timeout. `permission.json` is writable by the agent,
   so the pause is bounded: only for a question that exists in `perm-<agent>`, of type `question`, sent
   by this agent; at most `permissionTimeoutMinutes + 1` per question (from when the runner first sees
-  it) and at most `2 x permissionTimeoutMinutes` in all per turn; then the clock runs again.
+  it) and at most `2 x permissionTimeoutMinutes` in all per turn; then the clock runs again. An
+  `expired` question does not pause it (permit has already denied; T-14). The runner checks a
+  question with `GET /messages/{id}`, never by reading the whole `perm-<agent>` thread (T-14).
 - A question still pending when a turn ends (permit killed with the CLI: timeout, `--now`, crash of
-  the CLI) is closed by the runner: it deletes `permission.json`, logs `permission_expired`, and
+  the CLI), or expired with its notice not sent (permit exited first), is closed by the runner: it deletes `permission.json`, logs `permission_expired`, and
   sends `human` a `status` in thread `perm-<agent>` with `replyTo` = the question:
   `permission question <id> expired: denied`.
 - human's `answer` to a permit question (thread `perm-<agent>`, `replyTo` = a question of this agent

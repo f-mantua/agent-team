@@ -788,8 +788,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             return false;
         }
-        if (pending is null)
+        if (pending is null || pending.Expired)
         {
+            // Expired (T-14): permit already denied; the agent works on, so the clock runs.
             return false;
         }
         if (!questions.TryGetValue(pending.QuestionId, out var seen))
