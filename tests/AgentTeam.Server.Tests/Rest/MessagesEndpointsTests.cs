@@ -68,6 +68,31 @@ public class MessagesEndpointsTests
     }
 
     [Fact]
+    public async Task Thread_read_with_replyTo_gives_only_the_replies_to_that_message()
+    {
+        // Server 0.3 (T-14): GET threads/{thread}?replyTo=<id>.
+        var (app, pid, dev, tester) = await SetupAsync();
+        await using var _ = app;
+        var q = await (await dev.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["tester"], Type = MessageType.Question, Body = "which db?", Thread = "login",
+        })).ReadAsync<MessageDto>();
+        await dev.PostJsonAsync(Api.P(Routes.Messages, pid), Handoff());
+        var a = await (await tester.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["dev-1"], Type = MessageType.Answer, Body = "sqlite", Thread = "login", ReplyTo = q.Id,
+        })).ReadAsync<MessageDto>();
+
+        var replies = await dev.GetFromJsonAsync<List<MessageDto>>(Api.P(Routes.Thread, pid, ("thread", "login")) + $"?replyTo={q.Id}", TeamJson.Options);
+        var none = await dev.GetFromJsonAsync<List<MessageDto>>(Api.P(Routes.Thread, pid, ("thread", "login")) + $"?replyTo={a.Id}", TeamJson.Options);
+        var all = await dev.GetFromJsonAsync<List<MessageDto>>(Api.P(Routes.Thread, pid, ("thread", "login")), TeamJson.Options);
+
+        Assert.Equal(a.Id, Assert.Single(replies!).Id);
+        Assert.Empty(none!);
+        Assert.Equal(3, all!.Count);
+    }
+
+    [Fact]
     public async Task Wait_returns_200_within_2s_of_send()
     {
         var (app, pid, dev, tester) = await SetupAsync();

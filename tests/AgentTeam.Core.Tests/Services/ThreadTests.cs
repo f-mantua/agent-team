@@ -19,6 +19,27 @@ public class ThreadTests
     }
 
     [Fact]
+    public async Task A_thread_read_can_be_narrowed_to_the_replies_of_one_message()
+    {
+        // Server 0.3 (T-14, review 9): permit polls the answers to its question, not the whole perm-<agent> thread.
+        var t = await Team1.CreateAsync(("dev-1", "dev", "default"), ("tester", "tester", "default"));
+        var q1 = (await t.SendAsync("dev-1", "human", "may I?", MessageType.Question, thread: "perm-dev-1")).Message;
+        var q2 = (await t.SendAsync("dev-1", "human", "and this?", MessageType.Question, thread: "perm-dev-1")).Message;
+        var a1 = (await t.SendAsync("human", "dev-1", "yes", MessageType.Answer, thread: "perm-dev-1", replyTo: q1.Id)).Message;
+        await t.SendAsync("human", "dev-1", "no", MessageType.Answer, thread: "perm-dev-1", replyTo: q2.Id);
+        var a3 = (await t.SendAsync("tester", "dev-1", "me too", MessageType.Answer, thread: "perm-dev-1", replyTo: q1.Id)).Message;
+        // A reply to q1 in another thread is not part of this thread.
+        await t.SendAsync("human", "dev-1", "elsewhere", MessageType.Answer, thread: "other", replyTo: q1.Id);
+
+        var replies = await t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1", replyTo: q1.Id);
+
+        Assert.Equal([a1.Id, a3.Id], replies.Select(m => m.Id));
+        Assert.Empty(await t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1", replyTo: a1.Id));
+        Assert.Empty(await t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1", replyTo: "not-an-id"));
+        Assert.Equal(5, (await t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1")).Count);
+    }
+
+    [Fact]
     public async Task Any_project_member_can_read_a_thread_it_was_not_addressed_in()
     {
         // Protocol §6b: messages are the project's history, visible to every member.

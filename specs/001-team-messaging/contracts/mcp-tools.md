@@ -17,7 +17,7 @@ do not require identity. Each tool calls the same Core service as the REST endpo
 | `read_inbox` | `unackedOnly?`, `limit?`, `ack?` | `GET inbox` | Unacknowledged messages, directives first; `ack=true` also acknowledges them. |
 | `ack_messages` | `ids[]` | `POST messages/ack` | Acknowledge the messages you handled. |
 | `wait_for_messages` | `timeoutSeconds?` (1–60, default 50) | `GET inbox/wait` | Waits for new messages (never delivered): those already read and not acknowledged do not wake it. Blocks the session: prefer `team wait` in the background. |
-| `get_thread` | `thread` | `GET threads/{thread}` | History of a conversation. |
+| `get_thread` | `thread`, `replyTo?` | `GET threads/{thread}?replyTo=` | History of a conversation; with `replyTo`, only the replies to that message (since server 0.3). |
 | `ask` | `to`, `body`, `thread?`, `timeoutSeconds?` (≤ 60) | `POST questions` | Ask a question and wait for the answer. |
 | `answer` | `questionId`, `body` | `POST messages` (type `answer`, `replyTo`) | Answer a question. |
 | `list_tasks` | `status?`, `assignee?`, `mine?` | `GET tasks` | Tasks on the project board. |
