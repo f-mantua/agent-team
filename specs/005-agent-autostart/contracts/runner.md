@@ -50,6 +50,10 @@ OS releases them when the process dies.
 - `turnInProgress` true from just before the CLI starts until its outcome is written: on start,
   `true` means the previous runner crashed mid-turn → recovery turn (FR-013).
 - `turnStarts`: start times within the last 60 minutes (for `maxTurnsPerHour`).
+- `grantedPermissions.workdir`: the folder the runner started in, links resolved before `..` (the CLI
+  runs where the path really leads); at the next `up`/`restart`/`run-agent` the new workdir, resolved
+  the same way, must be that folder or inside it (compared as stored, case-sensitive except on
+  Windows), otherwise it is wider (PR #14).
 - `cliProcess` `{ "id", "startedAt" }`: the CLI of the turn in progress (Unix: leader of its own
   process group), null between turns. A runner killed mid-turn releases `session.lock` while that CLI
   keeps working on the session (PR #14): a new runner at start, and `team attach` before taking

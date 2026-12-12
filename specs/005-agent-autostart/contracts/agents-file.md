@@ -38,7 +38,7 @@ Committable: no secrets. camelCase JSON, unknown properties rejected (typos must
 | `agents[].team` | string | `default` | must exist on the server at `up` (else that agent fails) |
 | `agents[].cli` | `claude` \| `copilot` | required | |
 | `agents[].model` | string | CLI default | passed as `--model` |
-| `agents[].workdir` | path | the project root (folder holding `.team/`) | relative to the project root; must exist |
+| `agents[].workdir` | path | the project root (folder holding `.team/`) | relative to the project root; must exist. Links are resolved before `..` (as the OS does): the CLI runs where the path really leads, and that folder is what the wider-permissions check compares (PR #14) |
 | `agents[].permissions` | profile | `defaults.permissions` | |
 | `agents[].allow` / `deny` | string[] | `[]` | CLI syntax, passed verbatim |
 | `agents[].acceptRisk` | bool | `false` | required `true` for `trusted` |
