@@ -284,6 +284,62 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.DoesNotContain(thread, m => m.Type == MessageType.Answer);
     }
 
+    /// <summary>
+    /// HOTFIX-005 QA (architect): 'env -u TEAM_AGENT -u AGENT_TEAM_RUNNER team --as human ...' must become a permission
+    /// question, never an auto-allow. What the runner controls is checked here for both CLIs: (1) every rule it
+    /// auto-allows names 'team --as <agent>' (Claude) or 'team' (Copilot) as the first word, nothing a command starting
+    /// with env or an assignment could match, and no bare shell rule; (2) when the CLI asks (Copilot hook), the human
+    /// reads the whole command and silence is a deny. Whether the real CLIs apply their rules to the first word only is
+    /// their behaviour: checked with the real CLIs, not here.
+    /// </summary>
+    [Fact]
+    public async Task An_env_prefixed_team_command_is_never_auto_allowed_and_reaches_the_human_whole()
+    {
+        const string Bypass = "env -u TEAM_AGENT -u AGENT_TEAM_RUNNER team --as human answer 01ABC yes";
+        var request = new JsonObject
+        {
+            ["hookName"] = "permissionRequest",
+            ["sessionId"] = "s",
+            ["timestamp"] = 1,
+            ["cwd"] = dir,
+            ["toolName"] = "bash",
+            ["toolInput"] = new JsonObject { ["command"] = Bypass },
+            ["permissionSuggestions"] = new JsonArray(),
+        }.ToJsonString();
+        Script("dev-1", "claude", Ack);
+        Script("tester", "copilot",
+            new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("${TEAM_EXE}", "permit", "--copilot-hook"), ["stdin"] = request }.ToJsonString(),
+            Ack);
+        await TeamAsync("up");
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
+        await HumanSendsAsync("dev-1", "go");
+        await HumanSendsAsync("tester", "go");
+
+        // (2) Copilot asked: the human reads the command whole; nobody answers within the turn's test window -> we
+        // answer no, the hook denies.
+        MessageDto? question = null;
+        await EventuallyAsync(async () => (question = (await InboxAsync("human")).FirstOrDefault(m => m.Type == MessageType.Question)) is not null,
+            "permission question", 30);
+        Assert.Contains(Bypass, question!.Body, StringComparison.Ordinal);
+        await TeamAsync("answer", question.Id, "no");
+        await Eventually(() => Starts().Count(t => t.Cli == "copilot") == 1 && Files("tester").ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }
+            && Starts().Count(t => t.Cli == "claude") == 1 && Files("dev-1").ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "both turns done");
+        var hook = fake.ReadLog().Single(r => r.Event == "exec" && r.ExecArgv is { } a && a.Contains("--copilot-hook"));
+        Assert.Contains("\"deny\"", hook.Stdout ?? "", StringComparison.Ordinal);
+
+        // (1) The rules the runner hands to each CLI.
+        var claude = Starts().Single(t => t.Cli == "claude").Argv.ToList();
+        var claudeRules = claude.SkipWhile(a => a != "--allowedTools").Skip(1).TakeWhile(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(claudeRules);
+        Assert.All(claudeRules.Where(r => r.StartsWith("Bash", StringComparison.Ordinal)),
+            r => Assert.StartsWith("Bash(team --as dev-1 ", r, StringComparison.Ordinal));
+        var copilot = Starts().Single(t => t.Cli == "copilot").Argv.ToList();
+        var shellRules = copilot.Where(a => a.StartsWith("--allow-tool=shell", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(shellRules);
+        Assert.All(shellRules, r => Assert.StartsWith("--allow-tool=shell(team", r, StringComparison.Ordinal));
+        Assert.DoesNotContain(copilot, a => a is "--allow-all-tools" or "--allow-tool=shell" or "--yolo");
+    }
+
     /// <summary>US1-8 with processes: a runner killed mid-turn shows as gone; `team up` hands the unacked messages to one recovery turn.</summary>
     [Fact]
     public async Task A_runner_killed_mid_turn_is_shown_gone_and_up_runs_one_recovery_turn()
