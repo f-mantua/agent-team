@@ -800,9 +800,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         try
         {
-            var thread = await api!.ThreadAsync(projectId, $"perm-{agent.Name}", ct);
-            return thread.Any(m => m.Id == questionId && m.Type == MessageType.Question
-                && string.Equals(m.From.Split('@')[0], agent.Name, StringComparison.Ordinal));
+            // T-14 (review 9): that one message, not perm-<agent>, which grows with every permission ever asked.
+            var m = await api!.GetMessageAsync(projectId, questionId, ct);
+            return m.Thread == $"perm-{agent.Name}" && m.Type == MessageType.Question
+                && string.Equals(m.From.Split('@')[0], agent.Name, StringComparison.Ordinal);
         }
         catch (CliException)
         {
