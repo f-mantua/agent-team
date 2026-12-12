@@ -185,7 +185,7 @@ Copilot CLI, headless) on the agent's own session, then waits again. An idle tea
   "version": 1,
   "defaults": { "permissions": "ask", "maxTurnsPerHour": 20 },
   "agents": [
-    { "name": "lead",   "role": "lead",   "cli": "claude" },
+    { "name": "architect", "role": "lead", "cli": "claude" },
     { "name": "dev-1",  "role": "dev",    "cli": "copilot", "workdir": "../shop-dev-1",
       "allow": ["shell(npm test)"] },
     { "name": "tester", "role": "tester", "cli": "claude",  "workdir": "../shop-tester",
