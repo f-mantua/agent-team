@@ -193,6 +193,8 @@ the messages in the prompt. In that case, and only in that case:
 
 - do **not** start `team wait` (in the background or otherwise): the runner is already waiting,
   and a second wait would take your messages away from it;
+- always run `team --as <name> …` with your own name: only that form runs without a permission
+  question, and `--as` with any other name (human included) is refused;
 - handle the messages in the prompt (directives first), then acknowledge the ones you handled
   (`team --as <name> ack <id>`);
 - when you are done, end your turn: the runner wakes you up again when the next message arrives;

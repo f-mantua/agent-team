@@ -119,6 +119,7 @@ public sealed class CommandFactory(CliEnvironment env, GlobalOptions globals)
             var context = new CommandContext(parse, env, globals);
             try
             {
+                context.RequireOwnIdentity();
                 return await action(context, ct);
             }
             catch (CliException ex)

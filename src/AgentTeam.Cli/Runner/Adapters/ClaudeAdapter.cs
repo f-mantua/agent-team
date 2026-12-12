@@ -8,7 +8,11 @@ namespace AgentTeam.Cli.Runner;
 public sealed class ClaudeAdapter : ICliAdapter
 {
     /// <summary>Rules every agent gets: it talks to the team through the `team` CLI and may read the code.</summary>
-    public static readonly IReadOnlyList<string> BaseRules = ["Bash(team:*)", "Read", "Glob", "Grep"];
+    /// <summary>
+    /// Always allowed: the agent's own `team --as &lt;name&gt;` (HOTFIX-005: not any `team`, which allowed
+    /// `team --as human …`), and reading.
+    /// </summary>
+    public static IReadOnlyList<string> BaseRules(string agent) => [$"Bash(team --as {agent}:*)", "Read", "Glob", "Grep"];
 
     /// <summary>The permit MCP tool Claude calls for anything its allowed tools do not cover.</summary>
     public const string PermitTool = "mcp__team-permit__approve";
@@ -50,14 +54,14 @@ public sealed class ClaudeAdapter : ICliAdapter
             case PermissionProfile.Ask or PermissionProfile.Edits:
                 args.AddRange(["--permission-mode", agent.Permissions == PermissionProfile.Edits ? "acceptEdits" : "default"]);
                 args.Add("--allowedTools");
-                args.AddRange(BaseRules);
+                args.AddRange(BaseRules(agent.Name));
                 args.AddRange(agent.Allow);
                 AddDeny(args, agent);
                 args.AddRange(["--permission-prompt-tool", PermitTool]);
                 break;
             case PermissionProfile.ReadOnly:
                 args.AddRange(["--permission-mode", "dontAsk", "--allowedTools"]);
-                args.AddRange(BaseRules);
+                args.AddRange(BaseRules(agent.Name));
                 AddDeny(args, agent);
                 break;
             case PermissionProfile.Trusted:

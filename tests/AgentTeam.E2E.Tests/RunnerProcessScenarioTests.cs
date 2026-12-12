@@ -578,6 +578,38 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// HOTFIX-005 (T-13): inside a turn `team --as human answer <question> yes` (permit bypass with human's token) and
+    /// `team --as <other agent>` are refused; the question stays unanswered.
+    /// </summary>
+    [Fact]
+    public async Task Inside_a_turn_acting_as_human_or_another_agent_is_refused()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        var question = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "human", "May I deploy?", "--type", "question", "--thread", "deploy"))
+            .Json<MessageDto>();
+        Script("dev-1", "claude",
+            Exec("--as", "human", "answer", question.Id, "yes"),
+            Exec("--as", "tester", "inbox"),
+            Exec("--as", "dev-1", "inbox"),
+            Ack);
+        await HumanSendsAsync("dev-1", "go");
+
+        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 4 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        var execs = fake.ReadLog().Where(r => r.Event == "exec").ToList();
+        Assert.All(execs.Take(2), r =>
+        {
+            Assert.NotEqual(0, r.ExitCode);
+            Assert.Contains("refused inside an agent session: you are dev-1", r.Stderr, StringComparison.Ordinal);
+        });
+        Assert.True(execs[2].ExitCode == 0, execs[2].Stderr);
+        var thread = (await TeamAsync("--json", "thread", "deploy")).Json<List<MessageDto>>();
+        Assert.DoesNotContain(thread, m => m.Type == MessageType.Answer);
+    }
+
+    /// <summary>
     /// T-11 item 4: a CLI whose runner was killed keeps running in its own process group; the next runner start kills
     /// it before the recovery turn and logs 'orphan_cli_killed'.
     /// </summary>

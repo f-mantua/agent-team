@@ -50,7 +50,13 @@ public class PermitCommandTests
                 var thread = await human.ThreadAsync(ProjectId, "perm-be-dev", CancellationToken.None);
                 if (thread.FirstOrDefault(m => m.Type == MessageType.Question) is { } q)
                 {
-                    var res = await H.RunAsync("--as", from, "answer", q.Id, text);
+                    // From the human's own terminal: not the agent session's environment (HOTFIX-005 refuses --as there).
+                    var outside = H.Environment() with
+                    {
+                        Variables = H.Variables.Where(v => v.Key is not ("TEAM_AGENT" or "AGENT_TEAM_RUNNER" or "AGENT_TEAM_RUNNER_DIR"))
+                            .ToDictionary(v => v.Key, v => v.Value),
+                    };
+                    var res = await Cli.RunAsync(outside, ["--as", from, "answer", q.Id, text]);
                     Assert.True(res.ExitCode == 0, res.Error);
                     return q;
                 }
