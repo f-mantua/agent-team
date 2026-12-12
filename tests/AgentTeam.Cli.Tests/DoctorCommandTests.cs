@@ -17,6 +17,18 @@ public class DoctorCommandTests
 
         public string? Find(string executable) => found.TryGetValue(executable, out var f) ? f.Path : null;
 
+        public FakeProbe With(string executable, string path)
+        {
+            found[executable] = (path, null);
+            return this;
+        }
+
+        public FakeProbe Without(string executable)
+        {
+            found.Remove(executable);
+            return this;
+        }
+
         public Task<string?> ReadVersionAsync(string path, CancellationToken ct)
         {
             VersionsRead.Add(path);
@@ -33,6 +45,7 @@ public class DoctorCommandTests
             found["copilot"] = ("/usr/bin/copilot", copilot == "-" ? null : copilot);
         if (pwsh)
             found["pwsh"] = ("C:/pwsh/pwsh.exe", "PowerShell 7.6.0");
+        found["setsid"] = ("/usr/bin/setsid", null);
         return new FakeProbe(found);
     }
 
@@ -161,6 +174,38 @@ public class DoctorCommandTests
         Assert.True(report.Agents.Single().CanStart);
     }
 
+    [Theory]
+    [InlineData(true, true, "setsid")]
+    [InlineData(false, true, "perl")]
+    [InlineData(false, false, "missing")]
+    public async Task Process_isolation_is_setsid_or_perl_and_without_both_no_agent_can_start(bool setsid, bool perl, string expected)
+    {
+        // Architect (T-12 a): turns run in their own process group through setsid, else perl.
+        var probe = Probe();
+        if (!setsid)
+            probe.Without("setsid");
+        if (perl)
+            probe.With("perl", "/usr/bin/perl");
+
+        var report = await Doctor.CheckAsync([Agent("be-dev", "claude")], probe, windows: false, CancellationToken.None);
+
+        Assert.Equal(expected, report.Isolation);
+        Assert.Contains($"process isolation: {expected}", Doctor.Format(report));
+        Assert.Equal(expected != "missing", report.AllAgentsCanStart);
+        if (expected == "missing")
+            Assert.Equal("process isolation missing: install setsid (util-linux) or perl", report.Agents.Single().Reason);
+    }
+
+    [Fact]
+    public async Task On_windows_there_is_no_process_isolation_line()
+    {
+        var report = await Doctor.CheckAsync([Agent("be-dev", "claude")], Probe().Without("setsid"), windows: true, CancellationToken.None);
+
+        Assert.Null(report.Isolation);
+        Assert.DoesNotContain(Doctor.Format(report), l => l.StartsWith("process isolation", StringComparison.Ordinal));
+        Assert.True(report.AllAgentsCanStart);
+    }
+
     [Fact]
     public void Text_report_lists_clis_then_agents()
     {
@@ -200,7 +245,16 @@ public class DoctorCommandTests
         new ProjectConfig { ProjectId = "01PROJECT", Name = "shop", Server = "http://127.0.0.1:5199" }.Save(dirs.Project);
         if (agents)
             File.WriteAllText(Path.Combine(dirs.Project, ".team", "agents.json"), AgentsJson);
-        var variables = new Dictionary<string, string?> { ["PATH"] = fake.Directory, ["FAKE_CLI_LOG"] = fake.LogFile };
+        // The fake CLIs, plus setsid or perl when the machine has them (process isolation).
+        var path = fake.Directory;
+        var inherited = Environment.GetEnvironmentVariable("PATH");
+        if (!OperatingSystem.IsWindows() && (ExecutableLocator.Find("setsid", inherited) ?? ExecutableLocator.Find("perl", inherited)) is { } tool)
+        {
+            var bin = dirs.NewDir("isolation");
+            File.CreateSymbolicLink(Path.Combine(bin, Path.GetFileName(tool)), tool);
+            path += Path.PathSeparator + bin;
+        }
+        var variables = new Dictionary<string, string?> { ["PATH"] = path, ["FAKE_CLI_LOG"] = fake.LogFile };
         if (version is not null)
             variables["FAKE_CLI_VERSION"] = version;
         return Cli.Offline(dirs) with { Variables = variables };
@@ -220,7 +274,13 @@ public class DoctorCommandTests
         var lines = Lines(res.Out);
         Assert.Equal($"claude    ok       2.1.341 (minimum 2.1.0)  {fake.ExecutablePath("claude")}", lines[0]);
         Assert.Equal($"copilot   ok       1.0.117 (minimum 1.0.100)  {fake.ExecutablePath("copilot")}", lines[1]);
-        Assert.Equal(["be-dev    claude   can start", "fe-dev    copilot  can start"], lines[2..]);
+        var agentsAt = 2;
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Matches("^process isolation: (setsid|perl)$", lines[2]);
+            agentsAt = 3;
+        }
+        Assert.Equal(["be-dev    claude   can start", "fe-dev    copilot  can start"], lines[agentsAt..]);
     }
 
     [Fact]

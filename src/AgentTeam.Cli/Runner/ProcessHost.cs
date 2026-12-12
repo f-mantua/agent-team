@@ -6,16 +6,17 @@ namespace AgentTeam.Cli.Runner;
 /// <summary>
 /// The real <see cref="IProcessHost"/> (specs/005 research R5). On Unix a headless turn runs in a new session
 /// (`setsid`), so its whole process group can be interrupted (SIGINT) and then killed, children that outlived
-/// their parent included; without `setsid` no turn or attach starts (PR #14 second review: an orphan outside its own
-/// group could not be stopped). On Windows the interrupt is skipped and the tree is killed.
+/// their parent included; without `setsid` perl does the same (macOS), and with neither no turn or attach starts (PR #14
+/// second review: an orphan outside its own group could not be stopped). On Windows the interrupt is skipped and the tree is killed.
 /// </summary>
 public sealed class ProcessHost : IProcessHost, IProcessGroupHost
 {
     /// <summary>
-    /// Unix: runs "$@" in a new session (setsid execs in place: same pid) with stdio as given. The command is never
-    /// part of the script: it is passed as positional parameters.
+    /// Perl's stand-in for `setsid` (macOS ships perl, not setsid; architect T-12): a new session, then exec of
+    /// @ARGV = the CLI and its arguments, given as separate argv entries and never interpolated. Same pid.
     /// </summary>
-    private const string NewSessionScript = "exec setsid \"$@\"";
+    public const string PerlNewSession =
+        "my $s = POSIX::setsid(); die \"setsid: $!\\n\" unless defined $s && $s != -1; exec { $ARGV[0] } @ARGV or die \"exec $ARGV[0]: $!\\n\";";
 
     private const string DetachedScript =
         "exec </dev/null >/dev/null 2>&1; if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\"; else trap '' HUP; exec \"$@\"; fi";
@@ -32,8 +33,8 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
     public async Task<ProcessResult> RunAsync(CliInvocation invocation, Action<CliProcess> onStarted, Action<string> onStdout,
         Action<string> onStderr, CancellationToken ct)
     {
-        RequireSetsid(invocation);
-        var info = StartInfo(invocation, OperatingSystem.IsWindows() ? null : NewSessionScript);
+        var isolation = RequireIsolation(invocation);
+        var info = StartInfo(invocation, isolation is null ? null : Prefix(isolation));
         info.RedirectStandardInput = true;
         info.RedirectStandardOutput = true;
         info.RedirectStandardError = true;
@@ -79,7 +80,7 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
     {
         // Attached to this console: same session and terminal, no redirection. Refused without setsid like a turn:
         // the sessions it shares with the runner must be stoppable as groups.
-        RequireSetsid(invocation);
+        RequireIsolation(invocation);
         using var process = Start(StartInfo(invocation, null, interactive: true), invocation);
         try
         {
@@ -96,40 +97,54 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
     public int StartDetached(CliInvocation invocation)
     {
         // Windows: no console window; the process outlives this one (no job object ties them).
-        using var process = Start(StartInfo(invocation, OperatingSystem.IsWindows() ? null : DetachedScript), invocation);
+        using var process = Start(StartInfo(invocation, OperatingSystem.IsWindows() ? null : ["/bin/sh", "-c", DetachedScript, "sh"]), invocation);
         return process.Id;
     }
 
-    /// <summary>Unix: `setsid` must be on the PATH the CLI gets (its own, else this process's); no fallback.</summary>
-    private static void RequireSetsid(CliInvocation invocation)
+    /// <summary>`setsid` (preferred) or `perl` on <paramref name="path"/>, or null when neither is there.</summary>
+    public static ProcessIsolation? FindIsolation(string? path) =>
+        ExecutableLocator.Find("setsid", path) is { } setsid ? new ProcessIsolation("setsid", setsid)
+        : ExecutableLocator.Find("perl", path) is { } perl ? new ProcessIsolation("perl", perl)
+        : null;
+
+    /// <summary>The command line that runs <paramref name="fileName"/> with <paramref name="arguments"/> in a new session.</summary>
+    public static string[] IsolatedArgv(ProcessIsolation isolation, string fileName, IReadOnlyList<string> arguments) =>
+        [.. Prefix(isolation), fileName, .. arguments];
+
+    private static string[] Prefix(ProcessIsolation isolation) =>
+        isolation.Tool == "perl" ? [isolation.Path, "-MPOSIX", "-e", PerlNewSession, "--"] : [isolation.Path];
+
+    /// <summary>
+    /// Unix: setsid or perl must be on the PATH the CLI gets (its own, else this process's); with neither, refused
+    /// (no unisolated fallback). Null on Windows.
+    /// </summary>
+    private static ProcessIsolation? RequireIsolation(CliInvocation invocation)
     {
         if (OperatingSystem.IsWindows())
         {
-            return;
+            return null;
         }
         var path = invocation.Environment.TryGetValue("PATH", out var own) ? own : Environment.GetEnvironmentVariable("PATH");
-        if (ExecutableLocator.Find("setsid", path) is null)
-        {
-            throw new CliException(Contracts.ErrorCodes.ValidationError,
-                "setsid not found: agent turns and attach need it to run the CLI in its own process group (install util-linux).");
-        }
+        return FindIsolation(path) ?? throw new CliException(Contracts.ErrorCodes.ValidationError,
+            "no process isolation: neither setsid nor perl is on PATH; agent turns and attach need one to run the CLI in its own process group (install util-linux or perl).");
     }
 
-    /// <summary>The invocation, or (Unix) `sh -c &lt;script&gt; sh &lt;file&gt; &lt;args…&gt;` running it.</summary>
-    private static ProcessStartInfo StartInfo(CliInvocation invocation, string? unixScript, bool interactive = false)
+    /// <summary>The invocation, or <paramref name="prefix"/> (a program and its first arguments) running it.</summary>
+    private static ProcessStartInfo StartInfo(CliInvocation invocation, IReadOnlyList<string>? prefix, bool interactive = false)
     {
         ProcessStartInfo info;
-        if (unixScript is null)
+        if (prefix is null)
         {
             info = new ProcessStartInfo(invocation.FileName);
         }
         else
         {
-            info = new ProcessStartInfo("/bin/sh");
-            foreach (var arg in (string[])["-c", unixScript, "sh", invocation.FileName])
+            info = new ProcessStartInfo(prefix[0]);
+            foreach (var arg in prefix.Skip(1))
             {
                 info.ArgumentList.Add(arg);
             }
+            info.ArgumentList.Add(invocation.FileName);
         }
         foreach (var arg in invocation.Arguments)
         {
@@ -287,3 +302,6 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
         }
     }
 }
+
+/// <summary>How a turn's CLI gets its own session and process group on Unix: <c>setsid</c> or <c>perl</c>, at <c>Path</c>.</summary>
+public sealed record ProcessIsolation(string Tool, string Path);
