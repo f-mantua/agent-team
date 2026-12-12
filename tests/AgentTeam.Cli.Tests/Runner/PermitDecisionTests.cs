@@ -51,6 +51,15 @@ public class PermitDecisionTests
 
         public PermitDecision Decision(AgentSpec agent) => new(Api(agent.Name), ProjectId, agent, Journal, Time, Poll);
 
+        /// <summary>A decision whose HTTP calls go through <paramref name="gate"/> (to hold some of them).</summary>
+        public PermitDecision Decision(AgentSpec agent, Gate gate)
+        {
+            gate.InnerHandler = H.Environment().HttpHandler!;
+            var api = TeamApiClient.Create(H.Environment() with { HttpHandler = gate }, Server,
+                new CredentialStore(H.Dirs.DataDir).Get(ProjectId, agent.Name));
+            return new PermitDecision(api, ProjectId, agent, Journal, Time, Poll);
+        }
+
         /// <summary>Waits (real time) for the permission question in thread perm-&lt;agent&gt;.</summary>
         public async Task<MessageDto> QuestionAsync(string agent = "be-dev")
         {
@@ -75,6 +84,23 @@ public class PermitDecisionTests
         public void Tick() => Time.Advance(Poll);
 
         public async ValueTask DisposeAsync() => await H.DisposeAsync();
+    }
+
+    /// <summary>Holds the requests <see cref="Hold"/> matches until their cancellation; lets the others through.</summary>
+    sealed class Gate : DelegatingHandler
+    {
+        public Func<HttpRequestMessage, bool> Hold { get; set; } = _ => false;
+        public int Held;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (Hold(request))
+            {
+                Interlocked.Increment(ref Held);
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            return await base.SendAsync(request, ct);
+        }
     }
 
     static async Task<Fixture> StartAsync()
@@ -205,6 +231,7 @@ public class PermitDecisionTests
         Assert.False(decision.IsCompleted);
         f.Time.Advance(TimeSpan.FromMinutes(1));
         var verdict = await CompleteAsync(f, decision);
+        await verdict.AfterReply!();
 
         Assert.False(verdict.Allowed);
         Assert.Equal("no answer from human in 3 minutes", verdict.Message);
@@ -219,6 +246,48 @@ public class PermitDecisionTests
         Assert.Equal($"permission question {question.Id} expired: denied", expired.Body);
         Assert.Equal(question.Id, expired.ReplyTo);
         Assert.Equal("be-dev@default", expired.From);
+    }
+
+    [Fact]
+    public async Task A_thread_read_that_hangs_does_not_delay_the_timeout_deny()
+    {
+        // PR #14 second review (item 1): polling and its HTTP calls are cut at the deadline.
+        await using var f = await StartAsync();
+        var gate = new Gate { Hold = r => r.Method == HttpMethod.Get && r.RequestUri!.AbsolutePath.Contains("/threads/", StringComparison.Ordinal) };
+
+        var decision = f.Decision(Agent(timeoutMinutes: 3), gate).DecideAsync(Rm, CancellationToken.None);
+        await f.QuestionAsync();
+        for (var i = 0; i < 200 && gate.Held == 0; i++)
+            await Task.Delay(10);
+        Assert.True(gate.Held > 0, "the thread read should be held");
+        f.Time.Advance(TimeSpan.FromMinutes(3));
+        var verdict = await decision.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(verdict.Allowed);
+        Assert.Equal("no answer from human in 3 minutes", verdict.Message);
+    }
+
+    [Fact]
+    public async Task The_expired_notice_is_sent_after_the_deny_is_returned_and_is_bounded()
+    {
+        // PR #14 second review (item 1): the notice never delays the verdict; it gets 5 s after the reply.
+        await using var f = await StartAsync();
+        var gate = new Gate { Hold = r => r.Method == HttpMethod.Post && r.Content!.ReadAsStringAsync().Result.Contains("expired", StringComparison.Ordinal) };
+
+        var decision = f.Decision(Agent(timeoutMinutes: 3), gate).DecideAsync(Rm, CancellationToken.None);
+        await f.QuestionAsync();
+        f.Time.Advance(TimeSpan.FromMinutes(3));
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.False(verdict.Allowed);
+        Assert.Equal(0, gate.Held);
+        Assert.NotNull(verdict.AfterReply);
+        var notice = verdict.AfterReply!();
+        for (var i = 0; i < 200 && gate.Held == 0; i++)
+            await Task.Delay(10);
+        Assert.False(notice.IsCompleted);
+        f.Time.Advance(TimeSpan.FromSeconds(5));
+        await notice.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]

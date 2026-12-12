@@ -86,6 +86,10 @@ public static class RunnerCommands
                 var cliPath = FindCli(ctx, adapter)
                     ?? throw new CliException(ErrorCodes.ValidationError,
                         $"'{adapter.ExecutableName}' is not on PATH. Run `team doctor` to check the CLIs.", new() { ["field"] = "cli" });
+                if (ExecutableLocator.BatchLauncherProblem(cliPath) is { } batch)
+                {
+                    throw new CliException(ErrorCodes.ValidationError, $"{agent.Name}: {batch}.", new() { ["field"] = "cli" });
+                }
                 var (cliVersion, tooOld) = await CheckVersionAsync(ctx, adapter, cliPath, ct);
                 if (tooOld is not null)
                 {
@@ -515,6 +519,10 @@ public static class RunnerCommands
         if (FindCli(ctx, adapter) is not { } cliPath)
         {
             return $"cannot start: '{adapter.ExecutableName}' is not on PATH (run `team doctor`)";
+        }
+        if (ExecutableLocator.BatchLauncherProblem(cliPath) is { } batch)
+        {
+            return $"cannot start: {batch}";
         }
         if ((await CheckVersionAsync(ctx, adapter, cliPath, ct)).TooOld is { } tooOld)
         {

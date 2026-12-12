@@ -258,4 +258,16 @@ public class WiderPermissionsTests
         Assert.Single(WiderPermissions.Changes(granted, Spec(workdir: escape)));
         Assert.Single(WiderPermissions.Changes(granted, Spec(workdir: Path.Combine(work, "jump", ".."))));
     }
+
+    [Fact]
+    public void A_folder_inside_a_granted_root_is_not_wider()
+    {
+        // PR #14 second review (item 9): the root keeps its separator, so the prefix must not become '//' or 'C:\\'.
+        var root = Path.GetPathRoot(Work)!;
+        var granted = GrantedPermissions.From(Spec(workdir: root));
+
+        Assert.Equal(root, granted.Workdir);
+        Assert.Empty(WiderPermissions.Changes(granted, Spec(workdir: Work)));
+        Assert.Empty(WiderPermissions.Changes(granted, Spec(workdir: root)));
+    }
 }

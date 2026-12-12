@@ -10,7 +10,14 @@ namespace AgentTeam.Cli.Runner.Permit;
 public sealed record PermitRequest(string Tool, string Arguments, string Cwd);
 
 /// <summary>The decision: allowed, or denied with a reason for the agent; the question it came from.</summary>
-public sealed record PermitVerdict(bool Allowed, string? Message, string? QuestionId);
+public sealed record PermitVerdict(bool Allowed, string? Message, string? QuestionId)
+{
+    /// <summary>
+    /// Best-effort work for once the verdict has been given to the CLI (the expired notice to human, at most 5 s):
+    /// it never delays the verdict (PR #14 second review). Null when there is nothing to do.
+    /// </summary>
+    public Func<Task>? AfterReply { get; init; }
+}
 
 /// <summary>A question waiting for the human (`permission.json`).</summary>
 public sealed record PendingQuestion(string QuestionId, string Tool, DateTimeOffset Since);
@@ -61,9 +68,21 @@ public sealed class PermitDecision(
 
     static readonly HashSet<string> YesWords = new(StringComparer.Ordinal) { "yes", "y", "si", "sì", "allow", "ok" };
 
+    /// <summary>How long the expired notice may take, after the verdict was given.</summary>
+    public static readonly TimeSpan NoticeLimit = TimeSpan.FromSeconds(5);
+
     public async Task<PermitVerdict> DecideAsync(PermitRequest request, CancellationToken ct)
     {
-        var question = await api.SendAsync(projectId, new SendMessageRequest
+        // Every call, polling included, ends at the deadline (PR #14 second review): a stalled response must not hold
+        // the deny past permissionTimeoutMinutes. Monotonic: the TimeProvider's clock, not the wall clock.
+        var timeout = TimeSpan.FromMinutes(agent.PermissionTimeoutMinutes);
+        var start = time.GetTimestamp();
+        using var deadline = new CancellationTokenSource(timeout, time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        MessageDto question;
+        try
+        {
+            question = await api.SendAsync(projectId, new SendMessageRequest
         {
             To = [Identity.Human],
             Type = MessageType.Question,
@@ -72,22 +91,25 @@ public sealed class PermitDecision(
             // really holds visible (line breaks, tabs, bidi overrides as escapes; spaces kept), cuts marked (PR #14).
             Body = $"Permission request from {agent.Name} ({agent.Cli}): tool {Quote(request.Tool, MaxTool)}, " +
                    $"arguments {Quote(request.Arguments, MaxArguments)}, in {Quote(request.Cwd, MaxArguments)}. Answer yes or no.",
-        }, ct);
+            }, linked.Token);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return TimedOut(null).Verdict;
+        }
         journal.QuestionPending(new PendingQuestion(question.Id, request.Tool, time.GetUtcNow()));
         try
         {
-            var verdict = await WaitForHumanAsync(question, ct);
-            if (verdict.By == "timeout")
-            {
-                await ExpiredAsync(api, projectId, agent.Name, question.Id, ct);
-            }
+            var verdict = await WaitForHumanAsync(question, start, timeout, deadline, linked.Token, ct);
             journal.Log("permission", new Dictionary<string, string?>
             {
                 ["questionId"] = question.Id,
                 ["verdict"] = verdict.Allowed ? "allow" : "deny",
                 ["by"] = verdict.By,
             });
-            return verdict.Verdict;
+            return verdict.By == "timeout"
+                ? verdict.Verdict with { AfterReply = () => NoticeAsync(question.Id) }
+                : verdict.Verdict;
         }
         finally
         {
@@ -117,20 +139,44 @@ public sealed class PermitDecision(
         }
     }
 
-    async Task<(PermitVerdict Verdict, bool Allowed, string By)> WaitForHumanAsync(MessageDto question, CancellationToken ct)
+    /// <summary>The expired notice, bounded by <see cref="NoticeLimit"/>; never throws.</summary>
+    async Task NoticeAsync(string questionId)
     {
-        // Monotonic clock: a wall-clock adjustment must not shorten or extend the wait.
-        var start = time.GetTimestamp();
-        var timeout = TimeSpan.FromMinutes(agent.PermissionTimeoutMinutes);
+        using var bound = new CancellationTokenSource(NoticeLimit, time);
+        try
+        {
+            await ExpiredAsync(api, projectId, agent.Name, questionId, bound.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    (PermitVerdict Verdict, bool Allowed, string By) TimedOut(string? questionId)
+    {
+        var minutes = agent.PermissionTimeoutMinutes.ToString(CultureInfo.InvariantCulture);
+        return (new PermitVerdict(false, $"no answer from human in {minutes} minutes", questionId), false, "timeout");
+    }
+
+    async Task<(PermitVerdict Verdict, bool Allowed, string By)> WaitForHumanAsync(MessageDto question, long start, TimeSpan timeout,
+        CancellationTokenSource deadline, CancellationToken token, CancellationToken ct)
+    {
         var ignored = new HashSet<string>(StringComparer.Ordinal);
         while (true)
         {
-            var thread = await api.ThreadAsync(projectId, question.Thread, ct);
+            List<MessageDto> thread;
+            try
+            {
+                thread = await api.ThreadAsync(projectId, question.Thread, token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                return TimedOut(question.Id);
+            }
             // The deadline first (PR #14): an answer read after it, even a yes, is a timeout deny.
             if (time.GetElapsedTime(start) >= timeout)
             {
-                var minutes = agent.PermissionTimeoutMinutes.ToString(CultureInfo.InvariantCulture);
-                return (new PermitVerdict(false, $"no answer from human in {minutes} minutes", question.Id), false, "timeout");
+                return TimedOut(question.Id);
             }
             foreach (var answer in thread.Where(m => m.Type == MessageType.Answer && m.ReplyTo == question.Id))
             {
@@ -150,7 +196,14 @@ public sealed class PermitDecision(
                     });
                 }
             }
-            await Task.Delay(poll, time, ct);
+            try
+            {
+                await Task.Delay(poll, time, token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                return TimedOut(question.Id);
+            }
         }
     }
 

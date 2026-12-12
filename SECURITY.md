@@ -56,6 +56,12 @@ What follows from it:
   `restart` and `stop` refuse to run inside an agent session.
 - **Fewer tools in reach.** Headless Claude turns load only Agent Team's permission server
   (`--strict-mcp-config`), not your other MCP servers and connectors.
+- **No shell in between.** CLIs are started directly, never through a shell: on Windows a batch
+  launcher (`.cmd`/`.bat`) would need `cmd.exe`, whose quoting makes arguments injectable, so it is
+  refused (known limit: install the native executable).
+- **Every turn in its own process group.** On Unix a turn's CLI runs under `setsid`, so a CLI left
+  behind by a killed runner can be stopped with all its children before anyone reuses its session;
+  without `setsid` turns and `team attach` are refused rather than run unisolated.
 - **Your CLIs, your login.** The runners start the unmodified `claude` / `copilot` with your login;
   Agent Team never reads, stores or forwards their credentials. The Copilot hook file in
   `~/.copilot/hooks/agent-team.json` acts only in sessions started by a runner.

@@ -6,15 +6,16 @@ namespace AgentTeam.Cli.Runner;
 /// <summary>
 /// The real <see cref="IProcessHost"/> (specs/005 research R5). On Unix a headless turn runs in a new session
 /// (`setsid`), so its whole process group can be interrupted (SIGINT) and then killed, children that outlived
-/// their parent included. On Windows (or without `setsid`) the interrupt is skipped and the tree is killed.
+/// their parent included; without `setsid` no turn or attach starts (PR #14 second review: an orphan outside its own
+/// group could not be stopped). On Windows the interrupt is skipped and the tree is killed.
 /// </summary>
 public sealed class ProcessHost : IProcessHost, IProcessGroupHost
 {
     /// <summary>
-    /// Unix: runs "$@" in a new session (setsid execs in place: same pid) with stdio as given; without setsid, ignores
-    /// SIGHUP instead. The command is never part of the script: it is passed as positional parameters.
+    /// Unix: runs "$@" in a new session (setsid execs in place: same pid) with stdio as given. The command is never
+    /// part of the script: it is passed as positional parameters.
     /// </summary>
-    private const string NewSessionScript = "if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\"; else trap '' HUP; exec \"$@\"; fi";
+    private const string NewSessionScript = "exec setsid \"$@\"";
 
     private const string DetachedScript =
         "exec </dev/null >/dev/null 2>&1; if command -v setsid >/dev/null 2>&1; then exec setsid \"$@\"; else trap '' HUP; exec \"$@\"; fi";
@@ -31,6 +32,7 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
     public async Task<ProcessResult> RunAsync(CliInvocation invocation, Action<CliProcess> onStarted, Action<string> onStdout,
         Action<string> onStderr, CancellationToken ct)
     {
+        RequireSetsid(invocation);
         var info = StartInfo(invocation, OperatingSystem.IsWindows() ? null : NewSessionScript);
         info.RedirectStandardInput = true;
         info.RedirectStandardOutput = true;
@@ -75,7 +77,9 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
 
     public async Task<int> RunInteractiveAsync(CliInvocation invocation, CancellationToken ct)
     {
-        // Attached to this console: same session and terminal, no redirection.
+        // Attached to this console: same session and terminal, no redirection. Refused without setsid like a turn:
+        // the sessions it shares with the runner must be stoppable as groups.
+        RequireSetsid(invocation);
         using var process = Start(StartInfo(invocation, null, interactive: true), invocation);
         try
         {
@@ -94,6 +98,21 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
         // Windows: no console window; the process outlives this one (no job object ties them).
         using var process = Start(StartInfo(invocation, OperatingSystem.IsWindows() ? null : DetachedScript), invocation);
         return process.Id;
+    }
+
+    /// <summary>Unix: `setsid` must be on the PATH the CLI gets (its own, else this process's); no fallback.</summary>
+    private static void RequireSetsid(CliInvocation invocation)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var path = invocation.Environment.TryGetValue("PATH", out var own) ? own : Environment.GetEnvironmentVariable("PATH");
+        if (ExecutableLocator.Find("setsid", path) is null)
+        {
+            throw new CliException(Contracts.ErrorCodes.ValidationError,
+                "setsid not found: agent turns and attach need it to run the CLI in its own process group (install util-linux).");
+        }
     }
 
     /// <summary>The invocation, or (Unix) `sh -c &lt;script&gt; sh &lt;file&gt; &lt;args…&gt;` running it.</summary>

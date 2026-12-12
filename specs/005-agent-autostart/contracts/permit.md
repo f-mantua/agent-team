@@ -56,6 +56,10 @@ allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, o
    → deny with `no answer from human in N minutes`, and a `status` to `human` in the same thread with
    `replyTo` = the question: `permission question <id> expired: denied` (so it does not stay open in
    human's inbox; the runner sends the same for a question left pending when a turn ends, runner.md).
+   Every call (sending the question, each thread read, the poll delay) uses a token cut at the
+   deadline, so a stalled response cannot hold the deny past `permissionTimeoutMinutes`. The
+   expired notice is sent only after the deny has been given to the CLI (printed and flushed by the
+   hook; returned by the MCP tool), best-effort and bounded to 5 s (PR #14 second review).
 5. Delete `permission.json`; append `{"kind":"runner","event":"permission","questionId","verdict","by"}`
    to the runner log.
 

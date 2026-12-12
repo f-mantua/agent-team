@@ -47,6 +47,21 @@ public class DoctorCommandTests
     };
 
     [Fact]
+    public async Task A_batch_launcher_is_reported_and_never_run()
+    {
+        // PR #14 second review (item 2): .cmd/.bat would need cmd.exe, whose quoting makes arguments injectable.
+        var probe = new FakeProbe(new() { ["claude"] = ("/usr/bin/claude", "2.1.341 (Claude Code)"), ["copilot"] = (@"C:\npm\copilot.CMD", "1.0.117") });
+
+        var report = await Doctor.CheckAsync([Agent("fe-dev", "copilot")], probe, windows: true, CancellationToken.None);
+
+        var copilot = report.Clis.Single(c => c.Cli == "copilot");
+        Assert.False(copilot.Ok);
+        Assert.Equal(@"batch launcher C:\npm\copilot.CMD is not supported; install the native executable", copilot.Problem);
+        Assert.DoesNotContain(@"C:\npm\copilot.CMD", probe.VersionsRead);
+        Assert.False(report.AllAgentsCanStart);
+    }
+
+    [Fact]
     public async Task Both_clis_found_and_recent_every_agent_can_start()
     {
         var report = await Doctor.CheckAsync([Agent("be-dev", "claude"), Agent("fe-dev", "copilot")], Probe(), windows: false, CancellationToken.None);

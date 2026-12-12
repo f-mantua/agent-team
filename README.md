@@ -210,6 +210,10 @@ team stop --all                 # stop after the current turns (--now interrupts
   every start). If `agents.json` gives an agent wider permissions than at its last start, `up` and
   `restart` show the change and ask you to confirm.
 - **Working folders**: agents writing in parallel need one git worktree each (`workdir`).
+- **Known limits**: on Windows a CLI installed only as a batch launcher (`claude.cmd`,
+  `copilot.bat`, e.g. npm's shims) is not supported (`team doctor` says so): install the native
+  executable. On Linux and macOS turns and `team attach` need `setsid` (util-linux; on macOS it is
+  not installed by default).
 - **Copilot**: `team up` installs a permission hook in `~/.copilot/hooks/agent-team.json`; it does
   nothing in Copilot sessions not started by a runner.
 - **Your subscriptions**: the runners start your own, unmodified `claude` and `copilot` with your
