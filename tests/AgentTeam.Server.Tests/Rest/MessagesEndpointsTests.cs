@@ -90,6 +90,10 @@ public class MessagesEndpointsTests
         Assert.Equal(a.Id, Assert.Single(replies!).Id);
         Assert.Empty(none!);
         Assert.Equal(3, all!.Count);
+        // An empty filter is a client bug, not 'no filter' (architect, T-14 QA).
+        var empty = await dev.GetAsync(Api.P(Routes.Thread, pid, ("thread", "login")) + "?replyTo=");
+        Assert.Equal(400, (int)empty.StatusCode);
+        Assert.Contains("validation_error", await empty.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

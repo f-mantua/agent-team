@@ -37,6 +37,8 @@ public class ThreadTests
         Assert.Empty(await t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1", replyTo: a1.Id));
         Assert.Empty(await t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1", replyTo: "not-an-id"));
         Assert.Equal(5, (await t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1")).Count);
+        var empty = await Assert.ThrowsAsync<AgentTeam.Core.Domain.TeamException>(() => t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1", replyTo: ""));
+        Assert.Equal(ErrorCodes.ValidationError, empty.Code);
     }
 
     [Fact]
