@@ -92,4 +92,47 @@ public class AgentSessionGuardTests
         Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.Unauthorized), res.ExitCode);
         Assert.Null(new Config.CredentialStore(h.Dirs.DataDir).Get(projectId, "dev-be"));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_repeated_option_is_a_validation_error_not_a_crash(bool inSession)
+    {
+        // Architect (HOTFIX-005 b): a parse error must never be an unhandled exception.
+        await using var h = await StartAsync();
+        if (inSession)
+            h.Variables["TEAM_AGENT"] = "dev-1";
+
+        var res = await h.RunAsync("--as", "dev-1", "--as", "human", "inbox");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("validation_error", res.Error, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("tester")]
+    [InlineData("human")]
+    [InlineData("newbie")]
+    public async Task Inside_an_agent_session_join_with_another_name_is_refused(string other)
+    {
+        // Architect (HOTFIX-005 c): like --as.
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = "dev-1";
+
+        var res = await h.RunAsync("join", other, "--role", "dev");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("refused inside an agent session: you are dev-1", res.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Inside_an_agent_session_join_with_its_own_name_works()
+    {
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = "dev-1";
+
+        var res = await h.RunAsync("join", "dev-1", "--role", "dev");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+    }
 }
