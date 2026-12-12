@@ -76,7 +76,8 @@ public class RunnerFilesTests
         Assert.True(read.TurnInProgress);
         Assert.Equal(state.LastTurn, read.LastTurn);
         Assert.Equal(state.TurnStarts, read.TurnStarts);
-        Assert.Equal(state with { State = RunnerStatus.Running, TurnInProgress = true, TurnStarts = read.TurnStarts }, read);
+        Assert.Equal(state.PendingMessages, read.PendingMessages);
+        Assert.Equal(state with { State = RunnerStatus.Running, TurnInProgress = true, TurnStarts = read.TurnStarts, PendingMessages = read.PendingMessages }, read);
         Assert.Equal(["state.json"], Directory.GetFiles(files.Directory).Select(Path.GetFileName));
 
         var json = JsonNode.Parse(File.ReadAllText(files.StatePath))!;
@@ -272,7 +273,7 @@ public class RunnerFilesTests
         var all = files.LogFiles().SelectMany(File.ReadAllLines).Select(l => (string)JsonNode.Parse(l)!["line"]!).ToList();
         Assert.Equal("line 19 " + new string('x', 40), all[^1]);
         Assert.Equal(Enumerable.Range(20 - all.Count, all.Count).Select(i => $"line {i:D2} " + new string('x', 40)), all);
-        Assert.Equal(["log.1.jsonl", "log.jsonl"], Directory.GetFiles(files.Directory).Select(Path.GetFileName).Order());
+        Assert.Equal(["log.1.jsonl", "log.jsonl", "log.lock"], Directory.GetFiles(files.Directory).Select(Path.GetFileName).Order());
     }
 
     [Fact]
@@ -287,6 +288,42 @@ public class RunnerFilesTests
         files.LogEvent("permission");
 
         Assert.Equal(2, File.ReadAllLines(files.LogPath).Length);
+    }
+
+    [Fact]
+    public async Task Writers_at_the_same_time_never_tear_lines_or_pass_the_limit()
+    {
+        // PR #14 item 11: stdout, stderr, attach and permit append and rotate at once; each writer has its own
+        // RunnerFiles (as separate processes do), so only the cross-process log lock orders them.
+        using var dirs = new TempDirs();
+        const long Limit = 2000;
+        var writers = Enumerable.Range(0, 8).Select(_ => RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev") with { LogLimitBytes = Limit }).ToList();
+        var largest = 0L;
+
+        await Task.WhenAll(writers.Select((w, n) => Task.Run(() =>
+        {
+            for (var i = 0; i < 150; i++)
+            {
+                w.LogCli(n, $"writer {n} line {i:D3} " + new string('x', 30), stderr: false);
+                var size = new FileInfo(w.LogPath) is { Exists: true } info ? info.Length : 0;
+                InterlockedMax(ref largest, size);
+            }
+        }, TestContext.Current.CancellationToken)));
+
+        Assert.True(largest <= Limit, $"log.jsonl reached {largest} bytes, over the {Limit} limit");
+        foreach (var file in writers[0].LogFiles())
+        {
+            Assert.True(new FileInfo(file).Length <= Limit);
+            Assert.All(File.ReadAllLines(file), l => Assert.NotNull(JsonNode.Parse(l)!["line"]));
+        }
+    }
+
+    static void InterlockedMax(ref long target, long value)
+    {
+        long seen;
+        while ((seen = Interlocked.Read(ref target)) < value && Interlocked.CompareExchange(ref target, value, seen) != seen)
+        {
+        }
     }
 
     [Fact]
@@ -361,7 +398,7 @@ public class RunnerFilesTests
             Assert.Equal(Folder, File.GetUnixFileMode(dir));
         }
         var all = Directory.GetFiles(files.Directory);
-        Assert.Equal(8, all.Length);
+        Assert.Equal(9, all.Length); // log.lock included (PR #14 item 11)
         foreach (var file in all)
         {
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));

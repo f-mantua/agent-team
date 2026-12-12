@@ -412,6 +412,51 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         await StopAsync(run, files);
     }
 
+    // ---- run-agent on its own: Copilot hook, minimum version (PR #14 items 8-9) ---------------------------------
+
+    [Fact]
+    public async Task Run_agent_installs_the_copilot_hook_like_up()
+    {
+        Agents("""{"version":1,"agents":[{"name":"fe-dev","role":"dev","cli":"copilot","permissions":"edits"}]}""");
+        var hook = CopilotHookFile.PathFor(Env());
+
+        var (run, files) = await RunAgentAsync("fe-dev");
+
+        Assert.Equal(CopilotHookFile.Content(Team), File.ReadAllText(hook));
+        await StopAsync(run, files);
+    }
+
+    [Fact]
+    public async Task Up_does_not_start_an_agent_whose_cli_is_older_than_the_minimum()
+    {
+        h.Variables["FAKE_CLI_VERSION"] = "0.0.1";
+
+        var res = await Run("up");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains($"be-dev: cannot start: claude 0.0.1 is older than the minimum {Adapters.Find("claude")!.MinimumVersion.ToString(3)} (run `team doctor`)", Lines(res.Out));
+        Assert.Contains(Lines(res.Out), l => l.StartsWith("fe-dev: cannot start: copilot 0.0.1 is older", StringComparison.Ordinal));
+        Assert.Empty(host.Detached);
+    }
+
+    [Fact]
+    public async Task Run_agent_refuses_a_cli_older_than_the_minimum()
+    {
+        h.Variables["FAKE_CLI_VERSION"] = "0.0.1";
+
+        using var run = Cli.Start(Env(), ["run-agent", "be-dev"]);
+        if (await Task.WhenAny(run.Completion, Task.Delay(TimeSpan.FromSeconds(10))) != run.Completion)
+        {
+            await StopAsync(run, Files("be-dev"));
+            Assert.Fail("run-agent started a runner on a CLI older than the minimum");
+        }
+        var res = await run.Completion;
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("claude 0.0.1 is older than the minimum", res.Error, StringComparison.Ordinal);
+        Assert.Null(Files("be-dev").ReadState());
+    }
+
     // ---- wider permissions (T-9) ---------------------------------------------------------------------------
 
     /// <summary>be-dev was last started readonly; agents.json now gives it edits and one more allow rule.</summary>
@@ -616,6 +661,22 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.Equal(["be-dev: stopped", "fe-dev: not running"], Lines(res.Out));
         Assert.False(File.Exists(fe.StopPath));
+    }
+
+    [Theory]
+    [InlineData("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","workdir":"deleted-folder"}]}""")]
+    [InlineData("""{"version":1,"agents":[{"name":"be-dev",""")]
+    public async Task Stop_all_still_stops_the_runners_when_agents_json_is_invalid(string invalid)
+    {
+        // PR #14 item 10: during an edit, or after a workdir was deleted, the live runners must stay stoppable.
+        await using var live = new SimulatedRunner(Files("be-dev"));
+        Files("fe-dev");
+        Agents(invalid);
+
+        var res = await Run("stop", "--all");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Equal(["be-dev: stopped", "fe-dev: not running"], Lines(res.Out));
     }
 
     [Fact]

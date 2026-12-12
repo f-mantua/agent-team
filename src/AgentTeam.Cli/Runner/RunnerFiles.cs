@@ -64,6 +64,12 @@ public sealed record RunnerState
     /// <summary>The permissions this runner was started with: up/restart ask before starting with wider ones (T-9).</summary>
     public GrantedPermissions? GrantedPermissions { get; init; }
 
+    /// <summary>
+    /// Messages delivered to this runner whose turn has not succeeded yet (PR #14): set at delivery, cleared when their
+    /// turn ends ok; the next start recovers them even when turnInProgress is false.
+    /// </summary>
+    public IReadOnlyList<string> PendingMessages { get; init; } = [];
+
     /// <summary>The CLI of the turn in progress (PR #14): a runner killed mid-turn leaves it running.</summary>
     public CliProcess? CliProcess { get; init; }
 }
@@ -128,6 +134,12 @@ public sealed partial record RunnerFiles
     public string SpecPath => Path.Combine(Directory, "spec.json");
     public string LogPath => Path.Combine(Directory, "log.jsonl");
     public string RotatedLogPath => Path.Combine(Directory, "log.1.jsonl");
+
+    /// <summary>Held across the size check, rotation and write of log.jsonl, by every writer process (PR #14).</summary>
+    public string LogLockPath => Path.Combine(Directory, "log.lock");
+
+    /// <summary>How long a log writer waits for another one before writing anyway (a log line never blocks a turn).</summary>
+    public static readonly TimeSpan LogLockWait = TimeSpan.FromSeconds(2);
 
     /// <summary>The runner folder of <paramref name="agent"/> in <paramref name="projectId"/> (not created).</summary>
     public static RunnerFiles For(string dataDirectory, string projectId, string agent, TimeProvider? time = null)
@@ -226,13 +238,15 @@ public sealed partial record RunnerFiles
 
     /// <summary>
     /// Appends one line to log.jsonl; when the line would take it past <see cref="LogLimitBytes"/> the file first
-    /// becomes log.1.jsonl (replacing the previous one). Writers: the runner and `team permit` (event `permission`);
-    /// the file is shared for writing, and each line is a single append.
+    /// becomes log.1.jsonl (replacing the previous one). Writers: the runner (stdout, stderr), attach and `team permit`,
+    /// in several processes: log.lock orders the size check, rotation and write (PR #14 item 11); each line is a
+    /// single append.
     /// </summary>
     public void AppendLog(JsonObject entry)
     {
         EnsureDirectory();
         var bytes = Encoding.UTF8.GetBytes(entry.ToJsonString(LogJson) + "\n");
+        using var logLock = LockLog();
         var current = new FileInfo(LogPath);
         if (current.Exists && current.Length > 0 && current.Length + bytes.Length > LogLimitBytes)
         {
@@ -273,6 +287,27 @@ public sealed partial record RunnerFiles
 
     [GeneratedRegex("^[A-Za-z0-9]{1,64}$")]
     private static partial Regex ProjectIdRegex();
+
+    /// <summary>log.lock, retried for up to <see cref="LogLockWait"/>; null (write anyway) when another writer keeps it.</summary>
+    private FileLock? LockLog()
+    {
+        var start = Environment.TickCount64;
+        while (true)
+        {
+            try
+            {
+                return new FileLock(new FileStream(LogLockPath, OwnerOnly(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)));
+            }
+            catch (IOException) when (Environment.TickCount64 - start < LogLockWait.TotalMilliseconds)
+            {
+                Thread.Sleep(2);
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+        }
+    }
 
     private FileLock? TryLock(string path)
     {

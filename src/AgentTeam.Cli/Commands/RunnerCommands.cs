@@ -38,7 +38,7 @@ public static class RunnerCommands
                 }
                 var files = Files(ctx, project, agent.Name);
                 var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider));
-                ctx.Printer.Line($"{agent.Name}: {refused ?? Start(ctx, project, root, agent, team)}");
+                ctx.Printer.Line($"{agent.Name}: {refused ?? await StartAsync(ctx, project, root, agent, team, ct)}");
             }
             return 0;
         });
@@ -86,6 +86,13 @@ public static class RunnerCommands
                 var cliPath = FindCli(ctx, adapter)
                     ?? throw new CliException(ErrorCodes.ValidationError,
                         $"'{adapter.ExecutableName}' is not on PATH. Run `team doctor` to check the CLIs.", new() { ["field"] = "cli" });
+                var (cliVersion, tooOld) = await CheckVersionAsync(ctx, adapter, cliPath, ct);
+                if (tooOld is not null)
+                {
+                    throw new CliException(ErrorCodes.ValidationError, $"{agent.Name}: {tooOld}.", new() { ["field"] = "cli" });
+                }
+                // Started by hand too: a Copilot agent that asks needs its hook (PR #14 item 8).
+                InstallCopilotHook(ctx, [agent], team);
                 var files = RunnerFiles.For(ctx.Env.DataDirectory, project.Id, agent.Name, ctx.Env.Time);
                 var loop = new RunnerLoop(new RunnerLoopOptions
                 {
@@ -96,7 +103,7 @@ public static class RunnerCommands
                     Connect = c => JoinAsync(ctx, project.Id, agent, c),
                     TeamExecutable = team,
                     CliExecutable = cliPath,
-                    CliVersion = await ReadVersionAsync(adapter, cliPath, ct),
+                    CliVersion = cliVersion,
                     Time = ctx.Env.Time,
                     Timings = new RunnerTimings { Poll = ctx.Env.PollInterval, WaitPerCall = ctx.Env.MaxWaitPerCall },
                     Admit = admit,
@@ -170,11 +177,26 @@ public static class RunnerCommands
         return TeamApiClient.Create(ctx.Env, ctx.ServerUrl, res.Token);
     }
 
-    private static async Task<string?> ReadVersionAsync(ICliAdapter adapter, string cliPath, CancellationToken ct)
+    /// <summary>
+    /// The CLI's version for `team runners`, and why it cannot run when it is older than the adapter's minimum (PR #14
+    /// item 9: its flags may not exist yet). A CLI whose version cannot be read still runs (`team doctor` reports it).
+    /// </summary>
+    private static async Task<(string? Shown, string? TooOld)> CheckVersionAsync(CommandContext ctx, ICliAdapter adapter, string cliPath,
+        CancellationToken ct)
     {
-        // Informative (team runners): a CLI that does not answer --version still runs.
-        var output = await ExecutableLocator.ReadVersionAsync(cliPath, new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
-        return output is null ? null : adapter.ParseVersion(output)?.ToString() ?? AdapterText.OneLine(output);
+        var output = await new PathProbe(ctx.Env).ReadVersionAsync(cliPath, ct);
+        if (output is null)
+        {
+            return (null, null);
+        }
+        if (adapter.ParseVersion(output) is not { } version)
+        {
+            return (AdapterText.OneLine(output), null);
+        }
+        var minimum = adapter.MinimumVersion;
+        return (version.ToString(), version < minimum
+            ? $"{adapter.Cli} {version.ToString(3)} is older than the minimum {minimum.ToString(3)} (run `team doctor`)"
+            : null);
     }
 
     // ---- stop / restart -----------------------------------------------------------------------------------------
@@ -249,7 +271,7 @@ public static class RunnerCommands
                 }
                 ctx.Printer.Line($"{agent.Name}: stopped");
             }
-            ctx.Printer.Line($"{agent.Name}: {Start(ctx, project, root, agent, team)}");
+            ctx.Printer.Line($"{agent.Name}: {await StartAsync(ctx, project, root, agent, team, ct)}");
             return 0;
         });
         command.Add(name);
@@ -432,7 +454,15 @@ public static class RunnerCommands
         var names = new List<string>();
         if (ctx.Located is { } found && found.Config.ProjectId == project.Id && File.Exists(AgentsFile.PathIn(found.Root)))
         {
-            names.AddRange(AgentsFile.Load(found.Root).Select(a => a.Name));
+            try
+            {
+                names.AddRange(AgentsFile.Load(found.Root).Select(a => a.Name));
+            }
+            catch (CliException ex) when (ex.Code == ErrorCodes.ValidationError)
+            {
+                // An agents.json being edited, or naming a deleted workdir: the runner folders still list the live
+                // runners, which must stay stoppable (PR #14 item 10).
+            }
         }
         names.AddRange(RunnerFiles.ForProject(ctx.Env.DataDirectory, project.Id).Select(r => r.Agent).Where(n => !names.Contains(n)));
         return names;
@@ -472,7 +502,8 @@ public static class RunnerCommands
     }
 
     /// <summary>Starts `team run-agent` detached unless a runner is alive; the outcome for the line.</summary>
-    private static string Start(CommandContext ctx, ProjectRef project, string root, AgentSpec agent, string team)
+    private static async Task<string> StartAsync(CommandContext ctx, ProjectRef project, string root, AgentSpec agent, string team,
+        CancellationToken ct)
     {
         var files = Files(ctx, project, agent.Name);
         files.EnsureDirectory();
@@ -481,9 +512,13 @@ public static class RunnerCommands
             return "already running";
         }
         var adapter = Adapters.Find(agent.Cli)!;
-        if (FindCli(ctx, adapter) is null)
+        if (FindCli(ctx, adapter) is not { } cliPath)
         {
             return $"cannot start: '{adapter.ExecutableName}' is not on PATH (run `team doctor`)";
+        }
+        if ((await CheckVersionAsync(ctx, adapter, cliPath, ct)).TooOld is { } tooOld)
+        {
+            return $"cannot start: {tooOld}";
         }
         // A stop file left by an earlier stop would stop the new runner at once (runner.md decisions).
         if (File.Exists(files.StopPath))

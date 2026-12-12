@@ -884,6 +884,104 @@ public class RunnerLoopTests
         Assert.DoesNotContain("handled before the crash", Arg(turn, 4), StringComparison.Ordinal);
     }
 
+    RunnerState Previous(Fixture f, string cli = "fake", bool turnInProgress = false, IReadOnlyList<string>? pending = null) => new()
+    {
+        Agent = "be-dev", ProjectId = f.ProjectId, Cli = cli, Pid = 1, State = RunnerStatus.Stopped,
+        Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001", SessionCreated = true,
+        TurnInProgress = turnInProgress, PendingMessages = pending ?? [],
+    };
+
+    /// <summary>Long-polls be-dev's inbox as a runner would, so the messages count as delivered.</summary>
+    static async Task DeliverAsync(Fixture f)
+    {
+        using var agent = f.Api("be-dev");
+        while (await agent.WaitAsync(f.ProjectId, 1, CancellationToken.None) is { Count: > 0 })
+        {
+        }
+    }
+
+    [Fact]
+    public async Task A_cli_change_starts_a_new_session()
+    {
+        // PR #14 item 12: the other CLI has no such session; resuming it would fail every turn.
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        f.Files.WriteState(Previous(f, cli: "claude"));
+        f.Start();
+
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        Assert.NotEqual("5f0c2f4e-0000-4000-8000-000000000001", f.State.SessionId);
+        Assert.True(Guid.TryParse(f.State.SessionId, out _));
+        Assert.False(f.State.SessionCreated);
+        var reset = Assert.Single(f.Log(), e => (string?)e["event"] == "session_reset");
+        Assert.Equal("claude", (string?)reset["from"]);
+        Assert.Equal("fake", (string?)reset["to"]);
+    }
+
+    [Fact]
+    public async Task A_batch_is_pending_in_the_state_from_delivery_until_its_turn_succeeds()
+    {
+        // PR #14 item 13.
+        await using var f = await StartAsync();
+        IReadOnlyList<string>? during = null;
+        f.Host.Turn = (_, _) =>
+        {
+            during = f.State.PendingMessages;
+            return Task.FromResult(0);
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Ok }, "turn ok");
+
+        Assert.Single(during!);
+        Assert.Empty(f.State.PendingMessages);
+    }
+
+    [Fact]
+    public async Task A_delivered_batch_left_unfinished_is_recovered_at_the_next_start_without_turnInProgress()
+    {
+        // PR #14 item 13: retries exhausted, or a stop while paused or waiting for attach, leave turnInProgress false.
+        await using var f = await StartAsync();
+        await f.SendAsync("delivered but never done");
+        await DeliverAsync(f);
+        string id;
+        using (var agent = f.Api("be-dev"))
+        {
+            id = Assert.Single(await agent.InboxAsync(f.ProjectId, true, 50, CancellationToken.None)).Id;
+        }
+        f.Files.EnsureDirectory();
+        f.Files.WriteState(Previous(f, pending: [id]));
+        f.Start();
+
+        await Eventually(() => f.Host.Turns.Count == 1, "recovery turn");
+
+        Assert.StartsWith(Prompts.RecoveryLine, Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+        Assert.Contains("delivered but never done", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Recovery_hands_over_every_unacknowledged_message_not_only_the_first_hundred()
+    {
+        // PR #14 item 14.
+        await using var f = await StartAsync();
+        for (var i = 0; i < 130; i++)
+        {
+            await f.SendAsync($"message-{i:D3}");
+        }
+        await DeliverAsync(f);
+        f.Files.EnsureDirectory();
+        f.Files.WriteState(Previous(f, turnInProgress: true));
+        f.Start();
+
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, TurnInProgress: false } && f.Host.Turns.Count > 0, "recovery done", 30);
+        await Task.Delay(200);
+
+        var prompts = string.Join("\n", f.Host.Turns.Select(t => Arg(t, 4)));
+        Assert.All(Enumerable.Range(0, 130), i => Assert.Contains($"message-{i:D3}", prompts, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task No_turn_starts_while_someone_holds_the_session_lock()
     {
