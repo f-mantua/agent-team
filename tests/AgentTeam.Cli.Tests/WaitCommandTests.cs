@@ -87,7 +87,9 @@ public class WaitCommandTests
         await h.SetupProjectAsync();
         await h.JoinAsync("tester", "tester");
         var counter = new CountingHandler(h.Handler);
-        var env = h.Environment() with { HttpHandler = counter, MaxWaitPerCall = TimeSpan.FromSeconds(1) };
+        // A 1 s long-poll can come back in 0.99 s, which counts as 'returned at once' and waits PollInterval (1 s by
+        // default): the cadence then doubles and 2.6 s hold only 2 polls (flaky, QA). A short PollInterval keeps 3.
+        var env = h.Environment() with { HttpHandler = counter, MaxWaitPerCall = TimeSpan.FromSeconds(1), PollInterval = TimeSpan.FromMilliseconds(50) };
 
         var wait = Cli.RunAsync(env, ["--as", "tester", "wait", flag]);
         await Task.Delay(2600);

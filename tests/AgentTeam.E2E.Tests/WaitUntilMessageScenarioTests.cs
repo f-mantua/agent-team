@@ -60,4 +60,49 @@ public class WaitUntilMessageScenarioTests
         Assert.True(exit == 0, error.ToString());
         Assert.Contains(sent.Id, output.ToString(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task With_project_it_authenticates_once_the_server_is_back()
+    {
+        // pr-t15 review 2: retries also while authenticating (--project needs the server to resolve the name).
+        await using var h = await E2EHarness.StartAsync();
+        var dir = h.NewProjectDir("shop");
+        await h.InitProjectAsync(dir, "shop", ("dev-1", "dev"), ("tester", "tester"));
+        await h.StopServerAsync();
+
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var env = h.Env(dir) with { MaxWaitPerCall = TimeSpan.FromSeconds(1), PollInterval = TimeSpan.FromMilliseconds(200), Out = output, Error = error };
+        var wait = CliApp.RunAsync(["--as", "tester", "--project", "shop", "wait", "--until-message"], env);
+
+        await Task.Delay(3000);
+        Assert.False(wait.IsCompleted, $"exited while authenticating against a server that was down: {error}");
+        await h.StartServerAsync();
+        var sent = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "tester", "auth later")).Json<MessageDto>();
+
+        Assert.True(await wait.WaitAsync(TimeSpan.FromSeconds(30)) == 0, error.ToString());
+        Assert.Contains(sent.Id, output.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_server_gone_past_the_limit_ends_the_wait_with_exit_20()
+    {
+        await using var h = await E2EHarness.StartAsync();
+        var dir = h.NewProjectDir("shop");
+        await h.InitProjectAsync(dir, "shop", ("dev-1", "dev"), ("tester", "tester"));
+
+        var error = new StringWriter();
+        var env = h.Env(dir) with
+        {
+            MaxWaitPerCall = TimeSpan.FromSeconds(1), PollInterval = TimeSpan.FromMilliseconds(200),
+            ServerGoneLimit = TimeSpan.FromSeconds(2), Out = new StringWriter(), Error = error,
+        };
+        var wait = CliApp.RunAsync(["--as", "tester", "wait", "--until-message"], env);
+        await Task.Delay(1500);
+        await h.StopServerAsync();
+
+        var exit = await wait.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(20, exit);
+        Assert.Contains("server_unreachable", error.ToString(), StringComparison.Ordinal);
+    }
 }
