@@ -27,6 +27,15 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
     /// <summary>How long what a finished turn left in its group has between SIGTERM and SIGKILL (T-14).</summary>
     public TimeSpan TermGrace { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>How often the group is counted while it ends: /proc on Linux is cheap, a ps run elsewhere is not.</summary>
+    public TimeSpan GroupPoll { get; init; } = OperatingSystem.IsLinux() ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Live processes in a process group (tests replace it).</summary>
+    public Func<int, int> CountGroup { get; init; } = GroupMembers;
+
+    /// <summary>Sends a signal to a process group (tests replace it).</summary>
+    public Func<string, int, bool> SignalGroup { get; init; } = (signal, group) => Signal(signal, group, group: true);
+
     /// <summary>How long to keep reading the output after the CLI exited (a background child may hold the pipe).</summary>
     public TimeSpan OutputDrain { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -266,21 +275,29 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
             return 0;
         }
         // The CLI (the group leader) has exited and been reaped: whatever is in its group was started by the turn.
-        var left = GroupMembers(process.Id);
-        if (left == 0)
+        // pr-t14 review 1: a group seen empty may get its id reused, so membership is checked right before each signal
+        // and nothing is sent after it was seen empty.
+        var left = CountGroup(process.Id);
+        if (left == 0 || CountGroup(process.Id) == 0)
         {
-            return 0;
+            return 0; // nothing left, or it ended by itself: nothing killed
         }
-        Signal("TERM", process.Id, group: true);
+        SignalGroup("TERM", process.Id);
         var start = Environment.TickCount64;
-        while (GroupMembers(process.Id) > 0 && Environment.TickCount64 - start < TermGrace.TotalMilliseconds)
+        while (true)
         {
-            await Task.Delay(50, ct);
+            if (CountGroup(process.Id) == 0)
+            {
+                return left;
+            }
+            if (Environment.TickCount64 - start >= TermGrace.TotalMilliseconds)
+            {
+                break;
+            }
+            await Task.Delay(GroupPoll, ct);
         }
-        if (GroupMembers(process.Id) > 0)
-        {
-            Signal("KILL", process.Id, group: true);
-        }
+        // The count just above was not empty: the KILL follows it directly.
+        SignalGroup("KILL", process.Id);
         return left;
     }
 
