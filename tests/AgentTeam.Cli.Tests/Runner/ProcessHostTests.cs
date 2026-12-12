@@ -230,7 +230,7 @@ public sealed class ProcessHostTests : IDisposable
     }
 
     [Fact]
-    public async Task Without_setsid_no_turn_and_no_attach_start()
+    public async Task Without_setsid_nor_perl_no_turn_and_no_attach_start()
     {
         // PR #14 second review (item 3): without a process group of its own, an orphan could not be stopped.
         if (OperatingSystem.IsWindows())
@@ -247,9 +247,72 @@ public sealed class ProcessHostTests : IDisposable
         Assert.All([headless, interactive], ex =>
         {
             Assert.Equal(Contracts.ErrorCodes.ValidationError, ex.Code);
-            Assert.StartsWith("setsid not found", ex.Message, StringComparison.Ordinal);
+            Assert.StartsWith("no process isolation: neither setsid nor perl", ex.Message, StringComparison.Ordinal);
         });
         Assert.False(File.Exists(fake.LogFile) && File.ReadAllText(fake.LogFile).Length > 0, "the CLI must not run");
+    }
+
+    [Fact]
+    public void The_isolated_command_line_keeps_the_cli_and_its_arguments_as_separate_argv()
+    {
+        // Architect (T-12 a): never interpolated into a shell or Perl source.
+        string[] args = ["-p", "x'; rm -rf / #", "$(id)", "--", "@ARGV"];
+
+        Assert.Equal(["/usr/bin/setsid", "/bin/claude", .. args],
+            ProcessHost.IsolatedArgv(new ProcessIsolation("setsid", "/usr/bin/setsid"), "/bin/claude", args));
+        Assert.Equal(["/usr/bin/perl", "-MPOSIX", "-e", ProcessHost.PerlNewSession, "--", "/bin/claude", .. args],
+            ProcessHost.IsolatedArgv(new ProcessIsolation("perl", "/usr/bin/perl"), "/bin/claude", args));
+        Assert.DoesNotContain("'", ProcessHost.PerlNewSession, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Isolation_prefers_setsid_then_perl()
+    {
+        var both = dirs.NewDir("both");
+        var perlOnly = dirs.NewDir("perl-only");
+        foreach (var (dir, tool) in new[] { (both, "setsid"), (both, "perl"), (perlOnly, "perl") })
+        {
+            var file = Path.Combine(dir, tool);
+            File.WriteAllText(file, "");
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        Assert.Equal(new ProcessIsolation("setsid", Path.Combine(both, "setsid")), ProcessHost.FindIsolation(both));
+        Assert.Equal(new ProcessIsolation("perl", Path.Combine(perlOnly, "perl")), ProcessHost.FindIsolation(perlOnly));
+        Assert.Null(ProcessHost.FindIsolation(fake.Directory));
+    }
+
+    [Fact]
+    public async Task Without_setsid_the_turn_runs_under_perl_in_its_own_group_and_is_interrupted_as_one()
+    {
+        // Architect (T-12 a): macOS has perl but no setsid. Forced here with a PATH holding only perl and the fake CLI.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix process groups");
+        var perl = ExecutableLocator.Find("perl", Environment.GetEnvironmentVariable("PATH"));
+        Assert.SkipWhen(perl is null, "perl is not installed");
+        var perlDir = dirs.NewDir("perl-bin");
+        File.CreateSymbolicLink(Path.Combine(perlDir, "perl"), perl!);
+        var turn = Turn(new() { ["FAKE_CLI_SLEEP_MS"] = "60000" });
+        turn = turn with
+        {
+            Environment = new Dictionary<string, string>(turn.Environment, StringComparer.Ordinal) { ["PATH"] = perlDir + Path.PathSeparator + fake.Directory },
+        };
+        using var cts = new CancellationTokenSource();
+        var firstLine = new TaskCompletionSource();
+        CliProcess? started = null;
+
+        var run = host.RunAsync(turn, p => started = p, _ => firstLine.TrySetResult(), _ => { }, cts.Token);
+        await firstLine.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // /proc/<pid>/stat: "pid (comm) state ppid pgrp session ..."
+        var stat = File.ReadAllText($"/proc/{started!.Id}/stat");
+        var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+        Assert.Equal(started.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), fields[2]);
+        Assert.Equal(started.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), fields[3]);
+        await cts.CancelAsync();
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.True(result.Canceled);
+        Assert.Contains(fake.ReadLog(), r => r.Event == "sigint");
     }
 
     private CliInvocation Turn(Dictionary<string, string> variables) =>
