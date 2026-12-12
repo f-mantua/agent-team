@@ -263,6 +263,30 @@ public class AgentSessionGuardTests
     }
 
     [Fact]
+    public async Task Outside_a_runner_publish_needs_a_project_folder_and_it_must_be_the_command_s_project()
+    {
+        // T-16 (PR #15 second pass): no fallback to the current folder, and a cd into another project does not count.
+        await using var h = await StartAsync();
+        var pid = AgentTeam.Cli.Config.ProjectConfig.Find(h.Dirs.Project)!.Value.Config.ProjectId;
+        h.Variables["TEAM_AGENT"] = "dev-1";
+        var nowhere = h.Dirs.NewDir("nowhere");
+        File.WriteAllText(Path.Combine(nowhere, "x.md"), "# x");
+        var other = h.Dirs.NewDir("other-project");
+        new AgentTeam.Cli.Config.ProjectConfig { ProjectId = "01OTHER0000000000000000000", Name = "other", Server = "http://127.0.0.1:1" }.Save(other);
+        File.WriteAllText(Path.Combine(other, "y.md"), "# y");
+
+        var noProject = await h.RunInAsync(nowhere, "--project", pid, "contract", "publish", "x", "x.md");
+        var otherProject = await h.RunInAsync(other, "--project", pid, "contract", "publish", "y", "y.md");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), noProject.ExitCode);
+        Assert.Contains("no project folder (.team/config.json) above", noProject.Error, StringComparison.Ordinal);
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), otherProject.ExitCode);
+        Assert.Contains("belongs to another project", otherProject.Error, StringComparison.Ordinal);
+        h.Variables.Remove("TEAM_AGENT");
+        Assert.NotEqual(0, (await h.RunAsync("contract", "show", "x")).ExitCode);
+    }
+
+    [Fact]
     public async Task Under_a_runner_the_data_directory_is_refused_even_inside_the_workdir()
     {
         // A workdir above the data folder (e.g. the home folder) still never reaches credentials.json.
