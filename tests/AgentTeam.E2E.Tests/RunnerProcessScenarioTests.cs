@@ -690,6 +690,65 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.Empty(await InboxAsync("dev-1"));
     }
 
+    /// <summary>T-11 item 8: `team run-agent` by hand installs the Copilot hook for a Copilot agent that asks, like `team up`.</summary>
+    [Fact]
+    public async Task Run_agent_by_hand_installs_the_copilot_hook()
+    {
+        var hook = Path.Combine(h.Home, ".copilot", "hooks", "agent-team.json");
+        Assert.False(File.Exists(hook));
+
+        var (exit, output) = await RunAgentByHandAsync("tester", TimeSpan.FromSeconds(5));
+        try
+        {
+            Assert.True(exit is null, $"run-agent ended: {exit} {output}");
+            await Eventually(() => File.Exists(hook), "hook installed");
+            Assert.Contains("permit --copilot-hook", await File.ReadAllTextAsync(hook), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await TeamAsync("stop", "tester", "--now");
+        }
+    }
+
+    /// <summary>T-11 item 9: a CLI older than the adapter's minimum is not started, by up ('cannot start') or by run-agent.</summary>
+    [Fact]
+    public async Task A_cli_older_than_the_minimum_is_not_started()
+    {
+        shellVariables["FAKE_CLI_VERSION"] = "2.0.9";
+
+        var up = await TeamAsync("up", "dev-1");
+        Assert.Contains("dev-1: cannot start:", up.Out, StringComparison.Ordinal);
+        Assert.Contains("2.0.9", up.Out, StringComparison.Ordinal);
+        Assert.Contains("2.1.0", up.Out, StringComparison.Ordinal);
+        var (exit, output) = await RunAgentByHandAsync("dev-1", TimeSpan.FromSeconds(10));
+        if (exit is null)
+        {
+            await TeamAsync("stop", "dev-1", "--now");
+        }
+
+        Assert.NotNull(exit);
+        Assert.NotEqual(0, exit);
+        Assert.Contains("2.0.9", output, StringComparison.Ordinal);
+        Assert.False(Files("dev-1").IsRunnerLocked());
+        Assert.Empty(Starts());
+    }
+
+    /// <summary>T-11 item 10: `team stop --all` stops the runners even when .team/agents.json no longer parses.</summary>
+    [Fact]
+    public async Task Stop_all_works_when_agents_json_is_invalid()
+    {
+        Assert.Equal(0, (await TeamAsync("up")).ExitCode);
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), "{ this is not json");
+
+        var stop = await TeamAsync("stop", "--all");
+        Assert.True(stop.ExitCode == 0, stop.Error + stop.Out);
+        Assert.Contains("dev-1: stopped", stop.Out, StringComparison.Ordinal);
+        Assert.Contains("tester: stopped", stop.Out, StringComparison.Ordinal);
+        Assert.False(Files("dev-1").IsRunnerLocked());
+        Assert.False(Files("tester").IsRunnerLocked());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
@@ -707,7 +766,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         {
             Out = output,
             Error = error,
-            Variables = new Dictionary<string, string?> { [CliEnvironment.HomeVariable] = dataDir, ["PATH"] = fake.PathVariable },
+            Variables = new Dictionary<string, string?>(shellVariables.Select(kv => KeyValuePair.Create(kv.Key, (string?)kv.Value))) { [CliEnvironment.HomeVariable] = dataDir, ["PATH"] = fake.PathVariable },
             TeamExecutable = TeamExecutable,
             Processes = new EnvironmentHost(new ProcessHost(), childEnvironment),
             In = new StringReader(input ?? ""),
@@ -718,7 +777,21 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     }
 
     /// <summary>What the human's shell gives the processes `team up` starts (FakeCli on PATH, the test's data folder).</summary>
-    private Dictionary<string, string> ChildEnvironment() => new(fake.Environment)
+    /// <summary>Extra variables of the human's shell for a test (in-process commands and the processes they start).</summary>
+    private readonly Dictionary<string, string> shellVariables = [];
+
+    private Dictionary<string, string> ChildEnvironment()
+    {
+        var env = BaseChildEnvironment();
+        foreach (var (key, value) in shellVariables)
+        {
+            env[key] = value;
+        }
+
+        return env;
+    }
+
+    private Dictionary<string, string> BaseChildEnvironment() => new(fake.Environment)
     {
         [CliEnvironment.HomeVariable] = dataDir,
         ["HOME"] = h.Home,
