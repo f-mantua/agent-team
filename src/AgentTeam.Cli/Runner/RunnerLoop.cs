@@ -12,6 +12,9 @@ public enum RunnerExit
     Stopped,
     Failed,
     AlreadyRunning,
+
+    /// <summary><see cref="RunnerLoopOptions.Admit"/> refused the start (wider permissions not confirmed): nothing written.</summary>
+    NotAdmitted,
 }
 
 /// <summary>The runner's timings: the spec values by default (FR-010..FR-014); tests scale them down.</summary>
@@ -64,6 +67,12 @@ public sealed record RunnerLoopOptions
     public TimeProvider Time { get; init; } = TimeProvider.System;
     public RunnerTimings Timings { get; init; } = new();
     public int Pid { get; init; } = Environment.ProcessId;
+
+    /// <summary>
+    /// Called under runner.lock with the previous state, before anything is written: false refuses the start
+    /// (direct `run-agent` checks wider permissions here, PR #14).
+    /// </summary>
+    public Func<RunnerState?, bool>? Admit { get; init; }
 }
 
 /// <summary>
@@ -141,6 +150,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     {
         startedAt = time.GetUtcNow();
         var previous = files.ReadState();
+        if (options.Admit is { } admit && !admit(previous))
+        {
+            return RunnerExit.NotAdmitted;
+        }
         state = new RunnerState
         {
             Agent = agent.Name,
