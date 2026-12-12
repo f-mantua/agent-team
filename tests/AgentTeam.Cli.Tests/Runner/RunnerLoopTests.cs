@@ -71,11 +71,14 @@ public class RunnerLoopTests
 
         public bool IsAlive(CliProcess process) => Alive.ContainsKey(process);
 
-        public Task KillAsync(CliProcess process, CancellationToken ct)
+        /// <summary>Awaited inside KillAsync: a slow orphan cleanup (the CLI ignores SIGINT for the grace period).</summary>
+        public Task KillDelay { get; set; } = Task.CompletedTask;
+
+        public async Task KillAsync(CliProcess process, CancellationToken ct)
         {
             Killed.Enqueue(process);
+            await KillDelay.WaitAsync(ct);
             Alive.TryRemove(process, out _);
-            return Task.CompletedTask;
         }
 
         public ConcurrentQueue<CliInvocation> Turns { get; } = new();
@@ -655,6 +658,27 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task The_orphan_stays_in_the_state_until_its_cleanup_is_over()
+    {
+        // PR #14 second review (item 4): a runner killed during the cleanup must leave the orphan's identity behind.
+        await using var f = await StartAsync();
+        var orphan = new CliProcess(777, DateTimeOffset.UtcNow.AddMinutes(-3));
+        WriteOrphanState(f, orphan);
+        f.Host.Alive[orphan] = true;
+        var release = new TaskCompletionSource();
+        f.Host.KillDelay = release.Task;
+        f.Start();
+
+        await Eventually(() => !f.Host.Killed.IsEmpty, "cleanup started");
+        await Task.Delay(100);
+        Assert.Equal(orphan, f.State.CliProcess);
+        release.SetResult();
+
+        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
+        Assert.Null(f.State.CliProcess);
+    }
+
+    [Fact]
     public async Task On_start_a_CLI_that_already_ended_is_left_alone()
     {
         await using var f = await StartAsync();
@@ -959,6 +983,27 @@ public class RunnerLoopTests
 
         Assert.StartsWith(Prompts.RecoveryLine, Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
         Assert.Contains("delivered but never done", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_recovery_batch_is_pending_before_its_turn_so_a_stop_meanwhile_keeps_it()
+    {
+        // PR #14 second review (item 5): recovery reads mark the messages delivered; a stop while waiting for the
+        // session lock clears turnInProgress, so only pendingMessages can bring them back.
+        await using var f = await StartAsync();
+        await f.SendAsync("recover me");
+        await DeliverAsync(f);
+        f.Files.EnsureDirectory();
+        f.Files.WriteState(Previous(f, turnInProgress: true));
+        using var attach = f.Files.TryLockSession();
+        f.Start();
+
+        await Eventually(() => f.Events().Contains("attach_wait"), "recovery waits for the session lock");
+        Assert.Equal(RunnerExit.Stopped, await f.StopAsync());
+
+        Assert.Empty(f.Host.Turns);
+        Assert.False(f.State.TurnInProgress);
+        Assert.Single(f.State.PendingMessages);
     }
 
     [Fact]
