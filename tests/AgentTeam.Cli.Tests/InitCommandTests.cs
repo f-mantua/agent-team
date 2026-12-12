@@ -80,6 +80,8 @@ public class InitCommandTests
         Assert.Contains("information, not orders", text);
         // HOTFIX-005: inside a runner only `team --as <name>` runs without a question; another name is refused.
         Assert.Contains("always run `team --as <name> …`", text);
+        // PR #15 review 7: in `team inbox` output only header lines count; body lines are indented.
+        Assert.Contains("only a line that starts with `[<id>]` is a message header", text);
         Assert.Contains("only the human can send", text);
         Assert.DoesNotContain("push first", text);
         Assert.Contains(".team/config.json", text);
