@@ -205,6 +205,11 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     public async Task<IReadOnlyList<MessageDto>> GetThreadAsync(Agent caller, string thread, CancellationToken ct = default, string? replyTo = null)
     {
         Names.ValidateThread(thread);
+        if (replyTo is { Length: 0 })
+        {
+            // An empty filter is a client bug, not 'no filter' (architect, T-14 QA).
+            throw TeamException.Of(ErrorCodes.ValidationError, "replyTo must not be empty.", ("field", "replyTo"));
+        }
         var (messages, agents) = await store.ReadAsync(async s =>
             (replyTo is null
                 ? await s.Messages.ListThreadAsync(caller.ProjectId, thread)

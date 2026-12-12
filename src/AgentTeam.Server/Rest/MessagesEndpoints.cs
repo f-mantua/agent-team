@@ -56,7 +56,9 @@ public static class MessagesEndpoints
         project.MapGet("/messages/{messageId}", (string messageId, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Messaging.GetAsync(http.Caller(), messageId, ct));
 
-        project.MapGet("/threads/{thread}", (string thread, string? replyTo, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Messaging.GetThreadAsync(http.Caller(), thread, ct, replyTo));
+        // ?replyTo= with no value binds to null: read the raw query so it stays a validation_error (T-14 QA).
+        project.MapGet("/threads/{thread}", (string thread, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Messaging.GetThreadAsync(http.Caller(), thread, ct,
+                http.Request.Query.TryGetValue("replyTo", out var replyTo) ? replyTo.ToString() : null));
     }
 }
