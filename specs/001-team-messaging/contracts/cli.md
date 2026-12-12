@@ -50,9 +50,10 @@ Human-readable output of `wait`/`inbox` (one header line + body, designed to be 
 agent):
 ```
 [01JD…] handoff  dev-1@default → tester  thread=login  priority=normal
-Login ready on feat/login
+    Login ready on feat/login
   refs: branch:feat/login (pushed) · commit:abc123
 ```
+Every body line is indented by 4 spaces (PR #15 review 7): only a header starts a line with `[`.
 
 ## Tasks, contracts, reservations
 

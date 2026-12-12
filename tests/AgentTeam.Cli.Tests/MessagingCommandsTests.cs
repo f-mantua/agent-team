@@ -105,7 +105,7 @@ public class MessagingCommandsTests
         Assert.Equal(0, human.ExitCode);
         Assert.Equal(
             $"[{sent.Id}] handoff  dev-1@default → tester  thread=login  priority=normal\n" +
-            "Login ready on feat/login\n" +
+            "    Login ready on feat/login\n" +
             "  refs: branch:feat/login (pushed) · commit:abc123\n",
             human.Out.ReplaceLineEndings("\n"));
         Assert.Equal([sent.Id], json.Select(m => m.Id));
