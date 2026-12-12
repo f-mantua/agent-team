@@ -130,6 +130,11 @@ public class MessagesEndpointsTests
         var replies = await dev.GetFromJsonAsync<List<MessageDto>>(thread + $"?replyTo={q.Id}", TeamJson.Options);
         Assert.Equal(inThread.Id, Assert.Single(replies!).Id);
 
+        // An empty value is a validation error, not an empty list (T-14 follow-up).
+        var empty = await dev.GetAsync(thread + "?replyTo=");
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, empty.StatusCode);
+        Assert.Contains("replyTo", await empty.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
         // Another project with its own question: its id read through this project gives nothing, and the other way round.
         var pid2 = (await app.InitProjectAsync("other-shop")).Project.Id;
         var (dev2, _) = await app.JoinAsync(pid2, "dev-1");
