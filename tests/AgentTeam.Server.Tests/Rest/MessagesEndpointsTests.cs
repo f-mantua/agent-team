@@ -106,6 +106,48 @@ public class MessagesEndpointsTests
     }
 
     [Fact]
+    public async Task Thread_replyTo_filter_excludes_other_threads_and_other_projects()
+    {
+        // QA (T-14 item 9): a reply to the question in another thread is not returned; an id from another project gives
+        // nothing, and project 1's token cannot read project 2's thread.
+        var (app, pid, dev, tester) = await SetupAsync();
+        await using var _ = app;
+        var q = await (await dev.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["tester"], Type = MessageType.Question, Body = "which db?", Thread = "perm-dev-1",
+        })).ReadAsync<MessageDto>();
+        var inThread = await (await tester.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["dev-1"], Type = MessageType.Answer, Body = "no", Thread = "perm-dev-1", ReplyTo = q.Id,
+        })).ReadAsync<MessageDto>();
+        var elsewhere = await tester.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["dev-1"], Type = MessageType.Answer, Body = "yes", Thread = "other", ReplyTo = q.Id,
+        });
+        Assert.True(elsewhere.IsSuccessStatusCode, await elsewhere.Content.ReadAsStringAsync());
+
+        var thread = Api.P(Routes.Thread, pid, ("thread", "perm-dev-1"));
+        var replies = await dev.GetFromJsonAsync<List<MessageDto>>(thread + $"?replyTo={q.Id}", TeamJson.Options);
+        Assert.Equal(inThread.Id, Assert.Single(replies!).Id);
+
+        // Another project with its own question: its id read through this project gives nothing, and the other way round.
+        var pid2 = (await app.InitProjectAsync("other-shop")).Project.Id;
+        var (dev2, _) = await app.JoinAsync(pid2, "dev-1");
+        var (tester2, _) = await app.JoinAsync(pid2, "tester", role: "tester");
+        var q2 = await (await dev2.PostJsonAsync(Api.P(Routes.Messages, pid2), new SendMessageRequest
+        {
+            To = ["tester"], Type = MessageType.Question, Body = "?", Thread = "perm-dev-1",
+        })).ReadAsync<MessageDto>();
+        await tester2.PostJsonAsync(Api.P(Routes.Messages, pid2), new SendMessageRequest
+        {
+            To = ["dev-1"], Type = MessageType.Answer, Body = "yes", Thread = "perm-dev-1", ReplyTo = q2.Id,
+        });
+        Assert.Empty((await dev.GetFromJsonAsync<List<MessageDto>>(thread + $"?replyTo={q2.Id}", TeamJson.Options))!);
+        var cross = await dev.GetAsync(Api.P(Routes.Thread, pid2, ("thread", "perm-dev-1")) + $"?replyTo={q2.Id}");
+        Assert.False(cross.IsSuccessStatusCode); // project 1's token does not read project 2
+    }
+
+    [Fact]
     public async Task Wait_returns_200_within_2s_of_send()
     {
         var (app, pid, dev, tester) = await SetupAsync();
