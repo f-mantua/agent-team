@@ -65,7 +65,7 @@ One JSON object per line, `ts` UTC:
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
 `server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `permission_expired`
-(`questionId`; written by the runner) and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
+(`questionId`), `permission_answer` (the acked answers, as in `messages`), written by the runner, and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 
 ## Environment of the CLI process (turns and attach)
@@ -126,6 +126,10 @@ acknowledge:`. Every prompt ends with the rules paragraph above (`Prompts.Rules`
   the CLI) is closed by the runner: it deletes `permission.json`, logs `permission_expired`, and
   sends `human` a `status` in thread `perm-<agent>` with `replyTo` = the question:
   `permission question <id> expired: denied`.
+- human's `answer` to a permit question (thread `perm-<agent>`, `replyTo` = a question of this agent
+  there) has already been consumed by permit: the runner acks it without a turn and logs
+  `permission_answer`; the other messages of the same batch run as usual. Only an answer from
+  `human` is acked this way: another agent's answer in `perm-<agent>` reaches the agent as usual.
 
 ## Exit codes of the new commands
 
