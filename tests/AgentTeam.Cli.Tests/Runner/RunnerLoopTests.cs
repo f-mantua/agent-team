@@ -1028,6 +1028,28 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task A_batch_too_big_for_one_prompt_runs_in_several_turns_without_new_messages()
+    {
+        // PR #14 second review (item 6): three 50 KiB bodies in one -p argument would fail with E2BIG.
+        await using var f = await StartAsync();
+        f.Files.EnsureDirectory();
+        var attach = f.Files.TryLockSession()!;
+        f.Start();
+        await f.SendAsync("one " + new string('a', 50 * 1024));
+        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
+        await f.SendAsync("two " + new string('b', 50 * 1024));
+        await f.SendAsync("three " + new string('c', 50 * 1024));
+        attach.Dispose();
+
+        await Eventually(() => f.Host.Turns.Count == 3, "three turns");
+
+        var prompts = f.Host.Turns.Select(t => Arg(t, 4)).ToList();
+        Assert.All(prompts, p => Assert.True(System.Text.Encoding.UTF8.GetByteCount(p) <= Prompts.MaxPromptBytes));
+        Assert.Equal(["one", "two", "three"], prompts.Select(p => new[] { "one", "two", "three" }.Single(w => p.Contains(w + " ", StringComparison.Ordinal))));
+        await Eventually(() => f.State.State == RunnerStatus.Waiting && f.State.PendingMessages.Count == 0, "all handled");
+    }
+
+    [Fact]
     public async Task A_batch_acknowledged_while_attach_held_the_session_runs_no_turn()
     {
         // PR #14 second review (item 8): the human handled it in the attached session.
