@@ -1070,7 +1070,9 @@ public class RunnerLoopTests
         attach.Dispose();
         await Eventually(() => f.Host.Turns.Count == 1, "turn");
 
+        // second-open was read (so delivered) by the attached session's inbox: wait will not return it, the turn must.
         Assert.DoesNotContain("first-handled", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+        Assert.Contains("second-open", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
     }
 
     [Fact]

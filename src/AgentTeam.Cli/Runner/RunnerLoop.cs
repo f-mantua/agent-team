@@ -426,6 +426,14 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             int exitCode;
             using (sessionLock)
             {
+                // The batch may have been handled meanwhile (team attach held the session): only what is still
+                // unacknowledged goes to the turn, and no turn when nothing is left (PR #14).
+                messages = await StillUnackedAsync(messages, ct);
+                if (messages.Count == 0)
+                {
+                    Log("batch_already_handled");
+                    return TurnEnd.Done;
+                }
                 (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct);
             }
 
@@ -466,6 +474,45 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// <paramref name="messages"/> without those acknowledged since delivery (dropped from pendingMessages too), plus
+    /// unacknowledged ones no turn has had: an attached session that read its inbox made them delivered, so wait will
+    /// not return them. When the server cannot tell (error, or a full page that may hide some), the batch stays as is.
+    /// </summary>
+    async Task<List<MessageDto>> StillUnackedAsync(List<MessageDto> messages, CancellationToken ct)
+    {
+        List<MessageDto> unacked;
+        try
+        {
+            unacked = await api!.InboxAsync(projectId, true, RecoveryPage, ct);
+        }
+        catch (CliException)
+        {
+            return messages;
+        }
+        if (unacked.Count >= RecoveryPage)
+        {
+            return messages;
+        }
+        var open = unacked.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var inBatch = messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var acked = inBatch.Where(id => !open.Contains(id)).ToHashSet(StringComparer.Ordinal);
+        var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !inBatch.Contains(m.Id) && !handed.Contains(m.Id))], ct);
+        if (acked.Count == 0 && added.Count == 0)
+        {
+            return messages;
+        }
+        if (added.Count > 0)
+        {
+            Log("messages", Ids(added));
+        }
+        Save(state with
+        {
+            PendingMessages = [.. state.PendingMessages.Where(id => !acked.Contains(id)).Union(added.Select(m => m.Id), StringComparer.Ordinal)],
+        });
+        return [.. messages.Where(m => open.Contains(m.Id)), .. added];
     }
 
     async Task<List<MessageDto>> WithPendingAsync(List<MessageDto> messages, CancellationToken ct)
