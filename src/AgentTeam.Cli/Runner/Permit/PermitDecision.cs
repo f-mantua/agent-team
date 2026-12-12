@@ -228,7 +228,8 @@ public sealed partial class PermitDecision(
             List<MessageDto> thread;
             try
             {
-                thread = await api.ThreadAsync(projectId, question.Thread, token);
+                // T-14 (review 9): only the replies to this question, not perm-<agent> with every permission ever asked.
+                thread = await api.ThreadAsync(projectId, question.Thread, token, replyTo: question.Id);
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
             {

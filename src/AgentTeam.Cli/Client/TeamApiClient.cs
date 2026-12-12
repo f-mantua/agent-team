@@ -89,8 +89,10 @@ public sealed class TeamApiClient : IDisposable
     public Task AckAsync(string projectId, IReadOnlyList<string> ids, CancellationToken ct) =>
         PostAsync(P(Routes.MessagesAck, projectId), new AckRequest(ids), ct);
 
-    public Task<List<MessageDto>> ThreadAsync(string projectId, string thread, CancellationToken ct) =>
-        GetAsync<List<MessageDto>>(Routes.Fill(Routes.Thread, ("projectId", projectId), ("thread", thread)), ct);
+    /// <summary>The thread; with <paramref name="replyTo"/>, only its replies to that message (server 0.3).</summary>
+    public Task<List<MessageDto>> ThreadAsync(string projectId, string thread, CancellationToken ct, string? replyTo = null) =>
+        GetAsync<List<MessageDto>>(Routes.Fill(Routes.Thread, ("projectId", projectId), ("thread", thread))
+            + (replyTo is null ? "" : "?replyTo=" + Uri.EscapeDataString(replyTo)), ct);
 
     public async Task<TeamDto> SetTeamLeadAsync(string projectId, string team, string? lead, CancellationToken ct)
     {
