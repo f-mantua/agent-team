@@ -513,7 +513,7 @@ public class RunnerLoopTests
         var question = await f.QuestionAsync();
         f.Host.Turn = async (_, ct) =>
         {
-            f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow, Expired: true));
+            f.Files.WritePermission(new PendingPermission(null, null, null, Expired: [question.Id]));
             await Task.Delay(Timeout.Infinite, ct);
             return 0;
         };
@@ -527,6 +527,32 @@ public class RunnerLoopTests
         using var human = f.Api("human");
         var thread = await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None);
         Assert.Equal(question.Id, Assert.Single(thread, m => m.Type == MessageType.Status).ReplyTo);
+    }
+
+    [Fact]
+    public async Task At_turn_end_every_expired_question_and_the_pending_one_are_announced()
+    {
+        // pr-t14 review 2: permit timed out on q1 without sending its notice, then asked q2 and was killed with the CLI.
+        await using var f = await StartAsync();
+        var q1 = await f.QuestionAsync();
+        var q2 = await f.QuestionAsync();
+        f.Host.Turn = async (_, ct) =>
+        {
+            f.Files.WritePermission(new PendingPermission(q2.Id, "Bash", DateTimeOffset.UtcNow, Expired: [q1.Id]));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        f.Files.RequestInterrupt(new InterruptRequest("attach", DateTimeOffset.UtcNow));
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Interrupted }, "interrupted");
+
+        Assert.Null(f.Files.ReadPermission());
+        using var human = f.Api("human");
+        var notices = (await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None)).Where(m => m.Type == MessageType.Status).ToList();
+        Assert.Equal([q1.Id, q2.Id], notices.Select(m => m.ReplyTo).Order(StringComparer.Ordinal));
     }
 
     [Fact]

@@ -134,14 +134,22 @@ public class RunnerFilesTests
         journal.QuestionPending(new AgentTeam.Cli.Runner.Permit.PendingQuestion("01Q1", "Bash", T0));
 
         journal.QuestionExpired("01Q1");
-        Assert.Equal(new PendingPermission("01Q1", "Bash", T0, Expired: true), files.ReadPermission());
+        var expired = files.ReadPermission()!;
+        Assert.Null(expired.QuestionId);
+        Assert.Equal(["01Q1"], expired.Expired!);
 
+        // pr-t14 review 2: a new question never drops an expired one whose notice is not sent yet.
         journal.QuestionPending(new AgentTeam.Cli.Runner.Permit.PendingQuestion("01Q2", "Bash", T0));
-        journal.QuestionClosed("01Q1");
-        Assert.Equal("01Q2", files.ReadPermission()!.QuestionId);
-        journal.QuestionExpired("01Q1");
-        Assert.False(files.ReadPermission()!.Expired);
+        var both = files.ReadPermission()!;
+        Assert.Equal("01Q2", both.QuestionId);
+        Assert.Equal(["01Q1"], both.Expired!);
 
+        journal.QuestionClosed("01Q1"); // Q1's notice sent
+        var onlyQ2 = files.ReadPermission()!;
+        Assert.Equal("01Q2", onlyQ2.QuestionId);
+        Assert.Empty(onlyQ2.Expired ?? []);
+
+        journal.QuestionExpired("01Q2");
         journal.QuestionClosed("01Q2");
         Assert.Null(files.ReadPermission());
     }
