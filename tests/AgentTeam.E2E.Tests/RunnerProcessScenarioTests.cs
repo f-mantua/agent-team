@@ -308,12 +308,84 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.Contains("tester: stopped", stop.Out, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// T-9: an agent that rewrites its own entry in .team/agents.json during a turn does not get the wider permissions
+    /// at the next restart/up unless the human confirms; the running runner is never touched by a refusal.
+    /// </summary>
+    [Fact]
+    public async Task An_agent_widening_its_own_permissions_is_not_restarted_with_them_silently()
+    {
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits","deny":["Bash(git push:*)"]},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+        var widened = Path.Combine(scripts, "widened-agents.json");
+        await File.WriteAllTextAsync(widened, """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"claude","permissions":"trusted","acceptRisk":true,"allow":["Bash(rm:*)"]},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+        // The agent's turn overwrites agents.json (as an agent with edits in the project root can), then acks.
+        Script("dev-1", "claude",
+            new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("/bin/cp", widened, Path.Combine(dir, ".team", "agents.json")) }.ToJsonString(),
+            Ack);
+        Assert.Equal(0, (await TeamAsync("up")).ExitCode);
+        var dev = Files("dev-1");
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
+        Assert.Equal(PermissionProfile.Edits, dev.ReadState()!.GrantedPermissions!.Permissions);
+        await HumanSendsAsync("dev-1", "do your work");
+        await Eventually(() => Starts().Count == 1 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+        var pid = dev.ReadState()!.Pid;
+
+        // restart without a terminal: refused before stopping, the running runner is untouched.
+        var restart = await TeamAsync("restart", "dev-1");
+        Assert.True(restart.ExitCode == 0, restart.Error);
+        Assert.Contains("dev-1: permissions edits -> trusted", restart.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: acceptRisk false -> true", restart.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: allow + Bash(rm:*)", restart.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: deny - Bash(git push:*)", restart.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: cannot start: wider permissions need confirmation, run with --accept-wider", restart.Out, StringComparison.Ordinal);
+        Assert.DoesNotContain("dev-1: stopped", restart.Out, StringComparison.Ordinal);
+
+        // restart on a terminal, the human says no: same.
+        var no = await TeamTypingAsync("n\n", "restart", "dev-1");
+        Assert.Contains("Start with wider permissions? [y/N]", no.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: not started: wider permissions not confirmed", no.Out, StringComparison.Ordinal);
+        await Task.Delay(500);
+        Assert.True(dev.IsRunnerLocked());
+        Assert.Equal(pid, dev.ReadState()!.Pid);
+        Assert.Equal(PermissionProfile.Edits, dev.ReadState()!.GrantedPermissions!.Permissions);
+
+        // After a stop, up without a terminal does not start dev-1; the tester is not affected.
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+        var up = await TeamAsync("up");
+        Assert.Contains("dev-1: cannot start: wider permissions need confirmation", up.Out, StringComparison.Ordinal);
+        Assert.Contains("tester: already running", up.Out, StringComparison.Ordinal);
+        await Task.Delay(1500);
+        Assert.False(dev.IsRunnerLocked());
+
+        // The human accepts: the runner starts and records what it was granted; the next restart asks nothing.
+        var accepted = await TeamAsync("up", "dev-1", "--accept-wider");
+        Assert.Contains("dev-1: started", accepted.Out, StringComparison.Ordinal);
+        await Eventually(() => dev.IsRunnerLocked() && dev.ReadState()?.State == RunnerStatus.Waiting
+            && dev.ReadState()!.GrantedPermissions!.Permissions == PermissionProfile.Trusted, "dev-1 running with the granted permissions");
+        Assert.Equal(["Bash(rm:*)"], dev.ReadState()!.GrantedPermissions!.Allow);
+        Assert.Empty(dev.ReadState()!.GrantedPermissions!.Deny);
+        var again = await TeamAsync("restart", "dev-1");
+        Assert.Contains("dev-1: started", again.Out, StringComparison.Ordinal);
+        Assert.DoesNotContain("wider", again.Out, StringComparison.Ordinal);
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
 
     /// <summary>A human command, in-process, with the environment the human's shell would give (FakeCli on PATH).</summary>
-    private async Task<Run> TeamAsync(params string[] args)
+    private Task<Run> TeamAsync(params string[] args) => TeamTypingAsync(null, args);
+
+    /// <param name="input">What the human types (stdin is then a terminal); null: stdin is not a terminal.</param>
+    private async Task<Run> TeamTypingAsync(string? input, params string[] args)
     {
         var output = new StringWriter();
         var error = new StringWriter();
@@ -334,6 +406,8 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
             Variables = new Dictionary<string, string?> { [CliEnvironment.HomeVariable] = dataDir, ["PATH"] = fake.PathVariable },
             TeamExecutable = TeamExecutable,
             Processes = new EnvironmentHost(new ProcessHost(), childEnvironment),
+            In = new StringReader(input ?? ""),
+            InputIsTerminal = input is not null,
         };
         var exit = await Task.Run(() => CliApp.RunAsync(["--as", "human", .. args], env));
         return new Run(exit, output.ToString(), error.ToString());

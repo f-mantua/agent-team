@@ -155,6 +155,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             TurnInProgress = previous?.TurnInProgress ?? false,
             LastTurn = previous?.LastTurn,
             TurnStarts = previous?.TurnStarts ?? [],
+            GrantedPermissions = GrantedPermissions.From(agent),
         };
         files.WriteAgent(options.Agent);
         Save(state);

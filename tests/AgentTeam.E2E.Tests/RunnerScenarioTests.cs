@@ -217,6 +217,29 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         Assert.Empty(await InboxAsync("tester"));
     }
 
+    // ---- T-10: turn clock and permission questions ----------------------------------------------------------
+
+    /// <summary>
+    /// The turn clock pauses while a permission question waits (T-10), but only a real one: a permission.json the agent
+    /// writes itself (its shell has AGENT_TEAM_RUNNER_DIR), or one left by a permit that died, must not switch the
+    /// turn timeout off.
+    /// </summary>
+    [Fact]
+    public async Task A_permission_file_written_by_the_agent_does_not_switch_off_the_turn_timeout()
+    {
+        var forged = """{"questionId":"01FORGED0000000000000000QQ","tool":"Bash","since":"2026-01-01T00:00:00Z"}""";
+        Script("dev-1", "claude",
+            new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("/bin/sh", "-c", "printf '%s' \"$1\" > \"$AGENT_TEAM_RUNNER_DIR/permission.json\"", "sh", forged) }.ToJsonString(),
+            Sleep(20_000));
+        var files = StartRunner("dev-1", "dev", "claude", Timings with { TurnTimeoutUnit = TimeSpan.FromMilliseconds(100) }); // 60 "minutes" -> 6 s
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "runner waiting");
+
+        await HumanSendsAsync("dev-1", "work");
+        await Eventually(() => File.Exists(files.PermissionPath), "agent wrote permission.json");
+        await Eventually(() => files.ReadState()?.LastTurn is { Outcome: not null }, "turn ended", 30);
+        Assert.Equal(TurnOutcome.Timeout, files.ReadState()!.LastTurn!.Outcome);
+    }
+
     // ---- US2 / SC-006: attach ----------------------------------------------------------------------------------
 
     /// <summary>SC-006: no turn starts while the human is attached; the message waits and runs right after detach.</summary>
@@ -338,7 +361,7 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
 
     // ---- helpers -----------------------------------------------------------------------------------------------
 
-    private RunnerFiles StartRunner(string name, string role, string cli)
+    private RunnerFiles StartRunner(string name, string role, string cli, RunnerTimings? timings = null)
     {
         var agent = new AgentSpec { Name = name, Role = role, Cli = cli, Workdir = dir, Permissions = PermissionProfile.Edits };
         var files = RunnerFiles.For(Path.Combine(h.Home, ".agent-team"), projectId, name);
@@ -358,7 +381,7 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
             TeamExecutable = TeamExecutable,
             CliExecutable = fake.ExecutablePath(cli),
             CliVersion = cli == "claude" ? "2.1.341" : "1.0.117",
-            Timings = Timings,
+            Timings = timings ?? Timings,
         });
         runners.Add((files, Task.Run(() => loop.RunAsync(CancellationToken.None))));
         return files;
