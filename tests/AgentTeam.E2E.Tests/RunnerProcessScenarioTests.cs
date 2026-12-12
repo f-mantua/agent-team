@@ -475,6 +475,138 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     private static List<JsonObject> Log(RunnerFiles files) =>
         File.ReadAllLines(files.LogPath).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
 
+    // ---- T-11: PR #14 review findings (red until fixed) --------------------------------------------------------
+
+    /// <summary>
+    /// T-11 item 1: `team run-agent` started directly (an agent can unset TEAM_AGENT, so FR-015 does not stop it) must
+    /// run the wider-permissions check itself: without a terminal and without --accept-wider it refuses.
+    /// </summary>
+    [Fact]
+    public async Task Run_agent_by_hand_refuses_permissions_widened_since_the_last_start()
+    {
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"claude","permissions":"trusted","acceptRisk":true,"allow":["Bash(rm:*)"]},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+
+        var (exit, output) = await RunAgentByHandAsync("dev-1", TimeSpan.FromSeconds(10));
+        var started = exit is null;
+        if (started)
+        {
+            await TeamAsync("stop", "dev-1", "--now");
+        }
+
+        Assert.False(started, "run-agent started dev-1 with the widened permissions (trusted, allow + Bash(rm:*)) without asking");
+        Assert.NotEqual(0, exit);
+        Assert.Contains("wider", output, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(PermissionProfile.Edits, dev.ReadState()!.GrantedPermissions!.Permissions);
+    }
+
+    /// <summary>
+    /// T-11 item 3: the permission question shows the command as it is, JSON-quoted: a newline, a bidi override and
+    /// double spaces stay visible (\n, \u202e, "  "), still on one line.
+    /// </summary>
+    [Fact]
+    public async Task The_permission_question_shows_hidden_characters_of_the_command()
+    {
+        var request = new JsonObject
+        {
+            ["hookName"] = "permissionRequest",
+            ["sessionId"] = "s",
+            ["timestamp"] = 1,
+            ["cwd"] = dir,
+            ["toolName"] = "bash",
+            ["toolInput"] = new JsonObject { ["command"] = "touch a\nrm  -rf b\u202ec" },
+            ["permissionSuggestions"] = new JsonArray(),
+        }.ToJsonString();
+        Script("tester", "copilot",
+            new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("${TEAM_EXE}", "permit", "--copilot-hook"), ["stdin"] = request }.ToJsonString(),
+            Ack);
+        await TeamAsync("up", "tester");
+        var tester = Files("tester");
+        await Eventually(() => tester.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("tester", "run it");
+
+        MessageDto? question = null;
+        await EventuallyAsync(async () => (question = (await InboxAsync("human")).FirstOrDefault(m => m.Type == MessageType.Question)) is not null,
+            "permission question", 30);
+        await TeamAsync("answer", question!.Id, "no");
+
+        Assert.DoesNotContain('\n', question.Body);
+        Assert.Contains("\\n", question.Body, StringComparison.Ordinal);       // the newline, visible
+        Assert.Contains("\\u202e", question.Body, StringComparison.OrdinalIgnoreCase); // the bidi override, visible
+        Assert.Contains("rm  -rf", question.Body, StringComparison.Ordinal);    // whitespace preserved
+    }
+
+    /// <summary>
+    /// T-11 item 4: a CLI whose runner was killed keeps running in its own process group; the next runner start kills
+    /// it before the recovery turn and logs 'orphan_cli_killed'.
+    /// </summary>
+    [Fact]
+    public async Task The_next_runner_kills_the_cli_left_running_by_a_killed_runner()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "session created");
+
+        Script("dev-1", "claude", Sleep(120_000));
+        await HumanSendsAsync("dev-1", "long job");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running && Starts().Count == 2, "long turn running");
+        var orphan = Starts()[1].Pid;
+        using (var runner = Process.GetProcessById(dev.ReadState()!.Pid))
+        {
+            runner.Kill(entireProcessTree: false); // the runner only, as a crash or kill -9 would
+        }
+
+        await Eventually(() => !dev.IsRunnerLocked(), "runner gone");
+        Assert.True(IsAlive(orphan), "the CLI should have outlived its runner for this test");
+
+        Script("dev-1", "claude", Ack);
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        try
+        {
+            await Eventually(() => !IsAlive(orphan), "orphan CLI killed by the new runner", 20);
+            Assert.Contains(Log(dev), e => (string?)e["event"] == "orphan_cli_killed");
+        }
+        finally
+        {
+            Kill(orphan);
+        }
+    }
+
+    /// <summary>
+    /// T-11 item 7: symlinks are resolved component by component before '..' is applied: 'out/..' where out points
+    /// outside the project is outside, though GetFullPath folds it back into the project root.
+    /// </summary>
+    [Fact]
+    public async Task A_workdir_going_up_through_a_symlink_is_resolved_before_the_dot_dot()
+    {
+        Assert.Equal(0, (await TeamAsync("up", "dev-1")).ExitCode);
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+
+        var outside = Directory.CreateDirectory(Path.Combine(h.Root, "other", "sub")).FullName;
+        File.CreateSymbolicLink(Path.Combine(dir, "out"), outside);
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits","workdir":"out/.."},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+
+        var up = await TeamAsync("up", "dev-1");
+        Assert.Contains("dev-1: cannot start: wider permissions need confirmation", up.Out, StringComparison.Ordinal);
+        await Task.Delay(1000);
+        Assert.False(dev.IsRunnerLocked());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
@@ -487,16 +619,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     {
         var output = new StringWriter();
         var error = new StringWriter();
-        var childEnvironment = new Dictionary<string, string>(fake.Environment)
-        {
-            [CliEnvironment.HomeVariable] = dataDir,
-            ["HOME"] = h.Home,
-            ["FAKE_CLI_SCRIPT"] = scripts,
-            ["TEAM_EXE"] = TeamExecutable,
-            // The test may itself run inside an agent session: the runners are the human's.
-            [CliEnvironment.AgentVariable] = "",
-            [RunnerEnvironment.Runner] = "",
-        };
+        var childEnvironment = ChildEnvironment();
         var env = h.Env(dir) with
         {
             Out = output,
@@ -509,6 +632,65 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         };
         var exit = await Task.Run(() => CliApp.RunAsync(["--as", "human", .. args], env));
         return new Run(exit, output.ToString(), error.ToString());
+    }
+
+    /// <summary>What the human's shell gives the processes `team up` starts (FakeCli on PATH, the test's data folder).</summary>
+    private Dictionary<string, string> ChildEnvironment() => new(fake.Environment)
+    {
+        [CliEnvironment.HomeVariable] = dataDir,
+        ["HOME"] = h.Home,
+        ["FAKE_CLI_SCRIPT"] = scripts,
+        ["TEAM_EXE"] = TeamExecutable,
+        // The test may itself run inside an agent session: the runners are the human's.
+        [CliEnvironment.AgentVariable] = "",
+        [RunnerEnvironment.Runner] = "",
+    };
+
+    /// <summary>`team run-agent` started by hand as a real process (stdin not a terminal); null exit = still running after <paramref name="wait"/>.</summary>
+    private async Task<(int? Exit, string Output)> RunAgentByHandAsync(string agent, TimeSpan wait)
+    {
+        var info = new ProcessStartInfo(TeamExecutable)
+        {
+            WorkingDirectory = dir,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var arg in (string[])["run-agent", agent])
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        foreach (var (key, value) in ChildEnvironment())
+        {
+            info.Environment[key] = value;
+        }
+
+        info.Environment[CliEnvironment.ProjectVariable] = projectId;
+        info.Environment[CliEnvironment.ServerVariable] = h.ServerUrl;
+        using var process = Process.Start(info)!;
+        process.StandardInput.Close();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(wait))
+        {
+            return (null, "");
+        }
+
+        return (process.ExitCode, await stdout + await stderr);
+    }
+
+    private static bool IsAlive(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private RunnerFiles Files(string agent) => RunnerFiles.For(dataDir, projectId, agent);
