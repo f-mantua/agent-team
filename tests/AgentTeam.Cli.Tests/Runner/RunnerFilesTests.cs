@@ -124,6 +124,45 @@ public class RunnerFilesTests
         Assert.NotNull(again);
     }
 
+    /// <summary>What a status probe (team runners, stop, attach) holds for a moment: a shared lock on the file.</summary>
+    static FileStream ProbeLike(string path) => new(path, FileMode.OpenOrCreate, FileAccess.Read, FileShare.ReadWrite);
+
+    [Fact]
+    public void A_probe_in_progress_does_not_make_taking_the_lock_fail()
+    {
+        // T-14 (review 10): team up printed "started" while the spawned runner lost its lock to a team runners probe.
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        files.EnsureDirectory();
+
+        foreach (var (path, take) in new (string, Func<FileLock?>)[] { (files.RunnerLockPath, files.TryLockRunner), (files.SessionLockPath, files.TryLockSession) })
+        {
+            var probe = ProbeLike(path);
+            _ = Task.Delay(50).ContinueWith(_ => probe.Dispose(), TaskScheduler.Default);
+
+            using var taken = take();
+
+            Assert.NotNull(taken);
+        }
+    }
+
+    [Fact]
+    public void Probes_do_not_see_each_other_as_a_holder()
+    {
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        files.EnsureDirectory();
+        File.WriteAllText(files.RunnerLockPath, "");
+        File.WriteAllText(files.SessionLockPath, "");
+
+        using (ProbeLike(files.RunnerLockPath))
+        using (ProbeLike(files.SessionLockPath))
+        {
+            Assert.False(files.IsRunnerLocked());
+            Assert.False(files.IsSessionLocked());
+        }
+    }
+
     [Fact]
     public void Session_lock_is_independent_from_the_runner_lock()
     {
