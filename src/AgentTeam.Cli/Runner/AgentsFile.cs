@@ -167,7 +167,9 @@ public static class AgentsFile
             var workdir = projectRoot;
             if (String(obj, "workdir", $"{at}.workdir") is { } relative)
             {
-                workdir = Path.GetFullPath(Path.Combine(projectRoot, relative));
+                // The folder the CLI really works in: links resolved before '..', as the OS does (PR #14 item 7);
+                // GetFullPath would fold 'out/..' back into the project even when out leads elsewhere.
+                workdir = WiderPermissions.RealPath(Path.Combine(projectRoot, relative));
                 if (!Directory.Exists(workdir))
                 {
                     throw Error($"{at}.workdir", $"folder '{workdir}' does not exist.");

@@ -29,7 +29,7 @@ public interface IProcessGroupHost
 public static class OrphanCli
 {
     /// <summary>
-    /// Stops <paramref name="process"/> when it is still alive and logs `orphan_cli_killed` {pid}; true when it did.
+    /// Logs `orphan_cli_killed` {pid} and stops <paramref name="process"/> when it is still alive; true when it did.
     /// The caller has made sure no live runner owns it.
     /// </summary>
     public static async Task<bool> StopAsync(IProcessHost host, RunnerFiles files, CliProcess? process, CancellationToken ct)
@@ -38,8 +38,9 @@ public static class OrphanCli
         {
             return false;
         }
-        await groups.KillAsync(process, ct);
+        // Logged first: whoever watches the CLI die finds the event already written.
         files.LogEvent("orphan_cli_killed", new JsonObject { ["pid"] = process.Id });
+        await groups.KillAsync(process, ct);
         return true;
     }
 }
