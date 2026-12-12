@@ -79,6 +79,10 @@ public sealed class Printer(CliEnvironment env, bool json)
 
     public const string BodyIndent = "    ";
 
+    /// <summary>Each line of <paramref name="text"/> after <paramref name="skip"/> lines, prefixed by <see cref="BodyIndent"/> (T-16).</summary>
+    public static string Indented(string text, int skip = 0) =>
+        string.Join("\n", text.TrimEnd('\n').Split('\n').Select((line, i) => i < skip ? line : BodyIndent + line));
+
     public static string FormatRef(RefDto r) => $"{Lower(r.Kind)}:{r.Value}" + (r.Pushed == true ? " (pushed)" : "");
 
     public static string Lower<T>(T value) where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
