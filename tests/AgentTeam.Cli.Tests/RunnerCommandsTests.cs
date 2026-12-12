@@ -496,6 +496,28 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Up_of_a_new_agent_with_more_than_the_defaults_needs_confirmation()
+    {
+        // Architect (HOTFIX-005 5): no state.json is a first start, and agents.json is writable by the agents.
+        Agents("""
+            {"version":1,"agents":[
+              {"name":"be-dev","role":"dev","cli":"claude","permissions":"trusted","acceptRisk":true},
+              {"name":"fe-dev","role":"dev","cli":"copilot"}]}
+            """);
+
+        var res = await RunWithInput(null, "up");
+        var accepted = await RunWithInput(null, "up", "be-dev", "--accept-wider");
+
+        var lines = Lines(res.Out);
+        Assert.Contains("be-dev: first start: permissions trusted", lines);
+        Assert.Contains("be-dev: first start: acceptRisk true", lines);
+        Assert.Contains("be-dev: cannot start: wider permissions need confirmation, run with --accept-wider", lines);
+        Assert.Contains("fe-dev: started", lines);
+        Assert.DoesNotContain(lines, l => l.StartsWith("fe-dev: first start", StringComparison.Ordinal));
+        Assert.Contains("be-dev: started", accepted.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Up_with_accept_wider_starts_it_and_still_lists_the_changes()
     {
         WidenBeDev();
