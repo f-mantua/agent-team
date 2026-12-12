@@ -87,9 +87,34 @@ server; acceptable (it asks permission like any tool).
 - Copilot `readonly` profile: exact `--available-tools` list to verify on 1.0.117 (fe-dev).
 - Authentication failure strings for both CLIs: collect them when a login is really expired;
   until then, a non-zero exit without a `result` line is `failed`, not `auth_failed`.
-- Terms of use for automated use of subscription logins (Claude `-p`, Copilot `-p`): the human
-  decides before the feature is advertised; the runner never uses an API key unless the user's
-  environment already sets one.
+- Terms of use: see R10.
+
+## R10 — Terms of use (read 2026-12-11)
+
+- Anthropic, [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance):
+  nothing prevents "an end user from signing in to the unmodified Claude Code binary with their own
+  Claude subscription"; OAuth is "designed to support ordinary use of Claude Code"; third parties may
+  not "route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users" nor
+  "collect, store, or intermediate Claude.ai credentials or session tokens"; "The Claude Code binary
+  must not be modified"; "Advertised usage limits for Pro, Max, and Ultra plans assume ordinary,
+  individual usage of Claude Code and the Agent SDK". Headless `-p` and scripting are not addressed.
+- GitHub, [Running Copilot CLI programmatically](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically):
+  the CLI can be used "programmatically in scripts, CI/CD pipelines, and automation workflows";
+  [GitHub Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)
+  B.3: "Your login may only be used by one person"; Copilot is governed by section J (no clause on
+  scripted use).
+
+**Decision** (design rules that keep Agent Team on the allowed side; docs in T090):
+- Agent Team runs the user's **unmodified** `claude` / `copilot` binaries, on the user's machine,
+  logged in by the user; it never reads, stores, copies or forwards CLI credentials or tokens, and
+  never offers a login of its own.
+- One human per installation: the runners act for the human who logged in (no sharing of a
+  subscription between people).
+- Volume: an unattended team can exceed "ordinary, individual usage" of a consumer plan.
+  `maxTurnsPerHour` (default 20) is the brake; the README says so and points heavy or shared use
+  to API keys or business plans (Claude: Team/Enterprise or Console; Copilot: Business/Enterprise).
+- Unresolved by the terms: whether Anthropic counts a personal wrapper of `claude -p` as
+  "ordinary" use. Stated as such in the README, not claimed as approved.
 
 ## R9 — Rejected or postponed
 

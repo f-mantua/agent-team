@@ -81,6 +81,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         None,
         Interrupt,
         StopNow,
+        Timeout,
     }
 
     readonly RunnerFiles files = options.Files;
@@ -461,9 +462,22 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var stdout = new List<string>();
         var stderr = new List<string>();
         var reason = CancelReason.None;
-        using var timeout = new CancellationTokenSource(timings.TurnTimeoutUnit * agent.TurnTimeoutMinutes, time);
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
-        var watcher = WatchAsync(cancel, TurnCancelReason, r => reason = r);
+        // The turn clock counts working time only: it is paused while a permission question waits for human (T082).
+        var limit = timings.TurnTimeoutUnit * agent.TurnTimeoutMinutes;
+        var worked = TimeSpan.Zero;
+        var last = time.GetTimestamp();
+        CancelReason Check()
+        {
+            var now = time.GetTimestamp();
+            if (!File.Exists(files.PermissionPath))
+            {
+                worked += time.GetElapsedTime(last, now);
+            }
+            last = now;
+            return worked >= limit ? CancelReason.Timeout : TurnCancelReason();
+        }
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var watcher = WatchAsync(cancel, Check, r => reason = r);
         var clock = Stopwatch.StartNew();
         TurnReport report;
         int exitCode;
@@ -475,7 +489,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 cancel.Token);
             exitCode = result.ExitCode;
             report = result.Canceled
-                ? Canceled(reason, timeout.IsCancellationRequested)
+                ? Canceled(reason)
                 : options.Adapter.Summarize(stdout, stderr, result.ExitCode);
             if (report.Outcome == TurnOutcome.Ok && report.SessionId is { } reported
                 && !string.Equals(reported, state.SessionId, StringComparison.OrdinalIgnoreCase))
@@ -499,6 +513,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         await watcher;
         ct.ThrowIfCancellationRequested();
+        await ExpirePendingQuestionAsync(ct);
         if (reason == CancelReason.Interrupt)
         {
             attachInterruptedAt = time.GetTimestamp();
@@ -527,11 +542,42 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         return (report, exitCode);
     }
 
-    TurnReport Canceled(CancelReason reason, bool timedOut) => reason switch
+    /// <summary>
+    /// permit is killed with the CLI: a question still pending when the turn ends would stay open in human's inbox
+    /// forever. Closed with a status in its thread (contracts/permit.md), then permission.json is removed.
+    /// </summary>
+    async Task ExpirePendingQuestionAsync(CancellationToken ct)
+    {
+        if (!File.Exists(files.PermissionPath))
+        {
+            return;
+        }
+        PendingPermission? pending;
+        try
+        {
+            pending = files.ReadPermission();
+        }
+        catch (CliException)
+        {
+            pending = null;
+        }
+        if (File.Exists(files.PermissionPath))
+        {
+            files.ClearPermission();
+        }
+        if (pending is null)
+        {
+            return;
+        }
+        Log("permission_expired", new JsonObject { ["questionId"] = pending.QuestionId });
+        await Permit.PermitDecision.ExpiredAsync(api!, projectId, agent.Name, pending.QuestionId, ct);
+    }
+
+    TurnReport Canceled(CancelReason reason) => reason switch
     {
         CancelReason.Interrupt => new TurnReport { Outcome = TurnOutcome.Interrupted, Error = "interrupted by team attach --now" },
         CancelReason.StopNow => new TurnReport { Outcome = TurnOutcome.Interrupted, Error = "interrupted by team stop --now" },
-        _ when timedOut => new TurnReport
+        CancelReason.Timeout => new TurnReport
         {
             Outcome = TurnOutcome.Timeout,
             Error = $"turn timed out after {agent.TurnTimeoutMinutes.ToString(CultureInfo.InvariantCulture)} minutes",

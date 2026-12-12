@@ -542,7 +542,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
             Agent = agent, ProjectId = projectId, Cli = agent == "fe-dev" ? "copilot" : "claude", CliVersion = "2.1.341", Pid = 1,
             State = status, Since = now, SessionId = "5f0c2f4e-0000-4000-8000-00000000000" + agent.Length, SessionCreated = true,
             TurnStarts = [now.AddMinutes(-90), now.AddMinutes(-30), now.AddMinutes(-5)],
-            LastTurn = new LastTurn { StartedAt = now.AddMinutes(-5), EndedAt = now.AddMinutes(-4), ExitCode = 0, Outcome = TurnOutcome.Ok },
+            LastTurn = new LastTurn { StartedAt = now.AddMinutes(-5), EndedAt = now.AddMinutes(-4), ExitCode = 0, Outcome = TurnOutcome.Ok, CostUsd = 0.184m },
             LastError = error,
         };
         var be = Files("be-dev");
@@ -571,6 +571,8 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Contains("5f0c2f4e", Row("be-dev"), StringComparison.Ordinal);
         Assert.DoesNotContain("5f0c2f4e-0000", Row("be-dev"), StringComparison.Ordinal);
         Assert.Contains(" 2 ", Row("be-dev"), StringComparison.Ordinal);
+        // The CLI's cost is an estimate at API prices, not a charge (subscription logins pay nothing extra).
+        Assert.Contains("ok, est. API cost $0.18", Row("be-dev"), StringComparison.Ordinal);
         Assert.Contains("attached", Row("fe-dev"), StringComparison.Ordinal);
         Assert.Contains("stopped (runner gone)", Row("qa"), StringComparison.Ordinal);
         Assert.DoesNotContain("runner gone", Row("docs"), StringComparison.Ordinal);
@@ -583,6 +585,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Equal(["be-dev", "fe-dev", "qa", "ops", "docs"], array.Select(a => (string)a!["agent"]!));
         Assert.Equal(["permission", "attached", "stopped", "failed", "stopped"], array.Select(a => (string)a!["state"]!));
         Assert.Equal("5f0c2f4e-0000-4000-8000-000000000006", (string?)array[0]!["sessionId"]);
+        Assert.Equal(0.184m, (decimal)array[0]!["lastTurn"]!["costUsd"]!);
     }
 
     // ---- run-agent ----------------------------------------------------------------------------------------------
