@@ -25,6 +25,11 @@ public static class LogsCommand
                 throw new CliException(ErrorCodes.ValidationError, "--turns must be at least 1.", new() { ["field"] = "turns" });
             }
             var agent = ctx.Parse.GetValue(name)!;
+            // HOTFIX-005: an agent reads its own runner log only.
+            if (Config.Identity.InAgentSession(ctx.Env) && !string.Equals(agent.Trim(), ctx.Agent, StringComparison.OrdinalIgnoreCase))
+            {
+                ctx.RefuseInsideAgentSession($"logs {agent}", "an agent reads only its own log");
+            }
             var project = await ctx.ResolveProjectAsync(ct);
             RunnerFiles files;
             try

@@ -39,6 +39,32 @@ public class ClaudeAdapterTests
     internal static string[] Recorded(string name) =>
         File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Runner", "Recorded", name));
 
+    /// <summary>
+    /// HOTFIX-005: the agent's own protocol subcommands one by one (anything else of `team` asks), and reading inside
+    /// the working folder only (Claude applies Read rules to Glob and Grep; outside it asks).
+    /// </summary>
+    static readonly string[] Base =
+    [
+        "Bash(team --as be-dev status:*)", "Bash(team --as be-dev members:*)", "Bash(team --as be-dev busy:*)",
+        "Bash(team --as be-dev idle:*)", "Bash(team --as be-dev send:*)", "Bash(team --as be-dev inbox:*)",
+        "Bash(team --as be-dev ack:*)", "Bash(team --as be-dev thread:*)", "Bash(team --as be-dev ask:*)",
+        "Bash(team --as be-dev answer:*)", "Bash(team --as be-dev board:*)", "Bash(team --as be-dev task:*)",
+        "Bash(team --as be-dev contract show:*)", "Bash(team --as be-dev contract list:*)",
+        "Bash(team --as be-dev contract subscribe:*)", "Bash(team --as be-dev reserve:*)",
+        "Bash(team --as be-dev release:*)", "Bash(team --as be-dev reservations:*)",
+        "Read(./**)",
+    ];
+
+    [Fact]
+    public void Base_rules_never_allow_reading_outside_the_working_folder_nor_any_team_command()
+    {
+        Assert.Equal(Base, ClaudeAdapter.BaseRules("be-dev"));
+        Assert.DoesNotContain("Read", Base);
+        Assert.DoesNotContain("Glob", Base);
+        Assert.DoesNotContain("Grep", Base);
+        Assert.DoesNotContain(Base, r => r.StartsWith("Bash(team:", StringComparison.Ordinal) || r == "Bash(team --as be-dev:*)");
+    }
+
     static string[] Turn(params string[] tail) =>
         ["-p", "You have new messages.", "--output-format", "stream-json", "--verbose", "--session-id", Session, .. tail,
          "--mcp-config", McpConfig, "--strict-mcp-config"];
@@ -58,10 +84,10 @@ public class ClaudeAdapterTests
 
         Assert.Equal("/usr/bin/claude", inv.FileName);
         Assert.Equal("/work/shop", inv.WorkingDirectory);
-        Assert.Equal(Turn(
+        Assert.Equal(Turn([
             "--permission-mode", "default",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep", "Bash(dotnet test:*)", "Edit",
-            "--permission-prompt-tool", "mcp__team-permit__approve"), inv.Arguments);
+            "--allowedTools", .. Base, "Bash(dotnet test:*)", "Edit",
+            "--permission-prompt-tool", "mcp__team-permit__approve"]), inv.Arguments);
     }
 
     [Fact]
@@ -69,11 +95,11 @@ public class ClaudeAdapterTests
     {
         var inv = _adapter.BuildTurn(Request(Agent(deny: ["Bash(git push:*)", "WebFetch"])));
 
-        Assert.Equal(Turn(
+        Assert.Equal(Turn([
             "--permission-mode", "default",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep",
+            "--allowedTools", .. Base,
             "--disallowedTools", "Bash(git push:*)", "WebFetch",
-            "--permission-prompt-tool", "mcp__team-permit__approve"), inv.Arguments);
+            "--permission-prompt-tool", "mcp__team-permit__approve"]), inv.Arguments);
     }
 
     [Fact]
@@ -81,10 +107,10 @@ public class ClaudeAdapterTests
     {
         var inv = _adapter.BuildTurn(Request(Agent(PermissionProfile.Edits)));
 
-        Assert.Equal(Turn(
+        Assert.Equal(Turn([
             "--permission-mode", "acceptEdits",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep",
-            "--permission-prompt-tool", "mcp__team-permit__approve"), inv.Arguments);
+            "--allowedTools", .. Base,
+            "--permission-prompt-tool", "mcp__team-permit__approve"]), inv.Arguments);
     }
 
     [Fact]
@@ -92,10 +118,10 @@ public class ClaudeAdapterTests
     {
         var inv = _adapter.BuildTurn(Request(Agent(PermissionProfile.ReadOnly, allow: ["Edit"], deny: ["WebFetch"])));
 
-        Assert.Equal(Turn(
+        Assert.Equal(Turn([
             "--permission-mode", "dontAsk",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep",
-            "--disallowedTools", "WebFetch"), inv.Arguments);
+            "--allowedTools", .. Base,
+            "--disallowedTools", "WebFetch"]), inv.Arguments);
         Assert.DoesNotContain("--permission-prompt-tool", inv.Arguments);
     }
 
@@ -170,7 +196,7 @@ public class ClaudeAdapterTests
         Assert.Equal([
             "--resume", Session,
             "--permission-mode", "default",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep", "Edit",
+            "--allowedTools", .. Base, "Edit",
             "--permission-prompt-tool", "mcp__team-permit__approve",
             "--model", "opus",
             "--mcp-config", McpConfig, "--strict-mcp-config"], inv.Arguments);

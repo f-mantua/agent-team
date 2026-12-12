@@ -37,6 +37,8 @@ public static class BoardWebCommand
             }
             return null;
         }
+        // HOTFIX-005: a board link gives the human's view of the project.
+        ctx.RefuseInsideAgentSession("board --web", "only the human opens or revokes board links");
         var (api, project) = await ctx.AuthenticatedAsync(ct);
         using (api)
         {

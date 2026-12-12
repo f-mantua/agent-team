@@ -37,7 +37,8 @@ public sealed class CommandContext
         Parse = parse;
         Env = env;
         Printer = new Printer(env, parse.GetValue(globals.Json));
-        Agent = Identity.Resolve(parse.GetValue(globals.As), env);
+        AsOption = parse.GetValue(globals.As);
+        Agent = Identity.Resolve(AsOption, env);
         ProjectOption = NonBlank(parse.GetValue(globals.Project)) ?? NonBlank(env.Variable(CliEnvironment.ProjectVariable));
         ServerOption = NonBlank(parse.GetValue(globals.Server)) ?? NonBlank(env.Variable(CliEnvironment.ServerVariable));
         Credentials = new CredentialStore(env.DataDirectory);
@@ -48,6 +49,31 @@ public sealed class CommandContext
     public CliEnvironment Env { get; }
     public Printer Printer { get; }
     public string Agent { get; }
+
+    /// <summary>The --as value as given, if any.</summary>
+    public string? AsOption { get; }
+
+    /// <summary>
+    /// Refuses <paramref name="command"/> inside an agent session (TEAM_AGENT or AGENT_TEAM_RUNNER set): FR-015 for the
+    /// runner commands, HOTFIX-005 for the other human-only ones. <paramref name="why"/> ends the message.
+    /// </summary>
+    public void RefuseInsideAgentSession(string command, string why)
+    {
+        if (Identity.SessionVariable(Env) is { } variable)
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"`team {command}` is refused inside an agent session ({variable} is set): {why}.", new() { ["field"] = variable });
+        }
+    }
+
+    /// <summary>HOTFIX-005: refuses a --as other than TEAM_AGENT inside an agent session (before any command runs).</summary>
+    public void RequireOwnIdentity()
+    {
+        if (Identity.AgentSessionRefusal(AsOption, Env) is { } refusal)
+        {
+            throw new CliException(ErrorCodes.ValidationError, refusal + ".", new() { ["field"] = "as" });
+        }
+    }
     /// <summary>--project, otherwise AGENT_TEAM_PROJECT (set by the runner: a worktree beside the repository has no config).</summary>
     public string? ProjectOption { get; }
 
@@ -108,7 +134,8 @@ public sealed class CommandContext
     /// </summary>
     private async Task<string?> ResumeExistingAgentAsync(ProjectRef project, CancellationToken ct)
     {
-        if (Agent == Identity.Human || Credentials.Get(project.Id, Identity.Human) is not { } humanToken)
+        // HOTFIX-005: never human's token inside an agent session (it would re-join any agent for the session).
+        if (Agent == Identity.Human || Identity.InAgentSession(Env) || Credentials.Get(project.Id, Identity.Human) is not { } humanToken)
         {
             return null;
         }

@@ -61,6 +61,12 @@ public class PermitDecisionTests
         }
 
         /// <summary>Waits (real time) for the permission question in thread perm-&lt;agent&gt;.</summary>
+        public async Task<List<MessageDto>> ThreadAsync(string agent = "be-dev")
+        {
+            using var human = Api("human");
+            return await human.ThreadAsync(ProjectId, $"perm-{agent}", CancellationToken.None);
+        }
+
         public async Task<MessageDto> QuestionAsync(string agent = "be-dev")
         {
             using var human = Api("human");
@@ -123,6 +129,13 @@ public class PermitDecisionTests
 
     static readonly PermitRequest Rm = new("Bash", "rm a.txt", "/work/shop");
 
+    [Fact]
+    public void A_question_shows_supplementary_format_characters_as_escapes()
+    {
+        // PR #15 review 1: tag characters would smuggle invisible text into the command human approves.
+        Assert.Equal("\"rm x\\udb40\\udc41\\udb40\\udc7f 😀\"", PermitDecision.Quote("rm x\U000E0041\U000E007F 😀", 100));
+    }
+
     /// <summary>Ticks fake time until the decision completes (each tick lets it poll the thread once).</summary>
     static async Task<PermitVerdict> CompleteAsync(Fixture f, Task<PermitVerdict> decision)
     {
@@ -145,19 +158,18 @@ public class PermitDecisionTests
         Assert.Equal("be-dev@default", q.From);
         Assert.Equal(["human"], q.To);
         Assert.Equal("perm-be-dev", q.Thread);
-        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", arguments \"rm a.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", input arguments=\"rm a.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }
 
     [Theory]
     [InlineData("yes")]
-    [InlineData("Yes, go ahead")]
     [InlineData("y")]
     [InlineData("si")]
     [InlineData("Sì.")]
-    [InlineData("allow")]
     [InlineData("OK!")]
+    [InlineData("  yes.  ")]
     public async Task Yes_words_from_human_allow(string answer)
     {
         await using var f = await StartAsync();
@@ -175,6 +187,8 @@ public class PermitDecisionTests
     [InlineData("no", "human said: no")]
     [InlineData("not now, run the tests first", "human said: not now, run the tests first")]
     [InlineData("yesterday", "human said: yesterday")]
+    [InlineData("yes but not rm", "human said: yes but not rm")]
+    [InlineData("allow", "human said: allow")]
     public async Task Any_other_answer_denies_with_the_text(string answer, string message)
     {
         await using var f = await StartAsync();
@@ -319,17 +333,17 @@ public class PermitDecisionTests
     }
 
     [Fact]
-    public async Task Long_arguments_show_their_first_500_characters_and_say_they_are_cut()
+    public async Task Arguments_up_to_the_field_limit_are_shown_whole_on_one_line()
     {
+        // HOTFIX-005 (4): shown whole up to 2000 characters (longer: denied without asking, tested above).
         await using var f = await StartAsync();
-        var args = "echo " + new string('x', 600) + "\n && ls";
+        var args = "echo " + new string('x', 1980) + "\n && ls";
 
         var decision = f.Decision(Agent()).DecideAsync(new PermitRequest("Bash", args, "/w"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Equal($"Permission request from be-dev (claude): tool \"Bash\", arguments \"echo {new string('x', 495)}\" " +
-            $"[truncated: {args.Length} characters], in \"/w\". Answer yes or no.", q.Body);
-        Assert.DoesNotContain('\n', q.Body);
+        Assert.Equal($"Permission request from be-dev (claude): tool \"Bash\", input arguments=\"echo {new string('x', 1980)}\\n && ls\", in \"/w\". Answer yes or no.", q.Body);
+        Assert.DoesNotContain("truncated", q.Body, StringComparison.Ordinal);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }
@@ -343,7 +357,7 @@ public class PermitDecisionTests
         var decision = f.Decision(Agent()).DecideAsync(new PermitRequest("Bash", "echo safe\nrm  important.txt \"x\\y\"", "/w"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Contains("arguments \"echo safe\\nrm  important.txt \\\"x\\\\y\\\"\"", q.Body, StringComparison.Ordinal);
+        Assert.Contains("input arguments=\"echo safe\\nrm  important.txt \\\"x\\\\y\\\"\"", q.Body, StringComparison.Ordinal);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }
@@ -385,13 +399,19 @@ public class PermitDecisionTests
     [Theory]
     [InlineData("yes", true)]
     [InlineData("  YES  ", true)]
-    [InlineData("ok, fine", true)]
+    [InlineData("ok", true)]
+    [InlineData("Sì!", true)]
+    // HOTFIX-005 (8): the whole answer is the yes word; anything more is a no.
+    [InlineData("ok, fine", false)]
+    [InlineData("yes but not rm", false)]
+    [InlineData("yes, go ahead", false)]
+    [InlineData("allow", false)]
     [InlineData("sì", true)]
     [InlineData("no", false)]
     [InlineData("", false)]
     [InlineData("yess", false)]
     [InlineData("okay", false)]
-    public void IsYes_reads_the_first_word(string answer, bool expected) => Assert.Equal(expected, PermitDecision.IsYes(answer));
+    public void IsYes_is_the_whole_answer(string answer, bool expected) => Assert.Equal(expected, PermitDecision.IsYes(answer));
 
     // The human approves what they read: nothing from the agent's CLI may add lines or terminal sequences, and what
     // the command really holds stays visible (PR #14 item 3: no flattening, JSON-style escapes).
@@ -407,23 +427,75 @@ public class PermitDecisionTests
         var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(tool, "echo\u001b[31m hi\0", cwd), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Equal($"Permission request from be-dev (claude): tool \"{shownTool}\", arguments \"echo\\u001b[31m hi\\u0000\", in \"{shownCwd}\". Answer yes or no.", q.Body);
+        Assert.Equal($"Permission request from be-dev (claude): tool \"{shownTool}\", input arguments=\"echo\\u001b[31m hi\\u0000\", in \"{shownCwd}\". Answer yes or no.", q.Body);
         Assert.DoesNotContain(q.Body, char.IsControl);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }
 
     [Fact]
-    public async Task The_tool_name_is_capped_at_100_characters()
+    public async Task A_tool_name_longer_than_100_characters_is_denied_without_asking()
     {
+        // HOTFIX-005 (4): nothing approvable is ever cut.
         await using var f = await StartAsync();
 
-        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(new string('T', 300), "x", "/w"), CancellationToken.None);
+        var verdict = await f.Decision(Agent()).DecideAsync(new PermitRequest(new string('T', 300), "x", "/w"), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(verdict.Allowed);
+        Assert.Equal("request too long to show; ask human in a message", verdict.Message);
+        Assert.Empty(await f.ThreadAsync());
+    }
+
+    [Fact]
+    public async Task Every_input_field_is_shown_as_name_and_quoted_value()
+    {
+        // HOTFIX-005 (3): not only the command: a description or a flag can change what is approved.
+        await using var f = await StartAsync();
+        using var input = System.Text.Json.JsonDocument.Parse("""{"command":"ls -la","description":"list \"all\"","timeout":5,"run_in_background":true}""");
+
+        var decision = f.Decision(Agent()).DecideAsync(PermitRequest.FromInput("Bash", input.RootElement, "/work/shop"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.StartsWith($"Permission request from be-dev (claude): tool \"{new string('T', 100)}\" [truncated: 300 characters], arguments \"x\"", q.Body, StringComparison.Ordinal);
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", input command=\"ls -la\", description=\"list \\\"all\\\"\", timeout=\"5\", run_in_background=\"true\", in \"/work/shop\". Answer yes or no.", q.Body);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
+    }
+
+    [Fact]
+    public async Task A_long_text_field_is_shown_whole()
+    {
+        // PR #15 review 2: no summaries; what human reads is what they approve (the payload may come after any start).
+        await using var f = await StartAsync();
+        var content = new string('x', 150) + new string('y', 4850);
+        var input = System.Text.Json.JsonSerializer.SerializeToElement(new { file_path = "/work/shop/a.txt", content, body = new string('b', 2500) });
+
+        var decision = f.Decision(Agent()).DecideAsync(PermitRequest.FromInput("Write", input, "/work/shop"), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.Contains($"content=\"{content}\"", q.Body, StringComparison.Ordinal);
+        Assert.Contains($"body=\"{new string('b', 2500)}\"", q.Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("sha256", q.Body, StringComparison.Ordinal);
+        Assert.Contains("file_path=\"/work/shop/a.txt\"", q.Body, StringComparison.Ordinal);
+        await f.AnswerAsync("human", q, "yes");
+        Assert.True((await CompleteAsync(f, decision)).Allowed);
+    }
+
+    [Fact]
+    public async Task A_field_too_long_to_show_is_denied_without_asking_and_logged()
+    {
+        await using var f = await StartAsync();
+        var input = System.Text.Json.JsonSerializer.SerializeToElement(new { command = "echo " + new string('a', 8000) });
+
+        var verdict = await f.Decision(Agent()).DecideAsync(PermitRequest.FromInput("Bash", input, "/w"), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(verdict.Allowed);
+        Assert.Equal("request too long to show; ask human in a message", verdict.Message);
+        Assert.Empty(await f.ThreadAsync());
+        var log = Assert.Single(f.Journal.Events, e => e.Event == "permission").Fields;
+        Assert.Equal("deny", log["verdict"]);
+        Assert.Equal("too_long", log["by"]);
     }
 
     [Fact]
@@ -435,7 +507,7 @@ public class PermitDecisionTests
             new PermitRequest("Bash\u202Etxt.exe", "rm\u200B -rf\u2066 x\u2069", "/w\u202A\u202D\uFEFF"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\\u202etxt.exe\", arguments \"rm\\u200b -rf\\u2066 x\\u2069\", in \"/w\\u202a\\u202d\\ufeff\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\\u202etxt.exe\", input arguments=\"rm\\u200b -rf\\u2066 x\\u2069\", in \"/w\\u202a\\u202d\\ufeff\". Answer yes or no.", q.Body);
         Assert.DoesNotContain(q.Body, c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);

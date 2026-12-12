@@ -198,7 +198,8 @@ public sealed class AdapterConformanceTests : IDisposable
     {
         var adapter = Adapters.Find(cli)!;
         var agent = Agent(cli, profile);
-        var rule = cli == "claude" ? "Bash(team:*)" : "shell(team:*)";
+        // HOTFIX-005: Claude allows only the agent's own `team --as <name>`; Copilot cannot be that narrow (guard in the CLI).
+        var rule = cli == "claude" ? $"Bash(team --as {agent.Name} inbox:*)" : "shell(team:*)";
 
         foreach (var args in new[] { adapter.BuildTurn(Turn(agent, true, "p")).Arguments, adapter.BuildAttach(Turn(agent, false)).Arguments })
         {

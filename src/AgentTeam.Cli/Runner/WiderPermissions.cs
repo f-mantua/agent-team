@@ -40,13 +40,37 @@ public static class WiderPermissions
     public const string NotRecorded = "permissions of the last start not recorded";
 
     /// <summary>
-    /// What up/restart check: no state.json = a first start (state lives outside the agents' folders); a state.json
-    /// without grantedPermissions (deleted, edited, or older) is wider: nothing proves what was granted.
+    /// What up/restart check: no state.json = a first start, compared with the defaults (HOTFIX-005: agents.json is
+    /// writable by the agents, so a new entry is no less suspect); a state.json without grantedPermissions (deleted,
+    /// edited, or older) is wider: nothing proves what was granted.
     /// </summary>
-    public static IReadOnlyList<string> ForStart(RunnerState? state, AgentSpec agent) =>
-        state is null ? []
+    public static IReadOnlyList<string> ForStart(RunnerState? state, string projectRoot, AgentSpec agent) =>
+        state is null ? FirstStart(projectRoot, agent)
         : state.GrantedPermissions is { } granted ? Changes(granted, agent)
         : [NotRecorded];
+
+    /// <summary>
+    /// What a new agent gets beyond the defaults (ask or narrower, nothing allowed, no acceptRisk, workdir inside the
+    /// project), one line each; deny rules only narrow. Empty when nothing.
+    /// </summary>
+    public static IReadOnlyList<string> FirstStart(string projectRoot, AgentSpec agent)
+    {
+        var lines = new List<string>();
+        if (Rank(agent.Permissions) > Rank(PermissionProfile.Ask))
+        {
+            lines.Add($"first start: permissions {Name(agent.Permissions)}");
+        }
+        if (agent.AcceptRisk)
+        {
+            lines.Add("first start: acceptRisk true");
+        }
+        if (!IsInside(agent.Workdir, projectRoot) && !InWorktreeOfSameRepository(agent.Workdir, projectRoot))
+        {
+            lines.Add($"first start: workdir {AdapterText.OneLine(agent.Workdir)} (outside the project)");
+        }
+        lines.AddRange(agent.Allow.Distinct(StringComparer.Ordinal).Select(r => $"first start: allow {AdapterText.OneLine(r)}"));
+        return lines;
+    }
 
     /// <summary>One line per widening, in a stable order; empty when nothing got wider or on a first start (no granted).</summary>
     public static IReadOnlyList<string> Changes(GrantedPermissions? granted, AgentSpec agent)
@@ -85,6 +109,57 @@ public static class WiderPermissions
     /// snapshot recorded at start, compared as stored: resolving it again would follow a link that replaced it later
     /// (PR #14). Case counts except on Windows: macOS volumes can be case-sensitive.
     /// </summary>
+    /// <summary>
+    /// PR #15 review 5: <paramref name="workdir"/> is inside a git worktree (or the main checkout) of the repository that
+    /// holds <paramref name="projectRoot"/>, read from the .git files as `git worktree list` does. A linked worktree
+    /// counts only if the repository's back-link (`.git/worktrees/&lt;name&gt;/gitdir`) names that very folder, so a
+    /// .git file copied elsewhere does not.
+    /// </summary>
+    public static bool InWorktreeOfSameRepository(string workdir, string projectRoot) =>
+        GitCheckout(projectRoot) is { } project && GitCheckout(workdir) is { } work
+        && string.Equals(project.Common, work.Common, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    /// <summary>The checkout holding <paramref name="path"/>: its root and the repository's common git folder; null if none or forged.</summary>
+    static (string Root, string Common)? GitCheckout(string path)
+    {
+        try
+        {
+            for (var dir = RealPath(path); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+            {
+                var dotGit = Path.Combine(dir, ".git");
+                if (Directory.Exists(dotGit))
+                {
+                    return (dir, RealPath(dotGit));
+                }
+                if (!File.Exists(dotGit))
+                {
+                    continue;
+                }
+                var line = File.ReadAllText(dotGit).Trim();
+                if (!line.StartsWith("gitdir:", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+                var gitDir = RealPath(Relative(dir, line["gitdir:".Length..].Trim()));
+                var back = Path.Combine(gitDir, "gitdir");
+                if (!File.Exists(back) || !string.Equals(RealPath(Relative(gitDir, File.ReadAllText(back).Trim())), RealPath(dotGit),
+                        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                {
+                    return null;
+                }
+                var commonFile = Path.Combine(gitDir, "commondir");
+                var common = File.Exists(commonFile) ? File.ReadAllText(commonFile).Trim() : ".";
+                return (dir, RealPath(Relative(gitDir, common)));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+        }
+        return null;
+    }
+
+    static string Relative(string folder, string path) => Path.IsPathFullyQualified(path) ? path : Path.Combine(folder, path);
+
     static bool SameOrInside(string path, string granted)
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -94,6 +169,9 @@ public static class WiderPermissions
         var prefix = Path.EndsInDirectorySeparator(g) ? g : g + Path.DirectorySeparatorChar;
         return string.Equals(p, g, comparison) || p.StartsWith(prefix, comparison);
     }
+
+    /// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or inside it, both with every link resolved.</summary>
+    public static bool IsInside(string path, string folder) => SameOrInside(path, RealPath(folder));
 
     /// <summary>
     /// Absolute path with every link resolved, component by component (like realpath); the part that does not exist

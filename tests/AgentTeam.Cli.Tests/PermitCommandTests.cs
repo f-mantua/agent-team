@@ -50,7 +50,13 @@ public class PermitCommandTests
                 var thread = await human.ThreadAsync(ProjectId, "perm-be-dev", CancellationToken.None);
                 if (thread.FirstOrDefault(m => m.Type == MessageType.Question) is { } q)
                 {
-                    var res = await H.RunAsync("--as", from, "answer", q.Id, text);
+                    // From the human's own terminal: not the agent session's environment (HOTFIX-005 refuses --as there).
+                    var outside = H.Environment() with
+                    {
+                        Variables = H.Variables.Where(v => v.Key is not ("TEAM_AGENT" or "AGENT_TEAM_RUNNER" or "AGENT_TEAM_RUNNER_DIR"))
+                            .ToDictionary(v => v.Key, v => v.Value),
+                    };
+                    var res = await Cli.RunAsync(outside, ["--as", from, "answer", q.Id, text]);
                     Assert.True(res.ExitCode == 0, res.Error);
                     return q;
                 }
@@ -149,7 +155,7 @@ public class PermitCommandTests
 
         Assert.Equal(0, res.ExitCode);
         Assert.Equal("""{"behavior":"allow"}""", res.Out.Trim());
-        Assert.Equal("Permission request from be-dev (copilot): tool \"bash\", arguments \"touch perm-test.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (copilot): tool \"bash\", input command=\"touch perm-test.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
     }
 
     [Fact]
@@ -304,7 +310,7 @@ public class PermitCommandTests
         var q = await f.AnswerAsync("yes");
         var result = ResultJson(await call);
 
-        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", arguments \"echo hello > a.txt\", in \"" + f.H.Dirs.Project + "\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", input command=\"echo hello > a.txt\", description=\"Write hello to a.txt\", in \"" + f.H.Dirs.Project + "\". Answer yes or no.", q.Body);
         Assert.Equal("allow", (string?)result["behavior"]);
         Assert.Equal("echo hello > a.txt", (string?)result["updatedInput"]!["command"]);
         Assert.Equal("Write hello to a.txt", (string?)result["updatedInput"]!["description"]);

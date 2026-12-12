@@ -64,9 +64,77 @@ public class WiderPermissionsTests
             Since = DateTimeOffset.UtcNow, SessionId = "s",
         };
 
-        Assert.Empty(WiderPermissions.ForStart(null, Spec(PermissionProfile.Trusted, true)));
-        Assert.Equal(["permissions of the last start not recorded"], WiderPermissions.ForStart(state, Spec()));
-        Assert.Empty(WiderPermissions.ForStart(state with { GrantedPermissions = GrantedPermissions.From(Spec()) }, Spec()));
+        Assert.Equal(["permissions of the last start not recorded"], WiderPermissions.ForStart(state, Work, Spec()));
+        Assert.Empty(WiderPermissions.ForStart(state with { GrantedPermissions = GrantedPermissions.From(Spec()) }, Work, Spec()));
+    }
+
+    [Fact]
+    public void A_first_start_with_no_more_than_the_defaults_needs_no_confirmation()
+    {
+        // Architect (HOTFIX-005 5): defaults = ask, nothing allowed, workdir inside the project. Narrower is fine too.
+        Assert.Empty(WiderPermissions.ForStart(null, Work, Spec()));
+        Assert.Empty(WiderPermissions.ForStart(null, Work, Spec(workdir: Path.Combine(Work, "api"))));
+        Assert.Empty(WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.ReadOnly, deny: ["Bash(rm:*)"])));
+    }
+
+    [Fact]
+    public void A_first_start_with_more_than_the_defaults_shows_all_of_it()
+    {
+        var outside = Path.Combine(Path.GetTempPath(), "elsewhere");
+
+        Assert.Equal(
+            ["first start: permissions trusted", "first start: acceptRisk true", $"first start: workdir {outside} (outside the project)",
+             "first start: allow Bash(rm:*)", "first start: allow WebFetch"],
+            WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.Trusted, true, ["Bash(rm:*)", "WebFetch"], ["Bash(git push:*)"], workdir: outside)));
+        Assert.Equal(["first start: permissions edits"], WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.Edits)));
+    }
+
+    static void Git(string cwd, params string[] args)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = cwd, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in (string[])["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", .. args])
+            info.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(info)!;
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, $"git {string.Join(' ', args)}: {p.StandardError.ReadToEnd()}");
+    }
+
+    [Fact]
+    public void A_first_start_in_a_git_worktree_of_the_project_s_repository_counts_as_inside()
+    {
+        // PR #15 review 5: this team's layout (../agent-team-review beside the repository) must not ask at every first start.
+        using var dirs = new TempDirs();
+        var repo = Directory.CreateDirectory(Path.Combine(dirs.Root, "repo")).FullName;
+        Git(repo, "init", "-q");
+        Git(repo, "commit", "-q", "--allow-empty", "-m", "init");
+        var worktree = Path.Combine(dirs.Root, "repo-review");
+        Git(repo, "worktree", "add", "-q", "--detach", worktree);
+        var other = Directory.CreateDirectory(Path.Combine(dirs.Root, "other")).FullName;
+        Git(other, "init", "-q");
+        Git(other, "commit", "-q", "--allow-empty", "-m", "init");
+        var otherTree = Path.Combine(dirs.Root, "other-wt");
+        Git(other, "worktree", "add", "-q", "--detach", otherTree);
+
+        Assert.Empty(WiderPermissions.ForStart(null, repo, Spec(workdir: worktree)));
+        Assert.Empty(WiderPermissions.ForStart(null, repo, Spec(workdir: Path.Combine(worktree, "src"))));
+        Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: otherTree)));
+        Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: dirs.Root)));
+    }
+
+    [Fact]
+    public void A_dot_git_file_pointing_at_a_worktree_it_is_not_does_not_count()
+    {
+        // The agent could write a .git file in any folder: the repository's back-link must name that folder.
+        using var dirs = new TempDirs();
+        var repo = Directory.CreateDirectory(Path.Combine(dirs.Root, "repo")).FullName;
+        Git(repo, "init", "-q");
+        Git(repo, "commit", "-q", "--allow-empty", "-m", "init");
+        var worktree = Path.Combine(dirs.Root, "repo-review");
+        Git(repo, "worktree", "add", "-q", "--detach", worktree);
+        var forged = Directory.CreateDirectory(Path.Combine(dirs.Root, "home")).FullName;
+        File.Copy(Path.Combine(worktree, ".git"), Path.Combine(forged, ".git"));
+
+        Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: forged)));
     }
 
     [Theory]

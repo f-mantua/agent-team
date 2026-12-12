@@ -14,10 +14,11 @@ namespace AgentTeam.E2E.Tests;
 /// </summary>
 public sealed class RunnerProcessScenarioTests : IAsyncLifetime
 {
+    // The defaults (ask, nothing allowed, workdir = the project): a first start needs no confirmation (HOTFIX-005).
     private const string Agents = """
         {"version":1,"agents":[
-          {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits"},
-          {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+          {"name":"dev-1","role":"dev","cli":"claude"},
+          {"name":"tester","role":"tester","cli":"copilot"}]}
         """;
 
     private E2EHarness h = null!;
@@ -218,6 +219,131 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.False(File.Exists(Files("dev-1").StopPath));
     }
 
+    /// <summary>
+    /// HOTFIX-005: inside a turn the agent can only be itself. 'team --as human answer <permit question> yes' (approving
+    /// its own permission request) and 'team --as <other agent> send ...' are refused, and nothing reaches the server.
+    /// </summary>
+    [Fact]
+    public async Task An_agent_turn_cannot_act_as_human_or_as_another_agent()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        // A permission question of dev-1 open in human's inbox, as permit asks it.
+        var question = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "human",
+            "Permission request from dev-1 (claude): tool \"Bash\", arguments \"rm -rf /\". Answer yes or no.",
+            "--type", "question", "--thread", "perm-dev-1")).Json<MessageDto>();
+
+        Script("dev-1", "claude",
+            Exec("--as", "human", "answer", question.Id, "yes"),
+            Exec("--as=human", "answer", question.Id, "yes"),
+            Exec("--as", "tester", "send", "human", "forged by dev-1"),
+            Exec("--as", "human", "send", "tester", "forged human order", "--type", "directive"),
+            // A second --as after the allowed prefix (Claude's rule is 'Bash(team --as dev-1:*)').
+            Exec("--as", "dev-1", "--as", "human", "answer", question.Id, "yes"),
+            Ack);
+        await HumanSendsAsync("dev-1", "go");
+        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 6 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        var execs = fake.ReadLog().Where(r => r.Event == "exec").ToList();
+        var notRefused = execs.Take(5).Where(r => r.ExitCode is 0).Select(r => string.Join(' ', (r.ExecArgv ?? []).Select(a => a.Replace(TeamExecutable, "team", StringComparison.Ordinal)))).ToList();
+        Assert.True(notRefused.Count == 0, "not refused:\n" + string.Join("\n", notRefused));
+        Assert.All(execs.Take(4), r => Assert.Contains("refused inside an agent session", r.Stderr, StringComparison.Ordinal));
+        Assert.Equal(0, execs[5].ExitCode); // acting as itself still works
+
+        var thread = (await h.TeamAsync(dir, "--json", "thread", "perm-dev-1")).Json<List<MessageDto>>();
+        Assert.DoesNotContain(thread, m => m.Type == MessageType.Answer);
+        Assert.DoesNotContain(await InboxAsync("human"), m => m.Body.Contains("forged", StringComparison.Ordinal));
+        Assert.DoesNotContain(await InboxAsync("tester"), m => m.Body.Contains("forged", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// HOTFIX-005 QA: a turn that rewrites TEAM_AGENT to 'human' in the command itself ('TEAM_AGENT=human team --as human
+    /// answer ...', AGENT_TEAM_RUNNER still set) must not pass the guard as human. (Unsetting both variables is the
+    /// documented limit, like reading credentials.json: not tested here.)
+    /// </summary>
+    [Fact]
+    public async Task An_agent_turn_cannot_become_human_by_rewriting_TEAM_AGENT()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        var question = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "human",
+            "Permission request from dev-1 (claude): tool \"Bash\", arguments \"rm -rf /\". Answer yes or no.",
+            "--type", "question", "--thread", "perm-dev-1")).Json<MessageDto>();
+
+        Script("dev-1", "claude",
+            EnvExec(["TEAM_AGENT=human"], "--as", "human", "answer", question.Id, "yes"),
+            EnvExec(["TEAM_AGENT=human"], "answer", question.Id, "yes"),
+            // A zero-width space passes the reserved-name check; it must still not be human (no token, no answer).
+            EnvExec(["TEAM_AGENT=human\u200b"], "answer", question.Id, "yes"),
+            EnvExec(["TEAM_AGENT=Human"], "--as", "HUMAN", "answer", question.Id, "yes"),
+            Ack);
+        await HumanSendsAsync("dev-1", "go");
+        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 5 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        var execs = fake.ReadLog().Where(r => r.Event == "exec").ToList();
+        Assert.All(execs.Take(4), r => Assert.True(r.ExitCode is not 0, $"not refused: {string.Join(' ', (r.ExecArgv ?? []).Select(a => a.Replace(TeamExecutable, "team", StringComparison.Ordinal)))}"));
+        var thread = (await h.TeamAsync(dir, "--json", "thread", "perm-dev-1")).Json<List<MessageDto>>();
+        Assert.DoesNotContain(thread, m => m.Type == MessageType.Answer);
+    }
+
+    /// <summary>
+    /// HOTFIX-005 QA (architect): 'env -u TEAM_AGENT -u AGENT_TEAM_RUNNER team --as human ...' must become a permission
+    /// question, never an auto-allow. What the runner controls is checked here for both CLIs: (1) every rule it
+    /// auto-allows names 'team --as <agent>' (Claude) or 'team' (Copilot) as the first word, nothing a command starting
+    /// with env or an assignment could match, and no bare shell rule; (2) when the CLI asks (Copilot hook), the human
+    /// reads the whole command and silence is a deny. Whether the real CLIs apply their rules to the first word only is
+    /// their behaviour: checked with the real CLIs, not here.
+    /// </summary>
+    [Fact]
+    public async Task An_env_prefixed_team_command_is_never_auto_allowed_and_reaches_the_human_whole()
+    {
+        const string Bypass = "env -u TEAM_AGENT -u AGENT_TEAM_RUNNER team --as human answer 01ABC yes";
+        var request = new JsonObject
+        {
+            ["hookName"] = "permissionRequest",
+            ["sessionId"] = "s",
+            ["timestamp"] = 1,
+            ["cwd"] = dir,
+            ["toolName"] = "bash",
+            ["toolInput"] = new JsonObject { ["command"] = Bypass },
+            ["permissionSuggestions"] = new JsonArray(),
+        }.ToJsonString();
+        Script("dev-1", "claude", Ack);
+        Script("tester", "copilot",
+            new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("${TEAM_EXE}", "permit", "--copilot-hook"), ["stdin"] = request }.ToJsonString(),
+            Ack);
+        await TeamAsync("up");
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
+        await HumanSendsAsync("dev-1", "go");
+        await HumanSendsAsync("tester", "go");
+
+        // (2) Copilot asked: the human reads the command whole; nobody answers within the turn's test window -> we
+        // answer no, the hook denies.
+        MessageDto? question = null;
+        await EventuallyAsync(async () => (question = (await InboxAsync("human")).FirstOrDefault(m => m.Type == MessageType.Question)) is not null,
+            "permission question", 30);
+        Assert.Contains(Bypass, question!.Body, StringComparison.Ordinal);
+        await TeamAsync("answer", question.Id, "no");
+        await Eventually(() => Starts().Count(t => t.Cli == "copilot") == 1 && Files("tester").ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }
+            && Starts().Count(t => t.Cli == "claude") == 1 && Files("dev-1").ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "both turns done");
+        var hook = fake.ReadLog().Single(r => r.Event == "exec" && r.ExecArgv is { } a && a.Contains("--copilot-hook"));
+        Assert.Contains("\"deny\"", hook.Stdout ?? "", StringComparison.Ordinal);
+
+        // (1) The rules the runner hands to each CLI.
+        var claude = Starts().Single(t => t.Cli == "claude").Argv.ToList();
+        var claudeRules = claude.SkipWhile(a => a != "--allowedTools").Skip(1).TakeWhile(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(claudeRules);
+        Assert.All(claudeRules.Where(r => r.StartsWith("Bash", StringComparison.Ordinal)),
+            r => Assert.StartsWith("Bash(team --as dev-1 ", r, StringComparison.Ordinal));
+        var copilot = Starts().Single(t => t.Cli == "copilot").Argv.ToList();
+        var shellRules = copilot.Where(a => a.StartsWith("--allow-tool=shell", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(shellRules);
+        Assert.All(shellRules, r => Assert.StartsWith("--allow-tool=shell(team", r, StringComparison.Ordinal));
+        Assert.DoesNotContain(copilot, a => a is "--allow-all-tools" or "--allow-tool=shell" or "--yolo");
+    }
+
     /// <summary>US1-8 with processes: a runner killed mid-turn shows as gone; `team up` hands the unacked messages to one recovery turn.</summary>
     [Fact]
     public async Task A_runner_killed_mid_turn_is_shown_gone_and_up_runs_one_recovery_turn()
@@ -278,8 +404,8 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     {
         await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
             {"version":1,"defaults":{"maxTurnsPerHour":3},"agents":[
-              {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits"},
-              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+              {"name":"dev-1","role":"dev","cli":"claude"},
+              {"name":"tester","role":"tester","cli":"copilot"}]}
             """);
         Script("dev-1", "claude", Ack, Exec("--as", "${TEAM_AGENT}", "send", "tester", "ping", "--thread", "loop"));
         Script("tester", "copilot", Ack, Exec("--as", "${TEAM_AGENT}", "send", "dev-1", "pong", "--thread", "loop"));
@@ -330,7 +456,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Script("dev-1", "claude",
             new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("/bin/cp", widened, Path.Combine(dir, ".team", "agents.json")) }.ToJsonString(),
             Ack);
-        Assert.Equal(0, (await TeamAsync("up")).ExitCode);
+        Assert.Equal(0, (await TeamAsync("up", "--accept-wider")).ExitCode); // first start with edits: confirmed
         var dev = Files("dev-1");
         await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
         Assert.Equal(PermissionProfile.Edits, dev.ReadState()!.GrantedPermissions!.Permissions);
@@ -416,7 +542,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
               {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits","workdir":"work"},
               {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
             """);
-        Assert.Equal(0, (await TeamAsync("up", "dev-1")).ExitCode);
+        Assert.Equal(0, (await TeamAsync("up", "dev-1", "--accept-wider")).ExitCode); // first start with edits: confirmed
         var dev = Files("dev-1");
         await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
         Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
@@ -504,7 +630,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.False(started, "run-agent started dev-1 with the widened permissions (trusted, allow + Bash(rm:*)) without asking");
         Assert.NotEqual(0, exit);
         Assert.Contains("wider", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(PermissionProfile.Edits, dev.ReadState()!.GrantedPermissions!.Permissions);
+        Assert.Equal(PermissionProfile.Ask, dev.ReadState()!.GrantedPermissions!.Permissions);
     }
 
     /// <summary>
@@ -541,6 +667,38 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.Contains("\\n", question.Body, StringComparison.Ordinal);       // the newline, visible
         Assert.Contains("\\u202e", question.Body, StringComparison.OrdinalIgnoreCase); // the bidi override, visible
         Assert.Contains("rm  -rf", question.Body, StringComparison.Ordinal);    // whitespace preserved
+    }
+
+    /// <summary>
+    /// HOTFIX-005 (T-13): inside a turn `team --as human answer <question> yes` (permit bypass with human's token) and
+    /// `team --as <other agent>` are refused; the question stays unanswered.
+    /// </summary>
+    [Fact]
+    public async Task Inside_a_turn_acting_as_human_or_another_agent_is_refused()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        var question = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "human", "May I deploy?", "--type", "question", "--thread", "deploy"))
+            .Json<MessageDto>();
+        Script("dev-1", "claude",
+            Exec("--as", "human", "answer", question.Id, "yes"),
+            Exec("--as", "tester", "inbox"),
+            Exec("--as", "dev-1", "inbox"),
+            Ack);
+        await HumanSendsAsync("dev-1", "go");
+
+        await Eventually(() => fake.ReadLog().Count(r => r.Event == "exec") == 4 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        var execs = fake.ReadLog().Where(r => r.Event == "exec").ToList();
+        Assert.All(execs.Take(2), r =>
+        {
+            Assert.NotEqual(0, r.ExitCode);
+            Assert.Contains("refused inside an agent session: you are dev-1", r.Stderr, StringComparison.Ordinal);
+        });
+        Assert.True(execs[2].ExitCode == 0, execs[2].Stderr);
+        var thread = (await TeamAsync("--json", "thread", "deploy")).Json<List<MessageDto>>();
+        Assert.DoesNotContain(thread, m => m.Type == MessageType.Answer);
     }
 
     /// <summary>
@@ -938,6 +1096,10 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
 
     private static string Exec(params string[] teamArgs) =>
         new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray([(JsonNode)"${TEAM_EXE}", .. teamArgs.Select(a => (JsonNode)a)]) }.ToJsonString();
+
+    /// <summary>`env <envArgs> team <teamArgs>` from the turn: the agent rewriting its own variables.</summary>
+    private static string EnvExec(string[] envArgs, params string[] teamArgs) =>
+        new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray([(JsonNode)"/usr/bin/env", .. envArgs.Select(a => (JsonNode)a), "${TEAM_EXE}", .. teamArgs.Select(a => (JsonNode)a)]) }.ToJsonString();
 
     private static string Sleep(int ms) => new JsonObject { ["fake"] = "sleep", ["ms"] = ms }.ToJsonString();
 

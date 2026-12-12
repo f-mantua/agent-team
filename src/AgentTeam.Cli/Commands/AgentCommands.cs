@@ -1,5 +1,6 @@
 using System.CommandLine;
 using AgentTeam.Cli.Output;
+using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
@@ -25,6 +26,11 @@ public static class AgentCommands
         var command = f.Create("join", "Join the project as an agent (saves the token)", async (ctx, ct) =>
         {
             var kind = Parsing.Enum(ctx.Parse.GetValue(cli)!, "--cli", CliKind.Copilot, CliKind.Claude, CliKind.Codex, CliKind.Other);
+            // HOTFIX-005: inside an agent session only the agent itself joins (re-joining another is acting as it).
+            if (Identity.AgentSessionRefusal(ctx.Parse.GetValue(name), ctx.Env) is { } refusal)
+            {
+                throw new CliException(ErrorCodes.ValidationError, refusal + ".", new() { ["field"] = "name" });
+            }
             var project = await ctx.ResolveProjectAsync(ct);
             using var api = ctx.Anonymous();
             var res = await api.JoinAsync(project.Id, new JoinRequest

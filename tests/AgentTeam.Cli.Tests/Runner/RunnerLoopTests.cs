@@ -1045,7 +1045,7 @@ public class RunnerLoopTests
 
         var prompts = f.Host.Turns.Select(t => Arg(t, 4)).ToList();
         Assert.All(prompts, p => Assert.True(System.Text.Encoding.UTF8.GetByteCount(p) <= Prompts.MaxPromptBytes));
-        Assert.Equal(["one", "two", "three"], prompts.Select(p => new[] { "one", "two", "three" }.Single(w => p.Contains(w + " ", StringComparison.Ordinal))));
+        Assert.Equal(["one", "two", "three"], prompts.Select(p => new[] { "one", "two", "three" }.Single(w => p.Contains("\"body\":\"" + w + " ", StringComparison.Ordinal))));
         await Eventually(() => f.State.State == RunnerStatus.Waiting && f.State.PendingMessages.Count == 0, "all handled");
     }
 

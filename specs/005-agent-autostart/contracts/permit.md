@@ -42,16 +42,21 @@ allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, o
 
 1. Write `permission.json` in `AGENT_TEAM_RUNNER_DIR` (if set).
 2. Send `human` a `question` (thread `perm-<agent>`):
-   `Permission request from <agent> (<cli>): tool "<tool>", arguments "<arguments>", in "<cwd>". Answer yes or no.`
-   Each value is JSON-quoted on one line (PR #14): `"` `\` escaped, `\n` `\r` `\t` and every other
-   control, format (bidi overrides, zero-width), line/paragraph separator as `\uxxxx`, spaces kept, so
-   the human sees what really runs. Tool max 100 characters, arguments and cwd max 500; a longer value
-   shows its start followed by `[truncated: N characters]`.
+   `Permission request from <agent> (<cli>): tool "<tool>", input <name>="<value>", <name>="<value>"…, in "<cwd>". Answer yes or no.`
+   Every field of the tool input is shown (HOTFIX-005), in order, as `name="value"` (strings as they
+   are, other values as their JSON text; a name outside `[A-Za-z0-9_.-]` is quoted too; no fields:
+   `input (none)`). Every value is shown whole, never summarized (PR #15 review 2). Each
+   value is JSON-quoted on one line (PR #14): `"` `\` escaped, `\n` `\r` `\t` and every other
+   control, format (bidi overrides, zero-width, and supplementary ones such as Unicode tags, as their
+   surrogate pair), line/paragraph separator as `\uxxxx`, spaces kept, so the human sees what really
+   runs. Nothing is ever cut: a tool name over 100 characters, or a question over 8000 → no question, deny with
+   `request too long to show; ask human in a message` (runner log `permission` `by: too_long`).
 3. Wait for an `answer` with `replyTo` = that question and `from` = `human` (same polling as
    `team ask --wait`); answers from anyone else are ignored (recorded in the runner log). The
    monotonic deadline is checked before an answer is accepted: one read after it, even a yes, is a
    timeout deny.
-4. Yes words (`yes`, `y`, `si`, `sì`, `allow`, `ok`; case-insensitive, first word) → allow; any
+4. The whole answer is one yes word (`yes`, `y`, `si`, `sì`, `ok`; case, surrounding spaces and
+   trailing `.`/`,`/`!`/`;`/`:` ignored; HOTFIX-005: `yes but not rm` is a no) → allow; any
    other answer → deny with `human said: <answer>`; no answer within `permissionTimeoutMinutes`
    → deny with `no answer from human in N minutes`, and a `status` to `human` in the same thread with
    `replyTo` = the question: `permission question <id> expired: denied` (so it does not stay open in

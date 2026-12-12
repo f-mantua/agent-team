@@ -53,7 +53,10 @@ public sealed class Printer(CliEnvironment env, bool json)
         });
     }
 
-    /// <summary>Format from contracts/cli.md: header, body, any refs.</summary>
+    /// <summary>
+    /// Format from contracts/cli.md: header, body, any refs. Every body line is indented by 4 spaces (PR #15 review 7),
+    /// so only the header starts a line with `[id]` and no body line looks like a header or like the refs line (2).
+    /// </summary>
     public static string Format(MessageDto m)
     {
         var text = new System.Text.StringBuilder();
@@ -62,13 +65,19 @@ public sealed class Printer(CliEnvironment env, bool json)
         {
             text.Append($"  reply-to={m.ReplyTo}");
         }
-        text.Append('\n').Append(m.Body.TrimEnd('\n')).Append('\n');
+        foreach (var line in m.Body.TrimEnd('\n').Split('\n'))
+        {
+            text.Append('\n').Append(BodyIndent).Append(line);
+        }
+        text.Append('\n');
         if (m.Refs.Count > 0)
         {
             text.Append("  refs: ").Append(string.Join(" · ", m.Refs.Select(FormatRef))).Append('\n');
         }
         return text.ToString();
     }
+
+    public const string BodyIndent = "    ";
 
     public static string FormatRef(RefDto r) => $"{Lower(r.Kind)}:{r.Value}" + (r.Pushed == true ? " (pushed)" : "");
 

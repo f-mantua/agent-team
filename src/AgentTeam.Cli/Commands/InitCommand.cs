@@ -24,6 +24,7 @@ public static partial class InitCommand
         var board = new Option<string>("--board") { Description = "Task board: local or github (default local)", DefaultValueFactory = _ => "local" };
         var command = f.Create("init", "Initialize the project in the current folder", async (ctx, ct) =>
         {
+            ctx.RefuseInsideAgentSession("init", "only the human creates projects");
             var root = ctx.Env.CurrentDirectory;
             if (File.Exists(ProjectConfig.PathIn(root)))
             {

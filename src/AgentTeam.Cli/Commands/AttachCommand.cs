@@ -71,6 +71,7 @@ public static class AttachCommand
         var command = f.Create("attach", "Open an agent's CLI session interactively (waits for the current turn, or interrupts it with --now)",
             async (ctx, ct) =>
             {
+                ctx.RefuseInsideAgentSession("attach", "only the human opens an agent's session");
                 var agentName = ctx.Parse.GetValue(name)!;
                 var team = TeamExecutable.Require(ctx.Env);
                 var project = await ctx.ResolveProjectAsync(ct);
