@@ -47,19 +47,37 @@ What follows from it:
   data and can never become CLI options. `trusted` (no prompts at all) needs `"acceptRisk": true`
   and is warned about at every start: do not use it on real repositories.
 - **Only you approve.** With `ask`, an action outside the allow list becomes a question to `human`;
-  only an answer from `human` to that very question allows it, and no answer means no. The question
-  is one line without control or invisible characters, so what you read is what you approve.
+  only an answer from `human` to that very question allows it, and only if the whole answer is
+  `yes` (or `y`, `si`, `sì`, `ok`); anything else, and no answer, means no. The question shows every
+  field of the request on one line without control or invisible characters (long file contents as
+  size, hash and start), and is never cut: a request too long to show is denied without asking,
+  so what you read is what you approve.
 - **An agent is only itself.** Inside an agent session (`TEAM_AGENT` or `AGENT_TEAM_RUNNER` set)
   `team --as` accepts only that agent's own name, and your human token is never used to resume an
-  agent; Claude turns allow without asking only `team --as <name> …` (Copilot's rules cannot be
-  that narrow: it allows `team`, and the same check refuses the rest). This stops the path that
-  was allowed without a question (`team --as human answer <id> yes`). It is not a boundary: an agent
+  agent; Claude turns allow without asking only the agent's own protocol commands
+  (`team --as <name> inbox`, `send`, `ack`, …, one by one) and reading inside its working folder;
+  everything else asks. Copilot's rules cannot be that narrow (they name a command and at most its
+  first subcommand), so Copilot turns allow `team`, and the same check refuses the rest. This stops the path that
+  was allowed without a question (`team --as human answer <id> yes`), and `TEAM_AGENT` set to
+  `human` (or `all`, `lead`) is refused too. A command that changes its own variables first
+  (`TEAM_AGENT=x team …`, `env -u TEAM_AGENT team …`) does not start with `team`, so it is never
+  allowed without asking: it reaches you as a permission question under `ask` and `edits`; under
+  `trusted` nothing stops it. It is not a boundary: an agent
   that reads `credentials.json` itself (a permission question under `ask`, or freely under
   `trusted`) can still act as you. The real boundary is running agents under a separate OS user.
 - **Wider permissions need you.** `agents.json` is in the project, where agents can write. When an
-  entry gives an agent more than at its last start, `up` and `restart` show the change and ask for
+  entry gives an agent more than at its last start, or a new agent more than the defaults (`ask`,
+  nothing allowed, working folder inside the project), `up` and `restart` show it and ask for
   confirmation (without a terminal they refuse unless `--accept-wider`). `up`, `run-agent`,
-  `restart` and `stop` refuse to run inside an agent session.
+  `restart` and `stop` refuse to run inside an agent session, as do `serve`, `init`, `attach`,
+  `runners`, `board --web` and the logs of other agents. There, `contract publish` reads only files inside the
+  agent's working folder (links followed), so a file such as `credentials.json` cannot be
+  published to the other agents.
+- **What agents write is shown, not obeyed.** Every `team` command shows control and invisible
+  characters in agents' text (message bodies, titles, logs) as `\uxxxx`, so an escape sequence cannot
+  drive your terminal and a bidi override cannot disguise a file name. In the prompts of turns,
+  each message is one JSON line, and only its fields say who sent it: a body that imitates a
+  message from you is just text.
 - **Fewer tools in reach.** Headless Claude turns load only Agent Team's permission server
   (`--strict-mcp-config`), not your other MCP servers and connectors.
 - **No shell in between.** CLIs are started directly, never through a shell: on Windows a batch

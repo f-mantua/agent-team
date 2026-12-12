@@ -40,13 +40,37 @@ public static class WiderPermissions
     public const string NotRecorded = "permissions of the last start not recorded";
 
     /// <summary>
-    /// What up/restart check: no state.json = a first start (state lives outside the agents' folders); a state.json
-    /// without grantedPermissions (deleted, edited, or older) is wider: nothing proves what was granted.
+    /// What up/restart check: no state.json = a first start, compared with the defaults (HOTFIX-005: agents.json is
+    /// writable by the agents, so a new entry is no less suspect); a state.json without grantedPermissions (deleted,
+    /// edited, or older) is wider: nothing proves what was granted.
     /// </summary>
-    public static IReadOnlyList<string> ForStart(RunnerState? state, AgentSpec agent) =>
-        state is null ? []
+    public static IReadOnlyList<string> ForStart(RunnerState? state, string projectRoot, AgentSpec agent) =>
+        state is null ? FirstStart(projectRoot, agent)
         : state.GrantedPermissions is { } granted ? Changes(granted, agent)
         : [NotRecorded];
+
+    /// <summary>
+    /// What a new agent gets beyond the defaults (ask or narrower, nothing allowed, no acceptRisk, workdir inside the
+    /// project), one line each; deny rules only narrow. Empty when nothing.
+    /// </summary>
+    public static IReadOnlyList<string> FirstStart(string projectRoot, AgentSpec agent)
+    {
+        var lines = new List<string>();
+        if (Rank(agent.Permissions) > Rank(PermissionProfile.Ask))
+        {
+            lines.Add($"first start: permissions {Name(agent.Permissions)}");
+        }
+        if (agent.AcceptRisk)
+        {
+            lines.Add("first start: acceptRisk true");
+        }
+        if (!IsInside(agent.Workdir, projectRoot))
+        {
+            lines.Add($"first start: workdir {AdapterText.OneLine(agent.Workdir)} (outside the project)");
+        }
+        lines.AddRange(agent.Allow.Distinct(StringComparer.Ordinal).Select(r => $"first start: allow {AdapterText.OneLine(r)}"));
+        return lines;
+    }
 
     /// <summary>One line per widening, in a stable order; empty when nothing got wider or on a first start (no granted).</summary>
     public static IReadOnlyList<string> Changes(GrantedPermissions? granted, AgentSpec agent)
@@ -94,6 +118,9 @@ public static class WiderPermissions
         var prefix = Path.EndsInDirectorySeparator(g) ? g : g + Path.DirectorySeparatorChar;
         return string.Equals(p, g, comparison) || p.StartsWith(prefix, comparison);
     }
+
+    /// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or inside it, both with every link resolved.</summary>
+    public static bool IsInside(string path, string folder) => SameOrInside(path, RealPath(folder));
 
     /// <summary>
     /// Absolute path with every link resolved, component by component (like realpath); the part that does not exist

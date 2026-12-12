@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Invocation;
 using AgentTeam.Cli.Commands;
+using AgentTeam.Cli.Output;
 using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli;
@@ -13,14 +14,31 @@ public static class CliApp
 
     public static async Task<int> RunAsync(string[] args, CliEnvironment env, CancellationToken ct = default)
     {
+        // HOTFIX-005: agents' text reaches the human's terminal escaped (no control or bidi characters).
+        var terminalOut = new TerminalWriter(env.Out);
+        var terminalError = new TerminalWriter(env.Error);
+        try
+        {
+            return await RunEscapedAsync(args, env with { Out = terminalOut, Error = terminalError }, ct);
+        }
+        finally
+        {
+            terminalOut.Flush();
+            terminalError.Flush();
+        }
+    }
+
+    static async Task<int> RunEscapedAsync(string[] args, CliEnvironment env, CancellationToken ct)
+    {
         var globals = new GlobalOptions();
         var root = BuildRoot(env, globals);
         // No response files: "@all" and "@team" are addresses, not files to expand.
         var parse = root.Parse(args, new ParserConfiguration { ResponseFileTokenReplacer = null });
         if (parse.Errors.Count > 0)
         {
-            var context = new CommandContext(parse, env, globals);
-            return context.Printer.Error(new CliException(ErrorCodes.ValidationError,
+            // No CommandContext here: reading options of a result with errors (e.g. a repeated --as) throws (HOTFIX-005).
+            var printer = new Printer(env, args.Contains("--json", StringComparer.Ordinal));
+            return printer.Error(new CliException(ErrorCodes.ValidationError,
                 string.Join(" ", parse.Errors.Select(e => e.Message)) + " See `team --help`."));
         }
         if (parse.Action is SynchronousCommandLineAction)

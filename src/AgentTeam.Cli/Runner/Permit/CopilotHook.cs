@@ -70,7 +70,7 @@ public static class CopilotHook
             return null;
         if (CopilotRules.MatchesAny(RulesOf(agent), tool, toolInput))
             return null;
-        var verdict = await session.DecideAsync(new PermitRequest(tool, PermitSession.ArgumentsOf(toolInput), cwd ?? agent.Workdir), ct);
+        var verdict = await session.DecideAsync(PermitRequest.FromInput(tool, toolInput, cwd ?? agent.Workdir), ct);
         decided(verdict);
         return verdict.Allowed ? new JsonObject { ["behavior"] = "allow" }.ToJsonString() : Deny(verdict.Message);
     }

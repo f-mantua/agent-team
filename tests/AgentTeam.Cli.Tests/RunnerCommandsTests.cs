@@ -228,7 +228,8 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
             {"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","permissions":"trusted","acceptRisk":true}]}
             """);
 
-        var res = await Run("up");
+        // A first start with more than the defaults needs confirmation (HOTFIX-005).
+        var res = await Run("up", "--accept-wider");
 
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.Contains(Lines(res.Out).Concat(Lines(res.Error)), l => l.StartsWith("warning:", StringComparison.Ordinal) && l.Contains("be-dev", StringComparison.Ordinal) && l.Contains("trusted", StringComparison.Ordinal));
@@ -420,7 +421,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Agents("""{"version":1,"agents":[{"name":"fe-dev","role":"dev","cli":"copilot","permissions":"edits"}]}""");
         var hook = CopilotHookFile.PathFor(Env());
 
-        var (run, files) = await RunAgentAsync("fe-dev");
+        var (run, files) = await RunAgentAsync("fe-dev", "--accept-wider");
 
         Assert.Equal(CopilotHookFile.Content(Team), File.ReadAllText(hook));
         await StopAsync(run, files);
@@ -493,6 +494,28 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Contains("fe-dev: started", lines);
         Assert.DoesNotContain("Start with wider permissions?", res.Out, StringComparison.Ordinal);
         Assert.Equal("fe-dev", Assert.Single(host.Detached).Arguments[1]);
+    }
+
+    [Fact]
+    public async Task Up_of_a_new_agent_with_more_than_the_defaults_needs_confirmation()
+    {
+        // Architect (HOTFIX-005 5): no state.json is a first start, and agents.json is writable by the agents.
+        Agents("""
+            {"version":1,"agents":[
+              {"name":"be-dev","role":"dev","cli":"claude","permissions":"trusted","acceptRisk":true},
+              {"name":"fe-dev","role":"dev","cli":"copilot"}]}
+            """);
+
+        var res = await RunWithInput(null, "up");
+        var accepted = await RunWithInput(null, "up", "be-dev", "--accept-wider");
+
+        var lines = Lines(res.Out);
+        Assert.Contains("be-dev: first start: permissions trusted", lines);
+        Assert.Contains("be-dev: first start: acceptRisk true", lines);
+        Assert.Contains("be-dev: cannot start: wider permissions need confirmation, run with --accept-wider", lines);
+        Assert.Contains("fe-dev: started", lines);
+        Assert.DoesNotContain(lines, l => l.StartsWith("fe-dev: first start", StringComparison.Ordinal));
+        Assert.Contains("be-dev: started", accepted.Out, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -37,7 +37,7 @@ public static class RunnerCommands
                     ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
                 }
                 var files = Files(ctx, project, agent.Name);
-                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider));
+                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, root, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider));
                 ctx.Printer.Line($"{agent.Name}: {refused ?? await StartAsync(ctx, project, root, agent, team, ct)}");
             }
             return 0;
@@ -76,11 +76,11 @@ public static class RunnerCommands
                 else
                 {
                     // FR-015 rests on environment variables an agent can unset: a direct start checks by itself.
-                    var (loaded, _, agents) = await LoadAsync(ctx, ct);
+                    var (loaded, loadedRoot, agents) = await LoadAsync(ctx, ct);
                     project = loaded;
                     agent = Select(agents, [wanted]).Single();
                     var accept = ctx.Parse.GetValue(acceptWider);
-                    admit = state => (refused = ConfirmWider(ctx, agent, state, accept)) is null;
+                    admit = state => (refused = ConfirmWider(ctx, loadedRoot, agent, state, accept)) is null;
                 }
                 var adapter = Adapters.Find(agent.Cli)!;
                 var cliPath = FindCli(ctx, adapter)
@@ -259,7 +259,7 @@ public static class RunnerCommands
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
             // Asked before stopping: a refusal leaves the running runner as it is.
-            if (ConfirmWider(ctx, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider)) is { } refused)
+            if (ConfirmWider(ctx, root, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider)) is { } refused)
             {
                 ctx.Printer.Line($"{agent.Name}: {refused}");
                 return 0;
@@ -291,9 +291,9 @@ public static class RunnerCommands
     /// T-9: lists what got wider since the runner's last start; null when the agent may start (nothing wider, first start,
     /// --accept-wider, or a yes on the terminal), otherwise the outcome line. Without a terminal it never asks.
     /// </summary>
-    private static string? ConfirmWider(CommandContext ctx, AgentSpec agent, RunnerState? state, bool acceptWider)
+    private static string? ConfirmWider(CommandContext ctx, string projectRoot, AgentSpec agent, RunnerState? state, bool acceptWider)
     {
-        var changes = WiderPermissions.ForStart(state, agent);
+        var changes = WiderPermissions.ForStart(state, projectRoot, agent);
         if (changes.Count == 0)
         {
             return null;
@@ -339,6 +339,8 @@ public static class RunnerCommands
         f.Create("runners", "List the runners of .team/agents.json: state, CLI, session, last turn, turns in the last hour, errors",
             async (ctx, ct) =>
             {
+                // HOTFIX-005: every agent's state, errors and permission questions: the human's view.
+                ctx.RefuseInsideAgentSession("runners", "it shows every agent; use `team logs <your name>`");
                 var (project, _, agents) = await LoadAsync(ctx, ct, validate: false);
                 var now = ctx.Env.Time.GetUtcNow();
                 var rows = agents.Select(a => Describe(ctx, project, a, now)).ToList();
@@ -401,18 +403,8 @@ public static class RunnerCommands
     // ---- shared -------------------------------------------------------------------------------------------------
 
     /// <summary>FR-015: an agent's CLI must not start runners (no agents starting agents).</summary>
-    private static void RefuseInsideAgentSession(CommandContext ctx, string command)
-    {
-        foreach (var variable in new[] { CliEnvironment.AgentVariable, RunnerEnvironment.Runner })
-        {
-            if (!string.IsNullOrEmpty(ctx.Env.Variable(variable)))
-            {
-                throw new CliException(ErrorCodes.ValidationError,
-                    $"`team {command}` is refused inside an agent session ({variable} is set): only the human starts runners.",
-                    new() { ["field"] = variable });
-            }
-        }
-    }
+    private static void RefuseInsideAgentSession(CommandContext ctx, string command) =>
+        ctx.RefuseInsideAgentSession(command, "only the human starts runners");
 
     private static async Task<(ProjectRef Project, string Root, IReadOnlyList<AgentSpec> Agents)> LoadAsync(CommandContext ctx,
         CancellationToken ct, bool validate = true)

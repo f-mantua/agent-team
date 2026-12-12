@@ -155,7 +155,7 @@ public class PermitCommandTests
 
         Assert.Equal(0, res.ExitCode);
         Assert.Equal("""{"behavior":"allow"}""", res.Out.Trim());
-        Assert.Equal("Permission request from be-dev (copilot): tool \"bash\", arguments \"touch perm-test.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (copilot): tool \"bash\", input command=\"touch perm-test.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
     }
 
     [Fact]
@@ -310,7 +310,7 @@ public class PermitCommandTests
         var q = await f.AnswerAsync("yes");
         var result = ResultJson(await call);
 
-        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", arguments \"echo hello > a.txt\", in \"" + f.H.Dirs.Project + "\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", input command=\"echo hello > a.txt\", description=\"Write hello to a.txt\", in \"" + f.H.Dirs.Project + "\". Answer yes or no.", q.Body);
         Assert.Equal("allow", (string?)result["behavior"]);
         Assert.Equal("echo hello > a.txt", (string?)result["updatedInput"]!["command"]);
         Assert.Equal("Write hello to a.txt", (string?)result["updatedInput"]!["description"]);

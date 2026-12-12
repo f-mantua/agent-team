@@ -14,10 +14,11 @@ namespace AgentTeam.E2E.Tests;
 /// </summary>
 public sealed class RunnerProcessScenarioTests : IAsyncLifetime
 {
+    // The defaults (ask, nothing allowed, workdir = the project): a first start needs no confirmation (HOTFIX-005).
     private const string Agents = """
         {"version":1,"agents":[
-          {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits"},
-          {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+          {"name":"dev-1","role":"dev","cli":"claude"},
+          {"name":"tester","role":"tester","cli":"copilot"}]}
         """;
 
     private E2EHarness h = null!;
@@ -400,8 +401,8 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     {
         await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
             {"version":1,"defaults":{"maxTurnsPerHour":3},"agents":[
-              {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits"},
-              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+              {"name":"dev-1","role":"dev","cli":"claude"},
+              {"name":"tester","role":"tester","cli":"copilot"}]}
             """);
         Script("dev-1", "claude", Ack, Exec("--as", "${TEAM_AGENT}", "send", "tester", "ping", "--thread", "loop"));
         Script("tester", "copilot", Ack, Exec("--as", "${TEAM_AGENT}", "send", "dev-1", "pong", "--thread", "loop"));
@@ -452,7 +453,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Script("dev-1", "claude",
             new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("/bin/cp", widened, Path.Combine(dir, ".team", "agents.json")) }.ToJsonString(),
             Ack);
-        Assert.Equal(0, (await TeamAsync("up")).ExitCode);
+        Assert.Equal(0, (await TeamAsync("up", "--accept-wider")).ExitCode); // first start with edits: confirmed
         var dev = Files("dev-1");
         await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
         Assert.Equal(PermissionProfile.Edits, dev.ReadState()!.GrantedPermissions!.Permissions);
@@ -538,7 +539,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
               {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits","workdir":"work"},
               {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
             """);
-        Assert.Equal(0, (await TeamAsync("up", "dev-1")).ExitCode);
+        Assert.Equal(0, (await TeamAsync("up", "dev-1", "--accept-wider")).ExitCode); // first start with edits: confirmed
         var dev = Files("dev-1");
         await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
         Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
@@ -626,7 +627,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.False(started, "run-agent started dev-1 with the widened permissions (trusted, allow + Bash(rm:*)) without asking");
         Assert.NotEqual(0, exit);
         Assert.Contains("wider", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(PermissionProfile.Edits, dev.ReadState()!.GrantedPermissions!.Permissions);
+        Assert.Equal(PermissionProfile.Ask, dev.ReadState()!.GrantedPermissions!.Permissions);
     }
 
     /// <summary>

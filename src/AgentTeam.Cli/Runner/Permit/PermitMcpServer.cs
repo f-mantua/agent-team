@@ -68,7 +68,7 @@ public static class PermitMcpServer
             try
             {
                 session = await open(ct);
-                var verdict = await session.DecideAsync(new PermitRequest(tool, PermitSession.ArgumentsOf(toolInput), cwd), ct);
+                var verdict = await session.DecideAsync(PermitRequest.FromInput(tool, toolInput, cwd), ct);
                 verdictJson = verdict.Allowed
                     ? new JsonObject { ["behavior"] = "allow", ["updatedInput"] = JsonNode.Parse(toolInput.GetRawText()) }
                     : PermitSession.Deny(verdict.Message);

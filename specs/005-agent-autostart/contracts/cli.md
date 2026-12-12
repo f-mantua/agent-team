@@ -4,8 +4,25 @@ Global options as in 001 (`--as`, `--project`, `--json`, `--server`). HOTFIX-005
 session (`TEAM_AGENT` or `AGENT_TEAM_RUNNER` set) `--as` must be `TEAM_AGENT` (case-insensitive),
 otherwise every command fails with validation_error `refused inside an agent session: you are
 <TEAM_AGENT>.` (`AGENT_TEAM_RUNNER` without `TEAM_AGENT`: `refused inside an agent session:
-AGENT_TEAM_RUNNER is set without TEAM_AGENT.`); without `--as` the command acts as `TEAM_AGENT`; and the human token is
-never used there to resume an agent the CLI has no token for (unauthorized instead). None of these commands
+AGENT_TEAM_RUNNER is set without TEAM_AGENT.`; `TEAM_AGENT` set to a reserved name, `human`, `all`
+or `lead`: `refused inside an agent session: <name> is a reserved name, not an agent.`, with or
+without `--as`); without `--as` the command acts as `TEAM_AGENT`; and the human token is
+never used there to resume an agent the CLI has no token for (unauthorized instead). `team join <name>` there
+accepts only `TEAM_AGENT` too (same error). A parse error (unknown or repeated option, …) is always
+a validation_error, never an unhandled exception. Also refused there (validation_error ``team <command>` is refused
+inside an agent session (<VARIABLE> is set): …`): `serve`, `init`, `board --web` (open or revoke
+links), `attach`, `runners`, and `logs` of another agent (its own log is allowed), besides `up`,
+`run-agent`, `stop`, `restart` (FR-015). Wider permissions (up, restart, run-agent): an agent without `state.json` (first start)
+is compared with the defaults (ask or narrower, no `allow`, no `acceptRisk`, workdir inside the
+project; `deny` only narrows): each thing beyond them is listed (`<name>: first start: permissions
+<p>` / `acceptRisk true` / `workdir <w> (outside the project)` / `allow <rule>`) and needs the same
+confirmation as a widening (`--accept-wider` without a terminal) (HOTFIX-005). Terminal output (every command,
+stdout and stderr): control characters (C0, C1) except newline, tab and `\r\n`, Unicode format
+characters (bidi, zero-width), line/paragraph separators and lone surrogates are written as
+`\uxxxx` (the rules of the permit question); in `--json` output that is the same JSON string. `contract publish <name> <file>` there reads only a file inside the agent's working folder (its
+runner's `workdir` from `agent.json`, otherwise the current folder), both resolved with links
+followed: otherwise validation_error `Inside an agent session `team contract publish` reads only files
+inside your working folder <folder>: <path> is not.` None of these commands
 calls a new REST endpoint: they use the existing ones (join, status, inbox/wait, ack, messages,
 questions) and the files of [runner.md](runner.md).
 

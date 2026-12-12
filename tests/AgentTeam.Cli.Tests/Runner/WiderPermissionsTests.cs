@@ -64,9 +64,29 @@ public class WiderPermissionsTests
             Since = DateTimeOffset.UtcNow, SessionId = "s",
         };
 
-        Assert.Empty(WiderPermissions.ForStart(null, Spec(PermissionProfile.Trusted, true)));
-        Assert.Equal(["permissions of the last start not recorded"], WiderPermissions.ForStart(state, Spec()));
-        Assert.Empty(WiderPermissions.ForStart(state with { GrantedPermissions = GrantedPermissions.From(Spec()) }, Spec()));
+        Assert.Equal(["permissions of the last start not recorded"], WiderPermissions.ForStart(state, Work, Spec()));
+        Assert.Empty(WiderPermissions.ForStart(state with { GrantedPermissions = GrantedPermissions.From(Spec()) }, Work, Spec()));
+    }
+
+    [Fact]
+    public void A_first_start_with_no_more_than_the_defaults_needs_no_confirmation()
+    {
+        // Architect (HOTFIX-005 5): defaults = ask, nothing allowed, workdir inside the project. Narrower is fine too.
+        Assert.Empty(WiderPermissions.ForStart(null, Work, Spec()));
+        Assert.Empty(WiderPermissions.ForStart(null, Work, Spec(workdir: Path.Combine(Work, "api"))));
+        Assert.Empty(WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.ReadOnly, deny: ["Bash(rm:*)"])));
+    }
+
+    [Fact]
+    public void A_first_start_with_more_than_the_defaults_shows_all_of_it()
+    {
+        var outside = Path.Combine(Path.GetTempPath(), "elsewhere");
+
+        Assert.Equal(
+            ["first start: permissions trusted", "first start: acceptRisk true", $"first start: workdir {outside} (outside the project)",
+             "first start: allow Bash(rm:*)", "first start: allow WebFetch"],
+            WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.Trusted, true, ["Bash(rm:*)", "WebFetch"], ["Bash(git push:*)"], workdir: outside)));
+        Assert.Equal(["first start: permissions edits"], WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.Edits)));
     }
 
     [Theory]
