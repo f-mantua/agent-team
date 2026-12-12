@@ -165,6 +165,10 @@ public class ToolCatalogTests
         // T-15: the wait never times out, so no exit 10 to handle.
         Assert.DoesNotContain("--timeout 600", text, StringComparison.Ordinal);
         Assert.DoesNotContain("10 = timeout", text, StringComparison.Ordinal);
+        // pr-t15 review 1: a wait ended by the CLI is restarted; only an error printed by team goes to the human.
+        Assert.Contains("without an error printed by `team`", text, StringComparison.Ordinal);
+        Assert.Contains("just start it again", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("any other exit is a real problem", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -178,5 +182,6 @@ public class ToolCatalogTests
 
         Assert.Contains("team --as <name> wait --until-message", tool.Description, StringComparison.Ordinal);
         Assert.DoesNotContain("--timeout 600", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("start it again", tool.Description, StringComparison.Ordinal);
     }
 }
