@@ -24,7 +24,9 @@ stdout and stderr): control characters (C0, C1) except newline, tab and `\r\n`, 
 characters (bidi, zero-width), line/paragraph separators and lone surrogates are written as
 `\uxxxx` (the rules of the permit question); in `--json` output that is the same JSON string. `contract publish <name> <file>` there reads only a file inside the agent's working folder (its
 runner's `workdir` from `agent.json`, otherwise the project root, the folder holding
-`.team/config.json`; PR #15 review 3), both resolved with links followed, and reads the resolved
+`.team/config.json`; PR #15 review 3; T-16: with no project folder above the current folder, or one
+of another project than the command's, validation_error `… needs your project folder: no project
+folder (.team/config.json) above <folder>.` / `… <root> belongs to another project, not to <name>.`), both resolved with links followed, and reads the resolved
 path: otherwise validation_error `Inside an agent session `team contract publish` reads only files
 inside your working folder <folder>: <path> is not.` A file in the Agent Team data folder is always
 refused there: `Inside an agent session `team contract publish` never reads files in the Agent Team
