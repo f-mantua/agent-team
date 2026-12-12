@@ -229,6 +229,29 @@ public sealed class ProcessHostTests : IDisposable
         Assert.Null(output);
     }
 
+    [Fact]
+    public async Task Without_setsid_no_turn_and_no_attach_start()
+    {
+        // PR #14 second review (item 3): without a process group of its own, an orphan could not be stopped.
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix process groups");
+            return;
+        }
+        var noSetsid = new Dictionary<string, string> { ["PATH"] = fake.Directory };
+        var turn = Turn(noSetsid) with { Environment = new Dictionary<string, string>(Env(new()), StringComparer.Ordinal) { ["PATH"] = fake.Directory } };
+
+        var headless = await Assert.ThrowsAsync<CliException>(() => host.RunAsync(turn, _ => { }, _ => { }, TestContext.Current.CancellationToken));
+        var interactive = await Assert.ThrowsAsync<CliException>(() => host.RunInteractiveAsync(turn, TestContext.Current.CancellationToken));
+
+        Assert.All([headless, interactive], ex =>
+        {
+            Assert.Equal(Contracts.ErrorCodes.ValidationError, ex.Code);
+            Assert.StartsWith("setsid not found", ex.Message, StringComparison.Ordinal);
+        });
+        Assert.False(File.Exists(fake.LogFile) && File.ReadAllText(fake.LogFile).Length > 0, "the CLI must not run");
+    }
+
     private CliInvocation Turn(Dictionary<string, string> variables) =>
         new(fake.ExecutablePath("claude"), ["-p", "hello", "--session-id", "s-1"], dirs.Project, Env(variables));
 
