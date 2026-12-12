@@ -145,4 +145,68 @@ public class WiderPermissionsTests
     {
         Assert.Empty(WiderPermissions.Changes(null, Spec(PermissionProfile.Trusted, true)));
     }
+
+    /// <summary>A real folder tree under the temp folder, deleted at the end.</summary>
+    sealed class Tree : IDisposable
+    {
+        public string Root { get; } = Directory.CreateTempSubdirectory("wider-").FullName;
+
+        public string Dir(params string[] parts) => Directory.CreateDirectory(Path.Combine([Root, .. parts])).FullName;
+
+        public string Link(string name, string target)
+        {
+            var path = Path.Combine(Root, name);
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path);
+            }
+            Directory.CreateSymbolicLink(path, target);
+            return path;
+        }
+
+        public void Dispose() => Directory.Delete(Root, recursive: true);
+    }
+
+    [Fact]
+    public void A_workdir_through_a_link_that_leads_outside_the_granted_one_is_wider()
+    {
+        // T-9 QA: workdir/escape -> parent of the granted folder; GetFullPath alone does not resolve links.
+        using var tree = new Tree();
+        var work = tree.Dir("work");
+        var escape = Path.Combine(work, "escape");
+        Directory.CreateSymbolicLink(escape, tree.Root);
+        var granted = GrantedPermissions.From(Spec(workdir: work));
+
+        Assert.Equal([$"workdir {work} -> {escape}"], WiderPermissions.Changes(granted, Spec(workdir: escape)));
+        Assert.Single(WiderPermissions.Changes(granted, Spec(workdir: Path.Combine(escape, "work", "..", "other"))));
+    }
+
+    [Fact]
+    public void A_workdir_through_a_link_that_stays_inside_the_granted_one_is_not_wider()
+    {
+        using var tree = new Tree();
+        var work = tree.Dir("work");
+        var api = tree.Dir("work", "shop", "api");
+        var link = Path.Combine(work, "api-link");
+        Directory.CreateSymbolicLink(link, api);
+        var granted = GrantedPermissions.From(Spec(workdir: work));
+
+        Assert.Empty(WiderPermissions.Changes(granted, Spec(workdir: link)));
+    }
+
+    [Fact]
+    public void The_granted_workdir_is_recorded_resolved_so_a_retargeted_link_is_wider()
+    {
+        // Started in current -> a; the agent then points current at b: same workdir string, another folder.
+        using var tree = new Tree();
+        var a = tree.Dir("a");
+        var b = tree.Dir("b");
+        var current = tree.Link("current", a);
+        var granted = GrantedPermissions.From(Spec(workdir: current));
+        Assert.Equal(a, granted.Workdir);
+
+        tree.Link("current", b);
+
+        Assert.Equal([$"workdir {a} -> {current}"], WiderPermissions.Changes(granted, Spec(workdir: current)));
+    }
 }

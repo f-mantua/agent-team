@@ -24,6 +24,7 @@ public class RunnerLoopTests
         Poll = TimeSpan.FromMilliseconds(10),
         WaitPerCall = TimeSpan.FromSeconds(1),
         AttachYield = TimeSpan.FromMilliseconds(300),
+        PermissionTimeoutUnit = TimeSpan.FromSeconds(10),
     };
 
     /// <summary>A CLI that turns a request into `fake turn --session-id|--resume &lt;id&gt; -p &lt;prompt&gt;`.</summary>
@@ -115,6 +116,17 @@ public class RunnerLoopTests
 
         public void Start() => Run = Task.Run(() => Loop().RunAsync(cts.Token));
 
+        /// <summary>A real permission question, as permit sends it: from the agent to human in perm-&lt;agent&gt;.</summary>
+        public async Task<MessageDto> QuestionAsync()
+        {
+            using var agent = Api("be-dev");
+            return await agent.SendAsync(ProjectId, new SendMessageRequest
+            {
+                To = ["human"], Type = MessageType.Question, Thread = "perm-be-dev",
+                Body = "Permission request from be-dev (fake): Bash rm x in /w. Answer yes or no.",
+            }, CancellationToken.None);
+        }
+
         public async Task SendAsync(string body)
         {
             var res = await H.RunAsync("send", "be-dev", body);
@@ -198,6 +210,7 @@ public class RunnerLoopTests
         Assert.Equal(TimeSpan.FromSeconds(1), t.Poll);
         Assert.Equal(TimeSpan.FromSeconds(60), t.WaitPerCall);
         Assert.Equal(TimeSpan.FromSeconds(10), t.AttachYield);
+        Assert.Equal(TimeSpan.FromMinutes(1), t.PermissionTimeoutUnit);
     }
 
     [Fact]
@@ -406,10 +419,11 @@ public class RunnerLoopTests
     {
         await using var f = await StartAsync();
         f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
+        var question = await f.QuestionAsync();
         f.Host.Turn = async (_, ct) =>
         {
             // 600 ms waiting for human (3x the 200 ms turn timeout), then 50 ms of work.
-            f.Files.WritePermission(new PendingPermission("01QUESTION", "Bash", DateTimeOffset.UtcNow));
+            f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow));
             await Task.Delay(600, ct);
             f.Files.ClearPermission();
             await Task.Delay(50, ct);
@@ -422,6 +436,84 @@ public class RunnerLoopTests
 
         Assert.Equal(TurnOutcome.Ok, f.State.LastTurn!.Outcome);
         Assert.Single(f.Host.Turns);
+    }
+
+    [Fact]
+    public async Task A_permission_file_forged_by_the_agent_does_not_pause_the_turn_clock()
+    {
+        // T-10 bug: the agent can write permission.json itself ($AGENT_TEAM_RUNNER_DIR); only permit's real questions pause.
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
+        f.Host.Turn = async (_, ct) =>
+        {
+            f.Files.WritePermission(new PendingPermission("01FORGED0000000000000000000", "Bash", DateTimeOffset.UtcNow));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { LastTurn.Outcome: TurnOutcome.Timeout }, "timed out");
+
+        using var human = f.Api("human");
+        var thread = await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None);
+        Assert.DoesNotContain(thread, m => m.Body.Contains("01FORGED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_pause_for_one_question_lasts_at_most_its_permission_timeout()
+    {
+        // permit gives up after permissionTimeoutMinutes: a permission.json left behind (permit died, the CLI went on)
+        // pauses the clock for that long plus one unit at most.
+        await using var f = await StartAsync();
+        f.Timings = Fast with { PermissionTimeoutUnit = TimeSpan.FromMilliseconds(200) };
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1, PermissionTimeoutMinutes = 1 };
+        var question = await f.QuestionAsync();
+        var started = DateTime.UtcNow;
+        f.Host.Turn = async (_, ct) =>
+        {
+            f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { LastTurn.Outcome: TurnOutcome.Timeout }, "timed out");
+
+        // 200 ms of work + at most 400 ms of pause (1 + 1 units of 200 ms).
+        Assert.True(DateTime.UtcNow - started >= TimeSpan.FromMilliseconds(550), "the real question did not pause the clock");
+    }
+
+    [Fact]
+    public async Task The_pause_in_one_turn_lasts_at_most_twice_the_permission_timeout()
+    {
+        // Architect (T-10 follow-up): one question after another pauses the clock at most 2 x permissionTimeoutMinutes per turn.
+        await using var f = await StartAsync();
+        f.Timings = Fast with { PermissionTimeoutUnit = TimeSpan.FromMilliseconds(300) };
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1, PermissionTimeoutMinutes = 2 };
+        var questions = new[] { await f.QuestionAsync(), await f.QuestionAsync(), await f.QuestionAsync() };
+        var started = DateTime.UtcNow;
+        f.Host.Turn = async (_, ct) =>
+        {
+            // Each question waits 800 ms (inside its own 900 ms cap); without a per-turn cap the turn would last ~2.7 s.
+            foreach (var question in questions)
+            {
+                f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow));
+                await Task.Delay(TimeSpan.FromMilliseconds(800), ct);
+            }
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { LastTurn.Outcome: TurnOutcome.Timeout }, "timed out");
+
+        // 200 ms of work + at most 1.2 s of pause (2 x 2 units of 300 ms).
+        var elapsed = DateTime.UtcNow - started;
+        Assert.True(elapsed < TimeSpan.FromMilliseconds(2200), $"paused beyond the per-turn cap: {elapsed}");
+        Assert.True(elapsed >= TimeSpan.FromMilliseconds(1300), $"the questions did not pause the clock: {elapsed}");
     }
 
     [Fact]

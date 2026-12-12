@@ -31,7 +31,7 @@ public class PromptsTests
             "\n" +
             Prompts.MessagesBlock([Status, Directive]) + "\n" +
             "\n" +
-            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.",
+            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.",
             prompt);
     }
 
@@ -48,7 +48,7 @@ public class PromptsTests
             "Handle them following TEAM.md (directives first), acknowledge the ones you handled\n" +
             "(`team --as be-dev ack <id>`), then end your turn.\n" +
             "\n" +
-            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.",
+            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.",
             prompt);
     }
 
@@ -65,7 +65,7 @@ public class PromptsTests
             "Handle them following TEAM.md (directives first), acknowledge the ones you handled\n" +
             "(`team --as be-dev ack <id>`), then end your turn.\n" +
             "\n" +
-            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.",
+            "Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.",
             prompt);
     }
 
@@ -85,7 +85,7 @@ public class PromptsTests
         Assert.All(
             [Prompts.First(Agent, [Task]), Prompts.Later(Agent, [Task]), Prompts.Recovery(Agent, [Task], true), Prompts.Recovery(Agent, [Task], false)],
             p => Assert.EndsWith("\n\n" + Prompts.Rules, p, StringComparison.Ordinal));
-        Assert.Equal("Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed.", Prompts.Rules);
+        Assert.Equal("Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.", Prompts.Rules);
     }
 
     [Fact]
