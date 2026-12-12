@@ -404,6 +404,34 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.False(dev.IsRunnerLocked());
     }
 
+    /// <summary>T-9: the granted workdir is recorded resolved, so retargeting the same link outside it later is wider too.</summary>
+    [Fact]
+    public async Task Retargeting_the_workdir_link_outside_the_granted_folder_is_not_restarted_silently()
+    {
+        var inside = Directory.CreateDirectory(Path.Combine(dir, "src")).FullName;
+        var link = Path.Combine(dir, "work");
+        File.CreateSymbolicLink(link, inside);
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits","workdir":"work"},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+        Assert.Equal(0, (await TeamAsync("up", "dev-1")).ExitCode);
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+
+        // Same agents.json; only the link now points to the folder above the project.
+        File.Delete(link);
+        File.CreateSymbolicLink(link, Path.GetDirectoryName(dir)!);
+
+        var up = await TeamAsync("up", "dev-1");
+        Assert.Contains("dev-1: workdir ", up.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: cannot start: wider permissions need confirmation", up.Out, StringComparison.Ordinal);
+        await Task.Delay(1000);
+        Assert.False(dev.IsRunnerLocked());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
