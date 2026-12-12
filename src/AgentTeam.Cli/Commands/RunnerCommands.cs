@@ -200,7 +200,7 @@ public static class RunnerCommands
     /// </summary>
     private static string? ConfirmWider(CommandContext ctx, ProjectRef project, AgentSpec agent, bool acceptWider)
     {
-        var changes = WiderPermissions.Changes(Files(ctx, project, agent.Name).ReadState()?.GrantedPermissions, agent);
+        var changes = WiderPermissions.ForStart(Files(ctx, project, agent.Name).ReadState(), agent);
         if (changes.Count == 0)
         {
             return null;

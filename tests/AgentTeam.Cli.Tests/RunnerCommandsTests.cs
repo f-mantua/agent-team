@@ -542,6 +542,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         {
             Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Waiting,
             Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001", SessionCreated = true,
+            GrantedPermissions = new GrantedPermissions { Cli = "claude", Workdir = h.Dirs.Project },
         });
         await using var live = new SimulatedRunner(files);
 
