@@ -94,6 +94,15 @@ public class MessagesEndpointsTests
         var empty = await dev.GetAsync(Api.P(Routes.Thread, pid, ("thread", "login")) + "?replyTo=");
         Assert.Equal(400, (int)empty.StatusCode);
         Assert.Contains("validation_error", await empty.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        // pr-t14 review 3: blank and repeated filters are client bugs too.
+        foreach (var query in new[] { "?replyTo=%20%20", $"?replyTo={q.Id}&replyTo={a.Id}", $"?replyTo={q.Id}&replyTo={q.Id}" })
+        {
+            var bad = await dev.GetAsync(Api.P(Routes.Thread, pid, ("thread", "login")) + query);
+            Assert.True(400 == (int)bad.StatusCode, query);
+            var body = await bad.Content.ReadAsStringAsync();
+            Assert.Contains("validation_error", body, StringComparison.Ordinal);
+            Assert.Contains("replyTo", body, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
