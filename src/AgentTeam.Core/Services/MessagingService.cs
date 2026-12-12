@@ -205,9 +205,9 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     public async Task<IReadOnlyList<MessageDto>> GetThreadAsync(Agent caller, string thread, CancellationToken ct = default, string? replyTo = null)
     {
         Names.ValidateThread(thread);
-        if (replyTo is { Length: 0 })
+        if (replyTo is not null && string.IsNullOrWhiteSpace(replyTo))
         {
-            // An empty filter is a client bug, not 'no filter' (architect, T-14 QA).
+            // An empty or blank filter is a client bug, not 'no filter' (architect, T-14 QA; pr-t14 review 3).
             throw TeamException.Of(ErrorCodes.ValidationError, "replyTo must not be empty.", ("field", "replyTo"));
         }
         var (messages, agents) = await store.ReadAsync(async s =>

@@ -56,9 +56,16 @@ public static class MessagesEndpoints
         project.MapGet("/messages/{messageId}", (string messageId, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Messaging.GetAsync(http.Caller(), messageId, ct));
 
-        // ?replyTo= with no value binds to null: read the raw query so it stays a validation_error (T-14 QA).
+        // ?replyTo= with no value binds to null: read the raw query so it stays a validation_error (T-14 QA); a repeated
+        // filter is a client bug too, never one of its values (pr-t14 review 3).
         project.MapGet("/threads/{thread}", (string thread, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Messaging.GetThreadAsync(http.Caller(), thread, ct,
-                http.Request.Query.TryGetValue("replyTo", out var replyTo) ? replyTo.ToString() : null));
+        {
+            var given = http.Request.Query.TryGetValue("replyTo", out var replyTo);
+            if (given && replyTo.Count > 1)
+            {
+                throw TeamException.Of(ErrorCodes.ValidationError, "replyTo must be given once.", ("field", "replyTo"));
+            }
+            return core.Messaging.GetThreadAsync(http.Caller(), thread, ct, given ? replyTo.ToString() : null);
+        });
     }
 }
