@@ -63,12 +63,15 @@ What follows from it:
   (`TEAM_AGENT=x team …`, `env -u TEAM_AGENT team …`) does not start with `team`, so it is never
   allowed without asking: it reaches you as a permission question under `ask` and `edits`; under
   `trusted` nothing stops it (verified with the real Claude Code CLI; not yet verified with the real
-  Copilot CLI). It is not a boundary: an agent
+  Copilot CLI). Verified with the real Claude Code CLI: command substitution (`$(…)`, backticks,
+  `<(…)`) inside an auto-allowed `team` command still asks you; files inside the agent's folder
+  are readable without asking, so never keep secrets there. It is not a boundary: an agent
   that reads `credentials.json` itself (a permission question under `ask`, or freely under
   `trusted`) can still act as you. The real boundary is running agents under a separate OS user.
 - **Wider permissions need you.** `agents.json` is in the project, where agents can write. When an
   entry gives an agent more than at its last start, or a new agent more than the defaults (`ask`,
-  nothing allowed, working folder inside the project), `up` and `restart` show it and ask for
+  nothing allowed, working folder inside the project or in a git worktree of its repository), `up`
+  and `restart` show it and ask for
   confirmation (without a terminal they refuse unless `--accept-wider`). `up`, `run-agent`,
   `restart` and `stop` refuse to run inside an agent session, as do `serve`, `init`, `attach`,
   `runners`, `board --web` and the logs of other agents. There, `contract publish` reads only files inside the
