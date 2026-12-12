@@ -71,6 +71,16 @@ public class RunnerLoopTests
 
         public bool IsAlive(CliProcess process) => Alive.ContainsKey(process);
 
+        /// <summary>What EndGroupAsync reports as left in the group; the calls are recorded.</summary>
+        public int LeftInGroup { get; set; }
+        public ConcurrentQueue<CliProcess> Ended { get; } = new();
+
+        public Task<int> EndGroupAsync(CliProcess process, CancellationToken ct)
+        {
+            Ended.Enqueue(process);
+            return Task.FromResult(LeftInGroup);
+        }
+
         /// <summary>Awaited inside KillAsync: a slow orphan cleanup (the CLI ignores SIGINT for the grace period).</summary>
         public Task KillDelay { get; set; } = Task.CompletedTask;
 
@@ -642,6 +652,36 @@ public class RunnerLoopTests
 
         Assert.Contains("an-answer-to-something-else", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
         Assert.DoesNotContain("permission_answer", f.Events());
+    }
+
+    [Fact]
+    public async Task After_a_normal_turn_end_what_is_left_in_its_group_is_killed_and_logged()
+    {
+        // T-14 (review 11): background children of a finished turn kept ports and piled up.
+        await using var f = await StartAsync();
+        f.Host.LeftInGroup = 2;
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Equal(FakeHost.Started, Assert.Single(f.Host.Ended));
+        var killed = Assert.Single(f.Log(), e => (string?)e["event"] == "turn_children_killed");
+        Assert.Equal(2, (int)killed["count"]!);
+        Assert.Equal(1, (int)killed["turn"]!);
+    }
+
+    [Fact]
+    public async Task A_turn_that_left_nothing_logs_no_children_killed()
+    {
+        await using var f = await StartAsync();
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Single(f.Host.Ended);
+        Assert.DoesNotContain("turn_children_killed", f.Events());
     }
 
     [Fact]

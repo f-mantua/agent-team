@@ -99,6 +99,30 @@ public sealed class ProcessHostTests : IDisposable
         KillQuietly(fake.ReadLog().Single(r => r.Event == "exec").ExecPid!.Value);
     }
 
+    /// <summary>T-14 (review 11): what a turn left running in its group after it ended (a dev server started with &amp;).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task After_a_normal_turn_end_its_group_is_terminated_and_counted(bool ignoresTerm)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "process groups");
+        var child = ignoresTerm ? """["sh","-c","trap '' TERM; sleep 300"]""" : """["sleep","300"]""";
+        var script = Script("""{"type":"result"}""", $$"""{"fake":"exec","argv":{{child}},"wait":false}""");
+        CliProcess? cli = null;
+        var ending = new ProcessHost { InterruptGrace = TimeSpan.FromSeconds(2), TermGrace = TimeSpan.FromMilliseconds(500) };
+
+        await ending.RunAsync(Turn(new() { ["FAKE_CLI_SCRIPT"] = script }), p => cli = p, _ => { }, _ => { }, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var left = fake.ReadLog().Single(r => r.Event == "exec").ExecPid!.Value;
+        Assert.True(Alive(left), "the background child should outlive the turn");
+
+        var killed = await ending.EndGroupAsync(cli!, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ignoresTerm ? 2 : 1, killed); // sh and its sleep, or the sleep
+        Assert.True(await GoneAsync(left), "the background child is still running");
+        Assert.Equal(0, await ending.EndGroupAsync(cli!, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task A_turn_reports_its_process_which_can_be_found_alive_and_killed_with_its_children()
     {
