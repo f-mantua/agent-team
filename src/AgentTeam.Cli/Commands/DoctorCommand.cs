@@ -49,6 +49,10 @@ public static class Doctor
         {
             return new CliCheck(adapter.Cli, null, null, minimum, false, "not found on PATH");
         }
+        if (ExecutableLocator.BatchLauncherProblem(path) is { } batch)
+        {
+            return new CliCheck(adapter.Cli, path, null, minimum, false, batch);
+        }
         var output = await probe.ReadVersionAsync(path, ct);
         if (output is null || adapter.ParseVersion(output) is not { } version)
         {

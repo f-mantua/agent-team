@@ -101,6 +101,10 @@ public static class AttachCommand
                 var cliPath = ExecutableLocator.Find(adapter.ExecutableName, ctx.Env.Variable("PATH"), ctx.Env.Variable("PATHEXT"))
                     ?? throw new CliException(ErrorCodes.ValidationError,
                         $"'{adapter.ExecutableName}' is not on PATH. Run `team doctor` to check the CLIs.", new() { ["field"] = "cli" });
+                if (ExecutableLocator.BatchLauncherProblem(cliPath) is { } batch)
+                {
+                    throw new CliException(ErrorCodes.ValidationError, $"{batch}.", new() { ["field"] = "cli" });
+                }
 
                 var session = new AttachSession(files, ctx.Env.Processes,
                     () => RunnerEnvironment.Apply(adapter.BuildAttach(new TurnRequest

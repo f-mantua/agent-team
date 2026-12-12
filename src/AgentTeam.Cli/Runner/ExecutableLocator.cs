@@ -36,6 +36,16 @@ public static class ExecutableLocator
         return null;
     }
 
+    /// <summary>
+    /// Why <paramref name="path"/> cannot be run, or null: a Windows batch launcher (.cmd/.bat, e.g. npm's shims) would
+    /// have to go through cmd.exe, whose quoting rules make the arguments injectable (PR #14 second review). Checked by
+    /// doctor, up, run-agent and attach before anything runs it.
+    /// </summary>
+    public static string? BatchLauncherProblem(string path) =>
+        Path.GetExtension(path).ToUpperInvariant() is ".CMD" or ".BAT"
+            ? $"batch launcher {path} is not supported; install the native executable"
+            : null;
+
     /// <summary>The first line of `&lt;executable&gt; --version`, or null when it cannot be run, fails or times out.</summary>
     public static async Task<string?> ReadVersionAsync(string executable, IReadOnlyDictionary<string, string> environment, TimeSpan timeout,
         CancellationToken ct)
