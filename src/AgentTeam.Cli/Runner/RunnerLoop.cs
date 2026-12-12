@@ -38,6 +38,9 @@ public sealed record RunnerTimings
     /// <summary>Longest single long-poll on the inbox.</summary>
     public TimeSpan WaitPerCall { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>Unit of <see cref="AgentSpec.PermissionTimeoutMinutes"/>: the longest the turn clock pauses for one question.</summary>
+    public TimeSpan PermissionTimeoutUnit { get; init; } = TimeSpan.FromMinutes(1);
+
     /// <summary>After a turn interrupted by `attach --now`: how long the runner leaves the session lock to attach.</summary>
     public TimeSpan AttachYield { get; init; } = TimeSpan.FromSeconds(10);
 }
@@ -282,7 +285,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 files.ClearInterrupt();
             }
             using var poll = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var watcher = WatchAsync(poll, () => StopRequested() ? CancelReason.StopNow : CancelReason.None, _ => { });
+            var watcher = WatchAsync(poll, () => Task.FromResult(StopRequested() ? CancelReason.StopNow : CancelReason.None), _ => { });
             try
             {
                 var messages = await api!.WaitAsync(projectId, seconds, poll.Token);
@@ -466,10 +469,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var limit = timings.TurnTimeoutUnit * agent.TurnTimeoutMinutes;
         var worked = TimeSpan.Zero;
         var last = time.GetTimestamp();
-        CancelReason Check()
+        async Task<CancelReason> CheckAsync()
         {
             var now = time.GetTimestamp();
-            if (!File.Exists(files.PermissionPath))
+            if (!await WaitingForHumanAsync(now, ct))
             {
                 worked += time.GetElapsedTime(last, now);
             }
@@ -477,7 +480,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             return worked >= limit ? CancelReason.Timeout : TurnCancelReason();
         }
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var watcher = WatchAsync(cancel, Check, r => reason = r);
+        var watcher = WatchAsync(cancel, CheckAsync, r => reason = r);
         var clock = Stopwatch.StartNew();
         TurnReport report;
         int exitCode;
@@ -565,12 +568,67 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             files.ClearPermission();
         }
-        if (pending is null)
+        // permission.json is writable by the agent: only a real question of this agent is announced as expired.
+        if (pending is null || !await IsOurQuestionAsync(pending.QuestionId, ct))
         {
             return;
         }
         Log("permission_expired", new JsonObject { ["questionId"] = pending.QuestionId });
         await Permit.PermitDecision.ExpiredAsync(api!, projectId, agent.Name, pending.QuestionId, ct);
+    }
+
+    /// <summary>Questions seen in permission.json during this runner: when first seen, and whether permit really asked it.</summary>
+    readonly Dictionary<string, (long FirstSeen, bool Real)> questions = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// True while the turn waits for human on a real permission question: permission.json names a question this agent
+    /// sent to human in perm-&lt;agent&gt; (the file is writable by the agent, T-10), for at most permissionTimeoutMinutes
+    /// + 1 from when the runner first saw it (permit gives up by then; a file it left behind must not stop the clock).
+    /// </summary>
+    async Task<bool> WaitingForHumanAsync(long now, CancellationToken ct)
+    {
+        if (!File.Exists(files.PermissionPath))
+        {
+            return false;
+        }
+        PendingPermission? pending;
+        try
+        {
+            pending = files.ReadPermission();
+        }
+        catch (CliException)
+        {
+            return false;
+        }
+        if (pending is null)
+        {
+            return false;
+        }
+        if (!questions.TryGetValue(pending.QuestionId, out var seen))
+        {
+            seen = (now, await IsOurQuestionAsync(pending.QuestionId, ct));
+            questions[pending.QuestionId] = seen;
+        }
+        return seen.Real && time.GetElapsedTime(seen.FirstSeen, now) < timings.PermissionTimeoutUnit * (agent.PermissionTimeoutMinutes + 1);
+    }
+
+    /// <summary>A question in perm-&lt;agent&gt; sent by this agent (checked once per id); false when the server cannot tell.</summary>
+    async Task<bool> IsOurQuestionAsync(string questionId, CancellationToken ct)
+    {
+        if (questions.TryGetValue(questionId, out var seen))
+        {
+            return seen.Real;
+        }
+        try
+        {
+            var thread = await api!.ThreadAsync(projectId, $"perm-{agent.Name}", ct);
+            return thread.Any(m => m.Id == questionId && m.Type == MessageType.Question
+                && string.Equals(m.From.Split('@')[0], agent.Name, StringComparison.Ordinal));
+        }
+        catch (CliException)
+        {
+            return false;
+        }
     }
 
     TurnReport Canceled(CancelReason reason) => reason switch
@@ -731,14 +789,14 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     /// <summary>Checks <paramref name="check"/> every Poll until <paramref name="target"/> is canceled; cancels it on a reason.</summary>
-    async Task WatchAsync(CancellationTokenSource target, Func<CancelReason> check, Action<CancelReason> onReason)
+    async Task WatchAsync(CancellationTokenSource target, Func<Task<CancelReason>> check, Action<CancelReason> onReason)
     {
         try
         {
             while (!target.IsCancellationRequested)
             {
                 await Task.Delay(timings.Poll, time, target.Token);
-                if (check() is var reason and not CancelReason.None)
+                if (await check() is var reason and not CancelReason.None)
                 {
                     onReason(reason);
                     await target.CancelAsync();
