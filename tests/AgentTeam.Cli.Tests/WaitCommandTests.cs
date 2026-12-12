@@ -77,6 +77,73 @@ public class WaitCommandTests
         Assert.Contains("team serve", res.Error);
     }
 
+    [Theory]
+    [InlineData("--until-message")]
+    [InlineData("--forever")]
+    public async Task Until_message_keeps_polling_without_exit_10_and_exits_0_when_one_arrives(string flag)
+    {
+        // T-15: each wake-up of an interactive agent is a model turn; a timeout must not wake it.
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.JoinAsync("tester", "tester");
+        var counter = new CountingHandler(h.Handler);
+        var env = h.Environment() with { HttpHandler = counter, MaxWaitPerCall = TimeSpan.FromSeconds(1) };
+
+        var wait = Cli.RunAsync(env, ["--as", "tester", "wait", flag]);
+        await Task.Delay(2600);
+        Assert.False(wait.IsCompleted, "the wait ended without a message");
+        await h.RunAsync("send", "tester", "finally", "--thread", "t");
+        var res = await wait.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Contains("finally", res.Out, StringComparison.Ordinal);
+        Assert.True(counter.Count(r => r.RequestUri!.AbsolutePath.EndsWith("/inbox/wait", StringComparison.Ordinal)) >= 3);
+    }
+
+    [Fact]
+    public async Task Until_message_rides_out_a_server_that_comes_back()
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.JoinAsync("tester", "tester");
+        await h.RunAsync("send", "tester", "waiting for you");
+        var env = h.Environment() with { HttpHandler = new FailingFirst(h.Handler, 3), PollInterval = TimeSpan.FromMilliseconds(50) };
+
+        var res = await Cli.RunAsync(env, ["--as", "tester", "wait", "--until-message"]).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains("waiting for you", res.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Until_message_fails_when_the_server_stays_gone_past_the_limit()
+    {
+        using var dirs = new TempDirs();
+        var port = ClosedPort();
+        new ProjectConfig { ProjectId = "01PID", Name = "shop", Server = $"http://127.0.0.1:{port}" }.Save(dirs.Project);
+        new CredentialStore(dirs.DataDir).Save("01PID", "tester", "tok");
+        var env = Cli.Offline(dirs) with { ServerGoneLimit = TimeSpan.FromSeconds(1), PollInterval = TimeSpan.FromMilliseconds(100) };
+
+        var watch = Stopwatch.StartNew();
+        var res = await Cli.RunAsync(env, ["--as", "tester", "wait", "--until-message"]).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.True(watch.Elapsed >= TimeSpan.FromSeconds(1), $"gave up after {watch.Elapsed}");
+        Assert.Equal(20, res.ExitCode);
+        Assert.StartsWith("error[server_unreachable]", res.Error);
+    }
+
+    [Fact]
+    public async Task Until_message_with_a_timeout_is_a_validation_error()
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+
+        var res = await h.RunAsync("wait", "--until-message", "--timeout", "600");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("--until-message", res.Error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Wait_rejects_a_non_positive_timeout()
     {
@@ -108,6 +175,21 @@ public class WaitCommandTests
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         return port;
+    }
+
+    /// <summary>The server is unreachable for the first <paramref name="failures"/> requests, then answers.</summary>
+    private sealed class FailingFirst(HttpMessageHandler inner, int failures) : DelegatingHandler(inner)
+    {
+        int left = failures;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Interlocked.Decrement(ref left) >= 0
+                ? throw new HttpRequestException("connection refused", new SocketException((int)SocketError.ConnectionRefused))
+                : base.SendAsync(request, cancellationToken);
+
+        protected override void Dispose(bool disposing)
+        {
+        }
     }
 
     private sealed class CountingHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
