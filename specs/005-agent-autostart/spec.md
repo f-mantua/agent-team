@@ -252,7 +252,7 @@ another: the dev ↔ tester scenario of 001 completes through runners only.
   printed as a warning by `team up` every time.
 - **FR-022**: For `ask` and `edits`, actions outside the allow rules MUST go to `team permit`:
   Claude through `--permission-prompt-tool` (MCP stdio server `team permit --mcp`), Copilot through
-  a `preToolUse` hook (`team permit --copilot-hook`). Contract: [contracts/permit.md](contracts/permit.md).
+  a `permissionRequest` hook (not `preToolUse`: a timed-out preToolUse hook lets the tool run, research R3) (`team permit --copilot-hook`). Contract: [contracts/permit.md](contracts/permit.md).
 - **FR-023**: `team permit` MUST send `human` a `question` in thread `perm-<agent>` and allow only
   when an `answer` to that question **from `human`** says yes (`yes`, `y`, `si`, `sì`, `allow`,
   case-insensitive); any other answer, an answer from another agent, or no answer within
