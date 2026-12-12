@@ -209,4 +209,53 @@ public class WiderPermissionsTests
 
         Assert.Equal([$"workdir {a} -> {current}"], WiderPermissions.Changes(granted, Spec(workdir: current)));
     }
+
+    [Fact]
+    public void Folder_names_that_differ_only_in_case_are_different_folders_except_on_Windows()
+    {
+        // PR #14 review (item 5): macOS volumes can be case-sensitive; only Windows compares without case.
+        var granted = GrantedPermissions.From(Spec(workdir: Path.Combine(Work, "repo")));
+
+        var changes = WiderPermissions.Changes(granted, Spec(workdir: Path.Combine(Work, "Repo")));
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Empty(changes);
+        }
+        else
+        {
+            Assert.Single(changes);
+        }
+    }
+
+    [Fact]
+    public void The_stored_granted_workdir_is_not_resolved_again()
+    {
+        // PR #14 review (item 6): the granted folder later replaced by a link to the outside moves nothing.
+        using var tree = new Tree();
+        var work = tree.Dir("work");
+        var outside = tree.Dir("outside");
+        var granted = GrantedPermissions.From(Spec(workdir: work));
+        Directory.Delete(work);
+        Directory.CreateSymbolicLink(work, outside);
+
+        Assert.Equal([$"workdir {work} -> {work}"], WiderPermissions.Changes(granted, Spec(workdir: work)));
+    }
+
+    [Fact]
+    public void Links_are_resolved_before_dot_dot_like_the_operating_system_does()
+    {
+        // PR #14 review (item 7): work/escape -> jump/.. with work/jump -> outside/nested is outside, not work.
+        using var tree = new Tree();
+        var work = tree.Dir("work");
+        var nested = tree.Dir("outside", "nested");
+        Directory.CreateSymbolicLink(Path.Combine(work, "jump"), nested);
+        var escape = Path.Combine(work, "escape");
+        Directory.CreateSymbolicLink(escape, Path.Combine("jump", ".."));
+        var granted = GrantedPermissions.From(Spec(workdir: work));
+
+        Assert.Equal(Path.Combine(tree.Root, "outside"), WiderPermissions.RealPath(escape));
+        Assert.Single(WiderPermissions.Changes(granted, Spec(workdir: escape)));
+        Assert.Single(WiderPermissions.Changes(granted, Spec(workdir: Path.Combine(work, "jump", ".."))));
+    }
 }
