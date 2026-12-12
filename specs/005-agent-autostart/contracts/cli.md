@@ -6,7 +6,9 @@ otherwise every command fails with validation_error `refused inside an agent ses
 <TEAM_AGENT>.` (`AGENT_TEAM_RUNNER` without `TEAM_AGENT`: `refused inside an agent session:
 AGENT_TEAM_RUNNER is set without TEAM_AGENT.`; `TEAM_AGENT` set to a reserved name, `human`, `all`
 or `lead`: `refused inside an agent session: <name> is a reserved name, not an agent.`, with or
-without `--as`); without `--as` the command acts as `TEAM_AGENT`; and the human token is
+without `--as`; `TEAM_AGENT` set but blank: `refused inside an agent session: TEAM_AGENT is set but
+blank.`; one helper decides "inside an agent session" for every check: either variable set to
+anything non-empty, PR #15 review 6); without `--as` the command acts as `TEAM_AGENT`; and the human token is
 never used there to resume an agent the CLI has no token for (unauthorized instead). `team join <name>` there
 accepts only `TEAM_AGENT` too (same error). A parse error (unknown or repeated option, …) is always
 a validation_error, never an unhandled exception. Also refused there (validation_error ``team <command>` is refused

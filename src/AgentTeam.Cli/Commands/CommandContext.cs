@@ -59,13 +59,10 @@ public sealed class CommandContext
     /// </summary>
     public void RefuseInsideAgentSession(string command, string why)
     {
-        foreach (var variable in new[] { CliEnvironment.AgentVariable, Identity.RunnerVariable })
+        if (Identity.SessionVariable(Env) is { } variable)
         {
-            if (!string.IsNullOrEmpty(Env.Variable(variable)))
-            {
-                throw new CliException(ErrorCodes.ValidationError,
-                    $"`team {command}` is refused inside an agent session ({variable} is set): {why}.", new() { ["field"] = variable });
-            }
+            throw new CliException(ErrorCodes.ValidationError,
+                $"`team {command}` is refused inside an agent session ({variable} is set): {why}.", new() { ["field"] = variable });
         }
     }
 
