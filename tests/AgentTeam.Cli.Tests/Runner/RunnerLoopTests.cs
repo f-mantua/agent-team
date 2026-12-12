@@ -486,6 +486,37 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task The_pause_in_one_turn_lasts_at_most_twice_the_permission_timeout()
+    {
+        // Architect (T-10 follow-up): one question after another pauses the clock at most 2 x permissionTimeoutMinutes per turn.
+        await using var f = await StartAsync();
+        f.Timings = Fast with { PermissionTimeoutUnit = TimeSpan.FromMilliseconds(300) };
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1, PermissionTimeoutMinutes = 2 };
+        var questions = new[] { await f.QuestionAsync(), await f.QuestionAsync(), await f.QuestionAsync() };
+        var started = DateTime.UtcNow;
+        f.Host.Turn = async (_, ct) =>
+        {
+            // Each question waits 800 ms (inside its own 900 ms cap); without a per-turn cap the turn would last ~2.7 s.
+            foreach (var question in questions)
+            {
+                f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow));
+                await Task.Delay(TimeSpan.FromMilliseconds(800), ct);
+            }
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { LastTurn.Outcome: TurnOutcome.Timeout }, "timed out");
+
+        // 200 ms of work + at most 1.2 s of pause (2 x 2 units of 300 ms).
+        var elapsed = DateTime.UtcNow - started;
+        Assert.True(elapsed < TimeSpan.FromMilliseconds(2200), $"paused beyond the per-turn cap: {elapsed}");
+        Assert.True(elapsed >= TimeSpan.FromMilliseconds(1300), $"the questions did not pause the clock: {elapsed}");
+    }
+
+    [Fact]
     public async Task A_question_still_pending_when_the_turn_ends_is_closed_for_human()
     {
         await using var f = await StartAsync();
