@@ -81,8 +81,10 @@ OS releases them when the process dies.
   `session.lock` when no runner holds `runner.lock`, stop it if it is still alive (same id and start
   time; on Unix a group whose leader exited counts): SIGINT to the group, then SIGKILL after the grace
   period (Windows: tree kill by pid); event `orphan_cli_killed` `{pid}`. On Unix the group comes from
-  `setsid`: without it on the CLI's PATH no turn and no attach starts (validation_error
-  `setsid not found: …`), with no fallback (PR #14 second review).
+  `setsid <cli> <args…>`, else (macOS) `perl -MPOSIX -e <fixed new-session-then-exec code> -- <cli>
+  <args…>` (argv only, never interpolated); with neither on the CLI's PATH no turn and no attach
+  starts (validation_error `no process isolation: neither setsid nor perl is on PATH; …`), with no
+  unisolated fallback (PR #14 second review).
 - `outcome`: `ok` | `failed` | `auth_failed` | `timeout` | `interrupted`.
 
 ## `log.jsonl`

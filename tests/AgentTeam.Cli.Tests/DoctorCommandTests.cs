@@ -274,7 +274,13 @@ public class DoctorCommandTests
         var lines = Lines(res.Out);
         Assert.Equal($"claude    ok       2.1.341 (minimum 2.1.0)  {fake.ExecutablePath("claude")}", lines[0]);
         Assert.Equal($"copilot   ok       1.0.117 (minimum 1.0.100)  {fake.ExecutablePath("copilot")}", lines[1]);
-        Assert.Equal(["be-dev    claude   can start", "fe-dev    copilot  can start"], lines[2..]);
+        var agentsAt = 2;
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Matches("^process isolation: (setsid|perl)$", lines[2]);
+            agentsAt = 3;
+        }
+        Assert.Equal(["be-dev    claude   can start", "fe-dev    copilot  can start"], lines[agentsAt..]);
     }
 
     [Fact]

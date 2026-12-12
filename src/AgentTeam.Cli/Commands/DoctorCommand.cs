@@ -21,6 +21,9 @@ public sealed record AgentCheck(string Name, string Cli, bool CanStart, string? 
 
 public sealed record DoctorReport(IReadOnlyList<CliCheck> Clis, IReadOnlyList<AgentCheck> Agents)
 {
+    /// <summary>Unix: how turns get their own process group, `setsid`, `perl` or `missing`; null on Windows.</summary>
+    public string? Isolation { get; init; }
+
     public bool AllAgentsCanStart => Agents.All(a => a.CanStart);
 }
 
@@ -38,8 +41,13 @@ public static class Doctor
         }
         // The Copilot hook file runs permit through PowerShell on Windows.
         var pwshFound = !windows || probe.Find(PowerShell) is not null;
-        var checks = agents.Select(a => CheckAgent(a, clis, pwshFound)).ToList();
-        return new DoctorReport(clis, checks);
+        // Same order as ProcessHost.FindIsolation: setsid, else perl (macOS), else turns are refused.
+        var isolation = windows ? null
+            : probe.Find("setsid") is not null ? "setsid"
+            : probe.Find("perl") is not null ? "perl"
+            : "missing";
+        var checks = agents.Select(a => CheckAgent(a, clis, pwshFound, isolation)).ToList();
+        return new DoctorReport(clis, checks) { Isolation = isolation };
     }
 
     static async Task<CliCheck> CheckCliAsync(ICliAdapter adapter, ICliProbe probe, CancellationToken ct)
@@ -64,7 +72,7 @@ public static class Doctor
             : new CliCheck(adapter.Cli, path, shown, minimum, true, null);
     }
 
-    static AgentCheck CheckAgent(AgentSpec agent, List<CliCheck> clis, bool pwshFound)
+    static AgentCheck CheckAgent(AgentSpec agent, List<CliCheck> clis, bool pwshFound, string? isolation)
     {
         AgentCheck No(string reason) => new(agent.Name, agent.Cli, false, reason);
 
@@ -85,6 +93,10 @@ public static class Doctor
         {
             return No($"{cli.Cli}: {PowerShell} not found on PATH (the Copilot permission hook runs in PowerShell on Windows)");
         }
+        if (isolation == "missing")
+        {
+            return No("process isolation missing: install setsid (util-linux) or perl");
+        }
         return new AgentCheck(agent.Name, agent.Cli, true, null);
     }
 
@@ -98,6 +110,10 @@ public static class Doctor
                 ? $"{c.Version} (minimum {c.Minimum})  {c.Path}"
                 : $"{c.Problem} (minimum {c.Minimum})";
             lines.Add($"{c.Cli,-9} {(c.Ok ? "ok" : "problem"),-8} {detail}");
+        }
+        if (report.Isolation is { } isolation)
+        {
+            lines.Add($"process isolation: {isolation}");
         }
         lines.Add("");
         if (report.Agents.Count == 0)
