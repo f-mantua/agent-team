@@ -63,6 +63,9 @@ public sealed record RunnerState
 
     /// <summary>The permissions this runner was started with: up/restart ask before starting with wider ones (T-9).</summary>
     public GrantedPermissions? GrantedPermissions { get; init; }
+
+    /// <summary>The CLI of the turn in progress (PR #14): a runner killed mid-turn leaves it running.</summary>
+    public CliProcess? CliProcess { get; init; }
 }
 
 /// <summary>`stop`: present = stop request; <paramref name="Now"/> interrupts the turn.</summary>
@@ -120,6 +123,9 @@ public sealed partial record RunnerFiles
     public string InterruptPath => Path.Combine(Directory, "interrupt");
     public string PermissionPath => Path.Combine(Directory, "permission.json");
     public string AgentPath => Path.Combine(Directory, "agent.json");
+
+    /// <summary>The agent as `up`/`restart` confirmed it, for the `run-agent` they start (PR #14): read once, then deleted.</summary>
+    public string SpecPath => Path.Combine(Directory, "spec.json");
     public string LogPath => Path.Combine(Directory, "log.jsonl");
     public string RotatedLogPath => Path.Combine(Directory, "log.1.jsonl");
 
@@ -205,6 +211,12 @@ public sealed partial record RunnerFiles
     public void WriteAgent(RunnerAgent agent) => Write(AgentPath, agent);
 
     public RunnerAgent? ReadAgent() => Read<RunnerAgent>(AgentPath);
+
+    public void WriteSpec(AgentSpec agent) => Write(SpecPath, agent);
+
+    public AgentSpec? ReadSpec() => Read<AgentSpec>(SpecPath);
+
+    public void ClearSpec() => File.Delete(SpecPath);
 
     public void WritePermission(PendingPermission permission) => Write(PermissionPath, permission);
 

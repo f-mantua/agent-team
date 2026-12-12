@@ -36,7 +36,8 @@ OS releases them when the process dies.
   "lastTurn": { "startedAt": "…", "endedAt": "…", "exitCode": 0, "outcome": "ok", "costUsd": 0.08 },
   "turnStarts": ["2026-12-11T19:58:00Z"],
   "consecutiveFailures": 0,
-  "lastError": null
+  "lastError": null,
+  "cliProcess": null
 }
 ```
 
@@ -49,6 +50,12 @@ OS releases them when the process dies.
 - `turnInProgress` true from just before the CLI starts until its outcome is written: on start,
   `true` means the previous runner crashed mid-turn → recovery turn (FR-013).
 - `turnStarts`: start times within the last 60 minutes (for `maxTurnsPerHour`).
+- `cliProcess` `{ "id", "startedAt" }`: the CLI of the turn in progress (Unix: leader of its own
+  process group), null between turns. A runner killed mid-turn releases `session.lock` while that CLI
+  keeps working on the session (PR #14): a new runner at start, and `team attach` before taking
+  `session.lock` when no runner holds `runner.lock`, stop it if it is still alive (same id and start
+  time; on Unix a group whose leader exited counts): SIGINT to the group, then SIGKILL after the grace
+  period (Windows: tree kill by pid); event `orphan_cli_killed` `{pid}`.
 - `outcome`: `ok` | `failed` | `auth_failed` | `timeout` | `interrupted`.
 
 ## `log.jsonl`
@@ -64,7 +71,7 @@ One JSON object per line, `ts` UTC:
 
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
-`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `permission_expired`
+`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `permission_expired`
 (`questionId`), `permission_answer` (the acked answers, as in `messages`), written by the runner, and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 

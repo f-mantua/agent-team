@@ -86,9 +86,10 @@ public sealed class PermitQaTests : IAsyncLifetime
         await CompleteAsync(pending);
 
         const string prefix = "Permission request from be-dev (claude): ";
-        var shownTool = q.Body[prefix.Length..q.Body.IndexOf(" echo hi", StringComparison.Ordinal)];
+        var shownTool = q.Body[(prefix.Length + "tool \"".Length)..q.Body.IndexOf("\"", prefix.Length + "tool \"".Length, StringComparison.Ordinal)];
         Assert.InRange(shownTool.Length, 1, 100);
         Assert.StartsWith("mcp__srv__", shownTool, StringComparison.Ordinal);
+        Assert.Contains("[truncated: 300 characters]", q.Body, StringComparison.Ordinal);
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------

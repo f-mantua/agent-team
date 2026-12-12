@@ -6,8 +6,8 @@ questions) and the files of [runner.md](runner.md).
 
 | Command | Owner | Effect |
 |---|---|---|
-| `team up [name…]` | be-dev | validates `agents.json`; for each listed agent (default all) without a live runner: starts `team run-agent <name>` detached; installs the Copilot hook if a Copilot agent uses `ask`/`edits`; prints one line per agent (`started`, `already running`, `cannot start: <reason>`); warns for `trusted`. Refused inside an agent session (FR-015) |
-| `team run-agent <name>` | be-dev | the runner in the foreground (debug, E2E, and what `up` starts) |
+| `team up [name…]` | be-dev | validates `agents.json`; for each listed agent (default all) without a live runner: writes the confirmed agent to its runner folder's `spec.json` (owner-only) and starts `team run-agent <name> --spec-file <that file>` detached; installs the Copilot hook if a Copilot agent uses `ask`/`edits`; prints one line per agent (`started`, `already running`, `cannot start: <reason>`); warns for `trusted`. Refused inside an agent session (FR-015) |
+| `team run-agent <name> [--spec-file <runner>/spec.json] [--accept-wider]` | be-dev | the runner in the foreground (debug, E2E, and what `up` starts). With `--spec-file` (what `up`/`restart` pass): runs that spec, not `agents.json` (an edit after the confirmation does not count); only the runner's own `spec.json`, for that agent, read once then deleted, re-validated by the adapter. Without it: reads `agents.json` and checks wider permissions itself under `runner.lock` like `up` (FR-015 rests on environment variables an agent can unset): no terminal → `validation_error` unless `--accept-wider` (PR #14) |
 | `team stop [name…] [--all] [--now]` | be-dev | writes the stop request; waits up to 10 s for the runners to stop (turns in progress: says it will stop after the turn unless `--now`) |
 | `team restart <name> [--now]` | be-dev | stop, then start on the same session |
 | `team runners [--json]` | be-dev | table: agent, state, cli, session (8 chars), last turn, turns/h, permission, error. `--json`: array of state.json objects plus derived `state` |

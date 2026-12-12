@@ -12,6 +12,9 @@ public enum RunnerExit
     Stopped,
     Failed,
     AlreadyRunning,
+
+    /// <summary><see cref="RunnerLoopOptions.Admit"/> refused the start (wider permissions not confirmed): nothing written.</summary>
+    NotAdmitted,
 }
 
 /// <summary>The runner's timings: the spec values by default (FR-010..FR-014); tests scale them down.</summary>
@@ -64,6 +67,12 @@ public sealed record RunnerLoopOptions
     public TimeProvider Time { get; init; } = TimeProvider.System;
     public RunnerTimings Timings { get; init; } = new();
     public int Pid { get; init; } = Environment.ProcessId;
+
+    /// <summary>
+    /// Called under runner.lock with the previous state, before anything is written: false refuses the start
+    /// (direct `run-agent` checks wider permissions here, PR #14).
+    /// </summary>
+    public Func<RunnerState?, bool>? Admit { get; init; }
 }
 
 /// <summary>
@@ -141,6 +150,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     {
         startedAt = time.GetUtcNow();
         var previous = files.ReadState();
+        if (options.Admit is { } admit && !admit(previous))
+        {
+            return RunnerExit.NotAdmitted;
+        }
         state = new RunnerState
         {
             Agent = agent.Name,
@@ -160,6 +173,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         files.WriteAgent(options.Agent);
         Save(state);
         Log("started");
+        // A runner killed mid-turn left its CLI working on the session: stop it before anything else (PR #14).
+        await OrphanCli.StopAsync(options.Host, files, previous?.CliProcess, ct);
 
         api = await ConnectAsync(ct);
         if (api is null)
@@ -535,10 +550,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         int exitCode;
         try
         {
-            var result = await options.Host.RunAsync(invocation,
-                line => { lock (stdout) { stdout.Add(line); } files.LogCli(turn, line, stderr: false); },
-                line => { lock (stderr) { stderr.Add(line); } files.LogCli(turn, line, stderr: true); },
-                cancel.Token);
+            Action<string> onStdout = line => { lock (stdout) { stdout.Add(line); } files.LogCli(turn, line, stderr: false); };
+            Action<string> onStderr = line => { lock (stderr) { stderr.Add(line); } files.LogCli(turn, line, stderr: true); };
+            var result = options.Host is IProcessGroupHost groups
+                ? await groups.RunAsync(invocation, process => Save(state with { CliProcess = process }), onStdout, onStderr, cancel.Token)
+                : await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
             exitCode = result.ExitCode;
             report = result.Canceled
                 ? Canceled(reason)
@@ -581,6 +597,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         await SetStatusAsync(AgentStatus.Idle, ct);
         Save(state with
         {
+            CliProcess = null,
             SessionCreated = state.SessionCreated || (exitCode == 0 && report.Outcome == TurnOutcome.Ok),
             LastTurn = new LastTurn
             {
