@@ -475,6 +475,280 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     private static List<JsonObject> Log(RunnerFiles files) =>
         File.ReadAllLines(files.LogPath).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
 
+    // ---- T-11: PR #14 review findings (red until fixed) --------------------------------------------------------
+
+    /// <summary>
+    /// T-11 item 1: `team run-agent` started directly (an agent can unset TEAM_AGENT, so FR-015 does not stop it) must
+    /// run the wider-permissions check itself: without a terminal and without --accept-wider it refuses.
+    /// </summary>
+    [Fact]
+    public async Task Run_agent_by_hand_refuses_permissions_widened_since_the_last_start()
+    {
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"claude","permissions":"trusted","acceptRisk":true,"allow":["Bash(rm:*)"]},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+
+        var (exit, output) = await RunAgentByHandAsync("dev-1", TimeSpan.FromSeconds(10));
+        var started = exit is null;
+        if (started)
+        {
+            await TeamAsync("stop", "dev-1", "--now");
+        }
+
+        Assert.False(started, "run-agent started dev-1 with the widened permissions (trusted, allow + Bash(rm:*)) without asking");
+        Assert.NotEqual(0, exit);
+        Assert.Contains("wider", output, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(PermissionProfile.Edits, dev.ReadState()!.GrantedPermissions!.Permissions);
+    }
+
+    /// <summary>
+    /// T-11 item 3: the permission question shows the command as it is, JSON-quoted: a newline, a bidi override and
+    /// double spaces stay visible (\n, \u202e, "  "), still on one line.
+    /// </summary>
+    [Fact]
+    public async Task The_permission_question_shows_hidden_characters_of_the_command()
+    {
+        var request = new JsonObject
+        {
+            ["hookName"] = "permissionRequest",
+            ["sessionId"] = "s",
+            ["timestamp"] = 1,
+            ["cwd"] = dir,
+            ["toolName"] = "bash",
+            ["toolInput"] = new JsonObject { ["command"] = "touch a\nrm  -rf b\u202ec" },
+            ["permissionSuggestions"] = new JsonArray(),
+        }.ToJsonString();
+        Script("tester", "copilot",
+            new JsonObject { ["fake"] = "exec", ["argv"] = new JsonArray("${TEAM_EXE}", "permit", "--copilot-hook"), ["stdin"] = request }.ToJsonString(),
+            Ack);
+        await TeamAsync("up", "tester");
+        var tester = Files("tester");
+        await Eventually(() => tester.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("tester", "run it");
+
+        MessageDto? question = null;
+        await EventuallyAsync(async () => (question = (await InboxAsync("human")).FirstOrDefault(m => m.Type == MessageType.Question)) is not null,
+            "permission question", 30);
+        await TeamAsync("answer", question!.Id, "no");
+
+        Assert.DoesNotContain('\n', question.Body);
+        Assert.Contains("\\n", question.Body, StringComparison.Ordinal);       // the newline, visible
+        Assert.Contains("\\u202e", question.Body, StringComparison.OrdinalIgnoreCase); // the bidi override, visible
+        Assert.Contains("rm  -rf", question.Body, StringComparison.Ordinal);    // whitespace preserved
+    }
+
+    /// <summary>
+    /// T-11 item 4: a CLI whose runner was killed keeps running in its own process group; the next runner start kills
+    /// it before the recovery turn and logs 'orphan_cli_killed'.
+    /// </summary>
+    [Fact]
+    public async Task The_next_runner_kills_the_cli_left_running_by_a_killed_runner()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "session created");
+
+        Script("dev-1", "claude", Sleep(120_000));
+        await HumanSendsAsync("dev-1", "long job");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running && Starts().Count == 2, "long turn running");
+        var orphan = Starts()[1].Pid;
+        using (var runner = Process.GetProcessById(dev.ReadState()!.Pid))
+        {
+            runner.Kill(entireProcessTree: false); // the runner only, as a crash or kill -9 would
+        }
+
+        await Eventually(() => !dev.IsRunnerLocked(), "runner gone");
+        Assert.True(IsAlive(orphan), "the CLI should have outlived its runner for this test");
+
+        Script("dev-1", "claude", Ack);
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        try
+        {
+            await Eventually(() => !IsAlive(orphan), "orphan CLI killed by the new runner", 20);
+            // The runner logs the event right after the kill: wait for it rather than read the log at once.
+            await Eventually(() => Log(dev).Any(e => (string?)e["event"] == "orphan_cli_killed"), "orphan_cli_killed logged");
+        }
+        finally
+        {
+            Kill(orphan);
+        }
+    }
+
+    /// <summary>
+    /// T-11 item 7: links are resolved component by component before '..' is applied: 'out/..' where out points
+    /// outside the project is outside (GetFullPath would fold it back into the project root), so it is wider; with
+    /// --accept-wider the CLI really runs there.
+    /// </summary>
+    [Fact]
+    public async Task A_workdir_going_up_through_a_symlink_is_resolved_before_the_dot_dot()
+    {
+        Assert.Equal(0, (await TeamAsync("up", "dev-1")).ExitCode);
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+
+        var outside = Directory.CreateDirectory(Path.Combine(h.Root, "other", "sub")).FullName;
+        File.CreateSymbolicLink(Path.Combine(dir, "out"), outside);
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"claude","permissions":"edits","workdir":"out/.."},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+
+        var up = await TeamAsync("up", "dev-1");
+        Assert.Contains("dev-1: cannot start: wider permissions need confirmation", up.Out, StringComparison.Ordinal);
+        await Task.Delay(1000);
+        Assert.False(dev.IsRunnerLocked());
+
+        // Accepted: the CLI runs where the path really leads, the folder above the link's target.
+        Script("dev-1", "claude", Ack);
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1", "--accept-wider")).Out, StringComparison.Ordinal);
+        await Eventually(() => dev.IsRunnerLocked() && dev.ReadState()?.State == RunnerStatus.Waiting, "waiting again");
+        await HumanSendsAsync("dev-1", "where are you");
+        await Eventually(() => Starts().Count == 1 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+        Assert.Equal(Path.GetFullPath(Path.Combine(h.Root, "other")), Path.GetFullPath(Starts()[^1].Cwd));
+    }
+
+    /// <summary>
+    /// T-11 item 12: a confirmed cli change (claude -> copilot) starts a new session: the old Claude session id is not
+    /// resumed by Copilot; 'session_reset' is logged.
+    /// </summary>
+    [Fact]
+    public async Task A_confirmed_cli_change_starts_a_new_session()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "claude session created");
+        var claudeSession = dev.ReadState()!.SessionId;
+        Assert.Contains("dev-1: stopped", (await TeamAsync("stop", "dev-1")).Out, StringComparison.Ordinal);
+
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"agents":[
+              {"name":"dev-1","role":"dev","cli":"copilot","permissions":"edits"},
+              {"name":"tester","role":"tester","cli":"copilot","permissions":"edits"}]}
+            """);
+        Script("dev-1", "copilot", Ack);
+        var up = await TeamAsync("up", "dev-1", "--accept-wider");
+        Assert.Contains("dev-1: cli claude -> copilot", up.Out, StringComparison.Ordinal);
+        Assert.Contains("dev-1: started", up.Out, StringComparison.Ordinal);
+        await Eventually(() => dev.IsRunnerLocked() && dev.ReadState()?.State == RunnerStatus.Waiting, "copilot runner waiting");
+
+        await HumanSendsAsync("dev-1", "second");
+        await Eventually(() => Starts().Count == 2 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "copilot turn");
+        var copilotTurn = Starts()[1];
+        Assert.Equal("copilot", copilotTurn.Cli);
+        Assert.DoesNotContain(copilotTurn.Argv, a => a.Contains(claudeSession, StringComparison.OrdinalIgnoreCase));
+        Assert.NotEqual(claudeSession, dev.ReadState()!.SessionId);
+        Assert.Contains(Log(dev), e => (string?)e["event"] == "session_reset");
+    }
+
+    /// <summary>
+    /// T-11 item 14: the recovery turn gets every unacknowledged message, not only the first page of the inbox (later
+    /// ones would never start a turn: wait only wakes on new messages).
+    /// </summary>
+    [Fact]
+    public async Task The_recovery_turn_gets_every_unacknowledged_message_beyond_one_page()
+    {
+        await TeamAsync("up", "dev-1");
+        var dev = Files("dev-1");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("dev-1", "first");
+        await Eventually(() => dev.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "session created");
+
+        Script("dev-1", "claude", Sleep(120_000));
+        await HumanSendsAsync("dev-1", "msg-000");
+        await Eventually(() => dev.ReadState()?.State == RunnerStatus.Running && Starts().Count == 2, "turn running");
+        Kill(dev.ReadState()!.Pid);
+        Kill(Starts()[1].Pid);
+        await Eventually(() => !dev.IsRunnerLocked(), "runner gone");
+
+        // 120 more while the runner is down: 121 unacknowledged in all.
+        for (var i = 1; i <= 120; i++)
+        {
+            var res = await h.TeamAsync(dir, "--as", "human", "send", "dev-1", $"msg-{i:000}");
+            Assert.Equal(0, res.ExitCode);
+        }
+
+        Script("dev-1", "claude", Ack);
+        Assert.Contains("dev-1: started", (await TeamAsync("up", "dev-1")).Out, StringComparison.Ordinal);
+        await Eventually(() => Starts().Count >= 3 && dev.ReadState() is { State: RunnerStatus.Waiting, TurnInProgress: false }, "recovery turn done", 30);
+
+        var recovery = string.Join(' ', Starts()[2].Argv);
+        Assert.Contains(Prompts.RecoveryLine, recovery, StringComparison.Ordinal);
+        var missing = Enumerable.Range(0, 121).Select(i => $"msg-{i:000}").Where(m => !recovery.Contains(m, StringComparison.Ordinal)).ToList();
+        Assert.True(missing.Count == 0, $"{missing.Count} unacknowledged messages not in the recovery turn: {string.Join(", ", missing.Take(10))}");
+        Assert.Empty(await InboxAsync("dev-1"));
+    }
+
+    /// <summary>T-11 item 8: `team run-agent` by hand installs the Copilot hook for a Copilot agent that asks, like `team up`.</summary>
+    [Fact]
+    public async Task Run_agent_by_hand_installs_the_copilot_hook()
+    {
+        var hook = Path.Combine(h.Home, ".copilot", "hooks", "agent-team.json");
+        Assert.False(File.Exists(hook));
+
+        var (exit, output) = await RunAgentByHandAsync("tester", TimeSpan.FromSeconds(5));
+        try
+        {
+            Assert.True(exit is null, $"run-agent ended: {exit} {output}");
+            await Eventually(() => File.Exists(hook), "hook installed");
+            Assert.Contains("permit --copilot-hook", await File.ReadAllTextAsync(hook), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await TeamAsync("stop", "tester", "--now");
+        }
+    }
+
+    /// <summary>T-11 item 9: a CLI older than the adapter's minimum is not started, by up ('cannot start') or by run-agent.</summary>
+    [Fact]
+    public async Task A_cli_older_than_the_minimum_is_not_started()
+    {
+        shellVariables["FAKE_CLI_VERSION"] = "2.0.9";
+
+        var up = await TeamAsync("up", "dev-1");
+        Assert.Contains("dev-1: cannot start:", up.Out, StringComparison.Ordinal);
+        Assert.Contains("2.0.9", up.Out, StringComparison.Ordinal);
+        Assert.Contains("2.1.0", up.Out, StringComparison.Ordinal);
+        var (exit, output) = await RunAgentByHandAsync("dev-1", TimeSpan.FromSeconds(10));
+        if (exit is null)
+        {
+            await TeamAsync("stop", "dev-1", "--now");
+        }
+
+        Assert.NotNull(exit);
+        Assert.NotEqual(0, exit);
+        Assert.Contains("2.0.9", output, StringComparison.Ordinal);
+        Assert.False(Files("dev-1").IsRunnerLocked());
+        Assert.Empty(Starts());
+    }
+
+    /// <summary>T-11 item 10: `team stop --all` stops the runners even when .team/agents.json no longer parses.</summary>
+    [Fact]
+    public async Task Stop_all_works_when_agents_json_is_invalid()
+    {
+        Assert.Equal(0, (await TeamAsync("up")).ExitCode);
+        await EventuallyAsync(async () => (await RunnersAsync()).All(r => r.State == "waiting"), "both waiting");
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), "{ this is not json");
+
+        var stop = await TeamAsync("stop", "--all");
+        Assert.True(stop.ExitCode == 0, stop.Error + stop.Out);
+        Assert.Contains("dev-1: stopped", stop.Out, StringComparison.Ordinal);
+        Assert.Contains("tester: stopped", stop.Out, StringComparison.Ordinal);
+        Assert.False(Files("dev-1").IsRunnerLocked());
+        Assert.False(Files("tester").IsRunnerLocked());
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string TeamExecutable => Path.Combine(AppContext.BaseDirectory, "team");
@@ -487,21 +761,12 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     {
         var output = new StringWriter();
         var error = new StringWriter();
-        var childEnvironment = new Dictionary<string, string>(fake.Environment)
-        {
-            [CliEnvironment.HomeVariable] = dataDir,
-            ["HOME"] = h.Home,
-            ["FAKE_CLI_SCRIPT"] = scripts,
-            ["TEAM_EXE"] = TeamExecutable,
-            // The test may itself run inside an agent session: the runners are the human's.
-            [CliEnvironment.AgentVariable] = "",
-            [RunnerEnvironment.Runner] = "",
-        };
+        var childEnvironment = ChildEnvironment();
         var env = h.Env(dir) with
         {
             Out = output,
             Error = error,
-            Variables = new Dictionary<string, string?> { [CliEnvironment.HomeVariable] = dataDir, ["PATH"] = fake.PathVariable },
+            Variables = new Dictionary<string, string?>(shellVariables.Select(kv => KeyValuePair.Create(kv.Key, (string?)kv.Value))) { [CliEnvironment.HomeVariable] = dataDir, ["PATH"] = fake.PathVariable },
             TeamExecutable = TeamExecutable,
             Processes = new EnvironmentHost(new ProcessHost(), childEnvironment),
             In = new StringReader(input ?? ""),
@@ -509,6 +774,79 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         };
         var exit = await Task.Run(() => CliApp.RunAsync(["--as", "human", .. args], env));
         return new Run(exit, output.ToString(), error.ToString());
+    }
+
+    /// <summary>What the human's shell gives the processes `team up` starts (FakeCli on PATH, the test's data folder).</summary>
+    /// <summary>Extra variables of the human's shell for a test (in-process commands and the processes they start).</summary>
+    private readonly Dictionary<string, string> shellVariables = [];
+
+    private Dictionary<string, string> ChildEnvironment()
+    {
+        var env = BaseChildEnvironment();
+        foreach (var (key, value) in shellVariables)
+        {
+            env[key] = value;
+        }
+
+        return env;
+    }
+
+    private Dictionary<string, string> BaseChildEnvironment() => new(fake.Environment)
+    {
+        [CliEnvironment.HomeVariable] = dataDir,
+        ["HOME"] = h.Home,
+        ["FAKE_CLI_SCRIPT"] = scripts,
+        ["TEAM_EXE"] = TeamExecutable,
+        // The test may itself run inside an agent session: the runners are the human's.
+        [CliEnvironment.AgentVariable] = "",
+        [RunnerEnvironment.Runner] = "",
+    };
+
+    /// <summary>`team run-agent` started by hand as a real process (stdin not a terminal); null exit = still running after <paramref name="wait"/>.</summary>
+    private async Task<(int? Exit, string Output)> RunAgentByHandAsync(string agent, TimeSpan wait)
+    {
+        var info = new ProcessStartInfo(TeamExecutable)
+        {
+            WorkingDirectory = dir,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var arg in (string[])["run-agent", agent])
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        foreach (var (key, value) in ChildEnvironment())
+        {
+            info.Environment[key] = value;
+        }
+
+        info.Environment[CliEnvironment.ProjectVariable] = projectId;
+        info.Environment[CliEnvironment.ServerVariable] = h.ServerUrl;
+        using var process = Process.Start(info)!;
+        process.StandardInput.Close();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(wait))
+        {
+            return (null, "");
+        }
+
+        return (process.ExitCode, await stdout + await stderr);
+    }
+
+    private static bool IsAlive(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private RunnerFiles Files(string agent) => RunnerFiles.For(dataDir, projectId, agent);

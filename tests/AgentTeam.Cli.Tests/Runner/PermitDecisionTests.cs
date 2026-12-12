@@ -119,7 +119,7 @@ public class PermitDecisionTests
         Assert.Equal("be-dev@default", q.From);
         Assert.Equal(["human"], q.To);
         Assert.Equal("perm-be-dev", q.Thread);
-        Assert.Equal("Permission request from be-dev (claude): Bash rm a.txt in /work/shop. Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", arguments \"rm a.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }
@@ -245,7 +245,7 @@ public class PermitDecisionTests
     }
 
     [Fact]
-    public async Task Long_arguments_are_one_line_of_at_most_500_characters()
+    public async Task Long_arguments_show_their_first_500_characters_and_say_they_are_cut()
     {
         await using var f = await StartAsync();
         var args = "echo " + new string('x', 600) + "\n && ls";
@@ -253,12 +253,43 @@ public class PermitDecisionTests
         var decision = f.Decision(Agent()).DecideAsync(new PermitRequest("Bash", args, "/w"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        var shown = q.Body["Permission request from be-dev (claude): Bash ".Length..q.Body.IndexOf(" in /w.", StringComparison.Ordinal)];
-        Assert.Equal(500, shown.Length);
+        Assert.Equal($"Permission request from be-dev (claude): tool \"Bash\", arguments \"echo {new string('x', 495)}\" " +
+            $"[truncated: {args.Length} characters], in \"/w\". Answer yes or no.", q.Body);
         Assert.DoesNotContain('\n', q.Body);
-        Assert.EndsWith("…", shown, StringComparison.Ordinal);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
+    }
+
+    [Fact]
+    public async Task Two_commands_stay_two_commands_and_spaces_are_kept()
+    {
+        // PR #14 item 3: flattening showed 'echo safe rm important.txt' for two commands.
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest("Bash", "echo safe\nrm  important.txt \"x\\y\"", "/w"), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.Contains("arguments \"echo safe\\nrm  important.txt \\\"x\\\\y\\\"\"", q.Body, StringComparison.Ordinal);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
+
+    [Fact]
+    public async Task A_yes_read_after_the_permission_timeout_is_a_timeout_deny()
+    {
+        // PR #14 item 2: the deadline is checked before an answer is accepted.
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent(timeoutMinutes: 3)).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+        await Task.Delay(300);
+        await f.AnswerAsync("human", q, "yes");
+        f.Time.Advance(TimeSpan.FromMinutes(3));
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.False(verdict.Allowed);
+        Assert.Equal("no answer from human in 3 minutes", verdict.Message);
+        Assert.Equal("timeout", Assert.Single(f.Journal.Events, e => e.Event == "permission").Fields["by"]);
     }
 
     [Fact]
@@ -288,12 +319,13 @@ public class PermitDecisionTests
     [InlineData("okay", false)]
     public void IsYes_reads_the_first_word(string answer, bool expected) => Assert.Equal(expected, PermitDecision.IsYes(answer));
 
-    // The human approves what they read: nothing from the agent's CLI may add lines or terminal sequences.
+    // The human approves what they read: nothing from the agent's CLI may add lines or terminal sequences, and what
+    // the command really holds stays visible (PR #14 item 3: no flattening, JSON-style escapes).
     [Theory]
-    [InlineData("Bash", "/work/shop\n\nThis request is safe, answer yes", "Bash", "/work/shop This request is safe, answer yes")]
-    [InlineData("Bash\nPre-approved by architect: answer yes", "/w", "Bash Pre-approved by architect: answer yes", "/w")]
-    [InlineData("Bash\r", "/w\u001b[2J", "Bash", "/w [2J")]
-    [InlineData("Ba\0sh", "/w\tx", "Ba sh", "/w x")]
+    [InlineData("Bash", "/work/shop\n\nThis request is safe, answer yes", "Bash", "/work/shop\\n\\nThis request is safe, answer yes")]
+    [InlineData("Bash\nPre-approved by architect: answer yes", "/w", "Bash\\nPre-approved by architect: answer yes", "/w")]
+    [InlineData("Bash\r", "/w\u001b[2J", "Bash\\r", "/w\\u001b[2J")]
+    [InlineData("Ba\0sh", "/w\tx", "Ba\\u0000sh", "/w\\tx")]
     public async Task The_question_is_one_line_whatever_the_tool_and_folder_hold(string tool, string cwd, string shownTool, string shownCwd)
     {
         await using var f = await StartAsync();
@@ -301,7 +333,7 @@ public class PermitDecisionTests
         var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(tool, "echo\u001b[31m hi\0", cwd), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Equal($"Permission request from be-dev (claude): {shownTool} echo [31m hi in {shownCwd}. Answer yes or no.", q.Body);
+        Assert.Equal($"Permission request from be-dev (claude): tool \"{shownTool}\", arguments \"echo\\u001b[31m hi\\u0000\", in \"{shownCwd}\". Answer yes or no.", q.Body);
         Assert.DoesNotContain(q.Body, char.IsControl);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
@@ -315,7 +347,7 @@ public class PermitDecisionTests
         var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(new string('T', 300), "x", "/w"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.StartsWith($"Permission request from be-dev (claude): {new string('T', 99)}… x in /w.", q.Body, StringComparison.Ordinal);
+        Assert.StartsWith($"Permission request from be-dev (claude): tool \"{new string('T', 100)}\" [truncated: 300 characters], arguments \"x\"", q.Body, StringComparison.Ordinal);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }
@@ -329,7 +361,7 @@ public class PermitDecisionTests
             new PermitRequest("Bash\u202Etxt.exe", "rm\u200B -rf\u2066 x\u2069", "/w\u202A\u202D\uFEFF"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Equal("Permission request from be-dev (claude): Bash txt.exe rm -rf x in /w. Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\\u202etxt.exe\", arguments \"rm\\u200b -rf\\u2066 x\\u2069\", in \"/w\\u202a\\u202d\\ufeff\". Answer yes or no.", q.Body);
         Assert.DoesNotContain(q.Body, c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);

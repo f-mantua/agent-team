@@ -23,8 +23,23 @@ public sealed class AttachCommandTests : IDisposable
     public void Dispose() => dirs.Dispose();
 
     /// <summary>Records the interactive run; can block until released, return an exit code or throw.</summary>
-    sealed class FakeHost : IProcessHost
+    sealed class FakeHost : IProcessHost, IProcessGroupHost
     {
+        public HashSet<CliProcess> Alive { get; } = [];
+        public List<CliProcess> Killed { get; } = [];
+
+        public Task<ProcessResult> RunAsync(CliInvocation invocation, Action<CliProcess> onStarted, Action<string> onStdout,
+            Action<string> onStderr, CancellationToken ct) => throw new NotSupportedException();
+
+        public bool IsAlive(CliProcess process) => Alive.Contains(process);
+
+        public Task KillAsync(CliProcess process, CancellationToken ct)
+        {
+            Killed.Add(process);
+            Alive.Remove(process);
+            return Task.CompletedTask;
+        }
+
         public List<CliInvocation> Interactive { get; } = [];
         public Func<RunnerFiles, int> OnRun { get; init; } = _ => 0;
         public required RunnerFiles Files { get; init; }
@@ -49,6 +64,42 @@ public sealed class AttachCommandTests : IDisposable
     List<string> Events() => File.Exists(files.LogPath)
         ? File.ReadAllLines(files.LogPath).Select(l => (string)JsonNode.Parse(l)!["event"]!).ToList()
         : [];
+
+    void StateWithCli(CliProcess cli) => files.WriteState(new RunnerState
+    {
+        Agent = "be-dev", ProjectId = "01PROJECT", Cli = "claude", Pid = 1, State = RunnerStatus.Running,
+        Since = DateTimeOffset.UtcNow, SessionId = "s1", SessionCreated = true, CliProcess = cli,
+    });
+
+    [Fact]
+    public async Task A_CLI_left_running_by_a_dead_runner_is_stopped_before_attaching()
+    {
+        // PR #14 item 4: the dead runner released session.lock, but its CLI still works on the session.
+        var orphan = new CliProcess(777, DateTimeOffset.UtcNow);
+        StateWithCli(orphan);
+        var host = new FakeHost { Files = files };
+        host.Alive.Add(orphan);
+
+        await Session(host, []).RunAsync(now: false, CancellationToken.None);
+
+        Assert.Equal([orphan], host.Killed);
+        Assert.Single(host.Interactive);
+        Assert.Equal(["orphan_cli_killed", "attached", "detached"], Events());
+    }
+
+    [Fact]
+    public async Task The_CLI_of_a_live_runner_is_not_an_orphan()
+    {
+        var cli = new CliProcess(777, DateTimeOffset.UtcNow);
+        StateWithCli(cli);
+        var host = new FakeHost { Files = files };
+        host.Alive.Add(cli);
+        using var runnerLock = files.TryLockRunner();
+
+        await Session(host, []).RunAsync(now: false, CancellationToken.None);
+
+        Assert.Empty(host.Killed);
+    }
 
     [Fact]
     public async Task Free_session_runs_the_cli_interactively_holding_the_lock_and_returns_its_exit_code()

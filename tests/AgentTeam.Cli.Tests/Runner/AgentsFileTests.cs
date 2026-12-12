@@ -117,6 +117,19 @@ public class AgentsFileTests
         Assert.Equal(elsewhere, Assert.Single(AgentsFile.Load(dirs.Project)).Workdir);
     }
 
+    [Fact]
+    public void A_workdir_is_the_folder_the_cli_really_works_in_links_resolved_before_dot_dot()
+    {
+        // PR #14 item 7 (tester's E2E): 'out/..' with out -> <elsewhere>/sub is <elsewhere> for the OS, not the project.
+        using var dirs = new TempDirs();
+        var elsewhere = dirs.NewDir("elsewhere");
+        var sub = Directory.CreateDirectory(Path.Combine(elsewhere, "sub")).FullName;
+        Directory.CreateSymbolicLink(Path.Combine(dirs.Project, "out"), sub);
+        Write(dirs, """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "claude", "workdir": "out/.." } ] }""");
+
+        Assert.Equal(elsewhere, Assert.Single(AgentsFile.Load(dirs.Project)).Workdir);
+    }
+
     public static TheoryData<string, string> Invalid => new()
     {
         // FR-002: version, CLI, profile, name, reserved name, role, trusted without acceptRisk, workdir

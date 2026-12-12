@@ -8,7 +8,7 @@ namespace AgentTeam.Cli.Runner;
 /// (`setsid`), so its whole process group can be interrupted (SIGINT) and then killed, children that outlived
 /// their parent included. On Windows (or without `setsid`) the interrupt is skipped and the tree is killed.
 /// </summary>
-public sealed class ProcessHost : IProcessHost
+public sealed class ProcessHost : IProcessHost, IProcessGroupHost
 {
     /// <summary>
     /// Unix: runs "$@" in a new session (setsid execs in place: same pid) with stdio as given; without setsid, ignores
@@ -25,7 +25,11 @@ public sealed class ProcessHost : IProcessHost
     /// <summary>How long to keep reading the output after the CLI exited (a background child may hold the pipe).</summary>
     public TimeSpan OutputDrain { get; init; } = TimeSpan.FromSeconds(2);
 
-    public async Task<ProcessResult> RunAsync(CliInvocation invocation, Action<string> onStdout, Action<string> onStderr, CancellationToken ct)
+    public Task<ProcessResult> RunAsync(CliInvocation invocation, Action<string> onStdout, Action<string> onStderr, CancellationToken ct) =>
+        RunAsync(invocation, _ => { }, onStdout, onStderr, ct);
+
+    public async Task<ProcessResult> RunAsync(CliInvocation invocation, Action<CliProcess> onStarted, Action<string> onStdout,
+        Action<string> onStderr, CancellationToken ct)
     {
         var info = StartInfo(invocation, OperatingSystem.IsWindows() ? null : NewSessionScript);
         info.RedirectStandardInput = true;
@@ -35,6 +39,7 @@ public sealed class ProcessHost : IProcessHost
         info.StandardErrorEncoding = System.Text.Encoding.UTF8;
 
         using var process = Start(info, invocation);
+        onStarted(new CliProcess(process.Id, StartTime(process) ?? DateTimeOffset.UtcNow));
         process.StandardInput.Close();
         var stdout = PumpAsync(process.StandardOutput, onStdout);
         var stderr = PumpAsync(process.StandardError, onStderr);
@@ -177,8 +182,72 @@ public sealed class ProcessHost : IProcessHost
         }
     }
 
-    /// <summary>`kill -&lt;signal&gt; [--] -pgid` (or pid): no P/Invoke, Unix only.</summary>
-    private static void Signal(string signal, int pid, bool group)
+    public bool IsAlive(CliProcess process)
+    {
+        var leader = Find(process.Id);
+        try
+        {
+            // The leader under that id must be the same process (same start time, to the second); on Unix a group
+            // whose leader exited is still ours (an id in use as a group id is not given to a new process).
+            if (leader is not null)
+            {
+                return StartTime(leader) is { } started && (started - process.StartedAt).Duration() < TimeSpan.FromSeconds(1)
+                    && !leader.HasExited;
+            }
+            return !OperatingSystem.IsWindows() && Signal("0", process.Id, group: true);
+        }
+        finally
+        {
+            leader?.Dispose();
+        }
+    }
+
+    public async Task KillAsync(CliProcess process, CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using var leader = Find(process.Id);
+            if (leader is not null)
+            {
+                KillTree(leader, group: false);
+            }
+            return;
+        }
+        Signal("INT", process.Id, group: true);
+        var start = Environment.TickCount64;
+        while (Signal("0", process.Id, group: true) && Environment.TickCount64 - start < InterruptGrace.TotalMilliseconds)
+        {
+            await Task.Delay(100, ct);
+        }
+        Signal("KILL", process.Id, group: true);
+    }
+
+    private static Process? Find(int id)
+    {
+        try
+        {
+            return Process.GetProcessById(id);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static DateTimeOffset? StartTime(Process process)
+    {
+        try
+        {
+            return new DateTimeOffset(process.StartTime);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>`kill -&lt;signal&gt; [--] -pgid` (or pid): no P/Invoke, Unix only; true when kill succeeded.</summary>
+    private static bool Signal(string signal, int pid, bool group)
     {
         var info = new ProcessStartInfo("kill") { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
         info.ArgumentList.Add($"-{signal}");
@@ -187,10 +256,15 @@ public sealed class ProcessHost : IProcessHost
         try
         {
             using var kill = Process.Start(info);
-            kill?.WaitForExit(5000);
+            if (kill is null || !kill.WaitForExit(5000))
+            {
+                return false;
+            }
+            return kill.ExitCode == 0;
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
+            return false;
         }
     }
 }

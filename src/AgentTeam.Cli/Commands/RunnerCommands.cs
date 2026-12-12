@@ -36,8 +36,9 @@ public static class RunnerCommands
                 {
                     ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
                 }
-                var refused = Files(ctx, project, agent.Name).IsRunnerLocked() ? null : ConfirmWider(ctx, project, agent, ctx.Parse.GetValue(acceptWider));
-                ctx.Printer.Line($"{agent.Name}: {refused ?? Start(ctx, project, root, agent, team)}");
+                var files = Files(ctx, project, agent.Name);
+                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider));
+                ctx.Printer.Line($"{agent.Name}: {refused ?? await StartAsync(ctx, project, root, agent, team, ct)}");
             }
             return 0;
         });
@@ -51,17 +52,47 @@ public static class RunnerCommands
     private static Command RunAgent(CommandFactory f)
     {
         var name = new Argument<string>("name") { Description = "Agent of .team/agents.json to run" };
+        var specFile = new Option<string>("--spec-file")
+        {
+            Description = "The agent as `team up`/`restart` confirmed it (its runner folder's spec.json), instead of .team/agents.json",
+        };
+        var acceptWider = AcceptWiderOption();
         var command = f.Create("run-agent", "Run one agent's runner in the foreground (what `team up` starts); 0 when stopped, 1 when failed",
             async (ctx, ct) =>
             {
                 RefuseInsideAgentSession(ctx, "run-agent");
                 var team = TeamExecutable.Require(ctx.Env);
-                var (project, _, agents) = await LoadAsync(ctx, ct);
-                var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single();
+                var wanted = ctx.Parse.GetValue(name)!;
+                ProjectRef project;
+                AgentSpec agent;
+                Func<RunnerState?, bool>? admit = null;
+                string? refused = null;
+                if (ctx.Parse.GetValue(specFile) is { } spec)
+                {
+                    // Confirmed by up/restart: agents.json may have changed since, so it is not read again.
+                    project = await ctx.ResolveProjectAsync(ct);
+                    agent = TakeSpec(Files(ctx, project, wanted), spec);
+                }
+                else
+                {
+                    // FR-015 rests on environment variables an agent can unset: a direct start checks by itself.
+                    var (loaded, _, agents) = await LoadAsync(ctx, ct);
+                    project = loaded;
+                    agent = Select(agents, [wanted]).Single();
+                    var accept = ctx.Parse.GetValue(acceptWider);
+                    admit = state => (refused = ConfirmWider(ctx, agent, state, accept)) is null;
+                }
                 var adapter = Adapters.Find(agent.Cli)!;
                 var cliPath = FindCli(ctx, adapter)
                     ?? throw new CliException(ErrorCodes.ValidationError,
                         $"'{adapter.ExecutableName}' is not on PATH. Run `team doctor` to check the CLIs.", new() { ["field"] = "cli" });
+                var (cliVersion, tooOld) = await CheckVersionAsync(ctx, adapter, cliPath, ct);
+                if (tooOld is not null)
+                {
+                    throw new CliException(ErrorCodes.ValidationError, $"{agent.Name}: {tooOld}.", new() { ["field"] = "cli" });
+                }
+                // Started by hand too: a Copilot agent that asks needs its hook (PR #14 item 8).
+                InstallCopilotHook(ctx, [agent], team);
                 var files = RunnerFiles.For(ctx.Env.DataDirectory, project.Id, agent.Name, ctx.Env.Time);
                 var loop = new RunnerLoop(new RunnerLoopOptions
                 {
@@ -72,21 +103,64 @@ public static class RunnerCommands
                     Connect = c => JoinAsync(ctx, project.Id, agent, c),
                     TeamExecutable = team,
                     CliExecutable = cliPath,
-                    CliVersion = await ReadVersionAsync(adapter, cliPath, ct),
+                    CliVersion = cliVersion,
                     Time = ctx.Env.Time,
                     Timings = new RunnerTimings { Poll = ctx.Env.PollInterval, WaitPerCall = ctx.Env.MaxWaitPerCall },
+                    Admit = admit,
                 });
                 ctx.Printer.Line($"{agent.Name}: runner started (log: `team logs {agent.Name} -f`, stop: `team stop {agent.Name}`).");
                 return await loop.RunAsync(ct) switch
                 {
                     RunnerExit.Stopped => 0,
                     RunnerExit.Failed => 1,
+                    RunnerExit.NotAdmitted => throw new CliException(ErrorCodes.ValidationError, $"{agent.Name}: {refused}.",
+                        new() { ["field"] = "permissions" }),
                     _ => throw new CliException(ErrorCodes.ValidationError,
                         $"A runner for '{agent.Name}' is already running. Stop it with `team stop {agent.Name}`.", new() { ["field"] = "name" }),
                 };
             });
         command.Add(name);
+        command.Add(specFile);
+        command.Add(acceptWider);
         return command;
+    }
+
+    /// <summary>
+    /// The spec up/restart wrote for this agent: only its runner folder's spec.json, read once and deleted, named for
+    /// this agent, valid for its CLI's adapter.
+    /// </summary>
+    private static AgentSpec TakeSpec(RunnerFiles files, string path)
+    {
+        if (!string.Equals(Path.GetFullPath(path), files.SpecPath, StringComparison.Ordinal))
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"--spec-file must be the runner's own spec file ({files.SpecPath}), written by `team up` or `team restart`.",
+                new() { ["field"] = "spec-file" });
+        }
+        AgentSpec? spec;
+        try
+        {
+            spec = files.ReadSpec();
+        }
+        finally
+        {
+            if (File.Exists(files.SpecPath))
+            {
+                files.ClearSpec();
+            }
+        }
+        if (spec is null || spec.Name != files.Agent)
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"No spec for '{files.Agent}' in {files.SpecPath}: start it with `team up {files.Agent}`.", new() { ["field"] = "spec-file" });
+        }
+        var adapter = Adapters.Find(spec.Cli)
+            ?? throw new CliException(ErrorCodes.ValidationError, $"Invalid spec file: unknown cli '{spec.Cli}'.", new() { ["field"] = "cli" });
+        if (adapter.Validate(spec) is [var (field, message), ..])
+        {
+            throw new CliException(ErrorCodes.ValidationError, $"Invalid spec file: {field}: {message}.", new() { ["field"] = field });
+        }
+        return spec;
     }
 
     private static async Task<TeamApiClient> JoinAsync(CommandContext ctx, string projectId, AgentSpec agent, CancellationToken ct)
@@ -103,11 +177,26 @@ public static class RunnerCommands
         return TeamApiClient.Create(ctx.Env, ctx.ServerUrl, res.Token);
     }
 
-    private static async Task<string?> ReadVersionAsync(ICliAdapter adapter, string cliPath, CancellationToken ct)
+    /// <summary>
+    /// The CLI's version for `team runners`, and why it cannot run when it is older than the adapter's minimum (PR #14
+    /// item 9: its flags may not exist yet). A CLI whose version cannot be read still runs (`team doctor` reports it).
+    /// </summary>
+    private static async Task<(string? Shown, string? TooOld)> CheckVersionAsync(CommandContext ctx, ICliAdapter adapter, string cliPath,
+        CancellationToken ct)
     {
-        // Informative (team runners): a CLI that does not answer --version still runs.
-        var output = await ExecutableLocator.ReadVersionAsync(cliPath, new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
-        return output is null ? null : adapter.ParseVersion(output)?.ToString() ?? AdapterText.OneLine(output);
+        var output = await new PathProbe(ctx.Env).ReadVersionAsync(cliPath, ct);
+        if (output is null)
+        {
+            return (null, null);
+        }
+        if (adapter.ParseVersion(output) is not { } version)
+        {
+            return (AdapterText.OneLine(output), null);
+        }
+        var minimum = adapter.MinimumVersion;
+        return (version.ToString(), version < minimum
+            ? $"{adapter.Cli} {version.ToString(3)} is older than the minimum {minimum.ToString(3)} (run `team doctor`)"
+            : null);
     }
 
     // ---- stop / restart -----------------------------------------------------------------------------------------
@@ -166,7 +255,7 @@ public static class RunnerCommands
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
             // Asked before stopping: a refusal leaves the running runner as it is.
-            if (ConfirmWider(ctx, project, agent, ctx.Parse.GetValue(acceptWider)) is { } refused)
+            if (ConfirmWider(ctx, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider)) is { } refused)
             {
                 ctx.Printer.Line($"{agent.Name}: {refused}");
                 return 0;
@@ -182,7 +271,7 @@ public static class RunnerCommands
                 }
                 ctx.Printer.Line($"{agent.Name}: stopped");
             }
-            ctx.Printer.Line($"{agent.Name}: {Start(ctx, project, root, agent, team)}");
+            ctx.Printer.Line($"{agent.Name}: {await StartAsync(ctx, project, root, agent, team, ct)}");
             return 0;
         });
         command.Add(name);
@@ -198,9 +287,9 @@ public static class RunnerCommands
     /// T-9: lists what got wider since the runner's last start; null when the agent may start (nothing wider, first start,
     /// --accept-wider, or a yes on the terminal), otherwise the outcome line. Without a terminal it never asks.
     /// </summary>
-    private static string? ConfirmWider(CommandContext ctx, ProjectRef project, AgentSpec agent, bool acceptWider)
+    private static string? ConfirmWider(CommandContext ctx, AgentSpec agent, RunnerState? state, bool acceptWider)
     {
-        var changes = WiderPermissions.ForStart(Files(ctx, project, agent.Name).ReadState(), agent);
+        var changes = WiderPermissions.ForStart(state, agent);
         if (changes.Count == 0)
         {
             return null;
@@ -365,7 +454,15 @@ public static class RunnerCommands
         var names = new List<string>();
         if (ctx.Located is { } found && found.Config.ProjectId == project.Id && File.Exists(AgentsFile.PathIn(found.Root)))
         {
-            names.AddRange(AgentsFile.Load(found.Root).Select(a => a.Name));
+            try
+            {
+                names.AddRange(AgentsFile.Load(found.Root).Select(a => a.Name));
+            }
+            catch (CliException ex) when (ex.Code == ErrorCodes.ValidationError)
+            {
+                // An agents.json being edited, or naming a deleted workdir: the runner folders still list the live
+                // runners, which must stay stoppable (PR #14 item 10).
+            }
         }
         names.AddRange(RunnerFiles.ForProject(ctx.Env.DataDirectory, project.Id).Select(r => r.Agent).Where(n => !names.Contains(n)));
         return names;
@@ -405,7 +502,8 @@ public static class RunnerCommands
     }
 
     /// <summary>Starts `team run-agent` detached unless a runner is alive; the outcome for the line.</summary>
-    private static string Start(CommandContext ctx, ProjectRef project, string root, AgentSpec agent, string team)
+    private static async Task<string> StartAsync(CommandContext ctx, ProjectRef project, string root, AgentSpec agent, string team,
+        CancellationToken ct)
     {
         var files = Files(ctx, project, agent.Name);
         files.EnsureDirectory();
@@ -414,16 +512,22 @@ public static class RunnerCommands
             return "already running";
         }
         var adapter = Adapters.Find(agent.Cli)!;
-        if (FindCli(ctx, adapter) is null)
+        if (FindCli(ctx, adapter) is not { } cliPath)
         {
             return $"cannot start: '{adapter.ExecutableName}' is not on PATH (run `team doctor`)";
+        }
+        if ((await CheckVersionAsync(ctx, adapter, cliPath, ct)).TooOld is { } tooOld)
+        {
+            return $"cannot start: {tooOld}";
         }
         // A stop file left by an earlier stop would stop the new runner at once (runner.md decisions).
         if (File.Exists(files.StopPath))
         {
             files.ClearStop();
         }
-        ctx.Env.Processes.StartDetached(new CliInvocation(team, ["run-agent", agent.Name], root,
+        // The agent as confirmed here: the runner must not read an agents.json edited after the check (PR #14).
+        files.WriteSpec(agent);
+        ctx.Env.Processes.StartDetached(new CliInvocation(team, ["run-agent", agent.Name, "--spec-file", files.SpecPath], root,
             new Dictionary<string, string>
             {
                 [CliEnvironment.ProjectVariable] = project.Id,

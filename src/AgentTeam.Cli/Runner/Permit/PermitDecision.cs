@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
@@ -67,9 +68,10 @@ public sealed class PermitDecision(
             To = [Identity.Human],
             Type = MessageType.Question,
             Thread = $"perm-{agent.Name}",
-            // The human approves what they read: every part from the agent's CLI is one line, without control characters.
-            Body = $"Permission request from {agent.Name} ({agent.Cli}): {OneLine(request.Tool, MaxTool)} " +
-                   $"{OneLine(request.Arguments, MaxArguments)} in {OneLine(request.Cwd, MaxArguments)}. Answer yes or no.",
+            // The human approves what they read: every part from the agent's CLI is quoted on one line, with what it
+            // really holds visible (line breaks, tabs, bidi overrides as escapes; spaces kept), cuts marked (PR #14).
+            Body = $"Permission request from {agent.Name} ({agent.Cli}): tool {Quote(request.Tool, MaxTool)}, " +
+                   $"arguments {Quote(request.Arguments, MaxArguments)}, in {Quote(request.Cwd, MaxArguments)}. Answer yes or no.",
         }, ct);
         journal.QuestionPending(new PendingQuestion(question.Id, request.Tool, time.GetUtcNow()));
         try
@@ -124,6 +126,12 @@ public sealed class PermitDecision(
         while (true)
         {
             var thread = await api.ThreadAsync(projectId, question.Thread, ct);
+            // The deadline first (PR #14): an answer read after it, even a yes, is a timeout deny.
+            if (time.GetElapsedTime(start) >= timeout)
+            {
+                var minutes = agent.PermissionTimeoutMinutes.ToString(CultureInfo.InvariantCulture);
+                return (new PermitVerdict(false, $"no answer from human in {minutes} minutes", question.Id), false, "timeout");
+            }
             foreach (var answer in thread.Where(m => m.Type == MessageType.Answer && m.ReplyTo == question.Id))
             {
                 if (answer.From == Identity.Human)
@@ -142,11 +150,6 @@ public sealed class PermitDecision(
                     });
                 }
             }
-            if (time.GetElapsedTime(start) >= timeout)
-            {
-                var minutes = agent.PermissionTimeoutMinutes.ToString(CultureInfo.InvariantCulture);
-                return (new PermitVerdict(false, $"no answer from human in {minutes} minutes", question.Id), false, "timeout");
-            }
             await Task.Delay(poll, time, ct);
         }
     }
@@ -158,6 +161,50 @@ public sealed class PermitDecision(
         if (first is null)
             return false;
         return YesWords.Contains(first.TrimEnd('.', ',', '!', ';', ':').ToLowerInvariant());
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> in double quotes, JSON-style: quote, backslash, \n, \r, \t escaped; every other control,
+    /// format (bidi overrides, zero-width), line/paragraph separator or lone surrogate as \uXXXX; the rest as is. Longer
+    /// than <paramref name="max"/> characters: the first <paramref name="max"/>, then "[truncated: N characters]".
+    /// </summary>
+    public static string Quote(string text, int max)
+    {
+        var cut = text.Length > max;
+        var shown = cut ? text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)] : text;
+        var sb = new StringBuilder(shown.Length + 2).Append('"');
+        for (var i = 0; i < shown.Length; i++)
+        {
+            var c = shown[i];
+            var paired = char.IsHighSurrogate(c) ? i + 1 < shown.Length && char.IsLowSurrogate(shown[i + 1])
+                : char.IsLowSurrogate(c) && i > 0 && char.IsHighSurrogate(shown[i - 1]);
+            switch (c)
+            {
+                case '"': sb.Append("\\\""); break;
+                case '\\': sb.Append("\\\\"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                default:
+                    var category = char.GetUnicodeCategory(c);
+                    if (char.IsControl(c) || category is UnicodeCategory.Format or UnicodeCategory.LineSeparator
+                        or UnicodeCategory.ParagraphSeparator || (char.IsSurrogate(c) && !paired))
+                    {
+                        sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        sb.Append(c);
+                    }
+                    break;
+            }
+        }
+        sb.Append('"');
+        if (cut)
+        {
+            sb.Append(" [truncated: ").Append(text.Length.ToString(CultureInfo.InvariantCulture)).Append(" characters]");
+        }
+        return sb.ToString();
     }
 
     /// <summary>

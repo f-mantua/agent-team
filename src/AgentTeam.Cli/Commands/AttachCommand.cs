@@ -26,6 +26,11 @@ public sealed class AttachSession(
     /// <summary>The CLI's exit code.</summary>
     public async Task<int> RunAsync(bool now, CancellationToken ct)
     {
+        // A dead runner released session.lock, but the CLI of its last turn may still work on the session (PR #14).
+        if (!files.IsRunnerLocked())
+        {
+            await OrphanCli.StopAsync(host, files, files.ReadState()?.CliProcess, ct);
+        }
         var sessionLock = files.TryLockSession();
         if (sessionLock is null)
         {

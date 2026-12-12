@@ -36,7 +36,9 @@ OS releases them when the process dies.
   "lastTurn": { "startedAt": "…", "endedAt": "…", "exitCode": 0, "outcome": "ok", "costUsd": 0.08 },
   "turnStarts": ["2026-12-11T19:58:00Z"],
   "consecutiveFailures": 0,
-  "lastError": null
+  "lastError": null,
+  "pendingMessages": [],
+  "cliProcess": null
 }
 ```
 
@@ -48,12 +50,32 @@ OS releases them when the process dies.
   creates it again with `--session-id`).
 - `turnInProgress` true from just before the CLI starts until its outcome is written: on start,
   `true` means the previous runner crashed mid-turn → recovery turn (FR-013).
+- `pendingMessages`: ids delivered to the runner (wait does not return them again) whose turn has not
+  ended `ok` yet; set at delivery, removed when their turn ends ok (PR #14). On start, a non-empty
+  list recovers like `turnInProgress` (retries used up, a stop while paused or waiting for attach
+  leave it false): the unacknowledged messages go to recovery turns, 500 at a time (the server's
+  largest page; the inbox has no cursor), until none is left that no recovery turn has had; ids no
+  longer unacknowledged are dropped.
+- A confirmed `cli` change (claude ↔ copilot) starts a new session: new `sessionId`,
+  `sessionCreated` false, event `session_reset` `{from, to}` (the other CLI has no such session).
 - `turnStarts`: start times within the last 60 minutes (for `maxTurnsPerHour`).
+- `grantedPermissions.workdir`: the folder the runner started in, links resolved before `..` (the CLI
+  runs where the path really leads); at the next `up`/`restart`/`run-agent` the new workdir, resolved
+  the same way, must be that folder or inside it (compared as stored, case-sensitive except on
+  Windows), otherwise it is wider (PR #14).
+- `cliProcess` `{ "id", "startedAt" }`: the CLI of the turn in progress (Unix: leader of its own
+  process group), null between turns. A runner killed mid-turn releases `session.lock` while that CLI
+  keeps working on the session (PR #14): a new runner at start, and `team attach` before taking
+  `session.lock` when no runner holds `runner.lock`, stop it if it is still alive (same id and start
+  time; on Unix a group whose leader exited counts): SIGINT to the group, then SIGKILL after the grace
+  period (Windows: tree kill by pid); event `orphan_cli_killed` `{pid}`.
 - `outcome`: `ok` | `failed` | `auth_failed` | `timeout` | `interrupted`.
 
 ## `log.jsonl`
 
-One JSON object per line, `ts` UTC:
+One JSON object per line, `ts` UTC. Several processes write it (the runner's stdout and stderr,
+`attach`, `team permit`): each holds `log.lock` (owner-only, next to it) across the size check, the
+rotation to `log.1.jsonl` and the append; a writer that cannot get it within 2 s writes anyway (PR #14).
 
 ```json
 {"ts":"…","kind":"runner","event":"turn_start","turn":7,"messages":["01K…"],"args":["-p","…"]}
@@ -64,7 +86,7 @@ One JSON object per line, `ts` UTC:
 
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
-`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `permission_expired`
+`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `session_reset`, `permission_expired`
 (`questionId`), `permission_answer` (the acked answers, as in `messages`), written by the runner, and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 
