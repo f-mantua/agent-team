@@ -73,7 +73,13 @@ public class InitCommandTests
         Assert.Contains("shop", text);
         Assert.Contains("team join", text);
         Assert.Contains("--as", text);
-        Assert.Contains("wait --timeout 600", text);
+        // T-15: interactive agents wait until a message arrives, never woken by a timeout.
+        Assert.Contains("team --as <name> wait --until-message", text);
+        Assert.DoesNotContain("wait --timeout 600", text);
+        // pr-t15 review 1: a wait ended by the CLI (no output) is restarted; only an error printed by team goes to the human.
+        Assert.Contains("without an error printed by `team`", text);
+        Assert.Contains("just start it again", text);
+        Assert.DoesNotContain("non-zero exit is a real problem", text);
         Assert.Contains("directive", text);
         Assert.Contains("--ref branch:", text);
         Assert.Contains("Publishing (push): **not allowed**", text);

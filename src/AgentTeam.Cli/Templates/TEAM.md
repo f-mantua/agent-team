@@ -78,13 +78,17 @@ until the human calls you back. This applies to every CLI (Copilot: shell comman
 Claude Code: background command).
 
 ```sh
-team --as <name> wait --timeout 600
+team --as <name> wait --until-message
 ```
 
 - it exits with code `0` and prints **only the new messages** as soon as one arrives (it does not
   acknowledge them: run `ack` yourself, or use `inbox --ack`);
-- it exits with code `10` if nothing arrived before the timeout: start it again;
-- it exits with code `20` if the server is unreachable: tell the human.
+- it has no timeout of its own, so it never wakes you up for nothing (no exit `10` in this mode);
+  a server restart does not end it;
+- if it ends without messages and without an error printed by `team` (your CLI stopped or killed
+  the background command, no output), just start it again;
+- tell the human only about an error printed by `team` (`error[...]`, e.g. `unauthorized`, or
+  `server_unreachable` after the server has been gone for 2 minutes).
 
 When `wait` exits, read its output, handle the messages (directives first), `ack` them and go back
 to the work loop; when you are done, **start `wait` again**. If you receive no messages but there

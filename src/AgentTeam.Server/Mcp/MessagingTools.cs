@@ -78,8 +78,9 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
     [McpServerTool(Name = McpToolNames.WaitForMessages, ReadOnly = true)]
     [Description("Wait for new messages (never delivered before): returns as soon as at least one arrives, or an empty " +
         "list when the timeout expires. It blocks the session for the whole wait and is limited to 60 seconds: to keep " +
-        "listening between turns, instead start 'team --as <name> wait --timeout 600' in the background with your " +
-        "shell, as the last action of every turn. Does not acknowledge messages.")]
+        "listening between turns, instead start 'team --as <name> wait --until-message' (no timeout of its own) in the background " +
+        "with your shell, as the last action of every turn; if it ends without messages and without an error printed by team, " +
+        "start it again. Does not acknowledge messages.")]
     public Task<CallToolResult> WaitForMessages(
         McpServer server,
         [Description("Maximum seconds to wait, 1 to 60 (default 50).")] int timeoutSeconds = DefaultWaitSeconds,

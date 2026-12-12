@@ -158,9 +158,30 @@ public class ToolCatalogTests
 
         var text = client.ServerInstructions;
         Assert.NotNull(text);
-        foreach (var expected in new[] { "join", "send_message", "read_inbox", "directive", "team --as <name> wait --timeout 600", "background", "never end", "wait_for_messages", "push", "branch", "@all", "lead", "human", "comment", "list_comments", "add_comment" })
+        foreach (var expected in new[] { "join", "send_message", "read_inbox", "directive", "team --as <name> wait --until-message", "background", "never end", "wait_for_messages", "push", "branch", "@all", "lead", "human", "comment", "list_comments", "add_comment" })
         {
             Assert.Contains(expected, text, StringComparison.OrdinalIgnoreCase);
         }
+        // T-15: the wait never times out, so no exit 10 to handle.
+        Assert.DoesNotContain("--timeout 600", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("10 = timeout", text, StringComparison.Ordinal);
+        // pr-t15 review 1: a wait ended by the CLI is restarted; only an error printed by team goes to the human.
+        Assert.Contains("without an error printed by `team`", text, StringComparison.Ordinal);
+        Assert.Contains("just start it again", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("any other exit is a real problem", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Wait_for_messages_points_to_the_wait_with_no_timeout()
+    {
+        var (app, _, client) = await SetupAsync();
+        await using var _ = app;
+        await using var __ = client;
+
+        var tool = (await client.ListToolsAsync()).Single(t => t.Name == McpToolNames.WaitForMessages);
+
+        Assert.Contains("team --as <name> wait --until-message", tool.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("--timeout 600", tool.Description, StringComparison.Ordinal);
+        Assert.Contains("start it again", tool.Description, StringComparison.Ordinal);
     }
 }
