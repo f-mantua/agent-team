@@ -60,7 +60,7 @@ public class ClaudeAdapterTests
         Assert.Equal("/work/shop", inv.WorkingDirectory);
         Assert.Equal(Turn(
             "--permission-mode", "default",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep", "Bash(dotnet test:*)", "Edit",
+            "--allowedTools", "Bash(team --as be-dev:*)", "Read", "Glob", "Grep", "Bash(dotnet test:*)", "Edit",
             "--permission-prompt-tool", "mcp__team-permit__approve"), inv.Arguments);
     }
 
@@ -71,7 +71,7 @@ public class ClaudeAdapterTests
 
         Assert.Equal(Turn(
             "--permission-mode", "default",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep",
+            "--allowedTools", "Bash(team --as be-dev:*)", "Read", "Glob", "Grep",
             "--disallowedTools", "Bash(git push:*)", "WebFetch",
             "--permission-prompt-tool", "mcp__team-permit__approve"), inv.Arguments);
     }
@@ -83,7 +83,7 @@ public class ClaudeAdapterTests
 
         Assert.Equal(Turn(
             "--permission-mode", "acceptEdits",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep",
+            "--allowedTools", "Bash(team --as be-dev:*)", "Read", "Glob", "Grep",
             "--permission-prompt-tool", "mcp__team-permit__approve"), inv.Arguments);
     }
 
@@ -94,7 +94,7 @@ public class ClaudeAdapterTests
 
         Assert.Equal(Turn(
             "--permission-mode", "dontAsk",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep",
+            "--allowedTools", "Bash(team --as be-dev:*)", "Read", "Glob", "Grep",
             "--disallowedTools", "WebFetch"), inv.Arguments);
         Assert.DoesNotContain("--permission-prompt-tool", inv.Arguments);
     }
@@ -170,7 +170,7 @@ public class ClaudeAdapterTests
         Assert.Equal([
             "--resume", Session,
             "--permission-mode", "default",
-            "--allowedTools", "Bash(team:*)", "Read", "Glob", "Grep", "Edit",
+            "--allowedTools", "Bash(team --as be-dev:*)", "Read", "Glob", "Grep", "Edit",
             "--permission-prompt-tool", "mcp__team-permit__approve",
             "--model", "opus",
             "--mcp-config", McpConfig, "--strict-mcp-config"], inv.Arguments);

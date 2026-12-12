@@ -1,0 +1,95 @@
+using System.Net.Http.Json;
+using AgentTeam.Contracts;
+
+namespace AgentTeam.Cli.Tests;
+
+/// <summary>
+/// HOTFIX-005 (T-13): inside an agent session (TEAM_AGENT or AGENT_TEAM_RUNNER set) `--as` can only name that agent,
+/// and the human token is never used to resume an agent: no `team --as human answer` past permit, no re-join as another.
+/// </summary>
+public class AgentSessionGuardTests
+{
+    static async Task<CliHarness> StartAsync()
+    {
+        var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.JoinAsync("dev-1");
+        await h.JoinAsync("tester");
+        return h;
+    }
+
+    [Theory]
+    [InlineData("human")]
+    [InlineData("tester")]
+    [InlineData("nobody")]
+    public async Task Another_identity_after_as_is_refused_inside_an_agent_session(string other)
+    {
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = "dev-1";
+
+        var res = await h.RunAsync("--as", other, "inbox");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("refused inside an agent session: you are dev-1", res.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_session_s_own_name_and_no_as_both_act_as_the_agent()
+    {
+        await using var h = await StartAsync();
+        Assert.Equal(0, (await h.RunAsync("--as", "tester", "send", "dev-1", "hello")).ExitCode);
+        h.Variables["TEAM_AGENT"] = "dev-1";
+
+        var own = await h.RunAsync("--as", "DEV-1", "--json", "inbox");
+        var plain = await h.RunAsync("--json", "inbox");
+
+        Assert.True(own.ExitCode == 0, own.Error);
+        Assert.True(plain.ExitCode == 0, plain.Error);
+        Assert.Contains(own.Json<List<MessageDto>>(), m => m.Body == "hello");
+    }
+
+    [Fact]
+    public async Task Inside_a_runner_without_TEAM_AGENT_every_identity_is_refused()
+    {
+        await using var h = await StartAsync();
+        h.Variables["AGENT_TEAM_RUNNER"] = "1";
+
+        var asHuman = await h.RunAsync("--as", "human", "inbox");
+        var plain = await h.RunAsync("inbox");
+
+        Assert.All([asHuman, plain], r =>
+        {
+            Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), r.ExitCode);
+            Assert.Contains("refused inside an agent session", r.Error, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task Outside_agent_sessions_as_is_free()
+    {
+        await using var h = await StartAsync();
+
+        var res = await h.RunAsync("--as", "tester", "inbox");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+    }
+
+    [Fact]
+    public async Task Inside_an_agent_session_the_human_token_never_resumes_an_agent()
+    {
+        await using var h = await CliHarness.StartAsync();
+        var projectId = await h.SetupProjectAsync();
+        using (var http = new HttpClient(h.Handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") })
+        {
+            var join = await http.PostAsJsonAsync(Routes.Join.Replace("{projectId}", projectId, StringComparison.Ordinal),
+                new JoinRequest { Name = "dev-be", Role = "dev", CliKind = CliKind.Claude }, TeamJson.Options);
+            join.EnsureSuccessStatusCode();
+        }
+        h.Variables["TEAM_AGENT"] = "dev-be";
+
+        var res = await h.RunAsync("--as", "dev-be", "inbox");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.Unauthorized), res.ExitCode);
+        Assert.Null(new Config.CredentialStore(h.Dirs.DataDir).Get(projectId, "dev-be"));
+    }
+}
