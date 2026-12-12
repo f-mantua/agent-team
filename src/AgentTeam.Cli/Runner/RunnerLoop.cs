@@ -661,14 +661,17 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var clock = Stopwatch.StartNew();
         TurnReport report;
         int exitCode;
+        CliProcess? turnProcess = null;
+        var endedByItself = false;
         try
         {
             Action<string> onStdout = line => { lock (stdout) { stdout.Add(line); } files.LogCli(turn, line, stderr: false); };
             Action<string> onStderr = line => { lock (stderr) { stderr.Add(line); } files.LogCli(turn, line, stderr: true); };
             var result = options.Host is IProcessGroupHost groups
-                ? await groups.RunAsync(invocation, process => Save(state with { CliProcess = process }), onStdout, onStderr, cancel.Token)
+                ? await groups.RunAsync(invocation, process => Save(state with { CliProcess = turnProcess = process }), onStdout, onStderr, cancel.Token)
                 : await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
             exitCode = result.ExitCode;
+            endedByItself = !result.Canceled;
             report = result.Canceled
                 ? Canceled(reason)
                 : options.Adapter.Summarize(stdout, stderr, result.ExitCode);
@@ -694,6 +697,12 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         await watcher;
         ct.ThrowIfCancellationRequested();
+        // T-14 (review 11): a canceled turn's group is already killed; one that ended by itself may have left children.
+        if (endedByItself && turnProcess is { } ended && options.Host is IProcessGroupHost endedHost
+            && await endedHost.EndGroupAsync(ended, CancellationToken.None) is > 0 and var count)
+        {
+            Log("turn_children_killed", new JsonObject { ["turn"] = turn, ["count"] = count });
+        }
         await ExpirePendingQuestionAsync(ct);
         if (reason == CancelReason.Interrupt)
         {

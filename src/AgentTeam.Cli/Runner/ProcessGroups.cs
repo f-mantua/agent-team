@@ -24,6 +24,12 @@ public interface IProcessGroupHost
 
     /// <summary>Interrupt, then kill after the grace period: Unix the whole process group, Windows the process tree.</summary>
     Task KillAsync(CliProcess process, CancellationToken ct);
+
+    /// <summary>
+    /// T-14 (review 11): after a turn that ended by itself, terminates what is left in its process group (SIGTERM, then
+    /// SIGKILL after the grace) and returns how many processes were left; 0 on Windows (no group to find).
+    /// </summary>
+    Task<int> EndGroupAsync(CliProcess process, CancellationToken ct);
 }
 
 public static class OrphanCli

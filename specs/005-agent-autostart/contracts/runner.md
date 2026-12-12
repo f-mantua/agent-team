@@ -85,6 +85,13 @@ OS releases them when the process dies.
   <args…>` (argv only, never interpolated); with neither on the CLI's PATH no turn and no attach
   starts (validation_error `no process isolation: neither setsid nor perl is on PATH; …`), with no
   unisolated fallback (PR #14 second review).
+- After a turn that ended by itself (not canceled: that path already kills the group), what is left in
+  its process group (background children, e.g. a dev server started with `&`) gets SIGTERM, then
+  SIGKILL after 5 s; event `turn_children_killed` `{turn, count}` when anything was left (count =
+  live processes found in the group). Windows: nothing (T-14).
+- Lock probes (`team runners`, `stop`, `attach`, status) take a shared lock for a moment and never
+  block one another; taking `runner.lock` or `session.lock` retries for 200 ms, so a probe in flight
+  never makes a starting runner exit as already running (T-14).
 - `outcome`: `ok` | `failed` | `auth_failed` | `timeout` | `interrupted`.
 
 ## `log.jsonl`
@@ -102,7 +109,7 @@ rotation to `log.1.jsonl` and the append; a writer that cannot get it within 2 s
 
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
-`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `session_reset`, `batch_already_handled`, `batch_deferred` `{ids}`, `permission_expired`
+`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `turn_children_killed` `{turn, count}`, `session_reset`, `batch_already_handled`, `batch_deferred` `{ids}`, `permission_expired`
 (`questionId`), `permission_answer` (the acked answers, as in `messages`), written by the runner, and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 
