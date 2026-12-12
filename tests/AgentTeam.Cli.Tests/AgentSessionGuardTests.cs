@@ -216,7 +216,8 @@ public class AgentSessionGuardTests
         Assert.All([outside, viaLink, viaDots], r =>
         {
             Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), r.ExitCode);
-            Assert.Contains("only files inside your working folder", r.Error, StringComparison.Ordinal);
+            // All three lead to credentials.json: the data folder is refused first (PR #15 review 3).
+            Assert.Contains("never reads files in the Agent Team data folder", r.Error, StringComparison.Ordinal);
         });
         h.Variables.Remove("TEAM_AGENT");
         Assert.DoesNotContain("creds", (await h.RunAsync("contract", "list")).Out, StringComparison.Ordinal);

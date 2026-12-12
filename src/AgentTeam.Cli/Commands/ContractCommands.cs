@@ -29,12 +29,25 @@ public static class ContractCommands
             {
                 throw new CliException(ErrorCodes.ValidationError, $"File not found: {ctx.Parse.GetValue(file)} ({path}).", new() { ["field"] = "file" });
             }
-            // HOTFIX-005 (7): an agent publishes only what is in its working folder (credentials.json is not a contract).
-            if (Config.Identity.InAgentSession(ctx.Env) && WorkingFolder(ctx) is var folder && !Runner.WiderPermissions.IsInside(path, folder))
+            if (Config.Identity.InAgentSession(ctx.Env))
             {
-                throw new CliException(ErrorCodes.ValidationError,
-                    $"Inside an agent session `team contract publish` reads only files inside your working folder {folder}: {path} is not.",
-                    new() { ["field"] = "file" });
+                // HOTFIX-005 (7), PR #15 review 3: an agent publishes only what is in its working folder, never anything in
+                // the data folder (credentials.json is not a contract), and reads the path it checked, links resolved.
+                path = Runner.WiderPermissions.RealPath(path);
+                var data = Runner.WiderPermissions.RealPath(ctx.Env.DataDirectory);
+                if (Runner.WiderPermissions.IsInside(path, data))
+                {
+                    throw new CliException(ErrorCodes.ValidationError,
+                        $"Inside an agent session `team contract publish` never reads files in the Agent Team data folder {data}: {path} is there.",
+                        new() { ["field"] = "file" });
+                }
+                var folder = WorkingFolder(ctx);
+                if (!Runner.WiderPermissions.IsInside(path, folder))
+                {
+                    throw new CliException(ErrorCodes.ValidationError,
+                        $"Inside an agent session `team contract publish` reads only files inside your working folder {folder}: {path} is not.",
+                        new() { ["field"] = "file" });
+                }
             }
             var content = await File.ReadAllTextAsync(path, ct);
             var (api, project) = await ctx.AuthenticatedAsync(ct);
@@ -119,10 +132,13 @@ public static class ContractCommands
         return command;
     }
 
-    /// <summary>The agent's working folder: its runner's workdir (agent.json), otherwise the current folder.</summary>
+    /// <summary>
+    /// The agent's working folder: its runner's workdir (agent.json), otherwise the project root (the folder holding
+    /// .team/config.json; PR #15 review 3: not the current folder, which follows a cd), otherwise the current folder.
+    /// </summary>
     static string WorkingFolder(CommandContext ctx) =>
         ctx.Env.Variable(Runner.RunnerEnvironment.RunnerDir) is { Length: > 0 } dir
         && Runner.RunnerFiles.At(dir).ReadAgent() is { } runner
             ? runner.Agent.Workdir
-            : ctx.Env.CurrentDirectory;
+            : ctx.Located?.Root ?? ctx.Env.CurrentDirectory;
 }

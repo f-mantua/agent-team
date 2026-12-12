@@ -72,8 +72,9 @@ What follows from it:
   confirmation (without a terminal they refuse unless `--accept-wider`). `up`, `run-agent`,
   `restart` and `stop` refuse to run inside an agent session, as do `serve`, `init`, `attach`,
   `runners`, `board --web` and the logs of other agents. There, `contract publish` reads only files inside the
-  agent's working folder (links followed), so a file such as `credentials.json` cannot be
-  published to the other agents.
+  agent's working folder (its runner's folder, otherwise the project; links followed) and never
+  in the Agent Team data folder, so a file such as `credentials.json` cannot be published to the
+  other agents.
 - **What agents write is shown, not obeyed.** Every `team` command shows control and invisible
   characters in agents' text (message bodies, titles, logs) as `\uxxxx`, so an escape sequence cannot
   drive your terminal and a bidi override cannot disguise a file name. In the prompts of turns,

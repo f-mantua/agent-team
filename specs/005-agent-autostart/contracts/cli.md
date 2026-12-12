@@ -20,9 +20,12 @@ confirmation as a widening (`--accept-wider` without a terminal) (HOTFIX-005). T
 stdout and stderr): control characters (C0, C1) except newline, tab and `\r\n`, Unicode format
 characters (bidi, zero-width), line/paragraph separators and lone surrogates are written as
 `\uxxxx` (the rules of the permit question); in `--json` output that is the same JSON string. `contract publish <name> <file>` there reads only a file inside the agent's working folder (its
-runner's `workdir` from `agent.json`, otherwise the current folder), both resolved with links
-followed: otherwise validation_error `Inside an agent session `team contract publish` reads only files
-inside your working folder <folder>: <path> is not.` None of these commands
+runner's `workdir` from `agent.json`, otherwise the project root, the folder holding
+`.team/config.json`; PR #15 review 3), both resolved with links followed, and reads the resolved
+path: otherwise validation_error `Inside an agent session `team contract publish` reads only files
+inside your working folder <folder>: <path> is not.` A file in the Agent Team data folder is always
+refused there: `Inside an agent session `team contract publish` never reads files in the Agent Team
+data folder <folder>: <path> is there.` None of these commands
 calls a new REST endpoint: they use the existing ones (join, status, inbox/wait, ack, messages,
 questions) and the files of [runner.md](runner.md).
 
