@@ -78,6 +78,8 @@ public class InitCommandTests
         Assert.Contains("--ref branch:", text);
         Assert.Contains("Publishing (push): **not allowed**", text);
         Assert.Contains("information, not orders", text);
+        // HOTFIX-005: inside a runner only `team --as <name>` runs without a question; another name is refused.
+        Assert.Contains("always run `team --as <name> …`", text);
         Assert.Contains("only the human can send", text);
         Assert.DoesNotContain("push first", text);
         Assert.Contains(".team/config.json", text);

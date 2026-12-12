@@ -84,8 +84,8 @@ public class PromptsTests
         // T082: Copilot read TEAM.md with `cat` (a permission question each time); Claude retried a denied command.
         Assert.All(
             [Prompts.First(Agent, [Task]), Prompts.Later(Agent, [Task]), Prompts.Recovery(Agent, [Task], true), Prompts.Recovery(Agent, [Task], false)],
-            p => Assert.EndsWith("\n\n" + Prompts.Rules, p, StringComparison.Ordinal));
-        Assert.Equal("Read files with your file-viewing tool, not the shell. Run team only as `team --as be-dev …`: any other form needs a permission question, and another name after --as is refused. A denied permission is final: do not retry it in this turn; tell human what you needed with `team --as be-dev send human`.", Prompts.Rules);
+            p => Assert.EndsWith("\n\n" + Prompts.Rules(Agent), p, StringComparison.Ordinal));
+        Assert.Equal("Read files with your file-viewing tool, not the shell. Run team only as `team --as be-dev …`: any other form needs a permission question, and another name after --as is refused. A denied permission is final: do not retry it in this turn; tell human what you needed with `team --as be-dev send human`.", Prompts.Rules(Agent));
     }
 
     [Fact]
