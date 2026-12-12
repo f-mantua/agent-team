@@ -454,7 +454,15 @@ public static class RunnerCommands
         var names = new List<string>();
         if (ctx.Located is { } found && found.Config.ProjectId == project.Id && File.Exists(AgentsFile.PathIn(found.Root)))
         {
-            names.AddRange(AgentsFile.Load(found.Root).Select(a => a.Name));
+            try
+            {
+                names.AddRange(AgentsFile.Load(found.Root).Select(a => a.Name));
+            }
+            catch (CliException ex) when (ex.Code == ErrorCodes.ValidationError)
+            {
+                // An agents.json being edited, or naming a deleted workdir: the runner folders still list the live
+                // runners, which must stay stoppable (PR #14 item 10).
+            }
         }
         names.AddRange(RunnerFiles.ForProject(ctx.Env.DataDirectory, project.Id).Select(r => r.Agent).Where(n => !names.Contains(n)));
         return names;
