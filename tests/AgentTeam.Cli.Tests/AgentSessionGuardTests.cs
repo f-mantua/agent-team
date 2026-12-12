@@ -48,6 +48,31 @@ public class AgentSessionGuardTests
         Assert.Contains(own.Json<List<MessageDto>>(), m => m.Body == "hello");
     }
 
+    /// <summary>Tester's bug on T-13; architect: TEAM_AGENT rewritten to a reserved name (human, all, lead) is refused.</summary>
+    [Theory]
+    [InlineData("human", true)]
+    [InlineData("Human", false)]
+    [InlineData("all", false)]
+    [InlineData("lead", true)]
+    public async Task TEAM_AGENT_set_to_a_reserved_name_is_refused(string reserved, bool inRunner)
+    {
+        await using var h = await StartAsync();
+        h.Variables["TEAM_AGENT"] = reserved;
+        if (inRunner)
+        {
+            h.Variables["AGENT_TEAM_RUNNER"] = "1";
+        }
+
+        var asIt = await h.RunAsync("--as", reserved, "inbox");
+        var plain = await h.RunAsync("inbox");
+
+        Assert.All([asIt, plain], r =>
+        {
+            Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), r.ExitCode);
+            Assert.Contains($"refused inside an agent session: {reserved.ToLowerInvariant()} is a reserved name, not an agent", r.Error, StringComparison.Ordinal);
+        });
+    }
+
     [Fact]
     public async Task Inside_a_runner_without_TEAM_AGENT_every_identity_is_refused()
     {
