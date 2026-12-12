@@ -309,27 +309,50 @@ public sealed partial record RunnerFiles
         }
     }
 
+    /// <summary>
+    /// T-14 (review 10): how long taking a lock keeps trying. A status probe holds a shared lock for a moment only, so
+    /// a runner that team up has just spawned must not lose its start to a team runners or team stop running then.
+    /// </summary>
+    internal static readonly TimeSpan ProbeGrace = TimeSpan.FromMilliseconds(200);
+
     private FileLock? TryLock(string path)
     {
         EnsureDirectory();
-        try
+        var until = Environment.TickCount64 + (long)ProbeGrace.TotalMilliseconds;
+        while (true)
         {
-            return new FileLock(new FileStream(path, OwnerOnly(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)));
-        }
-        catch (IOException)
-        {
-            return null;
+            try
+            {
+                // Unix: FileShare.None = flock(LOCK_EX | LOCK_NB).
+                return new FileLock(new FileStream(path, OwnerOnly(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)));
+            }
+            catch (IOException) when (Environment.TickCount64 < until)
+            {
+                Thread.Sleep(10);
+            }
+            catch (IOException)
+            {
+                return null;
+            }
         }
     }
 
-    private bool IsLocked(string path)
+    /// <summary>A shared lock (flock LOCK_SH) for a moment: blocked only by a holder, never by another probe.</summary>
+    private static bool IsLocked(string path)
     {
-        if (!File.Exists(path))
+        try
+        {
+            using var probe = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return false;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return false;
         }
-        using var probe = TryLock(path);
-        return probe is null;
+        catch (IOException)
+        {
+            return true;
+        }
     }
 
     private T? Read<T>(string path) where T : class
