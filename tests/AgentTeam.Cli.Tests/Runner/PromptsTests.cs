@@ -22,7 +22,7 @@ public class PromptsTests
         Assert.Equal(Prompts.FramingLine, lines[0]);
         Assert.Equal("<messages>", lines[1]);
         Assert.Equal("</messages>", lines[^1]);
-        Assert.Equal(5, lines.Length);
+        Assert.Equal(6, lines.Length);
         var first = System.Text.Json.Nodes.JsonNode.Parse(lines[2])!.AsObject();
         Assert.Equal(["id", "type", "from", "to", "thread", "priority", "refs", "body"], first.Select(p => p.Key));
         Assert.Equal("01B", (string?)first["id"]);
