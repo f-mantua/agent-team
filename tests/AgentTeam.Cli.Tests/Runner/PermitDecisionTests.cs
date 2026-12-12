@@ -276,6 +276,11 @@ public class PermitDecisionTests
 
         var decision = f.Decision(Agent(timeoutMinutes: 3), gate).DecideAsync(Rm, CancellationToken.None);
         await f.QuestionAsync();
+        // The server has the question before SendAsync returns: advancing the clock in between cancels the send and
+        // takes the no-question path (no notice). Wait until the decision holds the question (QA, T-12).
+        for (var i = 0; i < 500 && f.Journal.Pending is null; i++)
+            await Task.Delay(10);
+        Assert.NotNull(f.Journal.Pending);
         f.Time.Advance(TimeSpan.FromMinutes(3));
         var verdict = await CompleteAsync(f, decision);
 
