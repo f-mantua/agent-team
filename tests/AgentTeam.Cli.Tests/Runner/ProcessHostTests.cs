@@ -315,6 +315,37 @@ public sealed class ProcessHostTests : IDisposable
         Assert.Contains(fake.ReadLog(), r => r.Event == "sigint");
     }
 
+    [Fact]
+    public async Task Under_perl_the_arguments_reach_the_cli_as_given_never_interpolated()
+    {
+        // QA (T-12 a): the perl wrapper must not read the CLI's arguments as perl: '$x', '@ARGV', backticks, ';',
+        // a line break and quotes reach the CLI byte for byte.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix process groups");
+        var perl = ExecutableLocator.Find("perl", Environment.GetEnvironmentVariable("PATH"));
+        Assert.SkipWhen(perl is null, "perl is not installed");
+        var perlDir = dirs.NewDir("perl-bin");
+        File.CreateSymbolicLink(Path.Combine(perlDir, "perl"), perl!);
+        var marker = Path.Combine(dirs.Root, "pwned");
+        string[] args =
+        [
+            "-p", "$ARGV[0] @ARGV $0 %ENV ${\\`touch " + marker + "`}", "`touch " + marker + "`", "a; touch " + marker,
+            "line1\nline2", "--", "-e", "  two  spaces  ", "\"quoted\" 'single'", "",
+        ];
+        var turn = new CliInvocation(fake.ExecutablePath("claude"), args, dirs.Project, Env([]));
+        turn = turn with
+        {
+            Environment = new Dictionary<string, string>(turn.Environment, StringComparer.Ordinal) { ["PATH"] = perlDir + Path.PathSeparator + fake.Directory },
+        };
+
+        var result = await host.RunAsync(turn, _ => { }, _ => { }, _ => { }, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.False(result.Canceled);
+        var start = Assert.Single(fake.ReadLog(), r => r.Event == "start");
+        Assert.Equal(args, start.Argv);
+        Assert.False(File.Exists(marker));
+    }
+
     private CliInvocation Turn(Dictionary<string, string> variables) =>
         new(fake.ExecutablePath("claude"), ["-p", "hello", "--session-id", "s-1"], dirs.Project, Env(variables));
 
