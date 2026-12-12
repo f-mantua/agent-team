@@ -434,7 +434,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     /// <summary>
-    /// Architect (T-8 QA): human's answer to a permit question (thread perm-&lt;agent&gt;, replyTo = a question of this
+    /// Architect (T-8 QA): human's answer (from human only) to a permit question (thread perm-&lt;agent&gt;, replyTo = a question of this
     /// agent there) has already been consumed by permit: the runner acks it and logs `permission_answer`, no turn.
     /// The other messages of the batch go on as usual. If the ack fails the answer stays out of the turn anyway.
     /// </summary>
@@ -444,7 +444,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var answers = new List<MessageDto>();
         foreach (var m in messages)
         {
-            if (m.Type == MessageType.Answer && m.Thread == thread && m.ReplyTo is { } replyTo && await IsOurQuestionAsync(replyTo, ct))
+            // Only human answers permit: another agent's answer there is a normal message for the agent.
+            if (m.Type == MessageType.Answer && m.Thread == thread && m.From.Split('@')[0] == "human"
+                && m.ReplyTo is { } replyTo && await IsOurQuestionAsync(replyTo, ct))
             {
                 answers.Add(m);
             }

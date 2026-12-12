@@ -128,7 +128,8 @@ acknowledge:`. Every prompt ends with the rules paragraph above (`Prompts.Rules`
   `permission question <id> expired: denied`.
 - human's `answer` to a permit question (thread `perm-<agent>`, `replyTo` = a question of this agent
   there) has already been consumed by permit: the runner acks it without a turn and logs
-  `permission_answer`; the other messages of the same batch run as usual.
+  `permission_answer`; the other messages of the same batch run as usual. Only an answer from
+  `human` is acked this way: another agent's answer in `perm-<agent>` reaches the agent as usual.
 
 ## Exit codes of the new commands
 
