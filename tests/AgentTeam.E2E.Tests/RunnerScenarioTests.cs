@@ -335,6 +335,34 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         Assert.Contains("queued during the long job", third, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// T-12 item 8: messages that arrived during an attach and that the human handled (acked) in the attached session
+    /// do not start a turn after detach: the runner re-reads which are still unacked ('batch_already_handled').
+    /// </summary>
+    [Fact]
+    public async Task Messages_handled_during_an_attach_start_no_turn_after_detach()
+    {
+        Script("dev-1", "claude", Exec("--as", "${TEAM_AGENT}", "ack", "--all"));
+        var files = StartRunner("dev-1", "dev", "claude");
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "runner waiting");
+        await HumanSendsAsync("dev-1", "first message");
+        await Eventually(() => files.ReadState() is { SessionCreated: true, State: RunnerStatus.Waiting }, "session created");
+
+        var attach = AttachAsync("dev-1", now: false, sessionSeconds: 5);
+        await Eventually(() => Starts().Count == 2, "interactive CLI started");
+        await HumanSendsAsync("dev-1", "handled while attached");
+        await Eventually(() => Log(files).Any(e => (string?)e["event"] == "messages" && e["ids"]!.AsArray().Count > 0)
+            && Log(files).Count(e => (string?)e["event"] == "messages") >= 2, "runner got the message, waiting for the session");
+        // The human handles it in the attached session.
+        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "dev-1", "ack", "--all")).ExitCode);
+
+        var (exit, output) = await attach;
+        Assert.True(exit == 0, output);
+        await Task.Delay(3000);
+        Assert.Equal(2, Starts().Count); // the first turn and the attach: no turn for a handled message
+        Assert.Contains(Log(files), e => (string?)e["event"] == "batch_already_handled");
+    }
+
     /// <summary>`team attach` run in-process like the human would, with the FakeCli on PATH as the interactive CLI.</summary>
     private async Task<(int Exit, string Output)> AttachAsync(string agent, bool now, int sessionSeconds)
     {
