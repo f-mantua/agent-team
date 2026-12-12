@@ -171,6 +171,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             SessionId = previous is not null && !cliChanged ? previous.SessionId : Guid.NewGuid().ToString(),
             SessionCreated = !cliChanged && (previous?.SessionCreated ?? false),
             PendingMessages = previous?.PendingMessages ?? [],
+            // Kept until its cleanup is over: a runner killed meanwhile must leave the orphan's identity behind (PR #14).
+            CliProcess = previous?.CliProcess,
             TurnInProgress = previous?.TurnInProgress ?? false,
             LastTurn = previous?.LastTurn,
             TurnStarts = previous?.TurnStarts ?? [],
@@ -184,7 +186,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             Log("session_reset", new JsonObject { ["from"] = previous!.Cli, ["to"] = agent.Cli });
         }
         // A runner killed mid-turn left its CLI working on the session: stop it before anything else (PR #14).
-        await OrphanCli.StopAsync(options.Host, files, previous?.CliProcess, ct);
+        if (state.CliProcess is { } orphan)
+        {
+            await OrphanCli.StopAsync(options.Host, files, orphan, ct);
+            Save(state with { CliProcess = null });
+        }
 
         api = await ConnectAsync(ct);
         if (api is null)
@@ -220,6 +226,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     break;
                 }
                 Log("messages", Ids(fresh));
+                // Read from the inbox = delivered: pending before the turn, as on the normal path (PR #14).
+                Save(state with { PendingMessages = [.. state.PendingMessages.Union(fresh.Select(m => m.Id), StringComparer.Ordinal)] });
                 var end = await TurnAsync(fresh, recovery: true, ct);
                 if (end == TurnEnd.Failed)
                 {
