@@ -73,23 +73,22 @@ public sealed class PermitQaTests : IAsyncLifetime
         Assert.EndsWith(". Answer yes or no.", q.Body, StringComparison.Ordinal);
     }
 
-    /// <summary>Architect decision on T-5: the tool name is capped at 100 characters in the question.</summary>
+    /// <summary>
+    /// Architect decision on T-5 (tool name capped at 100 characters), HOTFIX-005: a longer name is not cut in the question
+    /// any more, the request is denied without asking.
+    /// </summary>
     [Fact]
-    public async Task A_long_tool_name_is_capped_at_100_characters()
+    public async Task A_long_tool_name_is_denied_without_asking()
     {
         var decision = Decision(timeoutMinutes: 1);
         var tool = "mcp__srv__" + new string('x', 290);
 
-        var pending = decision.DecideAsync(new PermitRequest(tool, "echo hi", "/work/shop"), CancellationToken.None);
-        var q = await QuestionAsync(1);
-        await AnswerAsync(q, "no");
-        await CompleteAsync(pending);
+        var verdict = await decision.DecideAsync(new PermitRequest(tool, "echo hi", "/work/shop"), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
 
-        const string prefix = "Permission request from be-dev (claude): ";
-        var shownTool = q.Body[(prefix.Length + "tool \"".Length)..q.Body.IndexOf("\"", prefix.Length + "tool \"".Length, StringComparison.Ordinal)];
-        Assert.InRange(shownTool.Length, 1, 100);
-        Assert.StartsWith("mcp__srv__", shownTool, StringComparison.Ordinal);
-        Assert.Contains("[truncated: 300 characters]", q.Body, StringComparison.Ordinal);
+        Assert.False(verdict.Allowed);
+        Assert.Equal(PermitDecision.TooLong, verdict.Message);
+        Assert.Null(verdict.QuestionId);
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------

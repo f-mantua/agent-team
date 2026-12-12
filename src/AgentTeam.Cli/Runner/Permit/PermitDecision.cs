@@ -1,13 +1,35 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Runner.Permit;
 
-/// <summary>What an agent's CLI wants to do: tool, its arguments on one line, and the folder it runs in.</summary>
-public sealed record PermitRequest(string Tool, string Arguments, string Cwd);
+/// <summary>
+/// What an agent's CLI wants to do: tool, its input, and the folder it runs in. <see cref="Fields"/> are what the human
+/// sees (every input field, HOTFIX-005); without them, <see cref="Arguments"/> is shown as one field "arguments".
+/// </summary>
+public sealed record PermitRequest(string Tool, string Arguments, string Cwd)
+{
+    public IReadOnlyList<KeyValuePair<string, string>>? Fields { get; init; }
+
+    /// <summary>Every field of <paramref name="input"/>: strings as they are, other values as their JSON text.</summary>
+    public static PermitRequest FromInput(string tool, JsonElement input, string cwd)
+    {
+        List<KeyValuePair<string, string>> fields = input.ValueKind switch
+        {
+            JsonValueKind.Object => [.. input.EnumerateObject().Select(p => KeyValuePair.Create(p.Name,
+                p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString()! : p.Value.GetRawText()))],
+            JsonValueKind.Undefined => [],
+            _ => [KeyValuePair.Create("input", input.GetRawText())],
+        };
+        return new PermitRequest(tool, PermitSession.ArgumentsOf(input), cwd) { Fields = fields };
+    }
+}
 
 /// <summary>The decision: allowed, or denied with a reason for the agent; the question it came from.</summary>
 public sealed record PermitVerdict(bool Allowed, string? Message, string? QuestionId)
@@ -57,16 +79,31 @@ public sealed class NoJournal : IPermitJournal
 /// The decision procedure shared by `permit --mcp` and `permit --copilot-hook` (contracts/permit.md): a question to
 /// `human` in thread `perm-&lt;agent&gt;`, then the first answer FROM human decides; no answer in time denies.
 /// </summary>
-public sealed class PermitDecision(
+public sealed partial class PermitDecision(
     TeamApiClient api, string projectId, AgentSpec agent, IPermitJournal journal, TimeProvider time, TimeSpan poll)
 {
-    /// <summary>Longest arguments text shown to the human.</summary>
+    /// <summary>Longest part of a human's answer repeated to the agent.</summary>
     public const int MaxArguments = 500;
 
     /// <summary>Longest tool name shown to the human.</summary>
     public const int MaxTool = 100;
 
-    static readonly HashSet<string> YesWords = new(StringComparer.Ordinal) { "yes", "y", "si", "sì", "allow", "ok" };
+    /// <summary>Longest field value (and folder) shown to the human; longer: denied without asking (HOTFIX-005).</summary>
+    public const int MaxField = 2000;
+
+    /// <summary>Longest question; longer: denied without asking.</summary>
+    public const int MaxQuestion = 8000;
+
+    /// <summary>Text fields shown as size, hash and start when longer than <see cref="LongStart"/> (file contents, bodies).</summary>
+    static readonly HashSet<string> LongFields = new(StringComparer.Ordinal) { "content", "new_string", "body" };
+
+    /// <summary>How much of a long text field is shown.</summary>
+    public const int LongStart = 200;
+
+    /// <summary>The verdict when the request cannot be shown whole.</summary>
+    public const string TooLong = "request too long to show; ask human in a message";
+
+    static readonly HashSet<string> YesWords = new(StringComparer.Ordinal) { "yes", "y", "si", "sì", "ok" };
 
     /// <summary>How long the expired notice may take, after the verdict was given.</summary>
     public static readonly TimeSpan NoticeLimit = TimeSpan.FromSeconds(5);
@@ -75,6 +112,13 @@ public sealed class PermitDecision(
     {
         // Every call, polling included, ends at the deadline (PR #14 second review): a stalled response must not hold
         // the deny past permissionTimeoutMinutes. Monotonic: the TimeProvider's clock, not the wall clock.
+        // HOTFIX-005 (4): what cannot be shown whole cannot be approved: no question, a deny.
+        var (body, complete) = Describe(request);
+        if (!complete)
+        {
+            journal.Log("permission", new Dictionary<string, string?> { ["questionId"] = null, ["verdict"] = "deny", ["by"] = "too_long" });
+            return new PermitVerdict(false, TooLong, null);
+        }
         var timeout = TimeSpan.FromMinutes(agent.PermissionTimeoutMinutes);
         var start = time.GetTimestamp();
         using var deadline = new CancellationTokenSource(timeout, time);
@@ -88,9 +132,8 @@ public sealed class PermitDecision(
             Type = MessageType.Question,
             Thread = $"perm-{agent.Name}",
             // The human approves what they read: every part from the agent's CLI is quoted on one line, with what it
-            // really holds visible (line breaks, tabs, bidi overrides as escapes; spaces kept), cuts marked (PR #14).
-            Body = $"Permission request from {agent.Name} ({agent.Cli}): tool {Quote(request.Tool, MaxTool)}, " +
-                   $"arguments {Quote(request.Arguments, MaxArguments)}, in {Quote(request.Cwd, MaxArguments)}. Answer yes or no.",
+            // really holds visible (line breaks, tabs, bidi overrides as escapes; spaces kept); never cut (HOTFIX-005).
+            Body = body,
             }, linked.Token);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
@@ -207,13 +250,41 @@ public sealed class PermitDecision(
         }
     }
 
-    /// <summary>The first word of the answer is a yes word (yes, y, si, sì, allow, ok), case and punctuation aside.</summary>
-    public static bool IsYes(string answer)
+    /// <summary>
+    /// The whole answer is one yes word (yes, y, si, sì, ok), case, surrounding spaces and trailing punctuation aside
+    /// (HOTFIX-005: "yes but not rm" is a no).
+    /// </summary>
+    public static bool IsYes(string answer) =>
+        YesWords.Contains(answer.Trim().TrimEnd('.', ',', '!', ';', ':').Trim().ToLowerInvariant());
+
+    [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$")]
+    private static partial Regex PlainName();
+
+    /// <summary>The question for <paramref name="request"/>, and whether it shows the request whole.</summary>
+    (string Body, bool Complete) Describe(PermitRequest request)
     {
-        var first = answer.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (first is null)
-            return false;
-        return YesWords.Contains(first.TrimEnd('.', ',', '!', ';', ':').ToLowerInvariant());
+        var complete = true;
+        string Shown(string text, int max)
+        {
+            var quoted = Quote(text, max, out var cut);
+            complete &= !cut;
+            return quoted;
+        }
+        var fields = request.Fields ?? [KeyValuePair.Create("arguments", request.Arguments)];
+        var parts = fields.Select(f =>
+        {
+            var name = PlainName().IsMatch(f.Key) ? f.Key : Shown(f.Key, 64);
+            if (LongFields.Contains(f.Key) && f.Value.Length > LongStart)
+            {
+                var start = f.Value[..(char.IsHighSurrogate(f.Value[LongStart - 1]) ? LongStart - 1 : LongStart)];
+                var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(f.Value)))[..12];
+                return $"{name}=<{f.Value.Length.ToString(CultureInfo.InvariantCulture)} characters, sha256 {hash}, starts {Quote(start, LongStart)}>";
+            }
+            return $"{name}={Shown(f.Value, MaxField)}";
+        }).ToList();
+        var body = $"Permission request from {agent.Name} ({agent.Cli}): tool {Shown(request.Tool, MaxTool)}, " +
+                   $"input {(parts.Count == 0 ? "(none)" : string.Join(", ", parts))}, in {Shown(request.Cwd, MaxField)}. Answer yes or no.";
+        return (body, complete && body.Length <= MaxQuestion);
     }
 
     /// <summary>
@@ -221,9 +292,12 @@ public sealed class PermitDecision(
     /// format (bidi overrides, zero-width), line/paragraph separator or lone surrogate as \uXXXX; the rest as is. Longer
     /// than <paramref name="max"/> characters: the first <paramref name="max"/>, then "[truncated: N characters]".
     /// </summary>
-    public static string Quote(string text, int max)
+    public static string Quote(string text, int max) => Quote(text, max, out _);
+
+    /// <inheritdoc cref="Quote(string, int)"/>
+    public static string Quote(string text, int max, out bool cut)
     {
-        var cut = text.Length > max;
+        cut = text.Length > max;
         var shown = cut ? text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)] : text;
         var sb = new StringBuilder(shown.Length + 2).Append('"');
         for (var i = 0; i < shown.Length; i++)

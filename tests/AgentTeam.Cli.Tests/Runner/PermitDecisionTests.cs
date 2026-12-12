@@ -326,17 +326,17 @@ public class PermitDecisionTests
     }
 
     [Fact]
-    public async Task Long_arguments_show_their_first_500_characters_and_say_they_are_cut()
+    public async Task Arguments_up_to_the_field_limit_are_shown_whole_on_one_line()
     {
+        // HOTFIX-005 (4): shown whole up to 2000 characters (longer: denied without asking, tested above).
         await using var f = await StartAsync();
-        var args = "echo " + new string('x', 600) + "\n && ls";
+        var args = "echo " + new string('x', 1980) + "\n && ls";
 
         var decision = f.Decision(Agent()).DecideAsync(new PermitRequest("Bash", args, "/w"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
-        Assert.Equal($"Permission request from be-dev (claude): tool \"Bash\", input arguments=\"echo {new string('x', 495)}\" " +
-            $"[truncated: {args.Length} characters], in \"/w\". Answer yes or no.", q.Body);
-        Assert.DoesNotContain('\n', q.Body);
+        Assert.Equal($"Permission request from be-dev (claude): tool \"Bash\", input arguments=\"echo {new string('x', 1980)}\\n && ls\", in \"/w\". Answer yes or no.", q.Body);
+        Assert.DoesNotContain("truncated", q.Body, StringComparison.Ordinal);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }
