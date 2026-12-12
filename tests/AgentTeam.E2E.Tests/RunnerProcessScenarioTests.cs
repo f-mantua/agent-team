@@ -437,7 +437,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     /// by permit, so the runner acks it without a turn; an answer to the agent's question in another thread runs a turn.
     /// </summary>
     [Fact]
-    public async Task Answers_to_permission_questions_start_no_turn_other_answers_do()
+    public async Task Only_humans_answers_to_permission_questions_skip_the_turn()
     {
         await TeamAsync("up", "dev-1");
         var dev = Files("dev-1");
@@ -460,6 +460,16 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         await TeamAsync("answer", other.Id, "5000");
         await Eventually(() => Starts().Count == 1 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn on the work answer");
         Assert.Contains("5000", string.Join(' ', Starts()[0].Argv), StringComparison.Ordinal);
+
+        // An answer in perm-dev-1 from another agent (it can only see questions sent to it): not human's verdict, so it
+        // reaches the agent as a normal message.
+        var second = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "tester",
+            "Permission request from dev-1 (claude): Bash touch y in /work. Answer yes or no.",
+            "--type", "question", "--thread", "perm-dev-1")).Json<MessageDto>();
+        var byTester = await h.TeamAsync(dir, "--as", "tester", "answer", second.Id, "yes");
+        Assert.True(byTester.ExitCode == 0, byTester.Error);
+        await Eventually(() => Starts().Count == 2 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn on another agent's answer");
+        Assert.Single(Log(dev), e => (string?)e["event"] == "permission_answer");
     }
 
     private static List<JsonObject> Log(RunnerFiles files) =>
