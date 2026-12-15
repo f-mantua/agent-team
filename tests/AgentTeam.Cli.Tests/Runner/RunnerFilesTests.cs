@@ -168,9 +168,13 @@ public class RunnerFilesTests
         foreach (var (path, take) in new (string, Func<FileLock?>)[] { (files.RunnerLockPath, files.TryLockRunner), (files.SessionLockPath, files.TryLockSession) })
         {
             var probe = ProbeLike(path);
-            _ = Task.Delay(50).ContinueWith(_ => probe.Dispose(), TaskScheduler.Default);
+            // A dedicated thread, not the thread pool: under a busy CI pool a timer continuation can start after the
+            // 200 ms grace, while TryLock blocks this thread (a real probe runs in another process).
+            var release = new Thread(() => { Thread.Sleep(50); probe.Dispose(); }) { IsBackground = true };
+            release.Start();
 
             using var taken = take();
+            release.Join();
 
             Assert.NotNull(taken);
         }
