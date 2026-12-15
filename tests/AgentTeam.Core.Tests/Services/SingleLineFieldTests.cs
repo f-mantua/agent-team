@@ -110,11 +110,17 @@ public class SingleLineFieldTests
         var t = await TeamAsync();
         Assert.Equal("refs", await FieldOf(() => t.Core.Messaging.SendAsync(t["dev-1"], new SendMessageRequest
         {
-            To = ["human"], Type = MessageType.Info, Body = "b", Refs = [new RefDto { Kind = RefKind.Commit, Value = bad }],
+            To = ["human"],
+            Type = MessageType.Info,
+            Body = "b",
+            Refs = [new RefDto { Kind = RefKind.Commit, Value = bad }],
         })));
         Assert.Equal("refs", await FieldOf(() => t.Core.Messaging.SendAsync(t["dev-1"], new SendMessageRequest
         {
-            To = ["human"], Type = MessageType.Info, Body = "b", Refs = [new RefDto { Kind = RefKind.Commit, Value = "abc", Note = bad }],
+            To = ["human"],
+            Type = MessageType.Info,
+            Body = "b",
+            Refs = [new RefDto { Kind = RefKind.Commit, Value = "abc", Note = bad }],
         })));
         Assert.Equal("idempotencyKey", await FieldOf(() => t.SendAsync("dev-1", "human", key: bad)));
     }

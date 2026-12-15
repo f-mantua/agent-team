@@ -54,9 +54,21 @@ public static class MessageRules
         {
             throw TeamException.Validation("Invalid refs: at most 50, value 1-2048 characters, note ≤ 500.", ("field", "refs"));
         }
+        CheckRefsSingleLine(refs);
         if (r.IdempotencyKey?.Length > 128)
         {
             throw TeamException.Validation("idempotencyKey: at most 128 characters.", ("field", "idempotencyKey"));
+        }
+        SingleLine.Check(r.IdempotencyKey, "idempotencyKey");
+    }
+
+    /// <summary>A ref's value and note are single-line (protocol §2a), in messages and in tasks.</summary>
+    public static void CheckRefsSingleLine(IEnumerable<RefDto>? refs)
+    {
+        foreach (var x in refs ?? [])
+        {
+            SingleLine.Check(x.Value, "refs");
+            SingleLine.Check(x.Note, "refs");
         }
     }
 }

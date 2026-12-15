@@ -18,6 +18,11 @@ public sealed class ReservationService(ITeamStore store, TimeProvider time, IIdG
         {
             throw TeamException.Validation("Specify 1 to 50 paths or patterns to reserve.", ("field", "patterns"));
         }
+        foreach (var p in patterns)
+        {
+            SingleLine.Check(p, "patterns");
+        }
+        SingleLine.Check(request.Reason, "reason");
         var ttl = request.TtlMinutes ?? DefaultTtlMinutes;
         if (ttl is < 1 or > MaxTtlMinutes)
         {

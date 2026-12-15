@@ -29,6 +29,10 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         {
             throw TeamException.Validation("The task title must be 1 to 200 characters long.", ("field", "title"));
         }
+        SingleLine.Check(title, "title");
+        SingleLine.Check(request.ExternalId, "externalId");
+        SingleLine.Check(request.ExternalUrl, "externalUrl");
+        MessageRules.CheckRefsSingleLine(request.Refs);
         if (Encoding.UTF8.GetByteCount(request.Description ?? "") > MessageRules.MaxBodyBytes)
         {
             throw TeamException.Of(ErrorCodes.MessageTooLarge, "The task description exceeds 64 KB.", ("field", "description"));
@@ -141,6 +145,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         CheckVersion(task, request.ExpectedVersion);
         var to = request.Status;
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
+        SingleLine.Check(reason, "reason");
 
         var allowed = task.Status == TaskState.Blocked
             ? to == (task.StatusBeforeBlocked ?? TaskState.Todo)

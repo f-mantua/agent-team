@@ -21,6 +21,7 @@ public sealed class ContractService(ITeamStore store, TimeProvider time, Messagi
         {
             throw TeamException.Validation("The contract's content is empty.", ("field", "content"));
         }
+        SingleLine.Check(request.Summary, "summary");
         var now = time.GetUtcNow();
         var (version, subscribers, recorded) = await store.WriteAsync(async s =>
         {

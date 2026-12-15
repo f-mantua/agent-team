@@ -12,6 +12,7 @@ public sealed class ProjectService(ITeamStore store, TimeProvider time, IIdGener
     {
         var name = (request.Name ?? "").Trim().ToLowerInvariant();
         Names.ValidateProject(name);
+        SingleLine.Check(request.RootPath, "rootPath");
         var board = request.Board ?? new BoardConfigDto();
         TaskBoardResolver.EnsureAvailable(board);
         var now = time.GetUtcNow();
