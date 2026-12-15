@@ -6,6 +6,7 @@ using AgentTeam.Cli;
 using AgentTeam.Contracts;
 using AgentTeam.Server;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections;
 
 namespace AgentTeam.E2E.Tests;
 
@@ -37,7 +38,7 @@ public sealed class E2EHarness : IAsyncDisposable
     public string Root { get; }
     public string Home { get; }
     public string DataDir { get; }
-    public int Port { get; }
+    public int Port { get; private set; }
     public string ServerUrl => $"http://127.0.0.1:{Port}";
 
     /// <summary>The running server's services (e.g. the store, for bulk seeding in load tests).</summary>
@@ -46,14 +47,35 @@ public sealed class E2EHarness : IAsyncDisposable
     public static async Task<E2EHarness> StartAsync()
     {
         var h = new E2EHarness();
-        await h.StartServerAsync();
-        return h;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await h.StartServerAsync();
+                return h;
+            }
+            catch (IOException e) when (e.InnerException is AddressInUseException && attempt < 5)
+            {
+                // FreePort releases the port before Kestrel binds it: another test or an outgoing
+                // connection can take it in between. Nothing uses the port yet, so pick another.
+                h.Port = FreePort();
+            }
+        }
     }
 
     public async Task StartServerAsync()
     {
-        _app = ServerHost.Build(new ServerOptions { Port = Port, DataDir = DataDir });
-        await _app.StartAsync();
+        var app = ServerHost.Build(new ServerOptions { Port = Port, DataDir = DataDir });
+        try
+        {
+            await app.StartAsync();
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+        _app = app;
     }
 
     public async Task StopServerAsync()
