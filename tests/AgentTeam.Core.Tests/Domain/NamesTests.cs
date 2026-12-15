@@ -75,4 +75,21 @@ public class NamesTests
     [InlineData("a/b")]
     public void Invalid_threads(string thread) =>
         Assert.Equal(ErrorCodes.ValidationError, CodeOf(() => Names.ValidateThread(thread)));
+
+    /// <summary>LF, CR LF, NUL, LINE SEPARATOR.</summary>
+    public static TheoryData<string> Tails => ["\n", "\r\n", "\0", ((char)0x2028).ToString()];
+
+    [Theory]
+    [MemberData(nameof(Tails))]
+    public void Names_match_as_a_whole_so_a_trailing_line_break_or_control_character_is_invalid(string tail)
+    {
+        // T-18 (protocol §2): in .NET `$` also matches before a final "\n".
+        Assert.Equal(ErrorCodes.ValidationError, CodeOf(() => Names.ValidateProject("shop" + tail)));
+        Assert.Equal(ErrorCodes.ValidationError, CodeOf(() => Names.ValidateTeam("front" + tail)));
+        Assert.Equal(ErrorCodes.ValidationError, CodeOf(() => Names.ValidateAgent("dev-1" + tail)));
+        Assert.Equal(ErrorCodes.ValidationError, CodeOf(() => Names.ValidateRole("data-engineer" + tail)));
+        Assert.Equal(ErrorCodes.ValidationError, CodeOf(() => Names.ValidateThread("login" + tail)));
+        Assert.False(Names.IsValidAgentSegment("dev-1" + tail));
+        Assert.False(Names.IsValidTeamSegment("front" + tail));
+    }
 }
