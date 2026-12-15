@@ -43,10 +43,54 @@ public sealed class PermitSession(AgentSpec agent, Func<PermitRequest, Cancellat
 /// <summary>permit's traces in the runner folder: permission.json while a question waits, events in log.jsonl.</summary>
 public sealed class RunnerJournal(RunnerFiles files) : IPermitJournal
 {
+    // pr-t14 review 2: a new question keeps the expired ones whose notice is not sent yet.
     public void QuestionPending(PendingQuestion pending) =>
-        files.WritePermission(new PendingPermission(pending.QuestionId, pending.Tool, pending.Since));
+        Save(new PendingPermission(pending.QuestionId, pending.Tool, pending.Since, Current()?.Expired));
 
-    public void QuestionClosed() => files.ClearPermission();
+    public void QuestionExpired(string questionId)
+    {
+        if (Current() is { } current && current.QuestionId == questionId)
+        {
+            Save(new PendingPermission(null, null, null, [.. current.Expired ?? [], questionId]));
+        }
+    }
+
+    public void QuestionClosed(string questionId)
+    {
+        if (Current() is not { } current)
+        {
+            return;
+        }
+        var expired = (current.Expired ?? []).Where(id => id != questionId).ToList();
+        Save(current.QuestionId == questionId
+            ? new PendingPermission(null, null, null, expired)
+            : current with { Expired = expired });
+    }
+
+    /// <summary>permission.json; an unreadable file is not ours to keep or close.</summary>
+    PendingPermission? Current()
+    {
+        try
+        {
+            return files.ReadPermission();
+        }
+        catch (CliException)
+        {
+            return null;
+        }
+    }
+
+    void Save(PendingPermission permission)
+    {
+        if (permission.QuestionId is null && permission.Expired is not { Count: > 0 })
+        {
+            files.ClearPermission();
+        }
+        else
+        {
+            files.WritePermission(permission);
+        }
+    }
 
     public void Log(string name, IReadOnlyDictionary<string, string?> fields)
     {

@@ -71,6 +71,16 @@ public class RunnerLoopTests
 
         public bool IsAlive(CliProcess process) => Alive.ContainsKey(process);
 
+        /// <summary>What EndGroupAsync reports as left in the group; the calls are recorded.</summary>
+        public int LeftInGroup { get; set; }
+        public ConcurrentQueue<CliProcess> Ended { get; } = new();
+
+        public Task<int> EndGroupAsync(CliProcess process, CancellationToken ct)
+        {
+            Ended.Enqueue(process);
+            return Task.FromResult(LeftInGroup);
+        }
+
         /// <summary>Awaited inside KillAsync: a slow orphan cleanup (the CLI ignores SIGINT for the grace period).</summary>
         public Task KillDelay { get; set; } = Task.CompletedTask;
 
@@ -495,6 +505,57 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task An_expired_question_does_not_pause_the_turn_clock_and_is_announced_at_turn_end()
+    {
+        // T-14 (review 12): permit denied on timeout but could not send the notice before it exited.
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
+        var question = await f.QuestionAsync();
+        f.Host.Turn = async (_, ct) =>
+        {
+            f.Files.WritePermission(new PendingPermission(null, null, null, Expired: [question.Id]));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Timeout }, "timed out");
+
+        Assert.Null(f.Files.ReadPermission());
+        Assert.Contains("permission_expired", f.Events());
+        using var human = f.Api("human");
+        var thread = await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None);
+        Assert.Equal(question.Id, Assert.Single(thread, m => m.Type == MessageType.Status).ReplyTo);
+    }
+
+    [Fact]
+    public async Task At_turn_end_every_expired_question_and_the_pending_one_are_announced()
+    {
+        // pr-t14 review 2: permit timed out on q1 without sending its notice, then asked q2 and was killed with the CLI.
+        await using var f = await StartAsync();
+        var q1 = await f.QuestionAsync();
+        var q2 = await f.QuestionAsync();
+        f.Host.Turn = async (_, ct) =>
+        {
+            f.Files.WritePermission(new PendingPermission(q2.Id, "Bash", DateTimeOffset.UtcNow, Expired: [q1.Id]));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Host.Turns.Count == 1, "turn");
+
+        f.Files.RequestInterrupt(new InterruptRequest("attach", DateTimeOffset.UtcNow));
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Interrupted }, "interrupted");
+
+        Assert.Null(f.Files.ReadPermission());
+        using var human = f.Api("human");
+        var notices = (await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None)).Where(m => m.Type == MessageType.Status).ToList();
+        Assert.Equal([q1.Id, q2.Id], notices.Select(m => m.ReplyTo).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task The_pause_for_one_question_lasts_at_most_its_permission_timeout()
     {
         // permit gives up after permissionTimeoutMinutes: a permission.json left behind (permit died, the CLI went on)
@@ -571,6 +632,37 @@ public class RunnerLoopTests
         Assert.DoesNotContain(await agent.InboxAsync(f.ProjectId, true, 100, CancellationToken.None), m => m.Id == answer.Id);
     }
 
+    /// <summary>Records the paths the runner's API client requests.</summary>
+    sealed class Recorder : DelegatingHandler
+    {
+        public ConcurrentQueue<string> Paths { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Paths.Enqueue(request.Method + " " + request.RequestUri!.AbsolutePath);
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public async Task Checking_a_permit_question_reads_that_message_not_the_whole_thread()
+    {
+        // T-14 (review 9): perm-<agent> grows with every permission ever asked.
+        await using var f = await StartAsync();
+        var recorder = new Recorder { InnerHandler = f.H.Environment().HttpHandler! };
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = recorder }, Server,
+            new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev")));
+        var question = await f.QuestionAsync();
+        f.Start();
+        await Eventually(() => f.Files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await f.AnswerAsync(question.Id, "yes-permit-answer");
+        await Eventually(() => f.Events().Contains("permission_answer"), "answer acked");
+
+        Assert.DoesNotContain(recorder.Paths, p => p.Contains("/threads/", StringComparison.Ordinal));
+        Assert.Contains(recorder.Paths, p => p == $"GET /api/v1/projects/{f.ProjectId}/messages/{question.Id}");
+    }
+
     [Fact]
     public async Task Another_agents_answer_in_the_permission_thread_runs_a_turn()
     {
@@ -611,6 +703,36 @@ public class RunnerLoopTests
 
         Assert.Contains("an-answer-to-something-else", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
         Assert.DoesNotContain("permission_answer", f.Events());
+    }
+
+    [Fact]
+    public async Task After_a_normal_turn_end_what_is_left_in_its_group_is_killed_and_logged()
+    {
+        // T-14 (review 11): background children of a finished turn kept ports and piled up.
+        await using var f = await StartAsync();
+        f.Host.LeftInGroup = 2;
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Equal(FakeHost.Started, Assert.Single(f.Host.Ended));
+        var killed = Assert.Single(f.Log(), e => (string?)e["event"] == "turn_children_killed");
+        Assert.Equal(2, (int)killed["count"]!);
+        Assert.Equal(1, (int)killed["turn"]!);
+    }
+
+    [Fact]
+    public async Task A_turn_that_left_nothing_logs_no_children_killed()
+    {
+        await using var f = await StartAsync();
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Single(f.Host.Ended);
+        Assert.DoesNotContain("turn_children_killed", f.Events());
     }
 
     [Fact]

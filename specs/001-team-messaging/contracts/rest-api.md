@@ -39,7 +39,7 @@ all `projects/{projectId}/...` endpoints except `join`. The token determines the
 | POST | `/projects/{pid}/messages/{id}/ack` | → `204` | idempotent |
 | POST | `/projects/{pid}/messages/ack` | `{ids[]}` → `204` | |
 | GET | `/projects/{pid}/messages/{id}` | → `MessageDto` (+ `receipts[]` if sender) | |
-| GET | `/projects/{pid}/threads/{thread}` | → chronological `MessageDto[]` | |
+| GET | `/projects/{pid}/threads/{thread}?replyTo=<id>` | → chronological `MessageDto[]`; with `replyTo` (optional, since server 0.3): only the thread's messages whose `replyTo` is `<id>` | same auth and visibility as the whole thread; an id with no replies there gives `[]`; an empty or blank `replyTo`, or one given more than once, is a `validation_error` (field `replyTo`; pr-t14 review 3) |
 | POST | `/projects/{pid}/questions` | `AskRequest{to, body, thread?, timeoutSeconds (1–120)}` → `200 {question, answer}` \| `202 {question}` on timeout | the answer is an `answer` with `replyTo = question.id` |
 
 ## Task board

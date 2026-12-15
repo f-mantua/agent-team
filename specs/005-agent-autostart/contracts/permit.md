@@ -61,11 +61,16 @@ allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, o
    → deny with `no answer from human in N minutes`, and a `status` to `human` in the same thread with
    `replyTo` = the question: `permission question <id> expired: denied` (so it does not stay open in
    human's inbox; the runner sends the same for a question left pending when a turn ends, runner.md).
+   The poll reads only the replies to the question (`GET threads/perm-<agent>?replyTo=<id>`,
+   server 0.3; T-14), never the whole thread.
    Every call (sending the question, each thread read, the poll delay) uses a token cut at the
    deadline, so a stalled response cannot hold the deny past `permissionTimeoutMinutes`. The
    expired notice is sent only after the deny has been given to the CLI (printed and flushed by the
    hook; returned by the MCP tool), best-effort and bounded to 5 s (PR #14 second review).
-5. Delete `permission.json`; append `{"kind":"runner","event":"permission","questionId","verdict","by"}`
+5. Clear this question from `permission.json` (only if it still names it: a newer one may be waiting);
+   on a timeout deny its id moves to the `expired` list until the notice is sent, and a later question
+   keeps that list, so if permit exits first the runner sends every pending notice at turn end (T-14,
+   pr-t14 review 2); the file is deleted when no question and no expired id are left; append `{"kind":"runner","event":"permission","questionId","verdict","by"}`
    to the runner log.
 
 ## Tests (TDD, before implementation)

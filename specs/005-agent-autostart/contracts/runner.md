@@ -12,7 +12,7 @@
 | `state.json` | runner (atomic write: temp + rename) | see below; read by `runners`, `attach`, `stop`, `logs` |
 | `stop` | `team stop` | presence = stop request; content `{"now": bool, "at": "<UTC>"}`; deleted by the runner when it stops |
 | `interrupt` | `team attach --now` | presence = interrupt the turn in progress: `{"by":"attach","at":"<UTC>"}`. The runner checks it during a turn (≤ 1 s), cancels the turn (outcome `interrupted`, **no** backoff, not a failure), deletes the file; ignored and deleted when no turn runs. API: `RunnerFiles.RequestInterrupt/ReadInterrupt/ClearInterrupt` (be-dev) |
-| `permission.json` | `team permit` | present while a permission question is pending: `{"questionId","tool","since"}` |
+| `permission.json` | `team permit` | `{"questionId","tool","since","expired"}`: the question permit is waiting on (or null), and `expired`, the list of questions denied on timeout whose notice is not sent yet (T-14; pr-t14 review 2: a new question never drops it); absent when both are empty |
 | `log.jsonl` | runner | events and CLI output; rotated to `log.1.jsonl` at 10 MiB |
 | `agent.json` | runner (at start) | `{"projectId","serverUrl","agent":<AgentSpec>}`: what `team permit` reads (allow rules, timeouts) |
 
@@ -85,6 +85,13 @@ OS releases them when the process dies.
   <args…>` (argv only, never interpolated); with neither on the CLI's PATH no turn and no attach
   starts (validation_error `no process isolation: neither setsid nor perl is on PATH; …`), with no
   unisolated fallback (PR #14 second review).
+- After a turn that ended by itself (not canceled: that path already kills the group), what is left in
+  its process group (background children, e.g. a dev server started with `&`) gets SIGTERM, then
+  SIGKILL after 5 s; event `turn_children_killed` `{turn, count}` when anything was left (count =
+  live processes found in the group). Windows: nothing (T-14).
+- Lock probes (`team runners`, `stop`, `attach`, status) take a shared lock for a moment and never
+  block one another; taking `runner.lock` or `session.lock` retries for 200 ms, so a probe in flight
+  never makes a starting runner exit as already running (T-14).
 - `outcome`: `ok` | `failed` | `auth_failed` | `timeout` | `interrupted`.
 
 ## `log.jsonl`
@@ -102,7 +109,7 @@ rotation to `log.1.jsonl` and the append; a writer that cannot get it within 2 s
 
 Runner events: `started`, `joined`, `waiting`, `messages`, `turn_start`, `turn_end`, `backoff`,
 `paused`, `resumed`, `attach_wait`, `attached`, `detached`, `stopping`, `stopped`, `failed`,
-`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `session_reset`, `batch_already_handled`, `batch_deferred` `{ids}`, `permission_expired`
+`server_unreachable`, `reconnect`, `attach_yield`, `tell_human_failed`, `orphan_cli_killed`, `turn_children_killed` `{turn, count}`, `session_reset`, `batch_already_handled`, `batch_deferred` `{ids}`, `permission_expired`
 (`questionId`), `permission_answer` (the acked answers, as in `messages`), written by the runner, and `permission` / `permission_ignored` (written by permit). `args` in `turn_start` is the full argument list (SC-005): the prompt is
 included, it contains message text (already readable by every member).
 
@@ -164,9 +171,11 @@ acknowledge:`. Every prompt ends with the rules paragraph (`Prompts.Rules(agent)
   human, so a slow human never turns a turn into a timeout. `permission.json` is writable by the agent,
   so the pause is bounded: only for a question that exists in `perm-<agent>`, of type `question`, sent
   by this agent; at most `permissionTimeoutMinutes + 1` per question (from when the runner first sees
-  it) and at most `2 x permissionTimeoutMinutes` in all per turn; then the clock runs again.
+  it) and at most `2 x permissionTimeoutMinutes` in all per turn; then the clock runs again. An
+  expired question does not pause it (permit has already denied; T-14). The runner checks a
+  question with `GET /messages/{id}`, never by reading the whole `perm-<agent>` thread (T-14).
 - A question still pending when a turn ends (permit killed with the CLI: timeout, `--now`, crash of
-  the CLI) is closed by the runner: it deletes `permission.json`, logs `permission_expired`, and
+  the CLI), and every question in `expired` (permit exited first), is closed by the runner: it deletes `permission.json`, and for each logs `permission_expired` and
   sends `human` a `status` in thread `perm-<agent>` with `replyTo` = the question:
   `permission question <id> expired: denied`.
 - human's `answer` to a permit question (thread `perm-<agent>`, `replyTo` = a question of this agent

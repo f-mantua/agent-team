@@ -125,6 +125,13 @@ public class MessagingToolsTests
 
         var thread = (await dev.CallAsync(McpToolNames.GetThread, new { thread = "login" })).Ok<List<MessageDto>>();
         Assert.Equal(sent.Id, Assert.Single(thread).Id);
+
+        // Server 0.3 (T-14): replyTo narrows the thread to the replies of one message.
+        var question = (await dev.CallAsync(McpToolNames.SendMessage, new { to = new[] { "tester" }, type = "question", body = "which db?", thread = "login" })).Ok<MessageDto>();
+        var answer = (await tester.CallAsync(McpToolNames.SendMessage, new { to = new[] { "dev-1" }, type = "answer", body = "sqlite", thread = "login", replyTo = question.Id })).Ok<MessageDto>();
+        var replies = (await dev.CallAsync(McpToolNames.GetThread, new { thread = "login", replyTo = question.Id })).Ok<List<MessageDto>>();
+        Assert.Equal(answer.Id, Assert.Single(replies).Id);
+        Assert.Equal(3, (await dev.CallAsync(McpToolNames.GetThread, new { thread = "login" })).Ok<List<MessageDto>>().Count);
     }
 
     [Fact]

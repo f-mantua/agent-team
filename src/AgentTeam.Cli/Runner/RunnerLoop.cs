@@ -661,14 +661,17 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var clock = Stopwatch.StartNew();
         TurnReport report;
         int exitCode;
+        CliProcess? turnProcess = null;
+        var endedByItself = false;
         try
         {
             Action<string> onStdout = line => { lock (stdout) { stdout.Add(line); } files.LogCli(turn, line, stderr: false); };
             Action<string> onStderr = line => { lock (stderr) { stderr.Add(line); } files.LogCli(turn, line, stderr: true); };
             var result = options.Host is IProcessGroupHost groups
-                ? await groups.RunAsync(invocation, process => Save(state with { CliProcess = process }), onStdout, onStderr, cancel.Token)
+                ? await groups.RunAsync(invocation, process => Save(state with { CliProcess = turnProcess = process }), onStdout, onStderr, cancel.Token)
                 : await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
             exitCode = result.ExitCode;
+            endedByItself = !result.Canceled;
             report = result.Canceled
                 ? Canceled(reason)
                 : options.Adapter.Summarize(stdout, stderr, result.ExitCode);
@@ -694,6 +697,12 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         await watcher;
         ct.ThrowIfCancellationRequested();
+        // T-14 (review 11): a canceled turn's group is already killed; one that ended by itself may have left children.
+        if (endedByItself && turnProcess is { } ended && options.Host is IProcessGroupHost endedHost
+            && await endedHost.EndGroupAsync(ended, CancellationToken.None) is > 0 and var count)
+        {
+            Log("turn_children_killed", new JsonObject { ["turn"] = turn, ["count"] = count });
+        }
         await ExpirePendingQuestionAsync(ct);
         if (reason == CancelReason.Interrupt)
         {
@@ -747,13 +756,22 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             files.ClearPermission();
         }
-        // permission.json is writable by the agent: only a real question of this agent is announced as expired.
-        if (pending is null || !await IsOurQuestionAsync(pending.QuestionId, ct))
+        if (pending is null)
         {
             return;
         }
-        Log("permission_expired", new JsonObject { ["questionId"] = pending.QuestionId });
-        await Permit.PermitDecision.ExpiredAsync(api!, projectId, agent.Name, pending.QuestionId, ct);
+        // pr-t14 review 2: every question timed out without its notice, then the one still pending.
+        var ids = (pending.Expired ?? []).Append(pending.QuestionId).OfType<string>().Distinct(StringComparer.Ordinal);
+        foreach (var id in ids)
+        {
+            // permission.json is writable by the agent: only a real question of this agent is announced as expired.
+            if (!await IsOurQuestionAsync(id, ct))
+            {
+                continue;
+            }
+            Log("permission_expired", new JsonObject { ["questionId"] = id });
+            await Permit.PermitDecision.ExpiredAsync(api!, projectId, agent.Name, id, ct);
+        }
     }
 
     /// <summary>Questions seen in permission.json during this runner: when first seen, and whether permit really asked it.</summary>
@@ -779,14 +797,15 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             return false;
         }
-        if (pending is null)
+        if (pending?.QuestionId is not { } questionId)
         {
+            // Only expired questions (T-14): permit already denied; the agent works on, so the clock runs.
             return false;
         }
-        if (!questions.TryGetValue(pending.QuestionId, out var seen))
+        if (!questions.TryGetValue(questionId, out var seen))
         {
-            seen = (now, await IsOurQuestionAsync(pending.QuestionId, ct));
-            questions[pending.QuestionId] = seen;
+            seen = (now, await IsOurQuestionAsync(questionId, ct));
+            questions[questionId] = seen;
         }
         return seen.Real && time.GetElapsedTime(seen.FirstSeen, now) < timings.PermissionTimeoutUnit * (agent.PermissionTimeoutMinutes + 1);
     }
@@ -800,9 +819,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         try
         {
-            var thread = await api!.ThreadAsync(projectId, $"perm-{agent.Name}", ct);
-            return thread.Any(m => m.Id == questionId && m.Type == MessageType.Question
-                && string.Equals(m.From.Split('@')[0], agent.Name, StringComparison.Ordinal));
+            // T-14 (review 9): that one message, not perm-<agent>, which grows with every permission ever asked.
+            var m = await api!.GetMessageAsync(projectId, questionId, ct);
+            return m.Thread == $"perm-{agent.Name}" && m.Type == MessageType.Question
+                && string.Equals(m.From.Split('@')[0], agent.Name, StringComparison.Ordinal);
         }
         catch (CliException)
         {

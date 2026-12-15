@@ -26,10 +26,12 @@ public class PermitDecisionTests
             Calls.Add("pending");
         }
 
-        public void QuestionClosed()
+        public void QuestionExpired(string questionId) => Calls.Add("expired:" + questionId);
+
+        public void QuestionClosed(string questionId)
         {
             Pending = null;
-            Calls.Add("closed");
+            Calls.Add("closed:" + questionId);
         }
 
         public void Log(string name, IReadOnlyDictionary<string, string?> fields)
@@ -263,6 +265,64 @@ public class PermitDecisionTests
     }
 
     [Fact]
+    public async Task An_expired_question_stays_recorded_until_its_notice_is_sent()
+    {
+        // T-14 (review 12): the notice runs after the reply; if the process exits first, the runner must still know.
+        await using var f = await StartAsync();
+
+        var decision = f.Decision(Agent(timeoutMinutes: 3)).DecideAsync(Rm, CancellationToken.None);
+        var question = await f.QuestionAsync();
+        for (var i = 0; i < 500 && f.Journal.Pending is null; i++)
+            await Task.Delay(10);
+        f.Time.Advance(TimeSpan.FromMinutes(3));
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.Equal(["pending", "log:permission", $"expired:{question.Id}"], f.Journal.Calls);
+        await verdict.AfterReply!();
+        Assert.Equal($"closed:{question.Id}", f.Journal.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task An_expired_notice_that_could_not_be_sent_leaves_the_question_recorded()
+    {
+        await using var f = await StartAsync();
+        var gate = new Gate { Hold = r => r.Method == HttpMethod.Post && r.Content!.ReadAsStringAsync().Result.Contains("expired", StringComparison.Ordinal) };
+
+        var decision = f.Decision(Agent(timeoutMinutes: 3), gate).DecideAsync(Rm, CancellationToken.None);
+        var question = await f.QuestionAsync();
+        for (var i = 0; i < 500 && f.Journal.Pending is null; i++)
+            await Task.Delay(10);
+        f.Time.Advance(TimeSpan.FromMinutes(3));
+        var verdict = await CompleteAsync(f, decision);
+        var notice = verdict.AfterReply!();
+        for (var i = 0; i < 200 && gate.Held == 0; i++)
+            await Task.Delay(10);
+        f.Time.Advance(TimeSpan.FromSeconds(5));
+        await notice.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal($"expired:{question.Id}", f.Journal.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task Waiting_for_human_reads_only_the_replies_to_the_question()
+    {
+        // T-14 (review 9): perm-<agent> grows with every permission ever asked; the poll asks for the replies only.
+        await using var f = await StartAsync();
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var gate = new Gate { Hold = r => { if (r.Method == HttpMethod.Get) reads.Enqueue(r.RequestUri!.PathAndQuery); return false; } };
+
+        var decision = f.Decision(Agent(), gate).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+        await f.AnswerAsync("human", q, "yes");
+        var verdict = await CompleteAsync(f, decision);
+
+        Assert.True(verdict.Allowed);
+        var threadReads = reads.Where(p => p.Contains("/threads/", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(threadReads);
+        Assert.All(threadReads, p => Assert.EndsWith($"/threads/perm-be-dev?replyTo={q.Id}", p, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_thread_read_that_hangs_does_not_delay_the_timeout_deny()
     {
         // PR #14 second review (item 1): polling and its HTTP calls are cut at the deadline.
@@ -325,7 +385,7 @@ public class PermitDecisionTests
         await CompleteAsync(f, decision);
 
         Assert.Null(f.Journal.Pending);
-        Assert.Equal(["pending", "log:permission", "closed"], f.Journal.Calls);
+        Assert.Equal(["pending", "log:permission", $"closed:{q.Id}"], f.Journal.Calls);
         var log = f.Journal.Events.Single().Fields;
         Assert.Equal(q.Id, log["questionId"]);
         Assert.Equal("allow", log["verdict"]);

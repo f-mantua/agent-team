@@ -100,6 +100,75 @@ public sealed class ProcessHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Ending_a_group_seen_empty_sends_no_kill()
+    {
+        // T-14 review (pr-t14 1): once the group is seen empty its id may be reused; no signal may follow.
+        var counts = new Queue<int>([2, 2, 0, 3]);
+        var signals = new List<string>();
+        var ending = new ProcessHost
+        {
+            TermGrace = TimeSpan.FromSeconds(5), GroupPoll = TimeSpan.FromMilliseconds(1),
+            CountGroup = _ => counts.Count > 0 ? counts.Dequeue() : 3,
+            SignalGroup = (signal, _) => { signals.Add(signal); return true; },
+        };
+
+        var left = await ending.EndGroupAsync(new CliProcess(4242, DateTimeOffset.UnixEpoch), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, left);
+        Assert.Equal(["TERM"], signals);
+    }
+
+    [Fact]
+    public async Task A_group_still_alive_after_the_grace_is_killed_after_a_check_right_before()
+    {
+        var checks = 0;
+        var signals = new List<string>();
+        var ending = new ProcessHost
+        {
+            TermGrace = TimeSpan.FromMilliseconds(30), GroupPoll = TimeSpan.FromMilliseconds(5),
+            CountGroup = _ => { checks++; return 1; },
+            SignalGroup = (signal, _) => { signals.Add($"{signal}@{checks}"); return true; },
+        };
+
+        await ending.EndGroupAsync(new CliProcess(4242, DateTimeOffset.UnixEpoch), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, signals.Count);
+        Assert.Equal("TERM@2", signals[0]); // counted, then checked again right before the TERM
+        Assert.StartsWith("KILL@", signals[1], StringComparison.Ordinal);
+        Assert.Equal(checks, int.Parse(signals[1]["KILL@".Length..], System.Globalization.CultureInfo.InvariantCulture)); // the last check precedes the KILL
+    }
+
+    [Fact]
+    public void The_group_poll_is_cheaper_where_ps_is_used()
+    {
+        Assert.Equal(OperatingSystem.IsLinux() ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromMilliseconds(250), new ProcessHost().GroupPoll);
+    }
+
+    /// <summary>T-14 (review 11): what a turn left running in its group after it ended (a dev server started with &amp;).</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task After_a_normal_turn_end_its_group_is_terminated_and_counted(bool ignoresTerm)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "process groups");
+        var child = ignoresTerm ? """["sh","-c","trap '' TERM; sleep 300"]""" : """["sleep","300"]""";
+        var script = Script("""{"type":"result"}""", $$"""{"fake":"exec","argv":{{child}},"wait":false}""");
+        CliProcess? cli = null;
+        var ending = new ProcessHost { InterruptGrace = TimeSpan.FromSeconds(2), TermGrace = TimeSpan.FromMilliseconds(500) };
+
+        await ending.RunAsync(Turn(new() { ["FAKE_CLI_SCRIPT"] = script }), p => cli = p, _ => { }, _ => { }, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var left = fake.ReadLog().Single(r => r.Event == "exec").ExecPid!.Value;
+        Assert.True(Alive(left), "the background child should outlive the turn");
+
+        var killed = await ending.EndGroupAsync(cli!, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ignoresTerm ? 2 : 1, killed); // sh and its sleep, or the sleep
+        Assert.True(await GoneAsync(left), "the background child is still running");
+        Assert.Equal(0, await ending.EndGroupAsync(cli!, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task A_turn_reports_its_process_which_can_be_found_alive_and_killed_with_its_children()
     {
         // PR #14 item 4: what a new runner or attach does with the CLI of a runner that was killed.

@@ -24,6 +24,18 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
     /// <summary>How long an interrupted turn may take to end before its tree is killed.</summary>
     public TimeSpan InterruptGrace { get; init; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>How long what a finished turn left in its group has between SIGTERM and SIGKILL (T-14).</summary>
+    public TimeSpan TermGrace { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How often the group is counted while it ends: /proc on Linux is cheap, a ps run elsewhere is not.</summary>
+    public TimeSpan GroupPoll { get; init; } = OperatingSystem.IsLinux() ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Live processes in a process group (tests replace it).</summary>
+    public Func<int, int> CountGroup { get; init; } = GroupMembers;
+
+    /// <summary>Sends a signal to a process group (tests replace it).</summary>
+    public Func<string, int, bool> SignalGroup { get; init; } = (signal, group) => Signal(signal, group, group: true);
+
     /// <summary>How long to keep reading the output after the CLI exited (a background child may hold the pipe).</summary>
     public TimeSpan OutputDrain { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -254,6 +266,92 @@ public sealed class ProcessHost : IProcessHost, IProcessGroupHost
             await Task.Delay(100, ct);
         }
         Signal("KILL", process.Id, group: true);
+    }
+
+    public async Task<int> EndGroupAsync(CliProcess process, CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return 0;
+        }
+        // The CLI (the group leader) has exited and been reaped: whatever is in its group was started by the turn.
+        // pr-t14 review 1: a group seen empty may get its id reused, so membership is checked right before each signal
+        // and nothing is sent after it was seen empty.
+        var left = CountGroup(process.Id);
+        if (left == 0 || CountGroup(process.Id) == 0)
+        {
+            return 0; // nothing left, or it ended by itself: nothing killed
+        }
+        SignalGroup("TERM", process.Id);
+        var start = Environment.TickCount64;
+        while (true)
+        {
+            if (CountGroup(process.Id) == 0)
+            {
+                return left;
+            }
+            if (Environment.TickCount64 - start >= TermGrace.TotalMilliseconds)
+            {
+                break;
+            }
+            await Task.Delay(GroupPoll, ct);
+        }
+        // The count just above was not empty: the KILL follows it directly.
+        SignalGroup("KILL", process.Id);
+        return left;
+    }
+
+    /// <summary>Live (not zombie) processes in process group <paramref name="group"/>: /proc on Linux, ps elsewhere.</summary>
+    private static int GroupMembers(int group)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            var count = 0;
+            foreach (var dir in Directory.EnumerateDirectories("/proc"))
+            {
+                if (!int.TryParse(Path.GetFileName(dir), out _))
+                {
+                    continue;
+                }
+                try
+                {
+                    // pid (comm) state ppid pgrp ...: comm may hold spaces and parentheses, so split after the last ')'.
+                    var stat = File.ReadAllText(Path.Combine(dir, "stat"));
+                    var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+                    if (fields[0] != "Z" && int.Parse(fields[2], System.Globalization.CultureInfo.InvariantCulture) == group)
+                    {
+                        count++;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or IndexOutOfRangeException)
+                {
+                    // Gone meanwhile, or not readable.
+                }
+            }
+            return count;
+        }
+        var info = new ProcessStartInfo("ps") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var arg in (string[])["-A", "-o", "pgid=", "-o", "stat="])
+        {
+            info.ArgumentList.Add(arg);
+        }
+        try
+        {
+            using var ps = Process.Start(info);
+            if (ps is null)
+            {
+                return 0;
+            }
+            var output = ps.StandardOutput.ReadToEnd();
+            ps.WaitForExit(5000);
+            return output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .Count(f => f.Length >= 2 && f[0] == group.ToString(System.Globalization.CultureInfo.InvariantCulture) && !f[1].StartsWith('Z'));
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            return 0;
+        }
     }
 
     private static Process? Find(int id)

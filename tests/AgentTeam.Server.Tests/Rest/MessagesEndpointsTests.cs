@@ -68,6 +68,96 @@ public class MessagesEndpointsTests
     }
 
     [Fact]
+    public async Task Thread_read_with_replyTo_gives_only_the_replies_to_that_message()
+    {
+        // Server 0.3 (T-14): GET threads/{thread}?replyTo=<id>.
+        var (app, pid, dev, tester) = await SetupAsync();
+        await using var _ = app;
+        var q = await (await dev.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["tester"], Type = MessageType.Question, Body = "which db?", Thread = "login",
+        })).ReadAsync<MessageDto>();
+        await dev.PostJsonAsync(Api.P(Routes.Messages, pid), Handoff());
+        var a = await (await tester.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["dev-1"], Type = MessageType.Answer, Body = "sqlite", Thread = "login", ReplyTo = q.Id,
+        })).ReadAsync<MessageDto>();
+
+        var replies = await dev.GetFromJsonAsync<List<MessageDto>>(Api.P(Routes.Thread, pid, ("thread", "login")) + $"?replyTo={q.Id}", TeamJson.Options);
+        var none = await dev.GetFromJsonAsync<List<MessageDto>>(Api.P(Routes.Thread, pid, ("thread", "login")) + $"?replyTo={a.Id}", TeamJson.Options);
+        var all = await dev.GetFromJsonAsync<List<MessageDto>>(Api.P(Routes.Thread, pid, ("thread", "login")), TeamJson.Options);
+
+        Assert.Equal(a.Id, Assert.Single(replies!).Id);
+        Assert.Empty(none!);
+        Assert.Equal(3, all!.Count);
+        // An empty filter is a client bug, not 'no filter' (architect, T-14 QA).
+        var empty = await dev.GetAsync(Api.P(Routes.Thread, pid, ("thread", "login")) + "?replyTo=");
+        Assert.Equal(400, (int)empty.StatusCode);
+        Assert.Contains("validation_error", await empty.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        // pr-t14 review 3: blank and repeated filters are client bugs too.
+        foreach (var query in new[] { "?replyTo=%20%20", $"?replyTo={q.Id}&replyTo={a.Id}", $"?replyTo={q.Id}&replyTo={q.Id}" })
+        {
+            var bad = await dev.GetAsync(Api.P(Routes.Thread, pid, ("thread", "login")) + query);
+            Assert.True(400 == (int)bad.StatusCode, query);
+            var body = await bad.Content.ReadAsStringAsync();
+            Assert.Contains("validation_error", body, StringComparison.Ordinal);
+            Assert.Contains("replyTo", body, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Thread_replyTo_filter_excludes_other_threads_and_other_projects()
+    {
+        // QA (T-14 item 9): a reply to the question in another thread is not returned; an id from another project gives
+        // nothing, and project 1's token cannot read project 2's thread.
+        var (app, pid, dev, tester) = await SetupAsync();
+        await using var _ = app;
+        var q = await (await dev.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["tester"], Type = MessageType.Question, Body = "which db?", Thread = "perm-dev-1",
+        })).ReadAsync<MessageDto>();
+        var inThread = await (await tester.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["dev-1"], Type = MessageType.Answer, Body = "no", Thread = "perm-dev-1", ReplyTo = q.Id,
+        })).ReadAsync<MessageDto>();
+        var elsewhere = await tester.PostJsonAsync(Api.P(Routes.Messages, pid), new SendMessageRequest
+        {
+            To = ["dev-1"], Type = MessageType.Answer, Body = "yes", Thread = "other", ReplyTo = q.Id,
+        });
+        Assert.True(elsewhere.IsSuccessStatusCode, await elsewhere.Content.ReadAsStringAsync());
+
+        var thread = Api.P(Routes.Thread, pid, ("thread", "perm-dev-1"));
+        var replies = await dev.GetFromJsonAsync<List<MessageDto>>(thread + $"?replyTo={q.Id}", TeamJson.Options);
+        Assert.Equal(inThread.Id, Assert.Single(replies!).Id);
+
+        // An empty value is a validation error, not an empty list (T-14 follow-up).
+        var empty = await dev.GetAsync(thread + "?replyTo=");
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, empty.StatusCode);
+        Assert.Contains("replyTo", await empty.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        foreach (var bad in new[] { "?replyTo=%20%20", $"?replyTo={q.Id}&replyTo={inThread.Id}" })
+        {
+            var res = await dev.GetAsync(thread + bad);
+            Assert.True(res.StatusCode == System.Net.HttpStatusCode.BadRequest, $"{bad}: {(int)res.StatusCode}");
+        }
+
+        // Another project with its own question: its id read through this project gives nothing, and the other way round.
+        var pid2 = (await app.InitProjectAsync("other-shop")).Project.Id;
+        var (dev2, _) = await app.JoinAsync(pid2, "dev-1");
+        var (tester2, _) = await app.JoinAsync(pid2, "tester", role: "tester");
+        var q2 = await (await dev2.PostJsonAsync(Api.P(Routes.Messages, pid2), new SendMessageRequest
+        {
+            To = ["tester"], Type = MessageType.Question, Body = "?", Thread = "perm-dev-1",
+        })).ReadAsync<MessageDto>();
+        await tester2.PostJsonAsync(Api.P(Routes.Messages, pid2), new SendMessageRequest
+        {
+            To = ["dev-1"], Type = MessageType.Answer, Body = "yes", Thread = "perm-dev-1", ReplyTo = q2.Id,
+        });
+        Assert.Empty((await dev.GetFromJsonAsync<List<MessageDto>>(thread + $"?replyTo={q2.Id}", TeamJson.Options))!);
+        var cross = await dev.GetAsync(Api.P(Routes.Thread, pid2, ("thread", "perm-dev-1")) + $"?replyTo={q2.Id}");
+        Assert.False(cross.IsSuccessStatusCode); // project 1's token does not read project 2
+    }
+
+    [Fact]
     public async Task Wait_returns_200_within_2s_of_send()
     {
         var (app, pid, dev, tester) = await SetupAsync();

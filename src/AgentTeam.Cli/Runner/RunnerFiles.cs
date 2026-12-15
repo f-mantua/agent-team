@@ -83,8 +83,12 @@ public sealed record InterruptRequest(string By, DateTimeOffset At);
 /// <summary>`agent.json`, written by the runner at start: what `team permit` reads.</summary>
 public sealed record RunnerAgent(string ProjectId, string ServerUrl, AgentSpec Agent);
 
-/// <summary>`permission.json`: present while `team permit` waits for the human's answer.</summary>
-public sealed record PendingPermission(string QuestionId, string Tool, DateTimeOffset Since);
+/// <summary>
+/// `permission.json`. <c>QuestionId</c>/<c>Tool</c>/<c>Since</c>: the question `team permit` is waiting on (pauses the
+/// turn clock). <c>Expired</c>: questions denied on timeout whose notice to human is not sent yet (T-14, pr-t14
+/// review 2); they never pause the clock and a new question never drops them. No question and no expired: no file.
+/// </summary>
+public sealed record PendingPermission(string? QuestionId, string? Tool, DateTimeOffset? Since, IReadOnlyList<string>? Expired = null);
 
 /// <summary>An exclusive OS lock on a file, held until disposed (or until the process dies).</summary>
 public sealed class FileLock(FileStream stream) : IDisposable
@@ -309,27 +313,50 @@ public sealed partial record RunnerFiles
         }
     }
 
+    /// <summary>
+    /// T-14 (review 10): how long taking a lock keeps trying. A status probe holds a shared lock for a moment only, so
+    /// a runner that team up has just spawned must not lose its start to a team runners or team stop running then.
+    /// </summary>
+    internal static readonly TimeSpan ProbeGrace = TimeSpan.FromMilliseconds(200);
+
     private FileLock? TryLock(string path)
     {
         EnsureDirectory();
-        try
+        var until = Environment.TickCount64 + (long)ProbeGrace.TotalMilliseconds;
+        while (true)
         {
-            return new FileLock(new FileStream(path, OwnerOnly(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)));
-        }
-        catch (IOException)
-        {
-            return null;
+            try
+            {
+                // Unix: FileShare.None = flock(LOCK_EX | LOCK_NB).
+                return new FileLock(new FileStream(path, OwnerOnly(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)));
+            }
+            catch (IOException) when (Environment.TickCount64 < until)
+            {
+                Thread.Sleep(10);
+            }
+            catch (IOException)
+            {
+                return null;
+            }
         }
     }
 
-    private bool IsLocked(string path)
+    /// <summary>A shared lock (flock LOCK_SH) for a moment: blocked only by a holder, never by another probe.</summary>
+    private static bool IsLocked(string path)
     {
-        if (!File.Exists(path))
+        try
+        {
+            using var probe = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return false;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return false;
         }
-        using var probe = TryLock(path);
-        return probe is null;
+        catch (IOException)
+        {
+            return true;
+        }
     }
 
     private T? Read<T>(string path) where T : class

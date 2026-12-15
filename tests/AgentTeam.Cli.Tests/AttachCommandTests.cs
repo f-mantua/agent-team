@@ -33,6 +33,8 @@ public sealed class AttachCommandTests : IDisposable
 
         public bool IsAlive(CliProcess process) => Alive.Contains(process);
 
+        public Task<int> EndGroupAsync(CliProcess process, CancellationToken ct) => Task.FromResult(0);
+
         public Task KillAsync(CliProcess process, CancellationToken ct)
         {
             Killed.Add(process);

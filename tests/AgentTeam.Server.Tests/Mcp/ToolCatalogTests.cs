@@ -16,7 +16,7 @@ public class ToolCatalogTests
         { McpToolNames.ReadInbox, ["unackedOnly", "limit", "ack"], [] },
         { McpToolNames.AckMessages, ["ids"], ["ids"] },
         { McpToolNames.WaitForMessages, ["timeoutSeconds"], [] },
-        { McpToolNames.GetThread, ["thread"], ["thread"] },
+        { McpToolNames.GetThread, ["thread", "replyTo"], ["thread"] },
         { McpToolNames.Ask, ["to", "body", "thread", "timeoutSeconds"], ["to", "body"] },
         { McpToolNames.Answer, ["questionId", "body"], ["questionId", "body"] },
         { McpToolNames.ListTasks, ["status", "assignee", "mine"], [] },

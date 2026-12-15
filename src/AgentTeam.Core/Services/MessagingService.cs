@@ -198,11 +198,23 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         }
     }
 
-    public async Task<IReadOnlyList<MessageDto>> GetThreadAsync(Agent caller, string thread, CancellationToken ct = default)
+    /// <summary>
+    /// The thread in id order; with <paramref name="replyTo"/> (server 0.3), only its messages replying to that message,
+    /// read through the reply_to index instead of the whole thread (T-14: permit polls the answers to its question).
+    /// </summary>
+    public async Task<IReadOnlyList<MessageDto>> GetThreadAsync(Agent caller, string thread, CancellationToken ct = default, string? replyTo = null)
     {
         Names.ValidateThread(thread);
+        if (replyTo is not null && string.IsNullOrWhiteSpace(replyTo))
+        {
+            // An empty or blank filter is a client bug, not 'no filter' (architect, T-14 QA; pr-t14 review 3).
+            throw TeamException.Of(ErrorCodes.ValidationError, "replyTo must not be empty.", ("field", "replyTo"));
+        }
         var (messages, agents) = await store.ReadAsync(async s =>
-            (await s.Messages.ListThreadAsync(caller.ProjectId, thread), await AgentsByNameAsync(s, caller.ProjectId)), ct);
+            (replyTo is null
+                ? await s.Messages.ListThreadAsync(caller.ProjectId, thread)
+                : [.. (await s.Messages.ListRepliesAsync(caller.ProjectId, replyTo)).Where(m => m.Thread == thread)],
+             await AgentsByNameAsync(s, caller.ProjectId)), ct);
         return [.. messages.Select(m => ToDto(m, agents))];
     }
 

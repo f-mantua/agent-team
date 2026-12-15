@@ -50,8 +50,14 @@ public interface IPermitJournal
     /// <summary>A question is waiting for the human (write `permission.json`).</summary>
     void QuestionPending(PendingQuestion pending);
 
-    /// <summary>No question is waiting any more (delete `permission.json`).</summary>
-    void QuestionClosed();
+    /// <summary>
+    /// The question was denied on timeout and its expired notice is not sent yet (T-14): `permission.json` stays, marked
+    /// expired, so the runner sends the notice at turn end if permit exits first. Only if it still names that question.
+    /// </summary>
+    void QuestionExpired(string questionId);
+
+    /// <summary>That question is closed (delete `permission.json`, only if it still names it: a newer one may be waiting).</summary>
+    void QuestionClosed(string questionId);
 
     /// <summary>A runner log event: <c>{"kind":"runner","event":name,...fields}</c>.</summary>
     void Log(string name, IReadOnlyDictionary<string, string?> fields);
@@ -66,7 +72,11 @@ public sealed class NoJournal : IPermitJournal
     {
     }
 
-    public void QuestionClosed()
+    public void QuestionExpired(string questionId)
+    {
+    }
+
+    public void QuestionClosed(string questionId)
     {
     }
 
@@ -135,6 +145,7 @@ public sealed partial class PermitDecision(
             return TimedOut(null).Verdict;
         }
         journal.QuestionPending(new PendingQuestion(question.Id, request.Tool, time.GetUtcNow()));
+        var expired = false;
         try
         {
             var verdict = await WaitForHumanAsync(question, start, timeout, deadline, linked.Token, ct);
@@ -144,13 +155,21 @@ public sealed partial class PermitDecision(
                 ["verdict"] = verdict.Allowed ? "allow" : "deny",
                 ["by"] = verdict.By,
             });
-            return verdict.By == "timeout"
+            expired = verdict.By == "timeout";
+            return expired
                 ? verdict.Verdict with { AfterReply = () => NoticeAsync(question.Id) }
                 : verdict.Verdict;
         }
         finally
         {
-            journal.QuestionClosed();
+            if (expired)
+            {
+                journal.QuestionExpired(question.Id);
+            }
+            else
+            {
+                journal.QuestionClosed(question.Id);
+            }
         }
     }
 
@@ -158,7 +177,7 @@ public sealed partial class PermitDecision(
     /// Closes a permission question nobody answered (contracts/permit.md): a status to human in its thread, so it does
     /// not stay open in their inbox. Best effort: the verdict is already deny.
     /// </summary>
-    public static async Task ExpiredAsync(TeamApiClient api, string projectId, string agent, string questionId, CancellationToken ct)
+    public static async Task<bool> ExpiredAsync(TeamApiClient api, string projectId, string agent, string questionId, CancellationToken ct)
     {
         try
         {
@@ -170,9 +189,11 @@ public sealed partial class PermitDecision(
                 ReplyTo = questionId,
                 Body = $"permission question {questionId} expired: denied",
             }, ct);
+            return true;
         }
         catch (CliException)
         {
+            return false;
         }
     }
 
@@ -182,7 +203,10 @@ public sealed partial class PermitDecision(
         using var bound = new CancellationTokenSource(NoticeLimit, time);
         try
         {
-            await ExpiredAsync(api, projectId, agent.Name, questionId, bound.Token);
+            if (await ExpiredAsync(api, projectId, agent.Name, questionId, bound.Token))
+            {
+                journal.QuestionClosed(questionId);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -204,7 +228,8 @@ public sealed partial class PermitDecision(
             List<MessageDto> thread;
             try
             {
-                thread = await api.ThreadAsync(projectId, question.Thread, token);
+                // T-14 (review 9): only the replies to this question, not perm-<agent> with every permission ever asked.
+                thread = await api.ThreadAsync(projectId, question.Thread, token, replyTo: question.Id);
             }
             catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
             {

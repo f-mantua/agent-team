@@ -363,7 +363,7 @@ public static class RunnerCommands
         var files = Files(ctx, project, agent.Name);
         var state = files.ReadState();
         var live = files.IsRunnerLocked();
-        var permission = live ? files.ReadPermission() : null;
+        var permission = live && files.ReadPermission() is { QuestionId: not null } waiting ? waiting : null;
         var gone = state is not null && !live
             && state.State is RunnerStatus.Starting or RunnerStatus.Waiting or RunnerStatus.Running or RunnerStatus.Paused;
         var derived = state is null || gone ? "stopped"
