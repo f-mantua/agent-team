@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.Globalization;
+using AgentTeam.Cli.Output;
 using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
@@ -55,7 +56,7 @@ public static class ContractCommands
             {
                 var v = await api.PublishContractAsync(project.Id, ctx.Parse.GetValue(name)!,
                     new PublishContractRequest { Content = content, Summary = ctx.Parse.GetValue(summary) }, ct);
-                ctx.Printer.Result(v, () => ctx.Printer.Line($"Published {v.Name} v{v.Version}" + (v.Summary is null ? "." : $": {v.Summary}")));
+                ctx.Printer.Result(v, () => ctx.Printer.Line($"Published {v.Name} v{v.Version}" + (v.Summary is null ? "." : $": {Printer.OneLine(v.Summary)}")));
             }
             return 0;
         });
@@ -78,9 +79,10 @@ public static class ContractCommands
                 ctx.Printer.Result(v, () =>
                 {
                     var at = v.PublishedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-                    ctx.Printer.Line($"# {v.Name} v{v.Version}  (by {v.PublishedBy}, {at})" + (v.Summary is null ? "" : $"  {v.Summary}"));
+                    ctx.Printer.Line($"# {v.Name} v{v.Version}  (by {v.PublishedBy}, {at})" + (v.Summary is null ? "" : $"  {Printer.OneLine(v.Summary)}"));
                     ctx.Printer.Line();
-                    ctx.Printer.Line(v.Content.TrimEnd('\n'));
+                    // T-22, as task show (T-16): every line indented, so no content line can look like a message header.
+                    ctx.Printer.Line(Printer.Indented(v.Content));
                 });
             }
             return 0;
