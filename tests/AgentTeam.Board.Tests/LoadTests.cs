@@ -31,16 +31,15 @@ public sealed class LoadTests(BoardFixture board, ITestOutputHelper output) : IC
         }
         var tasks = await SeedTasksAsync(project, agents, 500);
         await SeedMessagesAsync(project.Id, [.. agents.Keys], tasks, messages: 10_000, comments: 300);
-        var page = await board.NewPageAsync();
-
         // SC-007 budget: ready in under 3 s, as the median of 3 loads after a warm-up one (T-20: first-load JIT, server
         // caches, browser start), so one slow load on a shared CI runner is noise while a page slow by design fails
-        // every load. Each wait allows 10 s so a slow load is measured instead of failing the wait.
-        await LoadAsync(page, project.AccessUrl);
+        // every load. Each measured load is a first open: a new browser context (empty cache) on the warm server.
+        // Each wait allows 10 s so a slow load is measured instead of failing the wait.
+        await LoadAsync(await board.NewPageAsync(), project.AccessUrl);
         var loads = new List<TimeSpan>();
         for (var i = 0; i < 3; i++)
         {
-            loads.Add(await LoadAsync(page, project.AccessUrl));
+            loads.Add(await LoadAsync(await board.NewPageAsync(), project.AccessUrl));
         }
         output.WriteLine($"Board page ready (500 tasks, 20 agents, 10,000 messages): {string.Join(", ", loads.Select(l => $"{l.TotalMilliseconds:F0} ms"))}");
 

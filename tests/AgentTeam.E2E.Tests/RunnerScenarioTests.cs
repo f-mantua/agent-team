@@ -81,7 +81,7 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         var clock = Stopwatch.StartNew();
         await HumanSendsAsync("dev-1", "please build the login page");
         await Eventually(() => Starts().Count == 1, "first turn started");
-        var latencies = new List<TimeSpan> { clock.Elapsed };
+        var firstLatency = clock.Elapsed;
         await EventuallyAsync(async () => await StatusAsync("dev-1") == AgentStatus.Busy, "busy during the turn");
         await Eventually(() => files.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "first turn done");
         Assert.NotEqual(AgentStatus.Busy, await StatusAsync("dev-1"));
@@ -90,10 +90,11 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         clock.Restart();
         await HumanSendsAsync("dev-1", "now add the logout button");
         await Eventually(() => Starts().Count == 2, "second turn started");
-        latencies.Add(clock.Elapsed);
-        // SC-002 (turn within 5 s): best of the two turns, the first one also warms up the fake CLI start and the session
-        // creation (T-20).
-        Assert.True(latencies.Min() < TimeSpan.FromSeconds(5), $"SC-002: turns started after {string.Join(", ", latencies)}");
+        var secondLatency = clock.Elapsed;
+        // SC-002 (turn within 5 s) on the warm path: the second turn resumes the session. The first one also pays for the
+        // first fake CLI start and the session creation, so it gets a looser bound (T-20 review).
+        Assert.True(secondLatency < TimeSpan.FromSeconds(5), $"SC-002: second turn started after {secondLatency} (first {firstLatency})");
+        Assert.True(firstLatency < TimeSpan.FromSeconds(15), $"first turn (session creation) started after {firstLatency}, bound 15 s");
         await Eventually(() => files.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "second turn done");
 
         var state = files.ReadState()!;
