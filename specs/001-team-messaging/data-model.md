@@ -141,3 +141,11 @@ Active if `released_at IS NULL AND expires_at > now`. Conflict: see research R10
   than the one addressed → `forbidden_project`.
 - All writes of an operation (message + receipt + event; task + history + message) happen in a
   single transaction.
+- **Single-line fields** (protocol §2a, since server 0.4): `projects.root_path`, `tasks.title`,
+  `tasks.external_id`, `tasks.external_url`, `task_history.reason`, `contract_versions.summary`,
+  `file_reservations.patterns` (each) and `reason`, `messages.idempotency_key`, and a Ref's
+  `value` and `note` (messages and tasks) never contain a line break or another control character
+  (U+0000–U+001F, U+007F–U+009F, U+2028, U+2029): the server refuses them with `validation_error`
+  naming the field. Names match their patterns as a whole (no trailing line break).
+  Multi-line: `messages.body`, `tasks.description`, comment `body`, `contracts.description`,
+  `contract_versions.content`.

@@ -30,7 +30,10 @@ folder (.team/config.json) above <folder>.` / `… <root> belongs to another pro
 path: otherwise validation_error `Inside an agent session `team contract publish` reads only files
 inside your working folder <folder>: <path> is not.` A file in the Agent Team data folder is always
 refused there: `Inside an agent session `team contract publish` never reads files in the Agent Team
-data folder <folder>: <path> is there.` None of these commands
+data folder <folder>: <path> is there.` Note (T-18): an interactive agent working in a separate git
+worktree cannot publish contracts from there when the worktree has no `.team/config.json` (the file
+is not committed, so a new worktree does not have it): `team` finds no project folder above the
+current folder; publish from the project folder, or hand the file to an agent working there. None of these commands
 calls a new REST endpoint: they use the existing ones (join, status, inbox/wait, ack, messages,
 questions) and the files of [runner.md](runner.md).
 

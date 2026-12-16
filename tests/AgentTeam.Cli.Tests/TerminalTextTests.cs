@@ -72,6 +72,29 @@ public class TerminalTextTests
     }
 
     [Fact]
+    public void Indented_leaves_blank_lines_empty()
+    {
+        // T-18: no trailing spaces on the blank lines of a task description or comment.
+        Assert.Equal("    one\n\n    two", Printer.Indented("one\n\ntwo\n"));
+        Assert.Equal("head\n\n    tail", Printer.Indented("head\n\ntail", skip: 1));
+        Assert.DoesNotContain(Printer.Indented("a\n\n\nb").Split('\n'), l => l.Length > 0 && l.TrimEnd().Length < l.Length);
+    }
+
+    [Fact]
+    public void Message_body_blank_lines_have_no_trailing_spaces()
+    {
+        var m = new MessageDto
+        {
+            Id = "01A", ProjectId = "01P", CreatedAt = DateTimeOffset.UnixEpoch, Type = MessageType.Info, From = "tester@default", To = ["dev-1"], Thread = "t", Priority = Priority.Normal,
+            Body = "first\n\nsecond",
+        };
+
+        var lines = Printer.Format(m).TrimEnd('\n').Split('\n');
+
+        Assert.Equal(["    first", "", "    second"], lines[1..4]);
+    }
+
+    [Fact]
     public async Task Inbox_and_thread_show_an_agent_s_escape_sequences_as_text()
     {
         await using var h = await CliHarness.StartAsync();

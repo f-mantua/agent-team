@@ -66,6 +66,6 @@ public static partial class BoardStaticFiles
     }
 
     /// <summary>A plain file name: no folders, no dots other than the extension.</summary>
-    [GeneratedRegex(@"^[a-z0-9-]+\.[a-z]+$")]
+    [GeneratedRegex(@"^[a-z0-9-]+\.[a-z]+\z")]
     private static partial Regex AssetName();
 }

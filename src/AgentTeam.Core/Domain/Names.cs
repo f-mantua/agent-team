@@ -12,16 +12,17 @@ public static partial class Names
     private static readonly HashSet<string> Reserved = ["all", "human", "lead"];
     private static readonly HashSet<string> BuiltInRoles = [Roles.Lead, Roles.Dev, Roles.Tester, Roles.Reviewer];
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{1,62}$")]
+    // \z, not $: in .NET `$` also matches before a final "\n", so "dev-1\n" would pass (T-18, protocol §2).
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{1,62}\z")]
     private static partial Regex ProjectOrTeamRegex();
 
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,62}$")]
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,62}\z")]
     private static partial Regex AgentRegex();
 
-    [GeneratedRegex("^[a-z][a-z0-9-]{0,31}$")]
+    [GeneratedRegex(@"^[a-z][a-z0-9-]{0,31}\z")]
     private static partial Regex RoleRegex();
 
-    [GeneratedRegex("^[A-Za-z0-9._-]{1,80}$")]
+    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,80}\z")]
     private static partial Regex ThreadRegex();
 
     public static bool IsReserved(string name) => Reserved.Contains(name);

@@ -65,11 +65,7 @@ public sealed class Printer(CliEnvironment env, bool json)
         {
             text.Append($"  reply-to={m.ReplyTo}");
         }
-        foreach (var line in m.Body.TrimEnd('\n').Split('\n'))
-        {
-            text.Append('\n').Append(BodyIndent).Append(line);
-        }
-        text.Append('\n');
+        text.Append('\n').Append(Indented(m.Body)).Append('\n');
         if (m.Refs.Count > 0)
         {
             text.Append("  refs: ").Append(string.Join(" · ", m.Refs.Select(FormatRef))).Append('\n');
@@ -79,9 +75,12 @@ public sealed class Printer(CliEnvironment env, bool json)
 
     public const string BodyIndent = "    ";
 
-    /// <summary>Each line of <paramref name="text"/> after <paramref name="skip"/> lines, prefixed by <see cref="BodyIndent"/> (T-16).</summary>
+    /// <summary>
+    /// Each line of <paramref name="text"/> after <paramref name="skip"/> lines, prefixed by <see cref="BodyIndent"/> (T-16);
+    /// an empty line stays empty, with no trailing spaces (T-18).
+    /// </summary>
     public static string Indented(string text, int skip = 0) =>
-        string.Join("\n", text.TrimEnd('\n').Split('\n').Select((line, i) => i < skip ? line : BodyIndent + line));
+        string.Join("\n", text.TrimEnd('\n').Split('\n').Select((line, i) => i < skip || line.Length == 0 ? line : BodyIndent + line));
 
     public static string FormatRef(RefDto r) => $"{Lower(r.Kind)}:{r.Value}" + (r.Pushed == true ? " (pushed)" : "");
 
