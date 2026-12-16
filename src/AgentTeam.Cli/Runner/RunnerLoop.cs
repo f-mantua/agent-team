@@ -940,31 +940,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     /// <summary>Waits <paramref name="delay"/>; false as soon as a stop is requested.</summary>
     Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct) => PollUntilAsync(() => false, delay, time.GetTimestamp(), ct);
 
-    /// <summary>
-    /// Checks every Poll, in this order: <paramref name="done"/> (true), a stop request (false), then, with a
-    /// <paramref name="limit"/>, whether it has passed since <paramref name="since"/> (true). T-17: one loop for the
-    /// delay, the attach yield and the session lock wait.
-    /// </summary>
-    async Task<bool> PollUntilAsync(Func<bool> done, TimeSpan? limit, long since, CancellationToken ct)
-    {
-        while (true)
-        {
-            if (done())
-            {
-                return true;
-            }
-            if (StopRequested())
-            {
-                return false;
-            }
-            var left = limit is { } l ? l - time.GetElapsedTime(since) : timings.Poll;
-            if (left <= TimeSpan.Zero)
-            {
-                return true;
-            }
-            await Task.Delay(left < timings.Poll ? left : timings.Poll, time, ct);
-        }
-    }
+    /// <summary>See <see cref="RunnerPoll.UntilAsync"/>: done, then a stop request, then the limit.</summary>
+    Task<bool> PollUntilAsync(Func<bool> done, TimeSpan? limit, long since, CancellationToken ct) =>
+        RunnerPoll.UntilAsync(done, StopRequested, limit, since, timings.Poll, time, ct);
 
     /// <summary>Checks <paramref name="check"/> every Poll until <paramref name="target"/> is canceled; cancels it on a reason.</summary>
     async Task WatchAsync(CancellationTokenSource target, Func<Task<CancelReason>> check, Action<CancelReason> onReason)
