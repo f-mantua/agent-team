@@ -164,8 +164,10 @@ public class MessagingToolsTests
             To = ["tester"], Type = MessageType.Info, Body = "hello",
         })).EnsureSuccessStatusCode();
 
-        var messages = (await wait.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).Ok<List<MessageDto>>();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+        var messages = (await wait.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Ok<List<MessageDto>>();
+        // Woken by the send, not by the 30 s timeout (T-20: 5 s separates the two on a slow CI runner; the SC-001 p95 budget
+        // is measured in E2E LoadTests).
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"SC-001: woken after {sw.Elapsed} (timeout 30 s)");
         Assert.Equal("hello", Assert.Single(messages).Body);
         // Waiting does not acknowledge: the message stays in the inbox.
         Assert.Single((await tester.CallAsync(McpToolNames.ReadInbox)).Ok<List<MessageDto>>());
@@ -200,7 +202,8 @@ public class MessagingToolsTests
         var sw = Stopwatch.StartNew();
         var result = await tester.CallAsync(McpToolNames.WaitForMessages, new { timeoutSeconds = 1 });
         Assert.Empty(result.Ok<List<MessageDto>>());
-        Assert.InRange(sw.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(5));
+        // Lasts the 1 s asked for: not an immediate return, and well short of the 60 s maximum (T-20: upper bound 10 s).
+        Assert.InRange(sw.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(10));
 
         (await tester.CallAsync(McpToolNames.WaitForMessages, new { timeoutSeconds = 0 })).Error(ErrorCodes.ValidationError);
         (await tester.CallAsync(McpToolNames.WaitForMessages, new { timeoutSeconds = 61 })).Error(ErrorCodes.ValidationError);

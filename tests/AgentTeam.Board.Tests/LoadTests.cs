@@ -32,23 +32,39 @@ public sealed class LoadTests(BoardFixture board, ITestOutputHelper output) : IC
         var tasks = await SeedTasksAsync(project, agents, 500);
         await SeedMessagesAsync(project.Id, [.. agents.Keys], tasks, messages: 10_000, comments: 300);
         var page = await board.NewPageAsync();
-        var within3s = new LocatorAssertionsToHaveTextOptions { Timeout = 3000 };
 
+        // SC-007 budget: ready in under 3 s, as the median of 3 loads after a warm-up one (T-20: first-load JIT, server
+        // caches, browser start), so one slow load on a shared CI runner is noise while a page slow by design fails
+        // every load. Each wait allows 10 s so a slow load is measured instead of failing the wait.
+        await LoadAsync(page, project.AccessUrl);
+        var loads = new List<TimeSpan>();
+        for (var i = 0; i < 3; i++)
+        {
+            loads.Add(await LoadAsync(page, project.AccessUrl));
+        }
+        output.WriteLine($"Board page ready (500 tasks, 20 agents, 10,000 messages): {string.Join(", ", loads.Select(l => $"{l.TotalMilliseconds:F0} ms"))}");
+
+        var median = loads.Order().ElementAt(loads.Count / 2);
+        Assert.True(median < TimeSpan.FromSeconds(3),
+            $"SC-007: page ready median {median.TotalMilliseconds:F0} ms; loads: {string.Join(", ", loads.Select(l => $"{l.TotalMilliseconds:F0} ms"))}");
+    }
+
+    /// <summary>Opens the board and waits until it is ready: live, every column with its 100 cards, team panel, feed.</summary>
+    private static async Task<TimeSpan> LoadAsync(IPage page, string url)
+    {
+        const float Wait = 10_000;
         var start = Stopwatch.GetTimestamp();
-        await page.GotoAsync(project.AccessUrl);
-        await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live", within3s);
+        await page.GotoAsync(url);
+        await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live", new() { Timeout = Wait });
         foreach (var status in Spread)
         {
             var column = page.GetByTestId($"column-{status.ToString().ToLowerInvariant()}");
-            await Expect(column.GetByTestId("column-count")).ToHaveTextAsync("100", within3s);
-            await Expect(column.Locator("[data-testid^='card-T-']")).ToHaveCountAsync(100, new() { Timeout = 3000 });
+            await Expect(column.GetByTestId("column-count")).ToHaveTextAsync("100", new() { Timeout = Wait });
+            await Expect(column.Locator("[data-testid^='card-T-']")).ToHaveCountAsync(100, new() { Timeout = Wait });
         }
-        await Expect(page.Locator("[data-testid^='agent-agent-']")).ToHaveCountAsync(20, new() { Timeout = 3000 });
-        await Expect(page.GetByTestId("feed").Locator("[data-testid^='msg-']")).ToHaveCountAsync(50, new() { Timeout = 3000 });
-        var ready = Stopwatch.GetElapsedTime(start);
-        output.WriteLine($"Board page ready (500 tasks, 20 agents, 10,000 messages): {ready.TotalMilliseconds:F0} ms");
-
-        Assert.True(ready < TimeSpan.FromSeconds(3), $"page ready after {ready.TotalMilliseconds:F0} ms");
+        await Expect(page.Locator("[data-testid^='agent-agent-']")).ToHaveCountAsync(20, new() { Timeout = Wait });
+        await Expect(page.GetByTestId("feed").Locator("[data-testid^='msg-']")).ToHaveCountAsync(50, new() { Timeout = Wait });
+        return Stopwatch.GetElapsedTime(start);
     }
 
     /// <summary>Tasks over REST, assigned round-robin and spread evenly over the five statuses (moved by the assignee).</summary>

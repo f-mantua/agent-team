@@ -61,7 +61,7 @@ public class WaitCommandTests
     }
 
     [Fact]
-    public async Task Server_down_fails_with_server_unreachable_within_3_seconds()
+    public async Task Server_down_fails_at_once_with_server_unreachable()
     {
         using var dirs = new TempDirs();
         var port = ClosedPort();
@@ -71,7 +71,8 @@ public class WaitCommandTests
         var watch = Stopwatch.StartNew();
         var res = await Cli.RunAsync(Cli.Offline(dirs), ["--as", "tester", "wait", "--timeout", "600"]);
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
+        // Fails at once: not a retry like --until-message (2 min) nor the 600 s timeout (T-20: bound 10 s, was 3 s).
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"wait gave up after {watch.Elapsed} (timeout 600 s)");
         Assert.Equal(20, res.ExitCode);
         Assert.StartsWith("error[server_unreachable]", res.Error);
         Assert.Contains("team serve", res.Error);

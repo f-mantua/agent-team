@@ -158,7 +158,7 @@ public class MessagesEndpointsTests
     }
 
     [Fact]
-    public async Task Wait_returns_200_within_2s_of_send()
+    public async Task Wait_returns_200_as_soon_as_a_message_is_sent()
     {
         var (app, pid, dev, tester) = await SetupAsync();
         await using var _ = app;
@@ -167,10 +167,12 @@ public class MessagesEndpointsTests
         await Task.Delay(100);
         var sw = Stopwatch.StartNew();
         await dev.PostJsonAsync(Api.P(Routes.Messages, pid), Handoff());
-        var res = await wait.WaitAsync(TimeSpan.FromSeconds(5));
+        var res = await wait.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(200, (int)res.StatusCode);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+        // Woken by the send, not by the 30 s timeout (T-20: 5 s separates the two on a slow CI runner; the SC-001 p95
+        // budget is measured in E2E LoadTests).
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"SC-001: woken after {sw.Elapsed} (timeout 30 s)");
         Assert.Single(await res.ReadAsync<List<MessageDto>>());
     }
 

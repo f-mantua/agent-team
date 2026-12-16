@@ -25,12 +25,14 @@ public class WaitTests
         await Task.Delay(50);
         Assert.Equal(AgentStatus.Waiting, Assert.Single(await t.Core.Agents.ListAsync(t.ProjectId), a => a.Name == "tester").Status);
 
-        var started = DateTime.UtcNow;
+        // The clock is fake and never advanced here, so the 30 s timeout cannot fire: completing at all proves the
+        // message woke the wait (T-20: the 500 ms wall-clock bound flaked on the shared CI runner).
+        var frozen = t.H.Time.GetUtcNow();
         var sent = (await t.SendAsync("dev-1", "tester", "handoff", MessageType.Handoff)).Message;
-        var got = await wait.WaitAsync(TimeSpan.FromSeconds(2));
+        var got = await wait.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(sent.Id, Assert.Single(got).Id);
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromMilliseconds(500));
+        Assert.Equal(frozen, t.H.Time.GetUtcNow());
         Assert.Equal(AgentStatus.Idle, Assert.Single(await t.Core.Agents.ListAsync(t.ProjectId), a => a.Name == "tester").Status);
     }
 

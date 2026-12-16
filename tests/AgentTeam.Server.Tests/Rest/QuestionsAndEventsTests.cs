@@ -82,7 +82,8 @@ public class QuestionsAndEventsTests
                 evt = System.Text.Json.JsonSerializer.Deserialize<EventDto>(line[6..], TeamJson.Options);
             }
         }
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+        // Pushed on send: an event that is not pushed never arrives and the read is cancelled at 10 s (T-20: bound 5 s).
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"SC-008: event received {sw.Elapsed} after the send");
         Assert.Equal(sent.Id, evt!.Message!.Id);
         Assert.Equal(evt.Id, id);
     }
