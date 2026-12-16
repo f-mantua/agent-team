@@ -776,6 +776,26 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_state_file_with_a_numeric_state_is_a_validation_error_naming_the_file()
+    {
+        // T-17 tester nit: a hand-edited "state": 99 must not reach the status reader as an undefined enum value.
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
+        var be = Files("be-dev");
+        be.WriteState(new RunnerState
+        {
+            Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Waiting, Since = DateTimeOffset.UtcNow,
+            SessionId = "5f0c2f4e-0000-4000-8000-000000000001",
+        });
+        File.WriteAllText(be.StatePath, File.ReadAllText(be.StatePath).Replace("\"waiting\"", "99", StringComparison.Ordinal));
+
+        var res = await Run("runners");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("Invalid runner file", res.Error, StringComparison.Ordinal);
+        Assert.Contains(be.StatePath, res.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Runners_lists_every_agent_with_derived_states()
     {
         Agents("""

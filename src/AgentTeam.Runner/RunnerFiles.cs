@@ -354,8 +354,9 @@ public sealed partial record RunnerFiles
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
         // Profiles as in agents.json (`readonly`); states and outcomes as in runner.md (`auth_failed`).
-        options.Converters.Add(new JsonStringEnumConverter<PermissionProfile>(new LowerCaseNamingPolicy()));
-        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower));
+        // Names only: a number ("state": 99) would read as an undefined value; it is an invalid file instead.
+        options.Converters.Add(new JsonStringEnumConverter<PermissionProfile>(new LowerCaseNamingPolicy(), allowIntegerValues: false));
+        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false));
         return options;
     }
 

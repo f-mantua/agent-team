@@ -14,8 +14,9 @@ public class RunnerPollTests
     sealed class JumpingClock : TimeProvider
     {
         public TimeSpan Offset { get; set; }
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => System.GetTimestamp() + Offset.Ticks;
+        // Base frequency (Stopwatch units), so the offset is converted to the same units.
+        public override long GetTimestamp() =>
+            System.GetTimestamp() + (long)(Offset.TotalSeconds * TimestampFrequency);
     }
 
     [Fact]
