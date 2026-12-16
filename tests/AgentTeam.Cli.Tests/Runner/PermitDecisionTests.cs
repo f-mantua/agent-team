@@ -526,6 +526,21 @@ public class PermitDecisionTests
     }
 
     [Fact]
+    public async Task A_field_name_ending_in_a_line_break_is_quoted()
+    {
+        // T-22: .NET `$` also matches before a final \n, so the plain-name check anchors with \z.
+        await using var f = await StartAsync();
+        using var input = System.Text.Json.JsonDocument.Parse("""{"cmd\n":"ls"}""");
+
+        var decision = f.Decision(Agent()).DecideAsync(PermitRequest.FromInput("Bash", input.RootElement, "/work/shop"), CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", input \"cmd\\n\"=\"ls\", in \"/work/shop\". Answer yes or no.", q.Body);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
+
+    [Fact]
     public async Task A_long_text_field_is_shown_whole()
     {
         // PR #15 review 2: no summaries; what human reads is what they approve (the payload may come after any start).
