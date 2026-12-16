@@ -70,12 +70,19 @@ public static class ContractCommands
     {
         var name = new Argument<string>("name") { Description = "Contract name" };
         var version = new Option<int?>("--version") { Description = "Version (default: the latest)" };
+        var raw = new Option<bool>("--raw") { Description = "Print only the content, exactly as published (for `> file`)" };
         var command = f.Create("show", "Show a contract (latest version or --version n)", async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
             {
                 var v = await api.GetContractAsync(project.Id, ctx.Parse.GetValue(name)!, ctx.Parse.GetValue(version), ct);
+                if (ctx.Parse.GetValue(raw) && !ctx.Printer.IsJson)
+                {
+                    // T-22: the readable view indents the content; --raw gives the file back byte for byte.
+                    ctx.Env.Out.Write(v.Content);
+                    return 0;
+                }
                 ctx.Printer.Result(v, () =>
                 {
                     var at = v.PublishedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
@@ -89,6 +96,7 @@ public static class ContractCommands
         });
         command.Add(name);
         command.Add(version);
+        command.Add(raw);
         return command;
     }
 

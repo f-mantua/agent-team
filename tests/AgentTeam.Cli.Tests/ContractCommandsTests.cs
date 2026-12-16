@@ -72,6 +72,31 @@ public class ContractCommandsTests
     }
 
     [Fact]
+    public async Task Contract_show_raw_prints_the_content_as_published()
+    {
+        // T-22: show indents for people; --raw gives the file back for `> file` (no header, no indent).
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        const string content = "openapi: 3.1.0\n\npaths:\n  /login: {}\n";
+        File.WriteAllText(Path.Combine(h.Dirs.Project, "api.yaml"), content);
+        await h.RunAsync("contract", "publish", "api", "api.yaml", "--summary", "first");
+        File.WriteAllText(Path.Combine(h.Dirs.Project, "api.yaml"), "no final line break");
+        await h.RunAsync("contract", "publish", "api", "api.yaml");
+
+        var first = await h.RunAsync("contract", "show", "api", "--version", "1", "--raw");
+        var latest = await h.RunAsync("contract", "show", "api", "--raw");
+        var missing = await h.RunAsync("contract", "show", "ghost", "--raw");
+        var json = (await h.RunAsync("contract", "show", "api", "--version", "1", "--raw", "--json")).Json<ContractVersionDto>();
+
+        Assert.Equal(content, json.Content);
+        Assert.Equal(0, first.ExitCode);
+        Assert.Equal(content, first.Out);
+        Assert.Equal("no final line break", latest.Out);
+        Assert.Equal(4, missing.ExitCode);
+        Assert.Equal("", missing.Out);
+    }
+
+    [Fact]
     public async Task A_summary_stored_with_line_breaks_before_0_4_prints_on_one_line()
     {
         await using var h = await CliHarness.StartAsync();
