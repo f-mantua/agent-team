@@ -42,9 +42,10 @@ OS releases them when the process dies.
 }
 ```
 
-- `state`: `starting` | `waiting` | `running` | `permission` | `attached` | `paused` | `stopped` |
-  `failed`. `permission` and `attached` are derived for display from `permission.json` /
-  `session.lock` held by attach; the runner writes the others.
+- `state`: `starting` | `waiting` | `running` | `paused` | `stopped` | `failed`, written by the
+  runner. `team runners` also shows `permission` and `attached`, derived from `permission.json` /
+  `session.lock` held by attach (never written to state.json), and `unknown` with the error when
+  state.json cannot be read (T-17).
 - `sessionId` is chosen by the runner (new UUID) before the first turn and never changes;
   `sessionCreated` becomes true after the first turn that exits 0 (until then the next turn
   creates it again with `--session-id`).

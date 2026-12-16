@@ -96,7 +96,8 @@ public class RunnerFilesTests
     [Fact]
     public void Every_state_and_outcome_has_its_contract_name()
     {
-        Assert.Equal(["starting", "waiting", "running", "permission", "attached", "paused", "stopped", "failed"],
+        // permission and attached are display-only (DisplayState), never written to state.json (T-17 review).
+        Assert.Equal(["starting", "waiting", "running", "paused", "stopped", "failed"],
             Enum.GetValues<RunnerStatus>().Select(s => Name(s)));
         Assert.Equal(["ok", "failed", "auth_failed", "timeout", "interrupted"], Enum.GetValues<TurnOutcome>().Select(o => Name(o)));
 

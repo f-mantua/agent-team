@@ -371,6 +371,11 @@ public static class RunnerCommands
         {
             json["permission"] = view.PermissionQuestionId;
         }
+        if (view.Error is not null)
+        {
+            // T-17 review: an unreadable state.json is this row's error, the other runners are still listed.
+            json["error"] = view.Error;
+        }
 
         var turnsPerHour = state?.TurnStarts.Count(s => s > now.AddHours(-1)) ?? 0;
         var lastTurn = state?.LastTurn is { } t
@@ -387,7 +392,7 @@ public static class RunnerCommands
             lastTurn,
             turnsPerHour.ToString(CultureInfo.InvariantCulture),
             view.PermissionQuestionId ?? "-",
-            state?.LastError is { } e ? AdapterText.OneLine(e) : "-",
+            (view.Error ?? state?.LastError) is { } e ? AdapterText.OneLine(e) : "-",
         ];
         return (json, cells);
     }

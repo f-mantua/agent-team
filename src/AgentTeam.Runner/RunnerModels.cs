@@ -72,14 +72,15 @@ public sealed record GrantedPermissions
     public string? Workdir { get; init; }
 }
 
-/// <summary>`state` of state.json (specs/005 contracts/runner.md). <c>Permission</c> and <c>Attached</c> are derived for display.</summary>
+/// <summary>
+/// `state` of state.json (specs/005 contracts/runner.md), as the runner writes it; `permission`, `attached` and
+/// `unknown` exist only for display (<see cref="DisplayState"/>).
+/// </summary>
 public enum RunnerStatus
 {
     Starting,
     Waiting,
     Running,
-    Permission,
-    Attached,
     Paused,
     Stopped,
     Failed,

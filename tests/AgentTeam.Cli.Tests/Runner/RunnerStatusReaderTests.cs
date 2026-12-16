@@ -138,4 +138,41 @@ public class RunnerStatusReaderTests
         files.WriteState(State(RunnerStatus.Running));
         Assert.Equal(DisplayState.Running, RunnerStatusReader.Read(files).Display);
     }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("""{"agent":"be-dev","state":99}""")]
+    public void A_bad_state_file_is_unknown_with_an_error_naming_the_file(string content)
+    {
+        // T-17 review: one bad runner must not hide the others (team runners, the 006 console).
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        files.EnsureDirectory();
+        File.WriteAllText(files.StatePath, content);
+
+        var view = RunnerStatusReader.Read(files);
+
+        Assert.Null(view.State);
+        Assert.Equal(DisplayState.Unknown, view.Display);
+        Assert.Equal("unknown", view.StateName);
+        Assert.Equal("unknown", view.Label);
+        Assert.Contains("Invalid runner file", view.Error, StringComparison.Ordinal);
+        Assert.Contains(files.StatePath, view.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_bad_permission_file_is_no_question()
+    {
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        files.WriteState(State(RunnerStatus.Running));
+        File.WriteAllText(files.PermissionPath, "{ not json");
+        using var runner = files.TryLockRunner();
+
+        var view = RunnerStatusReader.Read(files);
+
+        Assert.Equal(DisplayState.Running, view.Display);
+        Assert.Null(view.PermissionQuestionId);
+        Assert.Null(view.Error);
+    }
 }

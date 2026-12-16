@@ -18,10 +18,16 @@ public enum DisplayState
     Attached,
     Paused,
     Failed,
+
+    /// <summary>state.json cannot be read (see <see cref="RunnerStatusView.Error"/>).</summary>
+    Unknown,
 }
 
-/// <summary>What the runner files say about one runner: its state.json (if any), the derived state, the open question.</summary>
-public sealed record RunnerStatusView(RunnerState? State, DisplayState Display, string? PermissionQuestionId)
+/// <summary>
+/// What the runner files say about one runner: its state.json (if any), the derived state, the open question, and why
+/// the state is unknown when state.json cannot be read.
+/// </summary>
+public sealed record RunnerStatusView(RunnerState? State, DisplayState Display, string? PermissionQuestionId, string? Error = null)
 {
     /// <summary>The `state` of `team runners --json`: a runner gone reads as stopped.</summary>
     public string StateName => Display switch
@@ -34,14 +40,26 @@ public sealed record RunnerStatusView(RunnerState? State, DisplayState Display, 
     public string Label => Display == DisplayState.RunnerGone ? "stopped (runner gone)" : StateName;
 }
 
-/// <summary>Reads a runner's status from its folder (T-17: extracted from RunnerCommands.Describe; no side effects).</summary>
+/// <summary>
+/// Reads a runner's status from its folder (T-17: extracted from RunnerCommands.Describe; no side effects). Never
+/// throws for a bad file: an unreadable state.json is <see cref="DisplayState.Unknown"/> with the error, an unreadable
+/// permission.json is no question, so one bad runner does not hide the others.
+/// </summary>
 public static class RunnerStatusReader
 {
     public static RunnerStatusView Read(RunnerFiles files)
     {
-        var state = files.ReadState();
+        RunnerState? state;
+        try
+        {
+            state = files.ReadState();
+        }
+        catch (RunnerException ex)
+        {
+            return new RunnerStatusView(null, DisplayState.Unknown, null, ex.Message);
+        }
         var live = files.IsRunnerLocked();
-        var question = live && files.ReadPermission() is { QuestionId: { } id } ? id : null;
+        var question = live && files.TryReadPermission() is { QuestionId: { } id } ? id : null;
         var gone = state is not null && !live
             && state.State is RunnerStatus.Starting or RunnerStatus.Waiting or RunnerStatus.Running or RunnerStatus.Paused;
         var display = state is null ? DisplayState.Stopped
@@ -57,8 +75,6 @@ public static class RunnerStatusReader
         RunnerStatus.Starting => DisplayState.Starting,
         RunnerStatus.Waiting => DisplayState.Waiting,
         RunnerStatus.Running => DisplayState.Running,
-        RunnerStatus.Permission => DisplayState.Permission,
-        RunnerStatus.Attached => DisplayState.Attached,
         RunnerStatus.Paused => DisplayState.Paused,
         RunnerStatus.Stopped => DisplayState.Stopped,
         RunnerStatus.Failed => DisplayState.Failed,

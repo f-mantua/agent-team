@@ -759,40 +759,38 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
 
     // ---- runners ------------------------------------------------------------------------------------------------
 
-    [Fact]
-    public async Task A_corrupted_state_file_is_still_a_validation_error_naming_the_file()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_bad_state_file_shows_that_runner_as_unknown_with_the_error_and_keeps_the_others(bool numericState)
     {
-        // T-17: RunnerFiles (AgentTeam.Runner) throws RunnerException; the CLI shows it as before (code, exit 2, message).
-        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
-        var be = Files("be-dev");
-        be.EnsureDirectory();
-        File.WriteAllText(be.StatePath, "{ not json");
-
-        var res = await Run("runners");
-
-        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
-        Assert.Contains("Invalid runner file", res.Error, StringComparison.Ordinal);
-        Assert.Contains(be.StatePath, res.Error, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task A_state_file_with_a_numeric_state_is_a_validation_error_naming_the_file()
-    {
-        // T-17 tester nit: a hand-edited "state": 99 must not reach the status reader as an undefined enum value.
-        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
+        // T-17 review: was a validation error for the whole command; now one row (also a hand-edited "state": 99).
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"},{"name":"fe-dev","role":"dev","cli":"claude"}]}""");
         var be = Files("be-dev");
         be.WriteState(new RunnerState
         {
             Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Waiting, Since = DateTimeOffset.UtcNow,
             SessionId = "5f0c2f4e-0000-4000-8000-000000000001",
         });
-        File.WriteAllText(be.StatePath, File.ReadAllText(be.StatePath).Replace("\"waiting\"", "99", StringComparison.Ordinal));
+        File.WriteAllText(be.StatePath, numericState
+            ? File.ReadAllText(be.StatePath).Replace("\"waiting\"", "99", StringComparison.Ordinal)
+            : "{ not json");
 
         var res = await Run("runners");
+        var json = await Run("runners", "--json");
 
-        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
-        Assert.Contains("Invalid runner file", res.Error, StringComparison.Ordinal);
-        Assert.Contains(be.StatePath, res.Error, StringComparison.Ordinal);
+        Assert.True(res.ExitCode == 0, res.Error);
+        var lines = res.Out.ReplaceLineEndings("\n").Split('\n');
+        var row = Assert.Single(lines, l => l.StartsWith("be-dev", StringComparison.Ordinal));
+        Assert.Contains("unknown", row, StringComparison.Ordinal);
+        Assert.Contains("Invalid runner file", row, StringComparison.Ordinal);
+        Assert.Contains(be.StatePath, row, StringComparison.Ordinal);
+        Assert.Single(lines, l => l.StartsWith("fe-dev", StringComparison.Ordinal) && l.Contains("stopped", StringComparison.Ordinal));
+        var rows = JsonNode.Parse(json.Out)!.AsArray();
+        var beJson = rows.Single(r => (string?)r!["agent"] == "be-dev")!;
+        Assert.Equal("unknown", (string?)beJson["state"]);
+        Assert.Contains(be.StatePath, (string?)beJson["error"], StringComparison.Ordinal);
+        Assert.Equal("stopped", (string?)rows.Single(r => (string?)r!["agent"] == "fe-dev")!["state"]);
     }
 
     [Fact]
