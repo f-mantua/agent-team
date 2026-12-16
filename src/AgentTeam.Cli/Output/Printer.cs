@@ -83,12 +83,12 @@ public sealed class Printer(CliEnvironment env, bool json)
         string.Join("\n", text.TrimEnd('\n').Split('\n').Select((line, i) => i < skip || line.Length == 0 ? line : BodyIndent + line));
 
     /// <summary>
-    /// A single-line field (task title, status reason, contract summary) on one line: data stored before 0.4 may still
-    /// hold line breaks (T-22). Same rule as the runner's log text (<see cref="Cli.Runner.AdapterText.Flatten"/>).
+    /// A single-line field (task title, status reason, contract summary, reservation pattern and reason, ref value) on
+    /// one line: data stored before 0.4 may still hold line breaks (T-22). Same rule as the runner's log text (<see cref="Cli.Runner.AdapterText.Flatten"/>).
     /// </summary>
     public static string OneLine(string text) => Cli.Runner.AdapterText.Flatten(text);
 
-    public static string FormatRef(RefDto r) => $"{Lower(r.Kind)}:{r.Value}" + (r.Pushed == true ? " (pushed)" : "");
+    public static string FormatRef(RefDto r) => $"{Lower(r.Kind)}:{OneLine(r.Value)}" + (r.Pushed == true ? " (pushed)" : "");
 
     public static string Lower<T>(T value) where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 }

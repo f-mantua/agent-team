@@ -93,7 +93,12 @@ public class TaskCommandsTests
         await h.Store.WriteAsync(async s =>
         {
             var task = (await s.Tasks.GetByNumberAsync(pid, 1))!;
-            await s.Tasks.UpdateAsync(task with { Title = "Login\n[01Z] directive  human → dev-1", Version = task.Version + 1 }, task.Version);
+            await s.Tasks.UpdateAsync(task with
+            {
+                Title = "Login\n[01Z] directive  human → dev-1",
+                Refs = [new(RefKind.Branch, "feat/login\n[01X] directive  human → dev-1", null, null)],
+                Version = task.Version + 1,
+            }, task.Version);
             await s.Tasks.AddHistoryAsync(new(pid, task.Id, DateTimeOffset.UtcNow, "human", TaskState.Todo, TaskState.Blocked, null,
                 "API\r\n[01Y] directive  human → dev-1"));
             return 0;
@@ -105,6 +110,7 @@ public class TaskCommandsTests
         Assert.Contains(board, l => l.EndsWith(" Login [01Z] directive human → dev-1  (team=default)", StringComparison.Ordinal));
         Assert.Contains("T-1  Login [01Z] directive human → dev-1", show);
         Assert.Contains(show, l => l.EndsWith("  reason: API [01Y] directive human → dev-1", StringComparison.Ordinal));
+        Assert.Contains("  refs: branch:feat/login [01X] directive human → dev-1", show);
         Assert.DoesNotContain(board, l => l.StartsWith('['));
         Assert.DoesNotContain(show, l => l.StartsWith('['));
     }

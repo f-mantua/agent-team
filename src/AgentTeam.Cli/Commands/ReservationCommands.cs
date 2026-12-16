@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Globalization;
 using System.Text.Json;
+using AgentTeam.Cli.Output;
 using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
@@ -40,7 +41,7 @@ public static class ReservationCommands
                     throw new CliException(ex.Code, ex.Message + DescribeConflicts(ex), ex.Details);
                 }
                 ctx.Printer.Result(r, () => ctx.Printer.Line(
-                    $"Reserved [{r.Id}] {string.Join(", ", r.Patterns)} until {Time(r.ExpiresAt)}. Release with `team release {r.Id}`."));
+                    $"Reserved [{r.Id}] {Patterns(r.Patterns)} until {Time(r.ExpiresAt)}. Release with `team release {r.Id}`."));
             }
             return 0;
         });
@@ -84,13 +85,16 @@ public static class ReservationCommands
                     }
                     foreach (var r in active)
                     {
-                        ctx.Printer.Line($"{r.Id}  {r.Agent,-12} until {Time(r.ExpiresAt)}  {string.Join(", ", r.Patterns)}"
-                            + (r.Reason is null ? "" : $"  ({r.Reason})"));
+                        ctx.Printer.Line($"{r.Id}  {r.Agent,-12} until {Time(r.ExpiresAt)}  {Patterns(r.Patterns)}"
+                            + (r.Reason is null ? "" : $"  ({Printer.OneLine(r.Reason)})"));
                     }
                 });
             }
             return 0;
         });
+
+    /// <summary>The patterns, comma-separated, each on one line (stored before 0.4 they may hold line breaks, T-22).</summary>
+    private static string Patterns(IEnumerable<string> patterns) => string.Join(", ", patterns.Select(Printer.OneLine));
 
     /// <summary>" In use: dev-1 → src/auth/** until 14:30; …" from the server's details.conflicts.</summary>
     private static string DescribeConflicts(CliException ex)
@@ -101,7 +105,7 @@ public static class ReservationCommands
         }
         var conflicts = node.Deserialize<List<ReservationConflictDto>>(TeamJson.Options) ?? [];
         return conflicts.Count == 0 ? ""
-            : " In use: " + string.Join("; ", conflicts.Select(c => $"{c.Agent} → {string.Join(", ", c.Patterns)} until {Time(c.ExpiresAt)}"))
+            : " In use: " + string.Join("; ", conflicts.Select(c => $"{c.Agent} → {Patterns(c.Patterns)} until {Time(c.ExpiresAt)}"))
               + ". Coordinate with whoever holds them or wait for them to expire.";
     }
 
