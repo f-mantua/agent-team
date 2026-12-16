@@ -479,6 +479,22 @@ public class RunnerFilesTests
     }
 
     [Fact]
+    public void Try_read_permission_is_null_when_the_file_is_missing_or_unreadable()
+    {
+        // T-17 step 3 (maint 2/7 c): the runner and permit treat an unreadable permission.json as no question.
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        Assert.Null(files.TryReadPermission());
+
+        files.WritePermission(new PendingPermission("01Q", "Bash", T0));
+        Assert.Equal("01Q", files.TryReadPermission()!.QuestionId);
+
+        File.WriteAllText(files.PermissionPath, "{ not json");
+        Assert.Null(files.TryReadPermission());
+        Assert.Throws<RunnerException>(files.ReadPermission);
+    }
+
+    [Fact]
     public void A_corrupted_state_file_is_a_validation_error_naming_the_file()
     {
         using var dirs = new TempDirs();

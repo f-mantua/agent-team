@@ -13,6 +13,9 @@ public sealed class PermitQaTests : IAsyncLifetime
     private const string Server = "http://127.0.0.1:5199";
     private static readonly TimeSpan Poll = TimeSpan.FromSeconds(2);
 
+    /// <summary>A request with one input field "arguments" (T-17: PermitRequest always carries its fields).</summary>
+    private static PermitRequest Request(string tool, string arguments, string cwd) => new(tool, [new("arguments", arguments)], cwd);
+
     private CliHarness h = null!;
     private string projectId = "";
     private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.Zero));
@@ -35,12 +38,12 @@ public sealed class PermitQaTests : IAsyncLifetime
     {
         var decision = Decision(timeoutMinutes: 1);
 
-        var first = decision.DecideAsync(new PermitRequest("Bash", "ls", "/work/shop"), CancellationToken.None);
+        var first = decision.DecideAsync(Request("Bash", "ls", "/work/shop"), CancellationToken.None);
         var q1 = await QuestionAsync(1);
         await AnswerAsync(q1, "yes");
         Assert.True((await CompleteAsync(first)).Allowed);
 
-        var second = decision.DecideAsync(new PermitRequest("Bash", "rm -rf build", "/work/shop"), CancellationToken.None);
+        var second = decision.DecideAsync(Request("Bash", "rm -rf build", "/work/shop"), CancellationToken.None);
         var q2 = await QuestionAsync(2);
         Assert.NotEqual(q1.Id, q2.Id);
         var verdict = await CompleteAsync(second);
@@ -63,7 +66,7 @@ public sealed class PermitQaTests : IAsyncLifetime
     {
         var decision = Decision(timeoutMinutes: 1);
 
-        var pending = decision.DecideAsync(new PermitRequest(tool, "echo hi", cwd), CancellationToken.None);
+        var pending = decision.DecideAsync(Request(tool, "echo hi", cwd), CancellationToken.None);
         var q = await QuestionAsync(1);
         await AnswerAsync(q, "no");
         await CompleteAsync(pending);
@@ -83,7 +86,7 @@ public sealed class PermitQaTests : IAsyncLifetime
         var decision = Decision(timeoutMinutes: 1);
         var tool = "mcp__srv__" + new string('x', 290);
 
-        var verdict = await decision.DecideAsync(new PermitRequest(tool, "echo hi", "/work/shop"), CancellationToken.None)
+        var verdict = await decision.DecideAsync(Request(tool, "echo hi", "/work/shop"), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.False(verdict.Allowed);

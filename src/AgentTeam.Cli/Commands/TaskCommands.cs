@@ -252,8 +252,9 @@ public static class TaskCommands
         return command;
     }
 
-    /// <summary>"dev-1@default" → "dev-1".</summary>
-    private static string NameOf(string address) => address.Split('@')[0];
+    /// <summary>"dev-1@default" → "dev-1", "human" → "human" (Core address parser; an unparsable value as it is).</summary>
+    private static string NameOf(string address) =>
+        Core.Domain.Address.TryParse(address, out var a) ? a.Name ?? a.ToString() : address;
 
     private static Argument<string> TaskArgument() => new("task") { Description = "Task number (e.g. T-3) or id" };
 

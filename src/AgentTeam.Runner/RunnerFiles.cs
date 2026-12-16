@@ -152,6 +152,19 @@ public sealed partial record RunnerFiles
 
     public PendingPermission? ReadPermission() => Read<PendingPermission>(PermissionPath);
 
+    /// <summary>permission.json, or null when it is missing or unreadable (the agent can write it: never trust it to parse).</summary>
+    public PendingPermission? TryReadPermission()
+    {
+        try
+        {
+            return ReadPermission();
+        }
+        catch (RunnerException)
+        {
+            return null;
+        }
+    }
+
     public void ClearPermission() => File.Delete(PermissionPath);
 
     /// <summary>

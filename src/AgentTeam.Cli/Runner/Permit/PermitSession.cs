@@ -22,20 +22,6 @@ public sealed class PermitSession(AgentSpec agent, Func<PermitRequest, Cancellat
         return new PermitSession(agent, decision.DecideAsync, api);
     }
 
-    /// <summary>The arguments shown to the human: the command, the path or the URL; otherwise the input as JSON.</summary>
-    public static string ArgumentsOf(JsonElement input)
-    {
-        if (input.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var key in (string[])["command", "file_path", "path", "fileName", "url", "pattern"])
-            {
-                if (input.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s)
-                    return s;
-            }
-        }
-        return input.ValueKind == JsonValueKind.Undefined ? "" : input.GetRawText();
-    }
-
     /// <summary>`{"behavior":"deny","message":…}`.</summary>
     public static JsonObject Deny(string? message) => new() { ["behavior"] = "deny", ["message"] = message ?? "denied" };
 }
@@ -68,17 +54,7 @@ public sealed class RunnerJournal(RunnerFiles files) : IPermitJournal
     }
 
     /// <summary>permission.json; an unreadable file is not ours to keep or close.</summary>
-    PendingPermission? Current()
-    {
-        try
-        {
-            return files.ReadPermission();
-        }
-        catch (RunnerException)
-        {
-            return null;
-        }
-    }
+    PendingPermission? Current() => files.TryReadPermission();
 
     void Save(PendingPermission permission)
     {
