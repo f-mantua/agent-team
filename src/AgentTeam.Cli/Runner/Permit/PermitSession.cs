@@ -74,7 +74,7 @@ public sealed class RunnerJournal(RunnerFiles files) : IPermitJournal
         {
             return files.ReadPermission();
         }
-        catch (CliException)
+        catch (RunnerException)
         {
             return null;
         }

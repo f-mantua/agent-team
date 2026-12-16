@@ -8,7 +8,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../AgentTeam.Server/AgentTeam.Server.csproj" />
+    <ProjectReference Include="../AgentTeam.Runner/AgentTeam.Runner.csproj" />
     <PackageReference Include="System.CommandLine" />
     <EmbeddedResource Include="Templates/*" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- T-17: the runner files moved to AgentTeam.Runner; the CLI keeps using them unqualified. -->
+    <Using Include="AgentTeam.Runner" />
   </ItemGroup>
 </Project>

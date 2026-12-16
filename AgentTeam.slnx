@@ -3,6 +3,7 @@
     <Project Path="src/AgentTeam.Cli/AgentTeam.Cli.csproj" />
     <Project Path="src/AgentTeam.Contracts/AgentTeam.Contracts.csproj" />
     <Project Path="src/AgentTeam.Core/AgentTeam.Core.csproj" />
+    <Project Path="src/AgentTeam.Runner/AgentTeam.Runner.csproj" />
     <Project Path="src/AgentTeam.Server/AgentTeam.Server.csproj" />
     <Project Path="src/AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
   </Folder>

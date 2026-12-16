@@ -486,7 +486,8 @@ public class RunnerFilesTests
         files.EnsureDirectory();
         File.WriteAllText(files.StatePath, "{ not json");
 
-        var ex = Assert.Throws<CliException>(files.ReadState);
+        // T-17: AgentTeam.Runner throws its own exception; the CLI prints it as a CliException (same code and exit).
+        var ex = Assert.Throws<RunnerException>(files.ReadState);
 
         Assert.Equal(AgentTeam.Contracts.ErrorCodes.ValidationError, ex.Code);
         Assert.Contains(files.StatePath, ex.Message);

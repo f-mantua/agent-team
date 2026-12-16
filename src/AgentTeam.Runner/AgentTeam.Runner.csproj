@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- T-17 (R-01): the runner files and their readers, shared by the CLI and, from 006, other hosts. -->
+  <ItemGroup>
+    <ProjectReference Include="../AgentTeam.Core/AgentTeam.Core.csproj" />
+    <ProjectReference Include="../AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
+  </ItemGroup>
+</Project>

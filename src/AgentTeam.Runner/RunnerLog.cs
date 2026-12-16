@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace AgentTeam.Cli.Runner;
+namespace AgentTeam.Runner;
 
 /// <summary>
 /// Reads a runner's log (log.1.jsonl then log.jsonl, specs/005 contracts/runner.md): the last turns, then the lines

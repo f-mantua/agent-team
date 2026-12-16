@@ -748,7 +748,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             pending = files.ReadPermission();
         }
-        catch (CliException)
+        catch (RunnerException)
         {
             pending = null;
         }
@@ -793,7 +793,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             pending = files.ReadPermission();
         }
-        catch (CliException)
+        catch (RunnerException)
         {
             return false;
         }
@@ -961,7 +961,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             return files.ReadStop();
         }
-        catch (CliException)
+        catch (RunnerException)
         {
             // Unreadable: still a request to stop (never stop the wrong way round), and never "now".
             return new StopRequest(false, time.GetUtcNow());

@@ -760,6 +760,22 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     // ---- runners ------------------------------------------------------------------------------------------------
 
     [Fact]
+    public async Task A_corrupted_state_file_is_still_a_validation_error_naming_the_file()
+    {
+        // T-17: RunnerFiles (AgentTeam.Runner) throws RunnerException; the CLI shows it as before (code, exit 2, message).
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
+        var be = Files("be-dev");
+        be.EnsureDirectory();
+        File.WriteAllText(be.StatePath, "{ not json");
+
+        var res = await Run("runners");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("Invalid runner file", res.Error, StringComparison.Ordinal);
+        Assert.Contains(be.StatePath, res.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Runners_lists_every_agent_with_derived_states()
     {
         Agents("""

@@ -9,4 +9,8 @@
     <!-- CLI output recorded in the 005 spike: adapters are tested on it (contracts/adapters.md). -->
     <None Include="Runner/Recorded/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- T-17: the runner files moved to AgentTeam.Runner. -->
+    <Using Include="AgentTeam.Runner" />
+  </ItemGroup>
 </Project>

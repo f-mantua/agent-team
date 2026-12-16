@@ -1,4 +1,4 @@
-namespace AgentTeam.Cli.Runner;
+namespace AgentTeam.Runner;
 
 /// <summary>The state `team runners` shows for a runner (specs/005 contracts/cli.md), derived from its files.</summary>
 public enum DisplayState

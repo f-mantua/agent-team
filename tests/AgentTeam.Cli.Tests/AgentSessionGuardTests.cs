@@ -292,9 +292,9 @@ public class AgentSessionGuardTests
         // A workdir above the data folder (e.g. the home folder) still never reaches credentials.json.
         await using var h = await StartAsync();
         var work = Path.GetDirectoryName(h.Dirs.DataDir)!;
-        var files = AgentTeam.Cli.Runner.RunnerFiles.At(h.Dirs.NewDir("runner-dev-1"));
-        files.WriteAgent(new AgentTeam.Cli.Runner.RunnerAgent("p", "http://127.0.0.1:5199",
-            new AgentTeam.Cli.Runner.AgentSpec { Name = "dev-1", Role = "dev", Cli = "claude", Workdir = work }));
+        var files = RunnerFiles.At(h.Dirs.NewDir("runner-dev-1"));
+        files.WriteAgent(new RunnerAgent("p", "http://127.0.0.1:5199",
+            new AgentSpec { Name = "dev-1", Role = "dev", Cli = "claude", Workdir = work }));
         h.Variables["TEAM_AGENT"] = "dev-1";
         h.Variables["AGENT_TEAM_RUNNER"] = "1";
         h.Variables["AGENT_TEAM_RUNNER_DIR"] = files.Directory;
@@ -312,9 +312,9 @@ public class AgentSessionGuardTests
         var work = h.Dirs.NewDir("dev-1-worktree");
         File.WriteAllText(Path.Combine(work, "api.md"), "# api");
         File.WriteAllText(Path.Combine(h.Dirs.Project, "other.md"), "# other");
-        var files = AgentTeam.Cli.Runner.RunnerFiles.At(h.Dirs.NewDir("runner-dev-1"));
-        files.WriteAgent(new AgentTeam.Cli.Runner.RunnerAgent("p", "http://127.0.0.1:5199",
-            new AgentTeam.Cli.Runner.AgentSpec { Name = "dev-1", Role = "dev", Cli = "claude", Workdir = work }));
+        var files = RunnerFiles.At(h.Dirs.NewDir("runner-dev-1"));
+        files.WriteAgent(new RunnerAgent("p", "http://127.0.0.1:5199",
+            new AgentSpec { Name = "dev-1", Role = "dev", Cli = "claude", Workdir = work }));
         h.Variables["TEAM_AGENT"] = "dev-1";
         h.Variables["AGENT_TEAM_RUNNER"] = "1";
         h.Variables["AGENT_TEAM_RUNNER_DIR"] = files.Directory;
