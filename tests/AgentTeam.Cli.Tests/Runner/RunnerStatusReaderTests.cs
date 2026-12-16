@@ -161,6 +161,36 @@ public class RunnerStatusReaderTests
     }
 
     [Fact]
+    public void An_unreadable_state_path_is_unknown_with_an_error_naming_the_file()
+    {
+        // Tester: a directory where state.json should be (access error, not JSON) must not escape either.
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        Directory.CreateDirectory(files.StatePath);
+
+        var view = RunnerStatusReader.Read(files);
+
+        Assert.Equal(DisplayState.Unknown, view.Display);
+        Assert.Contains("Unreadable runner file", view.Error, StringComparison.Ordinal);
+        Assert.Contains(files.StatePath, view.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_unreadable_permission_path_is_no_question()
+    {
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        files.WriteState(State(RunnerStatus.Running));
+        Directory.CreateDirectory(files.PermissionPath);
+        using var runner = files.TryLockRunner();
+
+        var view = RunnerStatusReader.Read(files);
+
+        Assert.Equal(DisplayState.Running, view.Display);
+        Assert.Null(view.PermissionQuestionId);
+    }
+
+    [Fact]
     public void A_bad_permission_file_is_no_question()
     {
         using var dirs = new TempDirs();

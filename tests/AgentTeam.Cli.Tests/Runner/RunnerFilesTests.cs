@@ -510,6 +510,23 @@ public class RunnerFilesTests
         Assert.Contains(files.StatePath, ex.Message);
     }
 
+    [Fact]
+    public void An_unreadable_runner_file_is_a_validation_error_naming_the_file()
+    {
+        // Tester (T-17): access and I/O errors are RunnerException too, not only bad JSON (here: a directory).
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        Directory.CreateDirectory(files.StatePath);
+        Directory.CreateDirectory(files.PermissionPath);
+
+        var ex = Assert.Throws<RunnerException>(files.ReadState);
+
+        Assert.Equal(AgentTeam.Contracts.ErrorCodes.ValidationError, ex.Code);
+        Assert.Contains("Unreadable runner file", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(files.StatePath, ex.Message, StringComparison.Ordinal);
+        Assert.Null(files.TryReadPermission());
+    }
+
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;

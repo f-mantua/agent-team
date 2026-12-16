@@ -297,6 +297,12 @@ public sealed partial record RunnerFiles
         {
             return null;
         }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            // Tester (T-17): no access, a directory in its place, a read error: as invalid as bad JSON.
+            throw new RunnerException(ErrorCodes.ValidationError, $"Unreadable runner file: {path} ({ex.Message}).",
+                new JsonObject { ["file"] = path });
+        }
         try
         {
             return JsonSerializer.Deserialize<T>(text, JsonOptions) ?? throw new JsonException("empty file");
