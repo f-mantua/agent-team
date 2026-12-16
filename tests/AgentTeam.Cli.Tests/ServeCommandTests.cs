@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using AgentTeam.Cli.Commands;
 using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Tests;
@@ -49,7 +50,10 @@ public class ServeCommandTests
         var served = await serve.WaitAsync(TimeSpan.FromSeconds(15));
         var waited = await wait.WaitAsync(TimeSpan.FromSeconds(15));
 
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(6), watch.Elapsed.ToString());
+        // T-20: kept at ShutdownTimeout + 1 s on purpose, a wider bound would no longer tell an open wait ended by the
+        // stop from one that holds the shutdown until the timeout.
+        Assert.True(watch.Elapsed < ServeCommand.ShutdownTimeout + TimeSpan.FromSeconds(1),
+            $"serve and the open wait ended {watch.Elapsed} after the stop (shutdown timeout {ServeCommand.ShutdownTimeout})");
         Assert.Equal(0, served.ExitCode);
         Assert.Equal(20, waited.ExitCode);
         Assert.StartsWith("error[server_unreachable]", waited.Error);

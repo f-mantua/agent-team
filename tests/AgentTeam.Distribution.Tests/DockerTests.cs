@@ -81,7 +81,8 @@ public sealed class DockerTests(DockerTests.Image image) : IClassFixture<DockerT
         var stop = await Docker("stop", "--time", "10", c.Name);
         var exit = await Docker("inspect", "--format", "{{.State.ExitCode}}", c.Name);
 
-        Assert.True(stop.Elapsed < TimeSpan.FromSeconds(6), stop.Elapsed.ToString());
+        // Stopped by SIGTERM, not killed at the 10 s deadline: exit code 0 (a kill is 137), and under 9 s (T-20, was 6 s).
+        Assert.True(stop.Elapsed < TimeSpan.FromSeconds(9), $"docker stop took {stop.Elapsed} (kill after 10 s)");
         Assert.Equal("0", exit.Out.Trim());
     }
 

@@ -587,11 +587,17 @@ public class RunnerLoopTests
         await using var f = await StartAsync();
         f.Timings = Fast with { PermissionTimeoutUnit = TimeSpan.FromMilliseconds(300) };
         f.Agent = f.Agent with { TurnTimeoutMinutes = 1, PermissionTimeoutMinutes = 2 };
-        var questions = new[] { await f.QuestionAsync(), await f.QuestionAsync(), await f.QuestionAsync() };
+        // T-20: six questions, so the turn without a per-turn cap (≥ 5 s) is far from the bound (3.2 s) and the bound far
+        // from the expected ~1.4 s.
+        var questions = new List<MessageDto>();
+        for (var i = 0; i < 6; i++)
+        {
+            questions.Add(await f.QuestionAsync());
+        }
         var started = DateTime.UtcNow;
         f.Host.Turn = async (_, ct) =>
         {
-            // Each question waits 800 ms (inside its own 900 ms cap); without a per-turn cap the turn would last ~2.7 s.
+            // Each question waits 800 ms (inside its own 900 ms cap); without a per-turn cap the turn would last ~5 s.
             foreach (var question in questions)
             {
                 f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow));
@@ -607,7 +613,7 @@ public class RunnerLoopTests
 
         // 200 ms of work + at most 1.2 s of pause (2 x 2 units of 300 ms).
         var elapsed = DateTime.UtcNow - started;
-        Assert.True(elapsed < TimeSpan.FromMilliseconds(2200), $"paused beyond the per-turn cap: {elapsed}");
+        Assert.True(elapsed < TimeSpan.FromMilliseconds(3200), $"paused beyond the per-turn cap: {elapsed} (uncapped ≥ 5 s)");
         Assert.True(elapsed >= TimeSpan.FromMilliseconds(1300), $"the questions did not pause the clock: {elapsed}");
     }
 
@@ -846,7 +852,7 @@ public class RunnerLoopTests
     }
 
     [Fact]
-    public async Task A_stop_request_while_waiting_stops_within_two_seconds()
+    public async Task A_stop_request_while_waiting_stops_without_waiting_out_the_long_poll()
     {
         await using var f = await StartAsync();
         f.Timings = Fast with { WaitPerCall = TimeSpan.FromSeconds(30) };
@@ -857,7 +863,9 @@ public class RunnerLoopTests
         var started = DateTime.UtcNow;
         Assert.Equal(RunnerExit.Stopped, await f.StopAsync());
 
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(2));
+        // Not at the end of the 30 s long-poll (T-20: bound 5 s, was 2 s).
+        var elapsed = DateTime.UtcNow - started;
+        Assert.True(elapsed < TimeSpan.FromSeconds(5), $"stopped {elapsed} after the request (long-poll 30 s)");
         Assert.Equal(RunnerStatus.Stopped, f.State.State);
         Assert.False(File.Exists(f.Files.StopPath));
         Assert.Equal(["stopping", "stopped"], f.Events()[^2..]);

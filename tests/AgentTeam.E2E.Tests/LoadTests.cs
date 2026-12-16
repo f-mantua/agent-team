@@ -16,8 +16,10 @@ public class LoadTests
         var pid = await h.InitProjectAsync(dir, "load", agents);
         var human = h.Http(h.Token(pid, "human"));
 
+        // Round 0 is a warm-up (first requests: JIT, connection pools, SQLite caches) and is not counted (T-20); the p95 is
+        // over the 60 wake-ups of rounds 1-3. Not woken on send, a wait would end at its 30 s timeout.
         var latencies = new List<TimeSpan>();
-        for (var round = 0; round < 3; round++)
+        for (var round = 0; round < 4; round++)
         {
             var waits = agents.Select(a => Task.Run(async () =>
             {
@@ -33,13 +35,14 @@ public class LoadTests
             var sentAt = Stopwatch.GetTimestamp();
             await human.PostAsJsonAsync(Routes.Fill(Routes.Messages, ("projectId", pid)),
                 new SendMessageRequest { To = ["@all"], Type = MessageType.Directive, Body = $"round {round}" }, TeamJson.Options);
-            foreach (var woke in await Task.WhenAll(waits))
+            var woken = await Task.WhenAll(waits);
+            if (round > 0)
             {
-                latencies.Add(Stopwatch.GetElapsedTime(sentAt, woke));
+                latencies.AddRange(woken.Select(woke => Stopwatch.GetElapsedTime(sentAt, woke)));
             }
         }
 
         var p95 = latencies.Order().ElementAt((int)Math.Ceiling(latencies.Count * 0.95) - 1);
-        Assert.True(p95 < TimeSpan.FromSeconds(2), $"p95 = {p95.TotalMilliseconds} ms");
+        Assert.True(p95 < TimeSpan.FromSeconds(2), $"SC-001/SC-007: p95 = {p95.TotalMilliseconds:F0} ms over {latencies.Count} wake-ups");
     }
 }

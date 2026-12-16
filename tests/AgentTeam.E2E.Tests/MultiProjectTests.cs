@@ -15,7 +15,7 @@ public class MultiProjectTests
 
         var sw = Stopwatch.StartNew();
         await h.InitProjectAsync(p1, "shop", ("dev-1", "dev"), ("tester", "tester"));
-        Assert.True(sw.Elapsed < TimeSpan.FromMinutes(1));
+        Assert.True(sw.Elapsed < TimeSpan.FromMinutes(1), $"SC-010: project ready after {sw.Elapsed}");
         await h.InitProjectAsync(p2, "app", ("dev-1", "dev"), ("dev-2", "dev"), ("tester", "tester"));
 
         var conflict = await h.TeamAsync(h.NewProjectDir("shop-again"), "--server", h.ServerUrl, "init", "--name", "shop");

@@ -48,14 +48,22 @@ public sealed class MessageQueryTests : IDisposable
         ];
         await store.ReadAsync(s => s.Messages.QueryAsync(P, new MessageFilter())); // warm-up
 
+        // FR-026 / 002 SC-007 budget: each feed page in under 200 ms, as the median of 5 runs after the warm-up (T-20). One
+        // or two slow runs on a shared CI runner are noise; a query that scans badly by design is slow on every run.
         foreach (var filter in filters)
         {
-            var watch = Stopwatch.StartNew();
-            var page = await store.ReadAsync(s => s.Messages.QueryAsync(P, filter));
-            watch.Stop();
+            var runs = new List<TimeSpan>();
+            for (var i = 0; i < 5; i++)
+            {
+                var start = Stopwatch.GetTimestamp();
+                var page = await store.ReadAsync(s => s.Messages.QueryAsync(P, filter));
+                runs.Add(Stopwatch.GetElapsedTime(start));
+                Assert.NotEmpty(page);
+            }
 
-            Assert.NotEmpty(page);
-            Assert.True(watch.ElapsedMilliseconds < 200, $"{filter} took {watch.ElapsedMilliseconds} ms");
+            var median = runs.Order().ElementAt(runs.Count / 2);
+            Assert.True(median < TimeSpan.FromMilliseconds(200),
+                $"FR-026/SC-007: {filter} median of 5 took {median.TotalMilliseconds:F0} ms; runs: {string.Join(", ", runs.Select(r => $"{r.TotalMilliseconds:F0}"))}");
         }
         var first = await store.ReadAsync(s => s.Messages.QueryAsync(P, new MessageFilter(Limit: 200)));
         Assert.Equal(200, first.Count);

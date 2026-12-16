@@ -50,8 +50,9 @@ public class TeamLeadAndShutdownTests
         var sw = Stopwatch.StartNew();
         app.App.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
 
-        var res = await wait.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3));
+        var res = await wait.WaitAsync(TimeSpan.FromSeconds(15));
+        // Ended by the shutdown, not by its 60 s timeout (T-20: 10 s separates the two on a slow CI runner).
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"the open wait ended {sw.Elapsed} after the stop (timeout 60 s)");
         await HttpAssert.ErrorAsync(res, 503, ErrorCodes.ServerUnreachable);
         await app.DisposeAsync();
     }

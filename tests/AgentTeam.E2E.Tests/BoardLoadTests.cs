@@ -56,7 +56,7 @@ public class BoardLoadTests(ITestOutputHelper output)
         Assert.All(Spread, s => Assert.Equal(100, view.Tasks.Count(t => t.Status == s)));
         var median = timings.Order().ElementAt(timings.Count / 2);
         Assert.True(median < TimeSpan.FromSeconds(1),
-            $"board view median {median.TotalMilliseconds:F0} ms; samples: {string.Join(", ", timings.Select(t => $"{t.TotalMilliseconds:F0} ms"))}");
+            $"002 SC-007: board view median {median.TotalMilliseconds:F0} ms; samples: {string.Join(", ", timings.Select(t => $"{t.TotalMilliseconds:F0} ms"))}");
     }
 
     /// <summary>
