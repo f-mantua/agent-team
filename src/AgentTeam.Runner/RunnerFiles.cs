@@ -265,6 +265,10 @@ public sealed partial record RunnerFiles
             {
                 return null;
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                throw Unreadable(path, ex);
+            }
         }
     }
 
@@ -284,7 +288,15 @@ public sealed partial record RunnerFiles
         {
             return true;
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            // Architect (T-17): no access or a directory in its place is not "locked", it is a broken runner folder.
+            throw Unreadable(path, ex);
+        }
     }
+
+    private static RunnerException Unreadable(string path, Exception ex) =>
+        new(ErrorCodes.ValidationError, $"Unreadable runner file: {path} ({ex.Message}).", new JsonObject { ["file"] = path });
 
     private T? Read<T>(string path) where T : class
     {
@@ -300,8 +312,7 @@ public sealed partial record RunnerFiles
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             // Tester (T-17): no access, a directory in its place, a read error: as invalid as bad JSON.
-            throw new RunnerException(ErrorCodes.ValidationError, $"Unreadable runner file: {path} ({ex.Message}).",
-                new JsonObject { ["file"] = path });
+            throw Unreadable(path, ex);
         }
         try
         {

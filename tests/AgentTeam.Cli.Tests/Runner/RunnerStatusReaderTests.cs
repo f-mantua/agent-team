@@ -175,6 +175,27 @@ public class RunnerStatusReaderTests
         Assert.Contains(files.StatePath, view.Error, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_unusable_lock_path_is_unknown_with_an_error_naming_it(bool runnerLock)
+    {
+        // Architect (T-17): the lock probes must not escape either (here a directory where the lock file goes).
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        files.WriteState(State(RunnerStatus.Waiting));
+        var path = runnerLock ? files.RunnerLockPath : files.SessionLockPath;
+        Directory.CreateDirectory(path);
+        using var runner = runnerLock ? null : files.TryLockRunner();
+
+        var view = RunnerStatusReader.Read(files);
+
+        Assert.Equal(DisplayState.Unknown, view.Display);
+        Assert.NotNull(view.State);
+        Assert.Contains("Unreadable runner file", view.Error, StringComparison.Ordinal);
+        Assert.Contains(path, view.Error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void An_unreadable_permission_path_is_no_question()
     {

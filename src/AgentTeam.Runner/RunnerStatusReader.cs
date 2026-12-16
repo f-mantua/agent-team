@@ -42,8 +42,9 @@ public sealed record RunnerStatusView(RunnerState? State, DisplayState Display, 
 
 /// <summary>
 /// Reads a runner's status from its folder (T-17: extracted from RunnerCommands.Describe; no side effects). Never
-/// throws for a bad file: an unreadable state.json is <see cref="DisplayState.Unknown"/> with the error, an unreadable
-/// permission.json is no question, so one bad runner does not hide the others.
+/// throws for a bad file: an unreadable state.json or a lock file that cannot be probed is
+/// <see cref="DisplayState.Unknown"/> with the error, an unreadable permission.json is no question, so one bad runner
+/// does not hide the others.
 /// </summary>
 public static class RunnerStatusReader
 {
@@ -58,16 +59,24 @@ public static class RunnerStatusReader
         {
             return new RunnerStatusView(null, DisplayState.Unknown, null, ex.Message);
         }
-        var live = files.IsRunnerLocked();
-        var question = live && files.TryReadPermission() is { QuestionId: { } id } ? id : null;
-        var gone = state is not null && !live
-            && state.State is RunnerStatus.Starting or RunnerStatus.Waiting or RunnerStatus.Running or RunnerStatus.Paused;
-        var display = state is null ? DisplayState.Stopped
-            : gone ? DisplayState.RunnerGone
-            : question is not null ? DisplayState.Permission
-            : live && state.State != RunnerStatus.Running && files.IsSessionLocked() ? DisplayState.Attached
-            : FromState(state.State);
-        return new RunnerStatusView(state, display, question);
+        try
+        {
+            var live = files.IsRunnerLocked();
+            var question = live && files.TryReadPermission() is { QuestionId: { } id } ? id : null;
+            var gone = state is not null && !live
+                && state.State is RunnerStatus.Starting or RunnerStatus.Waiting or RunnerStatus.Running or RunnerStatus.Paused;
+            var display = state is null ? DisplayState.Stopped
+                : gone ? DisplayState.RunnerGone
+                : question is not null ? DisplayState.Permission
+                : live && state.State != RunnerStatus.Running && files.IsSessionLocked() ? DisplayState.Attached
+                : FromState(state.State);
+            return new RunnerStatusView(state, display, question);
+        }
+        catch (RunnerException ex)
+        {
+            // A lock file that cannot be probed (architect, T-17): the state is read, but whether it is live is unknown.
+            return new RunnerStatusView(state, DisplayState.Unknown, null, ex.Message);
+        }
     }
 
     private static DisplayState FromState(RunnerStatus status) => status switch

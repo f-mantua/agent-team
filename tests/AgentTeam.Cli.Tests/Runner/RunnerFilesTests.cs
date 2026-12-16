@@ -527,6 +527,21 @@ public class RunnerFilesTests
         Assert.Null(files.TryReadPermission());
     }
 
+    [Fact]
+    public void A_lock_path_that_cannot_be_opened_is_a_validation_error_naming_it()
+    {
+        // Architect (T-17): probing or taking a lock whose path is a directory is a broken runner folder, not "locked".
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        Directory.CreateDirectory(files.RunnerLockPath);
+
+        var probe = Assert.Throws<RunnerException>(() => files.IsRunnerLocked());
+        var take = Assert.Throws<RunnerException>(() => files.TryLockRunner());
+
+        Assert.Contains(files.RunnerLockPath, probe.Message, StringComparison.Ordinal);
+        Assert.Contains(files.RunnerLockPath, take.Message, StringComparison.Ordinal);
+    }
+
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;

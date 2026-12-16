@@ -794,6 +794,33 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_unusable_runner_lock_shows_that_runner_as_unknown_and_keeps_the_others()
+    {
+        // Architect (T-17): a directory at runner.lock made the lock probe throw and aborted the whole command.
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"},{"name":"fe-dev","role":"dev","cli":"claude"}]}""");
+        var be = Files("be-dev");
+        be.WriteState(new RunnerState
+        {
+            Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Waiting, Since = DateTimeOffset.UtcNow,
+            SessionId = "5f0c2f4e-0000-4000-8000-000000000001",
+        });
+        Directory.CreateDirectory(be.RunnerLockPath);
+
+        var res = await Run("runners");
+        var json = await Run("runners", "--json");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        var lines = res.Out.ReplaceLineEndings("\n").Split('\n');
+        var row = Assert.Single(lines, l => l.StartsWith("be-dev", StringComparison.Ordinal));
+        Assert.Contains("unknown", row, StringComparison.Ordinal);
+        Assert.Contains(be.RunnerLockPath, row, StringComparison.Ordinal);
+        Assert.Single(lines, l => l.StartsWith("fe-dev", StringComparison.Ordinal) && l.Contains("stopped", StringComparison.Ordinal));
+        var rows = JsonNode.Parse(json.Out)!.AsArray();
+        Assert.Equal("unknown", (string?)rows.Single(r => (string?)r!["agent"] == "be-dev")!["state"]);
+        Assert.Equal("stopped", (string?)rows.Single(r => (string?)r!["agent"] == "fe-dev")!["state"]);
+    }
+
+    [Fact]
     public async Task Runners_lists_every_agent_with_derived_states()
     {
         Agents("""
