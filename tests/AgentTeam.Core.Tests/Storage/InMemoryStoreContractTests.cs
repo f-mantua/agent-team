@@ -1,5 +1,5 @@
 using AgentTeam.Core.Abstractions;
-using AgentTeam.Core.Testing;
+using AgentTeam.TestSupport;
 
 using AgentTeam.Core.Tests.RepositoryContracts;
 

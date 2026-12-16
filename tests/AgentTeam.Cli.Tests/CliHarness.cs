@@ -63,7 +63,7 @@ public sealed class CliHarness : IAsyncDisposable
 
     public static async Task<CliHarness> StartAsync()
     {
-        var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), UseInMemoryStore = true });
+        var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), Store = () => new AgentTeam.TestSupport.InMemoryTeamStore() });
         await app.StartAsync();
         return new CliHarness(app);
     }

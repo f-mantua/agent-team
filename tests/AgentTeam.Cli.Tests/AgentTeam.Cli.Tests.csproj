@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/AgentTeam.Cli/AgentTeam.Cli.csproj" />
     <ProjectReference Include="../AgentTeam.FakeCli/AgentTeam.FakeCli.csproj" />
+    <ProjectReference Include="../AgentTeam.TestSupport/AgentTeam.TestSupport.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>

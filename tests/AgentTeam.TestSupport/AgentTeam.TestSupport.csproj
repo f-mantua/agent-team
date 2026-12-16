@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- T-17 (R-01): helpers shared by the test projects only, never shipped (was src/AgentTeam.Core/Testing). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/AgentTeam.Core/AgentTeam.Core.csproj" />
+  </ItemGroup>
+</Project>

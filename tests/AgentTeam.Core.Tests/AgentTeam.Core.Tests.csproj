@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/AgentTeam.Core/AgentTeam.Core.csproj" />
+    <ProjectReference Include="../AgentTeam.TestSupport/AgentTeam.TestSupport.csproj" />
     <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <None Include="../../docs/protocol/message.schema.json" Link="message.schema.json" CopyToOutputDirectory="PreserveNewest" />

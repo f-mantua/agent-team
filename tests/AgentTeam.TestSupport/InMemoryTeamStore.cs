@@ -2,11 +2,11 @@ using AgentTeam.Contracts;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Domain;
 
-namespace AgentTeam.Core.Testing;
+namespace AgentTeam.TestSupport;
 
 /// <summary>
-/// In-memory store for tests and development. Writes are serialized and work on a copy
-/// of the state that is published only if the delegate completes without exceptions.
+/// In-memory store for tests. Writes are serialized and work on a copy of the state that is published only if the
+/// delegate completes without exceptions. T-17: moved out of Core, which no longer ships it.
 /// </summary>
 public sealed class InMemoryTeamStore : ITeamStore
 {

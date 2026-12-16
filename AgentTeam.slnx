@@ -16,5 +16,6 @@
     <Project Path="tests/AgentTeam.FakeCli/AgentTeam.FakeCli.csproj" />
     <Project Path="tests/AgentTeam.Server.Tests/AgentTeam.Server.Tests.csproj" />
     <Project Path="tests/AgentTeam.Storage.Sqlite.Tests/AgentTeam.Storage.Sqlite.Tests.csproj" />
+    <Project Path="tests/AgentTeam.TestSupport/AgentTeam.TestSupport.csproj" />
   </Folder>
 </Solution>
