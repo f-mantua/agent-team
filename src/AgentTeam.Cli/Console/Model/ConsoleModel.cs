@@ -41,7 +41,20 @@ public abstract record ConsoleView
 }
 
 /// <summary>One runner as the console lists it: the same status `team runners` derives (T-17 RunnerStatusReader).</summary>
-public sealed record RunnerView(string ProjectId, string Agent, RunnerStatusView Status);
+public sealed record RunnerView(string ProjectId, string Agent, RunnerStatusView Status)
+{
+    public DateTimeOffset? Since => Status.State?.Since;
+
+    public LastTurn? LastTurn => Status.State?.LastTurn;
+
+    /// <summary>Messages delivered whose turn has not succeeded yet (state.json pendingMessages).</summary>
+    public int Queued => Status.State?.PendingMessages.Count ?? 0;
+
+    /// <summary>The session exists (state.json sessionCreated).</summary>
+    public bool HasSession => Status.State?.SessionCreated ?? false;
+
+    public string? Permission => Status.PermissionQuestionId;
+}
 
 /// <summary>A runner waiting on a permission question (data-model.md `Pending permission question`).</summary>
 public sealed record PendingQuestion(string ProjectId, string Agent, string QuestionId, string Tool, string? Request,
@@ -105,9 +118,32 @@ public sealed class ConsoleModel
         }
     }
 
-    /// <summary>Replaces the pending questions (those of unknown projects are dropped), ordered by <c>since</c>.</summary>
-    public void SetQuestions(IEnumerable<PendingQuestion> pending) =>
-        questions = [.. pending.Where(q => Find(q.ProjectId) is not null).OrderBy(q => q.Since)];
+    /// <summary>
+    /// Replaces the pending questions (those of unknown projects are dropped), ordered by <c>since</c>; a request text
+    /// already fetched for a question id is kept.
+    /// </summary>
+    public void SetQuestions(IEnumerable<PendingQuestion> pending)
+    {
+        var requests = questions.Where(q => q.Request is not null).ToDictionary(q => q.QuestionId, q => q.Request);
+        questions = [.. pending
+            .Where(q => Find(q.ProjectId) is not null)
+            .Select(q => q.Request is null && requests.TryGetValue(q.QuestionId, out var request) ? q with { Request = request } : q)
+            .OrderBy(q => q.Since)];
+    }
+
+    /// <summary>Sets the request text (the question message's body, already escaped) of a pending question.</summary>
+    public void SetRequest(string questionId, string request) =>
+        questions = [.. questions.Select(q => q.QuestionId == questionId ? q with { Request = request } : q)];
+
+    /// <summary>Takes one poll of the runner files: each project's rows and all pending questions.</summary>
+    public void Apply(RunnerWatcher.WatchResult result)
+    {
+        foreach (var (projectId, runners) in result.Runners)
+        {
+            UpdateSnapshot(projectId, s => s with { Runners = runners });
+        }
+        SetQuestions(result.Questions);
+    }
 }
 
 /// <summary>
