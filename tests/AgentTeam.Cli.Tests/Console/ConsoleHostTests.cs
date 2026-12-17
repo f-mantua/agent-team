@@ -120,6 +120,73 @@ public class ConsoleHostTests
     }
 
     [Fact]
+    public async Task The_watcher_feeds_the_overview_and_y_answers_through_the_actions()
+    {
+        using var dirs = new TempDirs();
+        Directory.CreateDirectory(Path.Combine(dirs.Project, ProjectConfig.DirectoryName));
+        File.WriteAllText(AgentTeam.Cli.Runner.AgentsFile.PathIn(dirs.Project),
+            """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
+        var files = AgentTeam.Runner.RunnerFiles.For(dirs.DataDir, "p1", "be-dev");
+        files.EnsureDirectory();
+        files.WriteState(new AgentTeam.Runner.RunnerState
+        {
+            Agent = "be-dev", ProjectId = "p1", Cli = "claude", Pid = 1, State = AgentTeam.Runner.RunnerStatus.Running,
+            Since = DateTimeOffset.UtcNow, SessionId = "5f0c2f4e-0000-4000-8000-000000000001",
+        });
+        files.WritePermission(new AgentTeam.Runner.PendingPermission("q1", "Bash", DateTimeOffset.UtcNow));
+        using var live = files.TryLockRunner();
+        var model = new ConsoleModel();
+        model.SetProjects([new KnownProject("p1", "shop", dirs.Project, "http://127.0.0.1:5199", T0)]);
+        var env = Cli.Offline(dirs);
+        var apps = new Apps(_ => { });
+        var host = new ConsoleHost(model, apps.Create, services: ConsoleServices.For(env));
+        var ct = TestContext.Current.CancellationToken;
+
+        var run = Task.Run(() => host.Run(ct), ct);
+        var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
+        var screen = await ScreenWhen(app, s => s.Contains("be-dev [permission]", StringComparison.Ordinal), ct);
+        app.Invoke(() => app.InjectKey(Key.Y));
+        var answered = await ScreenWhen(app, s => s.Contains("Not answered: no human token", StringComparison.Ordinal), ct);
+        app.Invoke(() => app.InjectKey(Key.Q));
+
+        Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
+        Assert.Contains("shop · be-dev · Bash · … · ", screen, StringComparison.Ordinal);
+        Assert.Contains("shop  connecting", answered, StringComparison.Ordinal);
+    }
+
+    static async Task<T> Eventually<T>(Func<T?> get, CancellationToken ct) where T : class
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        T? value;
+        while ((value = get()) is null)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "timed out");
+            await Task.Delay(20, ct);
+        }
+        return value;
+    }
+
+    /// <summary>Draws on the UI thread until the screen satisfies <paramref name="condition"/>.</summary>
+    static async Task<string> ScreenWhen(IApplication app, Func<string, bool> condition, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var last = "";
+        while (DateTime.UtcNow < deadline)
+        {
+            var drawn = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            app.Invoke(() => drawn.TrySetResult(Screen(app)));
+            last = await drawn.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            if (condition(last))
+            {
+                return last;
+            }
+            await Task.Delay(50, ct);
+        }
+        Assert.Fail($"screen never matched:\n{last}");
+        return last;
+    }
+
+    [Fact]
     public void An_error_while_building_the_screen_disposes_the_application_before_it_propagates()
     {
         var apps = new Apps(_ => { });
