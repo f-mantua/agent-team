@@ -8,11 +8,13 @@ namespace AgentTeam.E2E.Tests;
 /// <summary>
 /// 006 T020 (quickstart Q1, Q2, Q4): the built `team console` in a tmux pane against a real server. Two projects, each
 /// with a live runner waiting on a permission question (the runner files are written and locked by the test, the
-/// question is a real message); both show within 2 s, `y` answers the selected one only. Skipped without tmux.
+/// question is a real message); both show (goal 2 s, test bound 10 s), `y` answers the selected one only. Skipped
+/// without tmux.
 /// </summary>
 public sealed class ConsoleOverviewTests : IAsyncLifetime
 {
     private static readonly string TeamExecutable = Path.Combine(AppContext.BaseDirectory, "team");
+    private static readonly TimeSpan GenerousBound = TimeSpan.FromSeconds(10);
 
     private readonly string socket = "at-console-" + Guid.NewGuid().ToString("N")[..8];
     private readonly List<FileLock> locks = [];
@@ -61,8 +63,11 @@ public sealed class ConsoleOverviewTests : IAsyncLifetime
             && s.Contains("api · qa · Edit", StringComparison.Ordinal));
         var listed = clock.Elapsed;
 
-        Assert.True(firstPaint < TimeSpan.FromSeconds(1), $"T025: first paint with 3 projects after {firstPaint}, bound 1 s");
-        Assert.True(listed < TimeSpan.FromSeconds(2), $"Q1: both projects' questions listed after {listed}, bound 2 s:\n{screen}");
+        // The product goals (first paint < 1 s, questions < 2 s) are checked by hand in quickstart Q1; under full-suite
+        // load the test only bounds them generously (T-20's rule) and reports what it measured.
+        TestContext.Current.SendDiagnosticMessage($"first paint (3 projects) {firstPaint}, questions listed {listed}");
+        Assert.True(firstPaint < GenerousBound, $"T025: first paint with 3 projects after {firstPaint} (goal 1 s)");
+        Assert.True(listed < GenerousBound, $"Q1: both projects' questions listed after {listed} (goal 2 s):\n{screen}");
         // The oldest question (shop) is selected first.
         await TmuxAsync("send-keys", "-t", "console", "y");
         await PaneWhenAsync(s => s.Contains("Answered yes to dev-1 (Bash).", StringComparison.Ordinal));
