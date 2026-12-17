@@ -27,13 +27,14 @@ public static partial class CopilotRules
 
     static readonly HashSet<string> Kinds = new(StringComparer.Ordinal) { "shell", "write", "read", "url", "memory" };
 
-    [GeneratedRegex(@"^shell(\((?<arg>[^()]+)\))?$")]
+    // \z, not $: .NET `$` also matches before a final \n (T-22).
+    [GeneratedRegex(@"^shell(\((?<arg>[^()]+)\))?\z")]
     private static partial Regex ShellRule();
 
-    [GeneratedRegex(@"^write(\((?<arg>[^()]+)\))?$")]
+    [GeneratedRegex(@"^write(\((?<arg>[^()]+)\))?\z")]
     private static partial Regex WriteRule();
 
-    [GeneratedRegex(@"^(?<server>[A-Za-z0-9_-]+)(\((?<tool>[A-Za-z0-9_-]+)\))?$")]
+    [GeneratedRegex(@"^(?<server>[A-Za-z0-9_-]+)(\((?<tool>[A-Za-z0-9_-]+)\))?\z")]
     private static partial Regex ServerRule();
 
     /// <summary>True when <paramref name="rule"/> is in the subset permit can match (else `team up` rejects it).</summary>
@@ -92,7 +93,7 @@ public static partial class CopilotRules
         if (glob.StartsWith("~/", StringComparison.Ordinal))
             glob = glob[2..];
         // A relative rule matches by trailing path components; an absolute one matches the whole path.
-        var regex = (absolute ? "^" : "^(.*/)?") + GlobToRegex(glob) + "$";
+        var regex = (absolute ? "^" : "^(.*/)?") + GlobToRegex(glob) + @"\z";
         return Regex.IsMatch(path, regex, RegexOptions.CultureInvariant);
     }
 

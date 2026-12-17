@@ -71,7 +71,7 @@ public static class TaskCommands
         {
             extra.Add("depends on " + string.Join(", ", t.DependsOn.Select(d => numbers.GetValueOrDefault(d, d))));
         }
-        return $"{t.Number,-6} {Printer.Lower(t.Status),-8} {t.Assignee ?? "—",-14} {t.Title}" + (extra.Count > 0 ? $"  ({string.Join("; ", extra)})" : "");
+        return $"{t.Number,-6} {Printer.Lower(t.Status),-8} {t.Assignee ?? "—",-14} {Printer.OneLine(t.Title)}" + (extra.Count > 0 ? $"  ({string.Join("; ", extra)})" : "");
     }
 
     private static Command Add(CommandFactory f)
@@ -94,7 +94,7 @@ public static class TaskCommands
                     Team = ctx.Parse.GetValue(team),
                     DependsOn = ctx.Parse.GetValue(depends) is { Length: > 0 } d ? d : null,
                 }, ct);
-                ctx.Printer.Result(task, () => ctx.Printer.Line($"Created {task.Number}: {task.Title}" + (task.Assignee is null ? "" : $" (assigned to {task.Assignee})")));
+                ctx.Printer.Result(task, () => ctx.Printer.Line($"Created {task.Number}: {Printer.OneLine(task.Title)}" + (task.Assignee is null ? "" : $" (assigned to {task.Assignee})")));
             }
             return 0;
         });
@@ -125,7 +125,7 @@ public static class TaskCommands
                 }
                 ctx.Printer.Result(t, () =>
                 {
-                    ctx.Printer.Line($"{t.Number}  {t.Title}");
+                    ctx.Printer.Line($"{t.Number}  {Printer.OneLine(t.Title)}");
                     ctx.Printer.Line($"  status: {Printer.Lower(t.Status)}  assigned to: {t.Assignee ?? "—"}  team: {t.Team ?? "—"}  created by: {t.CreatedBy}  version: {t.Version}");
                     if (dependencies.Count > 0)
                     {
@@ -151,7 +151,7 @@ public static class TaskCommands
                             var at = e.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
                             ctx.Printer.Line($"  {at}  {e.Actor,-12} {from}{Printer.Lower(e.ToStatus)}"
                                 + (e.Assignee is null ? "" : $"  assigned to {e.Assignee}")
-                                + (e.Reason is null ? "" : $"  reason: {e.Reason}"));
+                                + (e.Reason is null ? "" : $"  reason: {Printer.OneLine(e.Reason)}"));
                         }
                     }
                 });

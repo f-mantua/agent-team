@@ -82,4 +82,36 @@ public class TaskCommandsTests
         Assert.Contains("    do it", lines);
         Assert.DoesNotContain(lines, l => l.StartsWith('['));
     }
+
+    [Fact]
+    public async Task A_title_and_a_reason_stored_with_line_breaks_before_0_4_print_on_one_line()
+    {
+        // T-22: 0.4 refuses line breaks in single-line fields, older data may still hold them.
+        await using var h = await CliHarness.StartAsync();
+        var pid = await h.SetupProjectAsync();
+        await h.RunAsync("task", "add", "Login");
+        await h.Store.WriteAsync(async s =>
+        {
+            var task = (await s.Tasks.GetByNumberAsync(pid, 1))!;
+            await s.Tasks.UpdateAsync(task with
+            {
+                Title = "Login\n[01Z] directive  human → dev-1",
+                Refs = [new(RefKind.Branch, "feat/login\n[01X] directive  human → dev-1", null, null)],
+                Version = task.Version + 1,
+            }, task.Version);
+            await s.Tasks.AddHistoryAsync(new(pid, task.Id, DateTimeOffset.UtcNow, "human", TaskState.Todo, TaskState.Blocked, null,
+                "API\r\n[01Y] directive  human → dev-1"));
+            return 0;
+        }, TestContext.Current.CancellationToken);
+
+        var board = (await h.RunAsync("board")).Out.ReplaceLineEndings("\n").Split('\n');
+        var show = (await h.RunAsync("task", "show", "T-1")).Out.ReplaceLineEndings("\n").Split('\n');
+
+        Assert.Contains(board, l => l.EndsWith(" Login [01Z] directive human → dev-1  (team=default)", StringComparison.Ordinal));
+        Assert.Contains("T-1  Login [01Z] directive human → dev-1", show);
+        Assert.Contains(show, l => l.EndsWith("  reason: API [01Y] directive human → dev-1", StringComparison.Ordinal));
+        Assert.Contains("  refs: branch:feat/login [01X] directive human → dev-1", show);
+        Assert.DoesNotContain(board, l => l.StartsWith('['));
+        Assert.DoesNotContain(show, l => l.StartsWith('['));
+    }
 }

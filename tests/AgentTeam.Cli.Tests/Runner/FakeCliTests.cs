@@ -86,6 +86,8 @@ public sealed class FakeCliTests : IDisposable
             ["MCP_TOOL_TIMEOUT"] = "960000",
             ["FAKE_CLI_ENV"] = "MY_EXTRA",
             ["MY_EXTRA"] = "x y",
+            // Not from the caller: a test run inside a `team up` session inherits AGENT_TEAM_SERVER (T-22).
+            ["AGENT_TEAM_SERVER"] = null,
         };
 
         await RunFakeAsync("claude", args, env);
@@ -372,9 +374,17 @@ public sealed class FakeCliTests : IDisposable
             psi.ArgumentList.Add(arg);
         }
 
+        // A null value removes the variable inherited from the test process.
         foreach (var (key, value) in env ?? [])
         {
-            psi.Environment[key] = value;
+            if (value is null)
+            {
+                psi.Environment.Remove(key);
+            }
+            else
+            {
+                psi.Environment[key] = value;
+            }
         }
 
         psi.RedirectStandardOutput = true;

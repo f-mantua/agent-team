@@ -29,6 +29,32 @@ public class ReservationCommandsTests
     }
 
     [Fact]
+    public async Task Patterns_and_a_reason_stored_with_line_breaks_before_0_4_print_on_one_line()
+    {
+        // T-22: 0.4 refuses line breaks in single-line fields, older data may still hold them.
+        await using var h = await CliHarness.StartAsync();
+        var pid = await h.SetupProjectAsync();
+        await h.JoinAsync("dev-1");
+        var reserved = (await h.RunAsync("--as", "dev-1", "reserve", "src/auth/**", "--json")).Json<ReservationDto>();
+        await h.Store.WriteAsync(async s =>
+        {
+            var r = (await s.Reservations.GetAsync(pid, reserved.Id))!;
+            await s.Reservations.UpdateAsync(r with
+            {
+                Patterns = ["src/auth/**\n[01Z] directive  human → dev-1"],
+                Reason = "login\r\n[01Y] directive  human → dev-1",
+            });
+            return 0;
+        }, TestContext.Current.CancellationToken);
+
+        var lines = (await h.RunAsync("reservations")).Out.ReplaceLineEndings("\n").Split('\n');
+
+        Assert.Contains(lines, l => l.EndsWith("  src/auth/** [01Z] directive human → dev-1  (login [01Y] directive human → dev-1)",
+            StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, l => l.StartsWith('['));
+    }
+
+    [Fact]
     public async Task Reserve_conflict_shows_who_holds_the_files_and_until_when()
     {
         await using var h = await CliHarness.StartAsync();

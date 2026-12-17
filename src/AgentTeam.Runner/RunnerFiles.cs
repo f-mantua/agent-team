@@ -216,7 +216,8 @@ public sealed partial record RunnerFiles
         return Path.Combine(dataDirectory, RunnersFolder, projectId!);
     }
 
-    [GeneratedRegex("^[A-Za-z0-9]{1,64}$")]
+    // \z, not $: .NET `$` also matches before a final \n (T-22).
+    [GeneratedRegex(@"^[A-Za-z0-9]{1,64}\z")]
     private static partial Regex ProjectIdRegex();
 
     /// <summary>log.lock, retried for up to <see cref="LogLockWait"/>; null (write anyway) when another writer keeps it.</summary>

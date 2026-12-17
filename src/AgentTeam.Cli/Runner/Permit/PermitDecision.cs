@@ -274,7 +274,8 @@ public sealed partial class PermitDecision(
     public static bool IsYes(string answer) =>
         YesWords.Contains(answer.Trim().TrimEnd('.', ',', '!', ';', ':').Trim().ToLowerInvariant());
 
-    [GeneratedRegex("^[A-Za-z0-9_.-]{1,64}$")]
+    // \z, not $: .NET `$` also matches before a final \n (T-22).
+    [GeneratedRegex(@"^[A-Za-z0-9_.-]{1,64}\z")]
     private static partial Regex PlainName();
 
     /// <summary>The question for <paramref name="request"/>, and whether it shows the request whole.</summary>

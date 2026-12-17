@@ -44,13 +44,17 @@ public sealed class CliHarness : IAsyncDisposable
 {
     private readonly WebApplication app;
 
-    private CliHarness(WebApplication app)
+    private CliHarness(WebApplication app, AgentTeam.TestSupport.InMemoryTeamStore store)
     {
         this.app = app;
+        Store = store;
         Handler = app.GetTestServer().CreateHandler();
     }
 
     public TempDirs Dirs { get; } = new();
+
+    /// <summary>The server's store, to set up data the API no longer accepts (e.g. written by an older version).</summary>
+    public AgentTeam.TestSupport.InMemoryTeamStore Store { get; }
     public HttpMessageHandler Handler { get; }
     public Dictionary<string, string?> Variables { get; } = [];
     public TimeSpan MaxWaitPerCall { get; set; } = TimeSpan.FromSeconds(60);
@@ -63,9 +67,10 @@ public sealed class CliHarness : IAsyncDisposable
 
     public static async Task<CliHarness> StartAsync()
     {
-        var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), Store = () => new AgentTeam.TestSupport.InMemoryTeamStore() });
+        var store = new AgentTeam.TestSupport.InMemoryTeamStore();
+        var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), Store = () => store });
         await app.StartAsync();
-        return new CliHarness(app);
+        return new CliHarness(app, store);
     }
 
     public CliEnvironment Environment(string? cwd = null) => new()

@@ -36,6 +36,7 @@ public class RunnerFilesTests
     [InlineData("../01M98", "be-dev")]
     [InlineData("01M98/x", "be-dev")]
     [InlineData("", "be-dev")]
+    [InlineData(ProjectId + "\n", "be-dev")]
     public void Project_and_agent_cannot_leave_the_runners_folder(string projectId, string agent)
     {
         using var dirs = new TempDirs();

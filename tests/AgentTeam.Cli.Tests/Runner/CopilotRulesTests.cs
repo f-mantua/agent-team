@@ -59,6 +59,9 @@ public class CopilotRulesTests
     // a write rule never covers a shell command, a write without a path is not matched by a scoped rule
     [InlineData("write", "bash", """{"command":"echo hi > a.txt"}""", false)]
     [InlineData("write(src/**)", "create", """{}""", false)]
+    // T-22: a path with a trailing line break is not the file the rule names (.NET `$` matched before a final \n)
+    [InlineData("write(*.md)", "create", """{"path":"README.md\n"}""", false)]
+    [InlineData("write(/work/shop/a.txt)", "create", """{"path":"/work/shop/a.txt\n"}""", false)]
     public void Write_rules(string rule, string tool, string input, bool expected) =>
         Assert.Equal(expected, CopilotRules.Matches(rule, tool, Input(input)));
 
@@ -116,6 +119,9 @@ public class CopilotRulesTests
     [InlineData("memory", false)]
     [InlineData("shell()", false)]
     [InlineData("", false)]
+    [InlineData("shell\n", false)]
+    [InlineData("write(src/**)\n", false)]
+    [InlineData("my_server\n", false)]
     public void IsSupported_is_the_permit_subset(string rule, bool expected) =>
         Assert.Equal(expected, CopilotRules.IsSupported(rule));
 }
