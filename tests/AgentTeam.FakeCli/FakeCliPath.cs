@@ -148,7 +148,7 @@ public sealed record FakeCliRecord
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>`start`, `exec`, `sigint`, `sigterm` or `exit`.</summary>
+    /// <summary>`start`, `exec`, `input`, `sigint`, `sigterm` or `exit`.</summary>
     public string Event { get; init; } = "";
 
     /// <summary>`claude` or `copilot`.</summary>
@@ -168,7 +168,7 @@ public sealed record FakeCliRecord
     /// <summary>On `exit` and on a waited `exec`.</summary>
     public int? ExitCode { get; init; }
 
-    /// <summary>On a waited `exec`.</summary>
+    /// <summary>On a waited `exec`; on `input`, the line read.</summary>
     public string? Stdout { get; init; }
 
     public string? Stderr { get; init; }
