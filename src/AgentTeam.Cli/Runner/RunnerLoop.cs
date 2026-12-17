@@ -603,7 +603,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             : create ? Prompts.First(agent, messages) : Prompts.Later(agent, messages);
     }
 
-    async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
+    /// <param name="retryPrompt">
+    /// T-21: set on the one immediate retry after the CLI said our session already exists / does not exist; no further retry.
+    /// </param>
+    async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct,
+        string? retryPrompt = null)
     {
         var turn = ++turnNumber;
         deliveredToTurn.UnionWith(messages.Select(m => m.Id));
@@ -619,7 +623,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         await SetStatusAsync(AgentStatus.Busy, ct);
 
         var create = !state.SessionCreated;
-        var prompt = PromptFor(messages, recovery);
+        var prompt = retryPrompt ?? PromptFor(messages, recovery);
         var request = new TurnRequest
         {
             Agent = agent,
@@ -667,6 +671,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var clock = Stopwatch.StartNew();
         TurnReport report;
         int exitCode;
+        string? reportedSession = null;
         CliProcess? turnProcess = null;
         var endedByItself = false;
         try
@@ -678,9 +683,17 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 : await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
             exitCode = result.ExitCode;
             endedByItself = !result.Canceled;
-            report = result.Canceled
-                ? Canceled(reason)
-                : options.Adapter.Summarize(stdout, stderr, result.ExitCode);
+            if (result.Canceled)
+            {
+                // T-21: a canceled create turn still tells whether the CLI had already started our session (claude
+                // system/init, copilot session.start): then the next turn resumes it instead of creating it again.
+                reportedSession = options.Adapter.Summarize(Snapshot(stdout), Snapshot(stderr), result.ExitCode).SessionId;
+                report = Canceled(reason);
+            }
+            else
+            {
+                report = options.Adapter.Summarize(stdout, stderr, result.ExitCode);
+            }
             if (report.Outcome == TurnOutcome.Ok && report.SessionId is { } reported
                 && !string.Equals(reported, state.SessionId, StringComparison.OrdinalIgnoreCase))
             {
@@ -726,7 +739,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         Save(state with
         {
             CliProcess = null,
-            SessionCreated = state.SessionCreated || (exitCode == 0 && report.Outcome == TurnOutcome.Ok),
+            SessionCreated = state.SessionCreated || (exitCode == 0 && report.Outcome == TurnOutcome.Ok)
+                || string.Equals(reportedSession, state.SessionId, StringComparison.OrdinalIgnoreCase),
             LastTurn = new LastTurn
             {
                 StartedAt = started,
@@ -736,7 +750,34 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 CostUsd = report.CostUsd,
             },
         });
+        // T-21: sessionCreated disagrees with the CLI (a create turn interrupted after the CLI made the session, or
+        // marked created by a canceled turn before the CLI saved it): fix it and retry once at once, no failure counted.
+        if (retryPrompt is null && report.Outcome == TurnOutcome.Failed)
+        {
+            var output = Snapshot(stdout).Concat(Snapshot(stderr)).ToList();
+            if (create && AdapterText.IsSessionInUse(output, state.SessionId))
+            {
+                Log("session_in_use", new JsonObject { ["turn"] = turn, ["sessionId"] = state.SessionId });
+                Save(state with { SessionCreated = true });
+                // The same prompt (with the introduction): the existing session may never have had it.
+                return await RunOneTurnAsync(messages, recovery, ct, prompt);
+            }
+            if (!create && AdapterText.IsSessionMissing(output, state.SessionId))
+            {
+                Log("session_missing", new JsonObject { ["turn"] = turn, ["sessionId"] = state.SessionId });
+                Save(state with { SessionCreated = false });
+                return await RunOneTurnAsync(messages, recovery, ct, PromptFor(messages, recovery));
+            }
+        }
         return (report, exitCode);
+    }
+
+    static List<string> Snapshot(List<string> lines)
+    {
+        lock (lines)
+        {
+            return [.. lines];
+        }
     }
 
     /// <summary>
