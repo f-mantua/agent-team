@@ -1,43 +1,16 @@
 using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Console;
 using AgentTeam.Cli.Console.Model;
-using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.Testing;
-using Terminal.Gui.Time;
+using static AgentTeam.Cli.Tests.Console.Headless;
 
 namespace AgentTeam.Cli.Tests.Console;
 
-/// <summary>006 T015: the console host's create → run → dispose loop (research R1), headless.</summary>
+/// <summary>006 T015/T025: the console host's create → run → dispose loop (research R1), headless.</summary>
 public class ConsoleHostTests
 {
     static readonly DateTimeOffset T0 = new(2026, 12, 17, 9, 0, 0, TimeSpan.Zero);
-
-    /// <summary>Headless applications; each one, once running, runs <paramref name="onRunning"/> on its UI thread.</summary>
-    sealed class Apps(Action<IApplication> onRunning)
-    {
-        public List<IApplication> Created { get; } = [];
-
-        public IApplication Create()
-        {
-            var app = Application.Create(new VirtualTimeProvider());
-            app.Init("ansi");
-            app.Driver!.SetScreenSize(80, 20);
-            app.AddTimeout(TimeSpan.Zero, () =>
-            {
-                onRunning(app);
-                return false;
-            });
-            Created.Add(app);
-            return app;
-        }
-    }
-
-    static string Screen(IApplication app)
-    {
-        app.LayoutAndDraw(forceRedraw: true);
-        return app.Driver!.ToString() ?? "";
-    }
 
     static Task<int> RunAsync(ConsoleHost host) => Task.Run(() => host.Run(TestContext.Current.CancellationToken))
         .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -46,7 +19,7 @@ public class ConsoleHostTests
     public async Task The_empty_overview_shows_how_to_add_a_project_and_q_quits_with_0()
     {
         var screen = "";
-        var apps = new Apps(app =>
+        var apps = new HeadlessApps(app =>
         {
             screen = Screen(app);
             app.InjectKey(Key.Q);
@@ -68,7 +41,7 @@ public class ConsoleHostTests
         model.SetProjects([new KnownProject("p1", "shop", "/work/shop", "http://127.0.0.1:5199", T0),
             new KnownProject("p2", "api", "/work/api", "http://127.0.0.1:5199", T0)]);
         var screen = "";
-        var apps = new Apps(app =>
+        var apps = new HeadlessApps(app =>
         {
             screen = Screen(app);
             app.InjectKey(Key.Q);
@@ -82,12 +55,34 @@ public class ConsoleHostTests
     }
 
     [Fact]
+    public async Task Navigation_rebuilds_the_screen_in_the_same_application()
+    {
+        var model = new ConsoleModel();
+        model.SetProjects([new KnownProject("p1", "shop", "/work/shop", "http://127.0.0.1:5199", T0)]);
+        var apps = new HeadlessApps();
+        var ct = TestContext.Current.CancellationToken;
+        var run = Task.Run(() => new ConsoleHost(model, apps.Create).Run(ct), ct);
+        var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
+        await ScreenWhen(app, s => s.Contains("Pending", StringComparison.Ordinal) || s.Contains("No pending", StringComparison.Ordinal), ct);
+
+        Press(app, new Key('1'));
+        var project = await ScreenWhen(app, s => s.Contains("Board", StringComparison.Ordinal), ct);
+        Press(app, Key.Esc);
+        await ScreenWhen(app, s => s.Contains("No pending questions.", StringComparison.Ordinal), ct);
+        Press(app, Key.Q);
+
+        Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
+        Assert.Contains("Agents", project, StringComparison.Ordinal);
+        Assert.Single(apps.Created);
+    }
+
+    [Fact]
     public async Task A_hand_off_disposes_the_application_runs_the_child_then_opens_a_new_one()
     {
         var model = new ConsoleModel();
         ConsoleHost host = null!;
         var steps = new List<string>();
-        var apps = new Apps(app =>
+        var apps = new HeadlessApps(app =>
         {
             if (steps.Count == 0)
             {
@@ -111,7 +106,7 @@ public class ConsoleHostTests
     public async Task Cancelling_stops_the_console_with_0()
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        var apps = new Apps(_ => cts.Cancel());
+        var apps = new HeadlessApps(_ => cts.Cancel());
         var host = new ConsoleHost(new ConsoleModel(), apps.Create);
 
         var exit = await Task.Run(() => host.Run(cts.Token)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -120,10 +115,10 @@ public class ConsoleHostTests
     }
 
     [Fact]
-    public async Task The_watcher_feeds_the_overview_and_y_answers_through_the_actions()
+    public async Task The_watcher_feeds_the_overview_and_a_project_without_a_human_token_is_offline()
     {
         using var dirs = new TempDirs();
-        Directory.CreateDirectory(Path.Combine(dirs.Project, ProjectConfig.DirectoryName));
+        new ProjectConfig { ProjectId = "p1", Name = "shop", Server = "http://127.0.0.1:5199" }.Save(dirs.Project);
         File.WriteAllText(AgentTeam.Cli.Runner.AgentsFile.PathIn(dirs.Project),
             """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
         var files = AgentTeam.Runner.RunnerFiles.For(dirs.DataDir, "p1", "be-dev");
@@ -137,59 +132,27 @@ public class ConsoleHostTests
         using var live = files.TryLockRunner();
         var model = new ConsoleModel();
         model.SetProjects([new KnownProject("p1", "shop", dirs.Project, "http://127.0.0.1:5199", T0)]);
-        var env = Cli.Offline(dirs);
-        var apps = new Apps(_ => { });
-        var host = new ConsoleHost(model, apps.Create, services: ConsoleServices.For(env));
+        var apps = new HeadlessApps();
+        var host = new ConsoleHost(model, apps.Create, services: ConsoleServices.For(Cli.Offline(dirs)));
         var ct = TestContext.Current.CancellationToken;
 
         var run = Task.Run(() => host.Run(ct), ct);
         var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
-        var screen = await ScreenWhen(app, s => s.Contains("be-dev [permission]", StringComparison.Ordinal), ct);
-        app.Invoke(() => app.InjectKey(Key.Y));
-        var answered = await ScreenWhen(app, s => s.Contains("Not answered: no human token", StringComparison.Ordinal), ct);
-        app.Invoke(() => app.InjectKey(Key.Q));
+        var screen = await ScreenWhen(app, s => s.Contains("be-dev [permission]", StringComparison.Ordinal)
+            && s.Contains("offline", StringComparison.Ordinal), ct);
+        Press(app, Key.Y);
+        var answered = await ScreenWhen(app, s => s.Contains("server offline", StringComparison.Ordinal), ct);
+        Press(app, Key.Q);
 
         Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
         Assert.Contains("shop · be-dev · Bash · … · ", screen, StringComparison.Ordinal);
-        Assert.Contains("shop  connecting", answered, StringComparison.Ordinal);
-    }
-
-    static async Task<T> Eventually<T>(Func<T?> get, CancellationToken ct) where T : class
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        T? value;
-        while ((value = get()) is null)
-        {
-            Assert.True(DateTime.UtcNow < deadline, "timed out");
-            await Task.Delay(20, ct);
-        }
-        return value;
-    }
-
-    /// <summary>Draws on the UI thread until the screen satisfies <paramref name="condition"/>.</summary>
-    static async Task<string> ScreenWhen(IApplication app, Func<string, bool> condition, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        var last = "";
-        while (DateTime.UtcNow < deadline)
-        {
-            var drawn = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            app.Invoke(() => drawn.TrySetResult(Screen(app)));
-            last = await drawn.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-            if (condition(last))
-            {
-                return last;
-            }
-            await Task.Delay(50, ct);
-        }
-        Assert.Fail($"screen never matched:\n{last}");
-        return last;
+        Assert.Contains("shop  offline (last known state): no human token", answered, StringComparison.Ordinal);
     }
 
     [Fact]
     public void An_error_while_building_the_screen_disposes_the_application_before_it_propagates()
     {
-        var apps = new Apps(_ => { });
+        var apps = new HeadlessApps();
         var host = new ConsoleHost(new ConsoleModel(), apps.Create, (_, _) => throw new InvalidOperationException("boom"));
 
         var error = Assert.Throws<InvalidOperationException>(() => host.Run(TestContext.Current.CancellationToken));
