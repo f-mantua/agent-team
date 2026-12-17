@@ -76,6 +76,9 @@ public sealed record CliEnvironment
     /// <summary>Opens a url in the default browser; false if it could not (tests: a fake that never opens one).</summary>
     public Func<string, bool> OpenBrowser { get; init; } = BrowserOpener.Open;
 
+    /// <summary>Runs the team console UI (006); tests use a fake or a headless host.</summary>
+    public Func<Console.ConsoleStart, CancellationToken, Task<int>> RunConsole { get; init; } = Console.ConsoleHost.RunAsync;
+
     /// <summary>The instance's data folder: AGENT_TEAM_HOME or ~/.agent-team.</summary>
     public string DataDirectory => Variable(HomeVariable) is { Length: > 0 } home
         ? home
