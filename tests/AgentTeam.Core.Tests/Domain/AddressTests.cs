@@ -45,6 +45,22 @@ public class AddressTests
         Assert.Equal(ErrorCodes.ValidationError, Assert.Throws<TeamException>(() => Address.Parse(raw)).Code);
 
     [Fact]
+    public void Try_parse_reads_a_sender_without_throwing()
+    {
+        // T-17 step 3 (maint 2/7 d): the runner reads a message's From with the parser, not Split('@').
+        Assert.True(Address.TryParse("dev-1@default", out var agent));
+        Assert.Equal(new Address(AddressKind.Agent, "dev-1", "default"), agent);
+        Assert.True(Address.TryParse("human", out var human));
+        Assert.Equal(AddressKind.Human, human!.Kind);
+        Assert.True(Address.TryParse("human@default", out var humanInTeam));
+        Assert.Equal(AddressKind.Human, humanInTeam!.Kind);
+
+        Assert.False(Address.TryParse("a@b@c", out var bad));
+        Assert.Null(bad);
+        Assert.False(Address.TryParse(null, out _));
+    }
+
+    [Fact]
     public void Broadcast_kinds_are_flagged()
     {
         Assert.True(Address.Parse("@all").IsBroadcast);

@@ -18,8 +18,11 @@ public sealed record ServerOptions
     /// <summary>The instance's data folder (default ~/.agent-team or AGENT_TEAM_HOME).</summary>
     public string DataDir { get; init; } = DefaultDataDir();
 
-    /// <summary>In-memory store (tests and development). If false, SQLite in DataDir is used.</summary>
-    public bool UseInMemoryStore { get; init; }
+    /// <summary>
+    /// Creates the store, owned (and disposed) by the host; null: SQLite in <see cref="DataDir"/>. T-17: tests pass their
+    /// in-memory store here (it no longer ships in Core).
+    /// </summary>
+    public Func<AgentTeam.Core.Abstractions.ITeamStore>? Store { get; init; }
 
     /// <summary>Web host customization (tests use it for UseTestServer). If set, the URL is not configured.</summary>
     public Action<Microsoft.AspNetCore.Hosting.IWebHostBuilder>? ConfigureWebHost { get; init; }

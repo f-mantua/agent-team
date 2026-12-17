@@ -8,93 +8,7 @@ using AgentTeam.Contracts;
 using AgentTeam.Core.Domain;
 using AgentTeam.Storage.Sqlite;
 
-namespace AgentTeam.Cli.Runner;
-
-/// <summary>`state` of state.json (specs/005 contracts/runner.md). <c>Permission</c> and <c>Attached</c> are derived for display.</summary>
-public enum RunnerStatus
-{
-    Starting,
-    Waiting,
-    Running,
-    Permission,
-    Attached,
-    Paused,
-    Stopped,
-    Failed,
-}
-
-/// <summary>`lastTurn` of state.json.</summary>
-public sealed record LastTurn
-{
-    public required DateTimeOffset StartedAt { get; init; }
-    public DateTimeOffset? EndedAt { get; init; }
-    public int? ExitCode { get; init; }
-    public TurnOutcome? Outcome { get; init; }
-    public decimal? CostUsd { get; init; }
-}
-
-/// <summary>`state.json`: written by the runner only, read by `runners`, `attach`, `stop`, `logs`.</summary>
-public sealed record RunnerState
-{
-    public required string Agent { get; init; }
-    public required string ProjectId { get; init; }
-    public required string Cli { get; init; }
-    public string? CliVersion { get; init; }
-    public required int Pid { get; init; }
-    public required RunnerStatus State { get; init; }
-    public required DateTimeOffset Since { get; init; }
-
-    /// <summary>Chosen by the runner before the first turn, never changes.</summary>
-    public required string SessionId { get; init; }
-
-    /// <summary>True after the first turn that exits 0; until then each turn creates the session again.</summary>
-    public bool SessionCreated { get; init; }
-
-    /// <summary>True from just before the CLI starts until its outcome is written: on start, a crash mid-turn (FR-013).</summary>
-    public bool TurnInProgress { get; init; }
-
-    public LastTurn? LastTurn { get; init; }
-
-    /// <summary>Turn start times within the last 60 minutes (maxTurnsPerHour).</summary>
-    public IReadOnlyList<DateTimeOffset> TurnStarts { get; init; } = [];
-
-    public int ConsecutiveFailures { get; init; }
-    public string? LastError { get; init; }
-
-    /// <summary>The permissions this runner was started with: up/restart ask before starting with wider ones (T-9).</summary>
-    public GrantedPermissions? GrantedPermissions { get; init; }
-
-    /// <summary>
-    /// Messages delivered to this runner whose turn has not succeeded yet (PR #14): set at delivery, cleared when their
-    /// turn ends ok; the next start recovers them even when turnInProgress is false.
-    /// </summary>
-    public IReadOnlyList<string> PendingMessages { get; init; } = [];
-
-    /// <summary>The CLI of the turn in progress (PR #14): a runner killed mid-turn leaves it running.</summary>
-    public CliProcess? CliProcess { get; init; }
-}
-
-/// <summary>`stop`: present = stop request; <paramref name="Now"/> interrupts the turn.</summary>
-public sealed record StopRequest(bool Now, DateTimeOffset At);
-
-/// <summary>`interrupt`: present = interrupt the turn in progress (`team attach --now`); deleted by the runner.</summary>
-public sealed record InterruptRequest(string By, DateTimeOffset At);
-
-/// <summary>`agent.json`, written by the runner at start: what `team permit` reads.</summary>
-public sealed record RunnerAgent(string ProjectId, string ServerUrl, AgentSpec Agent);
-
-/// <summary>
-/// `permission.json`. <c>QuestionId</c>/<c>Tool</c>/<c>Since</c>: the question `team permit` is waiting on (pauses the
-/// turn clock). <c>Expired</c>: questions denied on timeout whose notice to human is not sent yet (T-14, pr-t14
-/// review 2); they never pause the clock and a new question never drops them. No question and no expired: no file.
-/// </summary>
-public sealed record PendingPermission(string? QuestionId, string? Tool, DateTimeOffset? Since, IReadOnlyList<string>? Expired = null);
-
-/// <summary>An exclusive OS lock on a file, held until disposed (or until the process dies).</summary>
-public sealed class FileLock(FileStream stream) : IDisposable
-{
-    public void Dispose() => stream.Dispose();
-}
+namespace AgentTeam.Runner;
 
 /// <summary>
 /// The files of one runner in `&lt;DataDirectory&gt;/runners/&lt;projectId&gt;/&lt;agent&gt;/` (specs/005 contracts/runner.md).
@@ -238,6 +152,19 @@ public sealed partial record RunnerFiles
 
     public PendingPermission? ReadPermission() => Read<PendingPermission>(PermissionPath);
 
+    /// <summary>permission.json, or null when it is missing or unreadable (the agent can write it: never trust it to parse).</summary>
+    public PendingPermission? TryReadPermission()
+    {
+        try
+        {
+            return ReadPermission();
+        }
+        catch (RunnerException)
+        {
+            return null;
+        }
+    }
+
     public void ClearPermission() => File.Delete(PermissionPath);
 
     /// <summary>
@@ -338,6 +265,10 @@ public sealed partial record RunnerFiles
             {
                 return null;
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                throw Unreadable(path, ex);
+            }
         }
     }
 
@@ -357,7 +288,15 @@ public sealed partial record RunnerFiles
         {
             return true;
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            // Architect (T-17): no access or a directory in its place is not "locked", it is a broken runner folder.
+            throw Unreadable(path, ex);
+        }
     }
+
+    private static RunnerException Unreadable(string path, Exception ex) =>
+        new(ErrorCodes.ValidationError, $"Unreadable runner file: {path} ({ex.Message}).", new JsonObject { ["file"] = path });
 
     private T? Read<T>(string path) where T : class
     {
@@ -370,13 +309,18 @@ public sealed partial record RunnerFiles
         {
             return null;
         }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            // Tester (T-17): no access, a directory in its place, a read error: as invalid as bad JSON.
+            throw Unreadable(path, ex);
+        }
         try
         {
             return JsonSerializer.Deserialize<T>(text, JsonOptions) ?? throw new JsonException("empty file");
         }
         catch (JsonException ex)
         {
-            throw new CliException(ErrorCodes.ValidationError, $"Invalid runner file: {path} ({ex.Message}).",
+            throw new RunnerException(ErrorCodes.ValidationError, $"Invalid runner file: {path} ({ex.Message}).",
                 new JsonObject { ["file"] = path });
         }
     }
@@ -427,8 +371,9 @@ public sealed partial record RunnerFiles
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
         // Profiles as in agents.json (`readonly`); states and outcomes as in runner.md (`auth_failed`).
-        options.Converters.Add(new JsonStringEnumConverter<PermissionProfile>(new LowerCaseNamingPolicy()));
-        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower));
+        // Names only: a number ("state": 99) would read as an undefined value; it is an invalid file instead.
+        options.Converters.Add(new JsonStringEnumConverter<PermissionProfile>(new LowerCaseNamingPolicy(), allowIntegerValues: false));
+        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, allowIntegerValues: false));
         return options;
     }
 

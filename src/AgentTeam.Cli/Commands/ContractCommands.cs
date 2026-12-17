@@ -140,7 +140,7 @@ public static class ContractCommands
     static async Task<string> WorkingFolderAsync(CommandContext ctx, CancellationToken ct)
     {
         if (ctx.Env.Variable(Runner.RunnerEnvironment.RunnerDir) is { Length: > 0 } dir
-            && Runner.RunnerFiles.At(dir).ReadAgent() is { } runner)
+            && RunnerFiles.At(dir).ReadAgent() is { } runner)
         {
             return runner.Agent.Workdir;
         }

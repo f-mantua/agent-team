@@ -360,24 +360,21 @@ public static class RunnerCommands
 
     private static (JsonObject Json, string[] Cells) Describe(CommandContext ctx, ProjectRef project, AgentSpec agent, DateTimeOffset now)
     {
-        var files = Files(ctx, project, agent.Name);
-        var state = files.ReadState();
-        var live = files.IsRunnerLocked();
-        var permission = live && files.ReadPermission() is { QuestionId: not null } waiting ? waiting : null;
-        var gone = state is not null && !live
-            && state.State is RunnerStatus.Starting or RunnerStatus.Waiting or RunnerStatus.Running or RunnerStatus.Paused;
-        var derived = state is null || gone ? "stopped"
-            : permission is not null ? "permission"
-            : live && state.State != RunnerStatus.Running && files.IsSessionLocked() ? "attached"
-            : state.State.ToString().ToLowerInvariant();
+        var view = RunnerStatusReader.Read(Files(ctx, project, agent.Name));
+        var state = view.State;
 
         var json = state is null
             ? new JsonObject { ["agent"] = agent.Name, ["cli"] = agent.Cli }
             : JsonSerializer.SerializeToNode(state, RunnerFiles.JsonOptions)!.AsObject();
-        json["state"] = derived;
-        if (permission is not null)
+        json["state"] = view.StateName;
+        if (view.PermissionQuestionId is not null)
         {
-            json["permission"] = permission.QuestionId;
+            json["permission"] = view.PermissionQuestionId;
+        }
+        if (view.Error is not null)
+        {
+            // T-17 review: an unreadable state.json is this row's error, the other runners are still listed.
+            json["error"] = view.Error;
         }
 
         var turnsPerHour = state?.TurnStarts.Count(s => s > now.AddHours(-1)) ?? 0;
@@ -389,13 +386,13 @@ public static class RunnerCommands
         string[] cells =
         [
             agent.Name,
-            gone ? "stopped (runner gone)" : derived,
+            view.Label,
             state?.CliVersion is { } v ? $"{agent.Cli} {v}" : agent.Cli,
             state is null ? "-" : state.SessionId[..Math.Min(8, state.SessionId.Length)],
             lastTurn,
             turnsPerHour.ToString(CultureInfo.InvariantCulture),
-            permission?.QuestionId ?? "-",
-            state?.LastError is { } e ? AdapterText.OneLine(e) : "-",
+            view.PermissionQuestionId ?? "-",
+            (view.Error ?? state?.LastError) is { } e ? AdapterText.OneLine(e) : "-",
         ];
         return (json, cells);
     }

@@ -3,39 +3,7 @@ namespace AgentTeam.Cli.Runner;
 // Shared contracts of feature 005 (specs/005-agent-autostart/contracts/). Types only, no behavior:
 // be-dev implements the runner against them, fe-dev the adapters and permit, the tester the fakes.
 // Change them only through the architect (they are the boundary between parallel work).
-
-/// <summary>Permission profile of an agent (contracts/adapters.md).</summary>
-public enum PermissionProfile
-{
-    Ask,
-    Edits,
-    ReadOnly,
-    Trusted,
-}
-
-/// <summary>One agent of `.team/agents.json`, with the defaults already applied (contracts/agents-file.md).</summary>
-public sealed record AgentSpec
-{
-    public required string Name { get; init; }
-    public required string Role { get; init; }
-    public string Team { get; init; } = "default";
-
-    /// <summary>`claude` or `copilot`: the key of the <see cref="ICliAdapter"/> to use.</summary>
-    public required string Cli { get; init; }
-
-    public string? Model { get; init; }
-
-    /// <summary>Absolute working folder of the agent's CLI.</summary>
-    public required string Workdir { get; init; }
-
-    public PermissionProfile Permissions { get; init; } = PermissionProfile.Ask;
-    public IReadOnlyList<string> Allow { get; init; } = [];
-    public IReadOnlyList<string> Deny { get; init; } = [];
-    public bool AcceptRisk { get; init; }
-    public int MaxTurnsPerHour { get; init; } = 20;
-    public int PermissionTimeoutMinutes { get; init; } = 15;
-    public int TurnTimeoutMinutes { get; init; } = 60;
-}
+// PermissionProfile, AgentSpec and TurnOutcome are in AgentTeam.Runner (RunnerModels.cs) since T-17.
 
 /// <summary>A process to start: program, arguments (never a shell string), folder and extra variables.</summary>
 public sealed record CliInvocation(
@@ -62,16 +30,6 @@ public sealed record TurnRequest
 
     /// <summary>Full path of the CLI executable, as resolved on PATH.</summary>
     public required string CliExecutable { get; init; }
-}
-
-/// <summary>How a turn ended (contracts/runner.md, state.json lastTurn.outcome).</summary>
-public enum TurnOutcome
-{
-    Ok,
-    Failed,
-    AuthFailed,
-    Timeout,
-    Interrupted,
 }
 
 /// <summary>What an adapter reads from a finished turn's output.</summary>

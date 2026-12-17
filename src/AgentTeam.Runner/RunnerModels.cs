@@ -1,0 +1,160 @@
+namespace AgentTeam.Runner;
+
+// The runner folder's file formats (specs/005-agent-autostart/contracts/runner.md, agents-file.md) and the types they
+// hold. T-17 (R-01): moved here from AgentTeam.Cli (RunnerFiles.cs, Runner/Contracts.cs, ProcessGroups.cs,
+// WiderPermissions.cs) unchanged; change them only through the architect.
+
+/// <summary>Permission profile of an agent (contracts/adapters.md).</summary>
+public enum PermissionProfile
+{
+    Ask,
+    Edits,
+    ReadOnly,
+    Trusted,
+}
+
+/// <summary>One agent of `.team/agents.json`, with the defaults already applied (contracts/agents-file.md).</summary>
+public sealed record AgentSpec
+{
+    public required string Name { get; init; }
+    public required string Role { get; init; }
+    public string Team { get; init; } = "default";
+
+    /// <summary>`claude` or `copilot`: the key of the CLI adapter to use.</summary>
+    public required string Cli { get; init; }
+
+    public string? Model { get; init; }
+
+    /// <summary>Absolute working folder of the agent's CLI.</summary>
+    public required string Workdir { get; init; }
+
+    public PermissionProfile Permissions { get; init; } = PermissionProfile.Ask;
+    public IReadOnlyList<string> Allow { get; init; } = [];
+    public IReadOnlyList<string> Deny { get; init; } = [];
+    public bool AcceptRisk { get; init; }
+    public int MaxTurnsPerHour { get; init; } = 20;
+    public int PermissionTimeoutMinutes { get; init; } = 15;
+    public int TurnTimeoutMinutes { get; init; } = 60;
+}
+
+/// <summary>How a turn ended (contracts/runner.md, state.json lastTurn.outcome).</summary>
+public enum TurnOutcome
+{
+    Ok,
+    Failed,
+    AuthFailed,
+    Timeout,
+    Interrupted,
+}
+
+/// <summary>
+/// A turn's CLI process (Unix: the leader of its own process group) and when it started: the start time tells it apart
+/// from a later process that got the same id.
+/// </summary>
+public sealed record CliProcess(int Id, DateTimeOffset StartedAt);
+
+/// <summary>The permissions a runner was started with (state.json `grantedPermissions`), compared at the next up/restart.</summary>
+public sealed record GrantedPermissions
+{
+    public PermissionProfile Permissions { get; init; } = PermissionProfile.Ask;
+    public bool AcceptRisk { get; init; }
+    public IReadOnlyList<string> Allow { get; init; } = [];
+    public IReadOnlyList<string> Deny { get; init; } = [];
+    public string? Model { get; init; }
+
+    /// <summary>The CLI the runner started (claude, copilot): another CLI has other rules and defaults.</summary>
+    public string? Cli { get; init; }
+
+    /// <summary>
+    /// Absolute working folder, links resolved at start: `edits` accepts writes and every profile reads inside it.
+    /// Resolved so that retargeting a link in the path later does not keep the same string for another folder.
+    /// </summary>
+    public string? Workdir { get; init; }
+}
+
+/// <summary>
+/// `state` of state.json (specs/005 contracts/runner.md), as the runner writes it; `permission`, `attached` and
+/// `unknown` exist only for display (<see cref="DisplayState"/>).
+/// </summary>
+public enum RunnerStatus
+{
+    Starting,
+    Waiting,
+    Running,
+    Paused,
+    Stopped,
+    Failed,
+}
+
+/// <summary>`lastTurn` of state.json.</summary>
+public sealed record LastTurn
+{
+    public required DateTimeOffset StartedAt { get; init; }
+    public DateTimeOffset? EndedAt { get; init; }
+    public int? ExitCode { get; init; }
+    public TurnOutcome? Outcome { get; init; }
+    public decimal? CostUsd { get; init; }
+}
+
+/// <summary>`state.json`: written by the runner only, read by `runners`, `attach`, `stop`, `logs`.</summary>
+public sealed record RunnerState
+{
+    public required string Agent { get; init; }
+    public required string ProjectId { get; init; }
+    public required string Cli { get; init; }
+    public string? CliVersion { get; init; }
+    public required int Pid { get; init; }
+    public required RunnerStatus State { get; init; }
+    public required DateTimeOffset Since { get; init; }
+
+    /// <summary>Chosen by the runner before the first turn, never changes.</summary>
+    public required string SessionId { get; init; }
+
+    /// <summary>True after the first turn that exits 0; until then each turn creates the session again.</summary>
+    public bool SessionCreated { get; init; }
+
+    /// <summary>True from just before the CLI starts until its outcome is written: on start, a crash mid-turn (FR-013).</summary>
+    public bool TurnInProgress { get; init; }
+
+    public LastTurn? LastTurn { get; init; }
+
+    /// <summary>Turn start times within the last 60 minutes (maxTurnsPerHour).</summary>
+    public IReadOnlyList<DateTimeOffset> TurnStarts { get; init; } = [];
+
+    public int ConsecutiveFailures { get; init; }
+    public string? LastError { get; init; }
+
+    /// <summary>The permissions this runner was started with: up/restart ask before starting with wider ones (T-9).</summary>
+    public GrantedPermissions? GrantedPermissions { get; init; }
+
+    /// <summary>
+    /// Messages delivered to this runner whose turn has not succeeded yet (PR #14): set at delivery, cleared when their
+    /// turn ends ok; the next start recovers them even when turnInProgress is false.
+    /// </summary>
+    public IReadOnlyList<string> PendingMessages { get; init; } = [];
+
+    /// <summary>The CLI of the turn in progress (PR #14): a runner killed mid-turn leaves it running.</summary>
+    public CliProcess? CliProcess { get; init; }
+}
+
+/// <summary>`stop`: present = stop request; <paramref name="Now"/> interrupts the turn.</summary>
+public sealed record StopRequest(bool Now, DateTimeOffset At);
+
+/// <summary>`interrupt`: present = interrupt the turn in progress (`team attach --now`); deleted by the runner.</summary>
+public sealed record InterruptRequest(string By, DateTimeOffset At);
+
+/// <summary>`agent.json`, written by the runner at start: what `team permit` reads.</summary>
+public sealed record RunnerAgent(string ProjectId, string ServerUrl, AgentSpec Agent);
+
+/// <summary>
+/// `permission.json`. <c>QuestionId</c>/<c>Tool</c>/<c>Since</c>: the question `team permit` is waiting on (pauses the
+/// turn clock). <c>Expired</c>: questions denied on timeout whose notice to human is not sent yet (T-14, pr-t14
+/// review 2); they never pause the clock and a new question never drops them. No question and no expired: no file.
+/// </summary>
+public sealed record PendingPermission(string? QuestionId, string? Tool, DateTimeOffset? Since, IReadOnlyList<string>? Expired = null);
+
+/// <summary>An exclusive OS lock on a file, held until disposed (or until the process dies).</summary>
+public sealed class FileLock(FileStream stream) : IDisposable
+{
+    public void Dispose() => stream.Dispose();
+}

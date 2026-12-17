@@ -144,5 +144,9 @@ public sealed class CommandFactory(CliEnvironment env, GlobalOptions globals)
             {
                 return context.Printer.Error(ex);
             }
+            catch (RunnerException ex)
+            {
+                return context.Printer.Error(new CliException(ex.Code, ex.Message, ex.Details));
+            }
         });
 }

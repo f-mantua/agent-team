@@ -1,7 +1,6 @@
 using AgentTeam.Contracts;
 using AgentTeam.Core;
 using AgentTeam.Core.Abstractions;
-using AgentTeam.Core.Testing;
 using AgentTeam.Server.Auth;
 using AgentTeam.Server.Board;
 using AgentTeam.Server.Mcp;
@@ -62,13 +61,7 @@ public static class ServerHost
         return app;
     }
 
-    private static ITeamStore CreateStore(ServerOptions options)
-    {
-        if (options.UseInMemoryStore)
-        {
-            return new InMemoryTeamStore();
-        }
-        // Singleton created by the container: it is disposed (IAsyncDisposable) when the host shuts down.
-        return new AgentTeam.Storage.Sqlite.SqliteTeamStore(options.DataDir);
-    }
+    // Singleton created by the container: it is disposed (IAsyncDisposable) when the host shuts down.
+    private static ITeamStore CreateStore(ServerOptions options) =>
+        options.Store?.Invoke() ?? new AgentTeam.Storage.Sqlite.SqliteTeamStore(options.DataDir);
 }

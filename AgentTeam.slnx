@@ -3,6 +3,7 @@
     <Project Path="src/AgentTeam.Cli/AgentTeam.Cli.csproj" />
     <Project Path="src/AgentTeam.Contracts/AgentTeam.Contracts.csproj" />
     <Project Path="src/AgentTeam.Core/AgentTeam.Core.csproj" />
+    <Project Path="src/AgentTeam.Runner/AgentTeam.Runner.csproj" />
     <Project Path="src/AgentTeam.Server/AgentTeam.Server.csproj" />
     <Project Path="src/AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
   </Folder>
@@ -15,5 +16,6 @@
     <Project Path="tests/AgentTeam.FakeCli/AgentTeam.FakeCli.csproj" />
     <Project Path="tests/AgentTeam.Server.Tests/AgentTeam.Server.Tests.csproj" />
     <Project Path="tests/AgentTeam.Storage.Sqlite.Tests/AgentTeam.Storage.Sqlite.Tests.csproj" />
+    <Project Path="tests/AgentTeam.TestSupport/AgentTeam.TestSupport.csproj" />
   </Folder>
 </Solution>

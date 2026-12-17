@@ -96,7 +96,8 @@ public class RunnerFilesTests
     [Fact]
     public void Every_state_and_outcome_has_its_contract_name()
     {
-        Assert.Equal(["starting", "waiting", "running", "permission", "attached", "paused", "stopped", "failed"],
+        // permission and attached are display-only (DisplayState), never written to state.json (T-17 review).
+        Assert.Equal(["starting", "waiting", "running", "paused", "stopped", "failed"],
             Enum.GetValues<RunnerStatus>().Select(s => Name(s)));
         Assert.Equal(["ok", "failed", "auth_failed", "timeout", "interrupted"], Enum.GetValues<TurnOutcome>().Select(o => Name(o)));
 
@@ -479,6 +480,22 @@ public class RunnerFilesTests
     }
 
     [Fact]
+    public void Try_read_permission_is_null_when_the_file_is_missing_or_unreadable()
+    {
+        // T-17 step 3 (maint 2/7 c): the runner and permit treat an unreadable permission.json as no question.
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        Assert.Null(files.TryReadPermission());
+
+        files.WritePermission(new PendingPermission("01Q", "Bash", T0));
+        Assert.Equal("01Q", files.TryReadPermission()!.QuestionId);
+
+        File.WriteAllText(files.PermissionPath, "{ not json");
+        Assert.Null(files.TryReadPermission());
+        Assert.Throws<RunnerException>(files.ReadPermission);
+    }
+
+    [Fact]
     public void A_corrupted_state_file_is_a_validation_error_naming_the_file()
     {
         using var dirs = new TempDirs();
@@ -486,10 +503,43 @@ public class RunnerFilesTests
         files.EnsureDirectory();
         File.WriteAllText(files.StatePath, "{ not json");
 
-        var ex = Assert.Throws<CliException>(files.ReadState);
+        // T-17: AgentTeam.Runner throws its own exception; the CLI prints it as a CliException (same code and exit).
+        var ex = Assert.Throws<RunnerException>(files.ReadState);
 
         Assert.Equal(AgentTeam.Contracts.ErrorCodes.ValidationError, ex.Code);
         Assert.Contains(files.StatePath, ex.Message);
+    }
+
+    [Fact]
+    public void An_unreadable_runner_file_is_a_validation_error_naming_the_file()
+    {
+        // Tester (T-17): access and I/O errors are RunnerException too, not only bad JSON (here: a directory).
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        Directory.CreateDirectory(files.StatePath);
+        Directory.CreateDirectory(files.PermissionPath);
+
+        var ex = Assert.Throws<RunnerException>(files.ReadState);
+
+        Assert.Equal(AgentTeam.Contracts.ErrorCodes.ValidationError, ex.Code);
+        Assert.Contains("Unreadable runner file", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(files.StatePath, ex.Message, StringComparison.Ordinal);
+        Assert.Null(files.TryReadPermission());
+    }
+
+    [Fact]
+    public void A_lock_path_that_cannot_be_opened_is_a_validation_error_naming_it()
+    {
+        // Architect (T-17): probing or taking a lock whose path is a directory is a broken runner folder, not "locked".
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        Directory.CreateDirectory(files.RunnerLockPath);
+
+        var probe = Assert.Throws<RunnerException>(() => files.IsRunnerLocked());
+        var take = Assert.Throws<RunnerException>(() => files.TryLockRunner());
+
+        Assert.Contains(files.RunnerLockPath, probe.Message, StringComparison.Ordinal);
+        Assert.Contains(files.RunnerLockPath, take.Message, StringComparison.Ordinal);
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider

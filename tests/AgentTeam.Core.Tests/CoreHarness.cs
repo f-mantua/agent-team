@@ -1,7 +1,7 @@
 using AgentTeam.Core.Services;
 using AgentTeam.Contracts;
 using AgentTeam.Core.Abstractions;
-using AgentTeam.Core.Testing;
+using AgentTeam.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
 namespace AgentTeam.Core.Tests;

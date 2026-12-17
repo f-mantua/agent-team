@@ -2,11 +2,16 @@
   <ItemGroup>
     <ProjectReference Include="../../src/AgentTeam.Cli/AgentTeam.Cli.csproj" />
     <ProjectReference Include="../AgentTeam.FakeCli/AgentTeam.FakeCli.csproj" />
+    <ProjectReference Include="../AgentTeam.TestSupport/AgentTeam.TestSupport.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
   <ItemGroup>
     <!-- CLI output recorded in the 005 spike: adapters are tested on it (contracts/adapters.md). -->
     <None Include="Runner/Recorded/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- T-17: the runner files moved to AgentTeam.Runner. -->
+    <Using Include="AgentTeam.Runner" />
   </ItemGroup>
 </Project>

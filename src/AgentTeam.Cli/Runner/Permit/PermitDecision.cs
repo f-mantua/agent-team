@@ -11,12 +11,10 @@ namespace AgentTeam.Cli.Runner.Permit;
 
 /// <summary>
 /// What an agent's CLI wants to do: tool, its input, and the folder it runs in. <see cref="Fields"/> are what the human
-/// sees (every input field, HOTFIX-005); without them, <see cref="Arguments"/> is shown as one field "arguments".
+/// sees: every input field, shown whole (HOTFIX-005). T-17: the old single "arguments" fallback is gone.
 /// </summary>
-public sealed record PermitRequest(string Tool, string Arguments, string Cwd)
+public sealed record PermitRequest(string Tool, IReadOnlyList<KeyValuePair<string, string>> Fields, string Cwd)
 {
-    public IReadOnlyList<KeyValuePair<string, string>>? Fields { get; init; }
-
     /// <summary>Every field of <paramref name="input"/>: strings as they are, other values as their JSON text.</summary>
     public static PermitRequest FromInput(string tool, JsonElement input, string cwd)
     {
@@ -27,7 +25,7 @@ public sealed record PermitRequest(string Tool, string Arguments, string Cwd)
             JsonValueKind.Undefined => [],
             _ => [KeyValuePair.Create("input", input.GetRawText())],
         };
-        return new PermitRequest(tool, PermitSession.ArgumentsOf(input), cwd) { Fields = fields };
+        return new PermitRequest(tool, fields, cwd);
     }
 }
 
@@ -93,7 +91,7 @@ public sealed partial class PermitDecision(
     TeamApiClient api, string projectId, AgentSpec agent, IPermitJournal journal, TimeProvider time, TimeSpan poll)
 {
     /// <summary>Longest part of a human's answer repeated to the agent.</summary>
-    public const int MaxArguments = 500;
+    public const int MaxAnswerEcho = 500;
 
     /// <summary>Longest tool name shown to the human.</summary>
     public const int MaxTool = 100;
@@ -245,7 +243,7 @@ public sealed partial class PermitDecision(
                 if (answer.From == Identity.Human)
                 {
                     var allowed = IsYes(answer.Body);
-                    var message = allowed ? null : $"human said: {OneLine(answer.Body, MaxArguments)}";
+                    var message = allowed ? null : $"human said: {OneLine(answer.Body, MaxAnswerEcho)}";
                     return (new PermitVerdict(allowed, message, question.Id), allowed, Identity.Human);
                 }
                 // Only the human decides: an answer from anyone else is recorded and ignored.
@@ -289,8 +287,7 @@ public sealed partial class PermitDecision(
             complete &= !cut;
             return quoted;
         }
-        var fields = request.Fields ?? [KeyValuePair.Create("arguments", request.Arguments)];
-        var parts = fields.Select(f =>
+        var parts = request.Fields.Select(f =>
         {
             var name = PlainName().IsMatch(f.Key) ? f.Key : Shown(f.Key, 64);
             return $"{name}={Shown(f.Value, MaxQuestion)}";

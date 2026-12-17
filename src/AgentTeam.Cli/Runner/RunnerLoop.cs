@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using AgentTeam.Cli.Client;
+using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
+using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Cli.Runner;
 
@@ -109,7 +111,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     bool reconnected;
     long? attachInterruptedAt;
     TeamApiClient? api;
-    readonly HashSet<string> handed = new(StringComparer.Ordinal);
+    /// <summary>
+    /// Ids this runner has already dealt with: given to a turn's prompt, or acked as a permit answer. A later inbox read
+    /// that still shows them (not acked yet) must not deliver them again.
+    /// </summary>
+    readonly HashSet<string> deliveredToTurn = new(StringComparer.Ordinal);
     /// <summary>Messages of the last batch that did not fit its prompt: the next turn, without waiting.</summary>
     List<MessageDto> carried = [];
 
@@ -219,17 +225,17 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 {
                     // Pending ids acked meanwhile are done.
                     var open = unacked.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-                    Save(state with { PendingMessages = [.. state.PendingMessages.Where(open.Contains)] });
+                    Save(state with { PendingMessages = RemovePending(state.PendingMessages, id => !open.Contains(id)) });
                 }
                 first = false;
-                var fresh = await WithoutPermitAnswersAsync([.. unacked.Where(m => !handed.Contains(m.Id))], ct);
+                var fresh = await WithoutPermitAnswersAsync([.. unacked.Where(m => !deliveredToTurn.Contains(m.Id))], ct);
                 if (fresh.Count == 0)
                 {
                     break;
                 }
                 Log("messages", Ids(fresh));
                 // Read from the inbox = delivered: pending before the turn, as on the normal path (PR #14).
-                Save(state with { PendingMessages = [.. state.PendingMessages.Union(fresh.Select(m => m.Id), StringComparer.Ordinal)] });
+                Save(state with { PendingMessages = AddPending(state.PendingMessages, fresh) });
                 var end = await TurnAsync(fresh, recovery: true, ct);
                 if (end == TurnEnd.Failed)
                 {
@@ -268,7 +274,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 }
                 Log("messages", Ids(messages));
                 // Delivered: wait will not return them again, so they stay pending until their turn succeeds (PR #14).
-                Save(state with { PendingMessages = [.. state.PendingMessages.Union(messages.Select(m => m.Id), StringComparer.Ordinal)] });
+                Save(state with { PendingMessages = AddPending(state.PendingMessages, messages) });
             }
             var end = await TurnAsync(messages, recovery: false, ct);
             if (end == TurnEnd.Failed)
@@ -466,7 +472,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                         TurnInProgress = false,
                         ConsecutiveFailures = 0,
                         LastError = null,
-                        PendingMessages = [.. state.PendingMessages.Where(id => !done.Contains(id))],
+                        PendingMessages = RemovePending(state.PendingMessages, done.Contains),
                     });
                     return TurnEnd.Done;
                 case TurnOutcome.AuthFailed:
@@ -519,7 +525,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var open = unacked.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var inBatch = messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var acked = inBatch.Where(id => !open.Contains(id)).ToHashSet(StringComparer.Ordinal);
-        var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !inBatch.Contains(m.Id) && !handed.Contains(m.Id))], ct);
+        var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !inBatch.Contains(m.Id) && !deliveredToTurn.Contains(m.Id))], ct);
         if (acked.Count == 0 && added.Count == 0)
         {
             return messages;
@@ -530,7 +536,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         Save(state with
         {
-            PendingMessages = [.. state.PendingMessages.Where(id => !acked.Contains(id)).Union(added.Select(m => m.Id), StringComparer.Ordinal)],
+            PendingMessages = AddPending(RemovePending(state.PendingMessages, acked.Contains), added),
         });
         return [.. messages.Where(m => open.Contains(m.Id)), .. added];
     }
@@ -540,11 +546,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         try
         {
             var unacked = await api!.InboxAsync(projectId, true, 100, ct);
-            var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !handed.Contains(m.Id))], ct);
+            var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !deliveredToTurn.Contains(m.Id))], ct);
             if (added.Count > 0)
             {
                 Log("messages", Ids(added));
-                Save(state with { PendingMessages = [.. state.PendingMessages.Union(added.Select(m => m.Id), StringComparer.Ordinal)] });
+                Save(state with { PendingMessages = AddPending(state.PendingMessages, added) });
             }
             return [.. messages, .. added];
         }
@@ -567,7 +573,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         foreach (var m in messages)
         {
             // Only human answers permit: another agent's answer there is a normal message for the agent.
-            if (m.Type == MessageType.Answer && m.Thread == thread && m.From.Split('@')[0] == "human"
+            if (m.Type == MessageType.Answer && m.Thread == thread && Address.TryParse(m.From, out var from) && from.Kind == AddressKind.Human
                 && m.ReplyTo is { } replyTo && await IsOurQuestionAsync(replyTo, ct))
             {
                 answers.Add(m);
@@ -578,7 +584,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             return messages;
         }
         var ids = answers.Select(m => m.Id).ToList();
-        handed.UnionWith(ids);
+        deliveredToTurn.UnionWith(ids);
         try
         {
             await api!.AckAsync(projectId, ids, ct);
@@ -600,7 +606,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
     {
         var turn = ++turnNumber;
-        handed.UnionWith(messages.Select(m => m.Id));
+        deliveredToTurn.UnionWith(messages.Select(m => m.Id));
         var started = time.GetUtcNow();
         Save(state with
         {
@@ -743,15 +749,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             return;
         }
-        PendingPermission? pending;
-        try
-        {
-            pending = files.ReadPermission();
-        }
-        catch (CliException)
-        {
-            pending = null;
-        }
+        var pending = files.TryReadPermission();
         if (File.Exists(files.PermissionPath))
         {
             files.ClearPermission();
@@ -784,22 +782,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     /// </summary>
     async Task<bool> WaitingForHumanAsync(long now, CancellationToken ct)
     {
-        if (!File.Exists(files.PermissionPath))
+        if (files.TryReadPermission()?.QuestionId is not { } questionId)
         {
-            return false;
-        }
-        PendingPermission? pending;
-        try
-        {
-            pending = files.ReadPermission();
-        }
-        catch (CliException)
-        {
-            return false;
-        }
-        if (pending?.QuestionId is not { } questionId)
-        {
-            // Only expired questions (T-14): permit already denied; the agent works on, so the clock runs.
+            // No file, an unreadable one, or only expired questions (T-14: permit already denied): the clock runs.
             return false;
         }
         if (!questions.TryGetValue(questionId, out var seen))
@@ -822,7 +807,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             // T-14 (review 9): that one message, not perm-<agent>, which grows with every permission ever asked.
             var m = await api!.GetMessageAsync(projectId, questionId, ct);
             return m.Thread == $"perm-{agent.Name}" && m.Type == MessageType.Question
-                && string.Equals(m.From.Split('@')[0], agent.Name, StringComparison.Ordinal);
+                && Address.TryParse(m.From, out var from) && from.Kind == AddressKind.Agent
+                && string.Equals(from.Name, agent.Name, StringComparison.Ordinal);
         }
         catch (CliException)
         {
@@ -869,31 +855,14 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             return true;
         }
         Log("attach_yield");
-        while (!files.IsSessionLocked() && time.GetElapsedTime(since) < timings.AttachYield)
-        {
-            if (StopRequested())
-            {
-                return false;
-            }
-            await Task.Delay(timings.Poll, time, ct);
-        }
-        return true;
+        return await PollUntilAsync(files.IsSessionLocked, timings.AttachYield, since, ct);
     }
 
+    /// <summary>The session lock once whoever is attached leaves; null on a stop request.</summary>
     async Task<FileLock?> WaitSessionLockAsync(CancellationToken ct)
     {
-        while (true)
-        {
-            if (StopRequested())
-            {
-                return null;
-            }
-            await Task.Delay(timings.Poll, time, ct);
-            if (files.TryLockSession() is { } acquired)
-            {
-                return acquired;
-            }
-        }
+        FileLock? acquired = null;
+        return await PollUntilAsync(() => (acquired = files.TryLockSession()) is not null, null, time.GetTimestamp(), ct) ? acquired : null;
     }
 
     // ---- limits, failure, stop ----------------------------------------------------------------------------------
@@ -961,7 +930,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             return files.ReadStop();
         }
-        catch (CliException)
+        catch (RunnerException)
         {
             // Unreadable: still a request to stop (never stop the wrong way round), and never "now".
             return new StopRequest(false, time.GetUtcNow());
@@ -969,23 +938,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     /// <summary>Waits <paramref name="delay"/>; false as soon as a stop is requested.</summary>
-    async Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct)
-    {
-        var start = time.GetTimestamp();
-        while (true)
-        {
-            if (StopRequested())
-            {
-                return false;
-            }
-            var left = delay - time.GetElapsedTime(start);
-            if (left <= TimeSpan.Zero)
-            {
-                return true;
-            }
-            await Task.Delay(left < timings.Poll ? left : timings.Poll, time, ct);
-        }
-    }
+    Task<bool> DelayAsync(TimeSpan delay, CancellationToken ct) => PollUntilAsync(() => false, delay, time.GetTimestamp(), ct);
+
+    /// <summary>See <see cref="RunnerPoll.UntilAsync"/>: done, then a stop request, then the limit.</summary>
+    Task<bool> PollUntilAsync(Func<bool> done, TimeSpan? limit, long since, CancellationToken ct) =>
+        RunnerPoll.UntilAsync(done, StopRequested, limit, since, timings.Poll, time, ct);
 
     /// <summary>Checks <paramref name="check"/> every Poll until <paramref name="target"/> is canceled; cancels it on a reason.</summary>
     async Task WatchAsync(CancellationTokenSource target, Func<Task<CancelReason>> check, Action<CancelReason> onReason)
@@ -1028,7 +985,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             await api!.SendAsync(projectId, new SendMessageRequest
             {
-                To = ["human"],
+                To = [Identity.Human],
                 Type = type,
                 Thread = $"runner-{agent.Name}",
                 Body = body,
@@ -1051,6 +1008,14 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     static JsonObject Ids(IEnumerable<MessageDto> messages) =>
         new() { ["ids"] = new JsonArray(messages.Select(m => (JsonNode)m.Id).ToArray()) };
+
+    /// <summary>The pending ids plus those of <paramref name="messages"/>: order kept, no duplicates (PR #14).</summary>
+    static IReadOnlyList<string> AddPending(IEnumerable<string> pending, IEnumerable<MessageDto> messages) =>
+        [.. pending.Union(messages.Select(m => m.Id), StringComparer.Ordinal)];
+
+    /// <summary>The pending ids without those <paramref name="remove"/> picks (done, acked).</summary>
+    static IReadOnlyList<string> RemovePending(IEnumerable<string> pending, Func<string, bool> remove) =>
+        [.. pending.Where(id => !remove(id))];
 
     static string Snake(TurnOutcome outcome) => outcome switch
     {

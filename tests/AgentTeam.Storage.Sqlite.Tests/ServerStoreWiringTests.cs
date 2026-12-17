@@ -26,11 +26,13 @@ public sealed class ServerStoreWiringTests : IDisposable
     }
 
     [Fact]
-    public async Task In_memory_option_still_uses_the_in_memory_store()
+    public async Task A_store_factory_replaces_sqlite()
     {
-        var app = ServerHost.Build(new ServerOptions { DataDir = _dir.Path, UseInMemoryStore = true, Port = 0 });
+        // T-17: ServerOptions.Store instead of UseInMemoryStore; the in-memory store lives in tests/AgentTeam.TestSupport.
+        var given = new AgentTeam.TestSupport.InMemoryTeamStore();
+        var app = ServerHost.Build(new ServerOptions { DataDir = _dir.Path, Store = () => given, Port = 0 });
 
-        Assert.IsNotType<SqliteTeamStore>(app.Services.GetRequiredService<ITeamStore>());
+        Assert.Same(given, app.Services.GetRequiredService<ITeamStore>());
         Assert.False(File.Exists(_dir.DatabasePath));
         await app.DisposeAsync();
     }

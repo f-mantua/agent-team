@@ -129,7 +129,10 @@ public class PermitDecisionTests
         PermissionTimeoutMinutes = timeoutMinutes,
     };
 
-    static readonly PermitRequest Rm = new("Bash", "rm a.txt", "/work/shop");
+    /// <summary>A request with one input field "arguments" (T-17: PermitRequest always carries its fields).</summary>
+    static PermitRequest Request(string tool, string arguments, string cwd) => new(tool, [new("arguments", arguments)], cwd);
+
+    static readonly PermitRequest Rm = Request("Bash", "rm a.txt", "/work/shop");
 
     [Fact]
     public void A_question_shows_supplementary_format_characters_as_escapes()
@@ -399,7 +402,7 @@ public class PermitDecisionTests
         await using var f = await StartAsync();
         var args = "echo " + new string('x', 1980) + "\n && ls";
 
-        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest("Bash", args, "/w"), CancellationToken.None);
+        var decision = f.Decision(Agent()).DecideAsync(Request("Bash", args, "/w"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
         Assert.Equal($"Permission request from be-dev (claude): tool \"Bash\", input arguments=\"echo {new string('x', 1980)}\\n && ls\", in \"/w\". Answer yes or no.", q.Body);
@@ -414,7 +417,7 @@ public class PermitDecisionTests
         // PR #14 item 3: flattening showed 'echo safe rm important.txt' for two commands.
         await using var f = await StartAsync();
 
-        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest("Bash", "echo safe\nrm  important.txt \"x\\y\"", "/w"), CancellationToken.None);
+        var decision = f.Decision(Agent()).DecideAsync(Request("Bash", "echo safe\nrm  important.txt \"x\\y\"", "/w"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
         Assert.Contains("input arguments=\"echo safe\\nrm  important.txt \\\"x\\\\y\\\"\"", q.Body, StringComparison.Ordinal);
@@ -484,7 +487,7 @@ public class PermitDecisionTests
     {
         await using var f = await StartAsync();
 
-        var decision = f.Decision(Agent()).DecideAsync(new PermitRequest(tool, "echo\u001b[31m hi\0", cwd), CancellationToken.None);
+        var decision = f.Decision(Agent()).DecideAsync(Request(tool, "echo\u001b[31m hi\0", cwd), CancellationToken.None);
         var q = await f.QuestionAsync();
 
         Assert.Equal($"Permission request from be-dev (claude): tool \"{shownTool}\", input arguments=\"echo\\u001b[31m hi\\u0000\", in \"{shownCwd}\". Answer yes or no.", q.Body);
@@ -499,7 +502,7 @@ public class PermitDecisionTests
         // HOTFIX-005 (4): nothing approvable is ever cut.
         await using var f = await StartAsync();
 
-        var verdict = await f.Decision(Agent()).DecideAsync(new PermitRequest(new string('T', 300), "x", "/w"), CancellationToken.None)
+        var verdict = await f.Decision(Agent()).DecideAsync(Request(new string('T', 300), "x", "/w"), CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.False(verdict.Allowed);
@@ -564,7 +567,7 @@ public class PermitDecisionTests
         await using var f = await StartAsync();
 
         var decision = f.Decision(Agent()).DecideAsync(
-            new PermitRequest("Bash\u202Etxt.exe", "rm\u200B -rf\u2066 x\u2069", "/w\u202A\u202D\uFEFF"), CancellationToken.None);
+            Request("Bash\u202Etxt.exe", "rm\u200B -rf\u2066 x\u2069", "/w\u202A\u202D\uFEFF"), CancellationToken.None);
         var q = await f.QuestionAsync();
 
         Assert.Equal("Permission request from be-dev (claude): tool \"Bash\\u202etxt.exe\", input arguments=\"rm\\u200b -rf\\u2066 x\\u2069\", in \"/w\\u202a\\u202d\\ufeff\". Answer yes or no.", q.Body);

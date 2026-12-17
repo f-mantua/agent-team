@@ -3,6 +3,7 @@
     <ProjectReference Include="../../src/AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
     <!-- Only to verify the store wiring in ServerHost.CreateStore -->
     <ProjectReference Include="../../src/AgentTeam.Server/AgentTeam.Server.csproj" />
+    <ProjectReference Include="../AgentTeam.TestSupport/AgentTeam.TestSupport.csproj" />
     <!-- The repository contract suite is shared with Core.Tests (same tests, different storage) -->
     <Compile Include="../AgentTeam.Core.Tests/RepositoryContracts/**/*.cs" Link="RepositoryContracts/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

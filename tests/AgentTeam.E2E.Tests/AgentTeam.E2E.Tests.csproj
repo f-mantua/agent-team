@@ -6,4 +6,8 @@
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- T-17: the runner files moved to AgentTeam.Runner. -->
+    <Using Include="AgentTeam.Runner" />
+  </ItemGroup>
 </Project>

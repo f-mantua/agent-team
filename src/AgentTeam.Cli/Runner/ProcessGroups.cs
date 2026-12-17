@@ -3,12 +3,6 @@ using System.Text.Json.Nodes;
 namespace AgentTeam.Cli.Runner;
 
 /// <summary>
-/// A turn's CLI process (Unix: the leader of its own process group) and when it started: the start time tells it apart
-/// from a later process that got the same id.
-/// </summary>
-public sealed record CliProcess(int Id, DateTimeOffset StartedAt);
-
-/// <summary>
 /// PR #14 item 4: a runner killed during a turn releases session.lock while its CLI keeps working on the session. The
 /// runner records the CLI process in state.json; a new runner (at start) and `team attach` (before taking the lock)
 /// stop it if it is still alive. Kept apart from <see cref="IProcessHost"/> (Runner/Contracts.cs is fixed).

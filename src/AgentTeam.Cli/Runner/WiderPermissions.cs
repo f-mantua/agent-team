@@ -1,33 +1,22 @@
 namespace AgentTeam.Cli.Runner;
 
-/// <summary>The permissions a runner was started with (state.json `grantedPermissions`), compared at the next up/restart.</summary>
-public sealed record GrantedPermissions
+/// <summary>T-17: GrantedPermissions moved to AgentTeam.Runner; building it from an agent needs the CLI's RealPath.</summary>
+public static class GrantedPermissionsExtensions
 {
-    public PermissionProfile Permissions { get; init; } = PermissionProfile.Ask;
-    public bool AcceptRisk { get; init; }
-    public IReadOnlyList<string> Allow { get; init; } = [];
-    public IReadOnlyList<string> Deny { get; init; } = [];
-    public string? Model { get; init; }
-
-    /// <summary>The CLI the runner started (claude, copilot): another CLI has other rules and defaults.</summary>
-    public string? Cli { get; init; }
-
-    /// <summary>
-    /// Absolute working folder, links resolved at start: `edits` accepts writes and every profile reads inside it.
-    /// Resolved so that retargeting a link in the path later does not keep the same string for another folder.
-    /// </summary>
-    public string? Workdir { get; init; }
-
-    public static GrantedPermissions From(AgentSpec agent) => new()
+    extension(GrantedPermissions)
     {
-        Cli = agent.Cli,
-        Workdir = WiderPermissions.RealPath(agent.Workdir),
-        Permissions = agent.Permissions,
-        AcceptRisk = agent.AcceptRisk,
-        Allow = [.. agent.Allow],
-        Deny = [.. agent.Deny],
-        Model = agent.Model,
-    };
+        /// <summary>What a runner records as granted when it starts <paramref name="agent"/> (workdir with links resolved).</summary>
+        public static GrantedPermissions From(AgentSpec agent) => new()
+        {
+            Cli = agent.Cli,
+            Workdir = WiderPermissions.RealPath(agent.Workdir),
+            Permissions = agent.Permissions,
+            AcceptRisk = agent.AcceptRisk,
+            Allow = [.. agent.Allow],
+            Deny = [.. agent.Deny],
+            Model = agent.Model,
+        };
+    }
 }
 
 /// <summary>

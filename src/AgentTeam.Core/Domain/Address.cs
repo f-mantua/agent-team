@@ -54,6 +54,21 @@ public sealed record Address(AddressKind Kind, string? Name, string? Team)
         throw Invalid(raw);
     }
 
+    /// <summary>As <see cref="Parse"/>, false instead of a validation_error (e.g. a message's <c>from</c>).</summary>
+    public static bool TryParse(string? raw, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Address? address)
+    {
+        try
+        {
+            address = Parse(raw);
+            return true;
+        }
+        catch (TeamException)
+        {
+            address = null;
+            return false;
+        }
+    }
+
     public override string ToString() => Kind switch
     {
         AddressKind.All => "@all",
