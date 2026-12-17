@@ -1,0 +1,57 @@
+using AgentTeam.Cli.Client;
+using AgentTeam.Cli.Commands;
+using AgentTeam.Cli.Config;
+using AgentTeam.Cli.Console.Model;
+using AgentTeam.Runner;
+
+namespace AgentTeam.Cli.Console;
+
+/// <summary>What an action did, for the status line.</summary>
+public sealed record ActionResult(bool Ok, string Text);
+
+/// <summary>The console's actions on projects and agents, as human, through the same code as the `team` commands.</summary>
+public sealed class ConsoleActions(CliEnvironment env)
+{
+    private readonly CredentialStore credentials = new(env.DataDirectory);
+
+    /// <summary>
+    /// y/n on a permission question (FR-005): permission.json is read again right before sending, and a question the
+    /// runner no longer waits on is not answered. The answer goes out like `team answer &lt;id&gt; yes|no`.
+    /// </summary>
+    public async Task<ActionResult> AnswerAsync(KnownProject project, PendingQuestion question, bool yes, CancellationToken ct)
+    {
+        if (!StillPending(project, question))
+        {
+            return new(false, $"Question of {question.Agent} ({question.Tool}) is no longer pending.");
+        }
+        if (credentials.Get(project.ProjectId, Identity.Human) is not { } token)
+        {
+            return new(false, $"Not answered: no human token for project '{project.Name}'.");
+        }
+        var answer = yes ? "yes" : "no";
+        try
+        {
+            using var api = TeamApiClient.Create(env, project.Server, token);
+            await QuestionCommands.SendAnswerAsync(api, project.ProjectId, question.QuestionId, answer, ct);
+            return new(true, $"Answered {answer} to {question.Agent} ({question.Tool}).");
+        }
+        catch (CliException ex)
+        {
+            return new(false, $"Not answered: {ex.Message}");
+        }
+    }
+
+    private bool StillPending(KnownProject project, PendingQuestion question)
+    {
+        try
+        {
+            var permission = RunnerFiles.For(env.DataDirectory, project.ProjectId, question.Agent).TryReadPermission();
+            return permission?.QuestionId == question.QuestionId
+                && permission.Expired?.Contains(question.QuestionId, StringComparer.Ordinal) != true;
+        }
+        catch (ArgumentException)
+        {
+            return false; // not a valid agent folder name
+        }
+    }
+}
