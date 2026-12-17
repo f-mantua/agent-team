@@ -28,6 +28,7 @@ public static class RunnerCommands
             var team = TeamExecutable.Require(ctx.Env);
             var (project, root, agents) = await LoadAsync(ctx, ct);
             var selected = Select(agents, ctx.Parse.GetValue(names) ?? []);
+            ctx.RememberProject(ctx.Located!.Value.Config, root);
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
             foreach (var agent in selected)
@@ -256,6 +257,7 @@ public static class RunnerCommands
             var team = TeamExecutable.Require(ctx.Env);
             var (project, root, agents) = await LoadAsync(ctx, ct);
             var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single();
+            ctx.RememberProject(ctx.Located!.Value.Config, root);
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
             // Asked before stopping: a refusal leaves the running runner as it is.
