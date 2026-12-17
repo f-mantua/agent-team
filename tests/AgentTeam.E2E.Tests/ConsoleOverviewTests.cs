@@ -116,8 +116,14 @@ public sealed class ConsoleOverviewTests : IAsyncLifetime
         files.EnsureDirectory();
         files.WriteState(new RunnerState
         {
-            Agent = agent, ProjectId = projectId, Cli = "claude", Pid = Environment.ProcessId, State = RunnerStatus.Running,
-            Since = DateTimeOffset.UtcNow, SessionId = Guid.NewGuid().ToString(), TurnInProgress = true,
+            Agent = agent,
+            ProjectId = projectId,
+            Cli = "claude",
+            Pid = Environment.ProcessId,
+            State = RunnerStatus.Running,
+            Since = DateTimeOffset.UtcNow,
+            SessionId = Guid.NewGuid().ToString(),
+            TurnInProgress = true,
         });
         files.WritePermission(new PendingPermission(question.Id, request.Split(':')[0], DateTimeOffset.UtcNow.AddMinutes(-minutesAgo)));
         locks.Add(files.TryLockRunner() ?? throw new InvalidOperationException("runner lock taken"));

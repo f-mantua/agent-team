@@ -68,6 +68,9 @@ public sealed record ProjectSnapshot(ProjectState State, BoardViewDto? Board, IR
 
     public static ProjectSnapshot Initial { get; } = new(ProjectState.Connecting, null, [], [], null);
 
+    /// <summary>Messages seen but trimmed from <see cref="Feed"/> (the feed shows "N more").</summary>
+    public int FeedHidden { get; init; }
+
     /// <summary>The feed with only its newest <see cref="FeedLimit"/> messages (input in arrival order).</summary>
     public ProjectSnapshot WithFeed(IEnumerable<MessageDto> messages) => this with { Feed = [.. messages.TakeLast(FeedLimit)] };
 }
