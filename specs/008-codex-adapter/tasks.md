@@ -41,6 +41,10 @@
 - [ ] T015 Spike `codex app-server` (JSON-RPC, approval requests), go/no-go recorded in research.md R8
 - [ ] T016 If go: tasks added here by the architect (permit-style questions, fallback to level 1, mode in doctor/runners)
 
+## Follow-up: option 3, MCP for Codex (after Phase 4)
+
+- [ ] T018 Codex agents talk to the team over MCP instead of the `team` shell CLI (`join` first, then the MCP tools), so a read-only sandbox works: then `ask`/`readonly` stop being refused by validation (field `permissions`, `CodexAdapter.Validate`). Needs: how Codex gets the project MCP server for a run (`-c mcp_servers.…` flags, no user config), the MCP bearer/identity question left open in T003 (identity comes from `join`; a re-join with the same name/role only adds a session), a Codex-specific prompt (join first; no "file-viewing tool, not the shell" rule), tests with FakeCli, doctor/README update. Architect decision, 2026-12-18.
+
 ## Polish
 
 - [ ] T017 `./scripts/check.sh --browser` green; quickstart walkthrough with a real Codex agent (human)
