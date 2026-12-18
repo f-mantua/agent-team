@@ -27,7 +27,7 @@ public sealed class RunnerLogService(ITeamStore store, EventService events)
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!string.Equals(caller.Name, agentName, StringComparison.Ordinal))
+        if (caller.IsHuman || !string.Equals(caller.Name, agentName, StringComparison.Ordinal))
         {
             throw TeamException.Of(ErrorCodes.Forbidden, "Only an agent can upload its own runner log.", ("agent", agentName));
         }

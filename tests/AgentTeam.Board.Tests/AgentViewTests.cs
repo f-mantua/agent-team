@@ -110,7 +110,7 @@ public sealed class AgentViewTests(BoardFixture board) : IClassFixture<BoardFixt
 
         await GoToAgentAsync(o.Page, "fe-dev");
 
-        await Expect(o.Page.GetByTestId("av-questions").GetByTestId("q-command")).ToHaveTextAsync("team answer mine yes|no");
+        await Expect(o.Page.GetByTestId("av-questions").GetByTestId("q-command-yes")).ToHaveTextAsync("team answer mine yes");
         await Expect(o.Page.GetByTestId("av-questions").GetByTestId("q-yes")).ToHaveCountAsync(0);
     }
 

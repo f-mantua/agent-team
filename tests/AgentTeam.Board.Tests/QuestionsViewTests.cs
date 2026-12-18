@@ -69,12 +69,19 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
         var (page, _) = await OpenAsync(stub, withAnswerToken: false);
 
         await Expect(page.GetByTestId("questions-readonly")).ToContainTextAsync("team board --web --answer");
-        await Expect(Row(page, "q1").GetByTestId("q-command")).ToHaveTextAsync("team answer q1 yes|no");
+        // pr-reviewer 007 (1): never "yes|no" in one command (a POSIX shell would run `yes` as a pipeline = grant by accident):
+        // a permission has two separate commands, each copied on its own.
+        await Expect(Row(page, "q1").GetByTestId("q-command-yes")).ToHaveTextAsync("team answer q1 yes");
+        await Expect(Row(page, "q1").GetByTestId("q-command-no")).ToHaveTextAsync("team answer q1 no");
+        await Expect(Row(page, "q1").GetByTestId("q-command")).ToHaveCountAsync(0);
+        await Expect(Row(page, "q1").GetByTestId("q-copy")).ToHaveCountAsync(0);
+        Assert.DoesNotContain("|", await Row(page, "q1").InnerTextAsync(), StringComparison.Ordinal);
         await Expect(Row(page, "q2").GetByTestId("q-command")).ToHaveTextAsync("team answer q2 \"<your answer>\"");
         await Expect(Row(page, "q1").GetByTestId("q-yes")).ToHaveCountAsync(0);
         await Expect(Row(page, "q2").GetByTestId("q-input")).ToHaveCountAsync(0);
-        await Row(page, "q1").GetByTestId("q-copy").ClickAsync();
-        await Expect(Row(page, "q1").GetByTestId("q-copy")).ToHaveTextAsync("Copied");
+        await Row(page, "q1").GetByTestId("q-copy-no").ClickAsync();
+        await Expect(Row(page, "q1").GetByTestId("q-copy-no")).ToHaveTextAsync("Copied");
+        await Expect(Row(page, "q1").GetByTestId("q-copy-yes")).ToHaveTextAsync("Copy yes"); // only the one that was clicked
         Assert.Empty(stub.Answers);
     }
 
@@ -186,7 +193,7 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
 
         await Expect(page.GetByTestId("questions-readonly")).ToContainTextAsync("answer link expired or revoked");
         await Expect(page.GetByTestId("questions-readonly")).ToContainTextAsync("team board --web --answer");
-        await Expect(Row(page, "u1").GetByTestId("q-command")).ToBeVisibleAsync();
+        await Expect(Row(page, "u1").GetByTestId("q-command-yes")).ToBeVisibleAsync();
         await Expect(Row(page, "u2").GetByTestId("q-yes")).ToHaveCountAsync(0);
         await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live"); // the board link itself still works
     }
@@ -231,6 +238,43 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
         await seed.SendAsync(agent, ["human"], AgentTeam.Contracts.MessageType.Info, "never mind"); // stands in for question.closed until T-33
         await Expect(Row(page, "live1")).ToHaveCountAsync(0, new() { Timeout = 2000 });
         await Expect(page.GetByTestId("questions-empty")).ToBeVisibleAsync();
+    }
+
+    /// <summary>pr-reviewer 007 (3): FR-002, no waiting for the 5 s poll or the 10 s sweep: the page ends an expired permission itself.</summary>
+    [Fact]
+    public async Task A_permission_whose_time_is_up_leaves_the_list_and_the_count_within_two_seconds_without_any_server_news()
+    {
+        var stub = new QuestionStub();
+        stub.Set(
+            QuestionStub.Question("short", expiresAt: DateTimeOffset.UtcNow.AddSeconds(3)), // the stub keeps returning it
+            QuestionStub.Question("long", expiresAt: DateTimeOffset.UtcNow.AddMinutes(10)));
+        var (page, _) = await OpenAsync(stub);
+        await Expect(Row(page, "short")).ToBeVisibleAsync();
+        await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("2");
+
+        await Expect(Row(page, "short")).ToHaveCountAsync(0, new() { Timeout = 5000 });
+
+        await Expect(Row(page, "long")).ToBeVisibleAsync();
+        await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("1", new() { Timeout = 1000 });
+        await page.WaitForTimeoutAsync(1500);
+        await Expect(Row(page, "short")).ToHaveCountAsync(0); // a refresh that still lists it does not bring it back
+    }
+
+    /// <summary>pr-reviewer 007 (2): a fresh link is the capability it carries, not the old one of the tab.</summary>
+    [Fact]
+    public async Task A_fresh_read_only_link_in_the_same_tab_does_not_inherit_the_old_answer_token()
+    {
+        var stub = new QuestionStub();
+        stub.Set(QuestionStub.Question("q1"));
+        var (page, project) = await OpenAsync(stub);
+        await Expect(Row(page, "q1").GetByTestId("q-yes")).ToBeVisibleAsync();
+
+        await page.GotoAsync(project.AccessUrl); // the same project, a link without an answer token
+        await page.GetByTestId("nav-questions").ClickAsync();
+
+        await Expect(page.GetByTestId("questions-readonly")).ToBeVisibleAsync();
+        await Expect(Row(page, "q1").GetByTestId("q-yes")).ToHaveCountAsync(0);
+        Assert.Null(await page.EvaluateAsync<string?>($"sessionStorage.getItem('agent-team.answer-token.{project.Id}')"));
     }
 
     // The answer in one page closing the question in another (the server's question.closed) is in RealServerTests.

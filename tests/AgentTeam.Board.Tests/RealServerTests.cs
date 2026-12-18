@@ -153,7 +153,7 @@ public sealed class RealServerTests(BoardFixture board) : IClassFixture<BoardFix
         await Row(o.Page, question.Id).GetByTestId("q-yes").ClickAsync();
 
         await Expect(o.Page.GetByTestId("questions-readonly")).ToContainTextAsync("team board --web --answer");
-        await Expect(Row(o.Page, question.Id).GetByTestId("q-command")).ToBeVisibleAsync();
+        await Expect(Row(o.Page, question.Id).GetByTestId("q-command-yes")).ToBeVisibleAsync();
         Assert.Empty(await o.Seed.InboxAsync(o.AgentToken));
     }
 
@@ -163,7 +163,8 @@ public sealed class RealServerTests(BoardFixture board) : IClassFixture<BoardFix
         var o = await OpenAsync(openQuestions: true, withAnswer: false);
         var question = await o.Seed.AskHumanAsync(o.AgentToken, "Bash: ls");
 
-        await Expect(Row(o.Page, question.Id).GetByTestId("q-command")).ToHaveTextAsync($"team answer {question.Id} yes|no");
+        await Expect(Row(o.Page, question.Id).GetByTestId("q-command-yes")).ToHaveTextAsync($"team answer {question.Id} yes");
+        await Expect(Row(o.Page, question.Id).GetByTestId("q-command-no")).ToHaveTextAsync($"team answer {question.Id} no");
         await Expect(o.Page.GetByTestId("questions-readonly")).ToBeVisibleAsync();
         Assert.Empty(await o.Seed.InboxAsync(o.AgentToken));
     }

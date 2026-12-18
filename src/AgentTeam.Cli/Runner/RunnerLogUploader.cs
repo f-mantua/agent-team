@@ -7,8 +7,8 @@ namespace AgentTeam.Cli.Runner;
 /// <summary>
 /// 007 (research R7): sends the runner's own log to the server so the board can show it live. <see cref="Add"/> never
 /// blocks (the runner calls it for every log entry, turn or not); a background loop (<see cref="RunAsync"/>) sends the
-/// readable lines in batches of at most 200 every 500 ms, keeps at most 1000 waiting (the newest beyond that are
-/// dropped and reported as a gap), retries with a growing wait when the server is away, and switches itself off when the
+/// readable lines in batches of at most 200 every 500 ms, keeps at most 1000 waiting (the oldest beyond that are
+/// dropped and reported as a gap in their place), retries with a growing wait when the server is away, and switches itself off when the
 /// server has no runner-log endpoint (a 1.1 server). Raw CLI JSON is never sent, only the text `team logs` shows.
 /// </summary>
 public sealed class RunnerLogUploader(
@@ -25,11 +25,19 @@ public sealed class RunnerLogUploader(
     public static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
 
     private readonly Lock gate = new();
-    private readonly List<RunnerLogLineDto> queue = [];
+    /// <summary>A waiting line, or (Line null) a marker for <see cref="Gap"/> lines dropped at that place of the stream.</summary>
+    private sealed class Entry(RunnerLogLineDto? line, int gap = 0)
+    {
+        public RunnerLogLineDto? Line { get; } = line;
+        public int Gap { get; set; } = gap;
+    }
+
+    private readonly List<Entry> queue = [];
+    private int queuedLines;
+    private int inFlight; // leading entries of the batch being sent: never touched until it is done
     private readonly Dictionary<int, RunnerTurnDto> pendingTurns = [];
     private readonly Dictionary<int, DateTimeOffset> turnStarts = [];
     private readonly SemaphoreSlim signal = new(0, int.MaxValue);
-    private int dropped;
     private volatile bool disabled;
     private volatile bool lastFailed;
 
@@ -58,20 +66,18 @@ public sealed class RunnerLogUploader(
                 }
                 if (text is not null)
                 {
-                    if (queue.Count >= QueueLimit)
+                    if (queuedLines >= QueueLimit)
                     {
-                        dropped++;
+                        DropOldest(); // research R7: the oldest waiting lines go, the recent ones are what the board wants
                     }
-                    else
+                    queue.Add(new Entry(new RunnerLogLineDto
                     {
-                        queue.Add(new RunnerLogLineDto
-                        {
-                            At = at,
-                            Turn = entry["turn"] is JsonValue t && t.TryGetValue<int>(out var turn) ? turn : null,
-                            Kind = kind == "runner" ? RunnerLogKind.Runner : RunnerLogKind.Cli,
-                            Text = text,
-                        });
-                    }
+                        At = at,
+                        Turn = entry["turn"] is JsonValue t && t.TryGetValue<int>(out var turn) ? turn : null,
+                        Kind = kind == "runner" ? RunnerLogKind.Runner : RunnerLogKind.Cli,
+                        Text = text,
+                    }));
+                    queuedLines++;
                 }
             }
             if (signal.CurrentCount == 0)
@@ -82,6 +88,34 @@ public sealed class RunnerLogUploader(
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             // A line that cannot be read is not worth stopping the runner for.
+        }
+    }
+
+    /// <summary>Drops the oldest line that is not part of the batch being sent and records the loss in place (called under the gate).</summary>
+    private void DropOldest()
+    {
+        var i = inFlight;
+        while (i < queue.Count && queue[i].Line is null)
+        {
+            i++;
+        }
+        if (i >= queue.Count)
+        {
+            return;
+        }
+        queue.RemoveAt(i);
+        queuedLines--;
+        if (i - 1 >= inFlight && queue[i - 1].Line is null)
+        {
+            queue[i - 1].Gap++;
+        }
+        else if (i < queue.Count && queue[i].Line is null)
+        {
+            queue[i].Gap++;
+        }
+        else
+        {
+            queue.Insert(i, new Entry(null, 1));
         }
     }
 
@@ -162,22 +196,38 @@ public sealed class RunnerLogUploader(
         {
             RunnerLogUploadRequest request;
             RunnerTurnDto[] turnsSent;
-            int count;
-            int gap;
+            int taken;
+            int lineCount;
             lock (gate)
             {
-                if (queue.Count == 0 && pendingTurns.Count == 0 && dropped == 0)
+                if (queue.Count == 0 && pendingTurns.Count == 0)
                 {
                     return;
                 }
-                count = Math.Min(queue.Count, MaxBatch);
-                gap = dropped;
+                // A batch is: an optional gap marker, then lines up to the next marker or MaxBatch (the gap of a request is
+                // "lines lost before these ones", so a later marker starts the next request).
+                var gap = 0;
+                var pos = 0;
+                if (queue.Count > 0 && queue[0].Line is null)
+                {
+                    gap = queue[0].Gap;
+                    pos = 1;
+                }
+                var batch = new List<RunnerLogLineDto>();
+                while (pos < queue.Count && queue[pos].Line is { } line && batch.Count < MaxBatch)
+                {
+                    batch.Add(line);
+                    pos++;
+                }
+                taken = pos;
+                lineCount = batch.Count;
+                inFlight = taken;
                 turnsSent = [.. pendingTurns.Values.OrderBy(t => t.Turn).TakeLast(50)];
                 request = new RunnerLogUploadRequest
                 {
                     RunnerStartedAt = runnerStartedAt,
                     Gap = gap,
-                    Lines = [.. queue.Take(count)],
+                    Lines = batch,
                     Turns = turnsSent,
                 };
             }
@@ -187,6 +237,10 @@ public sealed class RunnerLogUploader(
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                lock (gate)
+                {
+                    inFlight = 0;
+                }
                 throw;
             }
             catch (Exception ex) when (IsOldServer(ex))
@@ -196,6 +250,10 @@ public sealed class RunnerLogUploader(
             }
             catch (Exception)
             {
+                lock (gate)
+                {
+                    inFlight = 0;
+                }
                 failing = true;
                 lastFailed = true;
                 await Task.Delay(backoff, time, ct);
@@ -204,8 +262,9 @@ public sealed class RunnerLogUploader(
             }
             lock (gate)
             {
-                queue.RemoveRange(0, count);
-                dropped -= gap;
+                queue.RemoveRange(0, taken);
+                queuedLines -= lineCount;
+                inFlight = 0;
                 foreach (var sent in turnsSent)
                 {
                     if (pendingTurns.TryGetValue(sent.Turn, out var now) && ReferenceEquals(now, sent))
@@ -236,7 +295,8 @@ public sealed class RunnerLogUploader(
         {
             queue.Clear();
             pendingTurns.Clear();
-            dropped = 0;
+            queuedLines = 0;
+            inFlight = 0;
         }
         logEvent("log_upload", new JsonObject { ["state"] = "disabled", ["reason"] = reason });
     }

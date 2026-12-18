@@ -92,6 +92,17 @@ public class RunnerLogEndpointTests
         Assert.False((await (await s.Human.GetAsync(Log(s.Pid, "dev-1"))).ReadAsync<RunnerLogDto>()).HasRunner);
     }
 
+    /// <summary>pr-reviewer 007 (4): the human is not an agent with a runner: not even under its own name.</summary>
+    [Fact]
+    public async Task The_human_never_uploads_not_even_under_its_own_name()
+    {
+        await using var s = await StartAsync();
+        await using var _ = s.App;
+
+        await HttpAssert.ErrorAsync(await s.Human.PostJsonAsync(Log(s.Pid, "human"), Upload([Line("x")])), 403, ErrorCodes.Forbidden);
+        Assert.False((await (await s.Human.GetAsync(Log(s.Pid, "human"))).ReadAsync<RunnerLogDto>()).HasRunner);
+    }
+
     [Fact]
     public async Task More_than_200_lines_a_call_is_refused_and_a_long_text_is_cut_at_4000()
     {

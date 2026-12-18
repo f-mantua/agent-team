@@ -62,16 +62,13 @@ export function failureText(error) {
 /**
  * `deps.answer(id, text)` sends an answer; `deps.onAnswered(id)` runs after a successful one (the list drops the row at
  * once); `deps.onUnauthorized()` when the answer link is refused; `deps.onStale()` when the question was closed under
- * us (the caller refreshes the list).
+ * us (the caller refreshes the list); `deps.onExpired(ids)` when permissions ran out of time on this page (the caller drops
+ * them from its own list and counts).
  */
 export function createQuestionList(deps) {
   const list = el('ul', { className: 'question-rows', testid: 'questions-list' });
   const rows = new Map();
   let canAnswer = false;
-
-  function commandText(item) {
-    return item.kind === 'permission' ? `team answer ${item.question.id} yes|no` : `team answer ${item.question.id} "<your answer>"`;
-  }
 
   function buildRow(item) {
     const q = item.question;
@@ -131,16 +128,30 @@ export function createQuestionList(deps) {
       deps.onAnswered(q.id);
     }
 
-    function commandControls() {
-      const copy = el('button', { className: 'button', testid: 'q-copy', text: 'Copy', attrs: { type: 'button' } });
-      const command = el('code', { className: 'q-command mono', testid: 'q-command', text: commandText(row.item) });
+    /** One command and its own Copy button; `suffix` ('yes' | 'no') is part of the test ids of a permission's two commands. */
+    function commandControl(text, suffix) {
+      const tail = suffix ? `-${suffix}` : '';
+      const label = suffix ? `Copy ${suffix}` : 'Copy';
+      const copy = el('button', { className: 'button', testid: `q-copy${tail}`, text: label, attrs: { type: 'button' } });
+      const command = el('code', { className: 'q-command mono', testid: `q-command${tail}`, text });
       copy.addEventListener('click', async () => {
         copy.textContent = (await copyText(command)) ? 'Copied' : 'Select the command and copy it';
         setTimeout(() => {
-          copy.textContent = 'Copy';
+          copy.textContent = label;
         }, 2000);
       });
       return [command, copy];
+    }
+
+    /**
+     * Never one command for both answers ("yes|no" is a pipeline in a POSIX shell: `yes` would run and grant the permission
+     * by accident): a permission shows `team answer <id> yes` and `team answer <id> no`, each copied on its own.
+     */
+    function commandControls() {
+      if (row.item.kind === 'permission') {
+        return [...commandControl(`team answer ${q.id} yes`, 'yes'), ...commandControl(`team answer ${q.id} no`, 'no')];
+      }
+      return commandControl(`team answer ${q.id} "<your answer>"`);
     }
 
     function answerControls() {
@@ -183,9 +194,21 @@ export function createQuestionList(deps) {
     return row;
   }
 
+  const timeIsUp = (item, now) => item.kind === 'permission' && item.expiresAt && Date.parse(item.expiresAt) <= now;
+
   setInterval(() => {
     const now = Date.now();
-    for (const row of rows.values()) row.tick(now);
+    const ended = [];
+    for (const [id, row] of rows) {
+      if (timeIsUp(row.item, now)) ended.push(id);
+      else row.tick(now);
+    }
+    // FR-002: a permission whose time is up ends here at once (the server's list and `question.closed` come later, 5-10 s).
+    for (const id of ended) {
+      rows.get(id)?.li.remove();
+      rows.delete(id);
+    }
+    if (ended.length > 0) deps.onExpired?.(ended);
   }, 1000);
 
   return {
@@ -203,7 +226,9 @@ export function createQuestionList(deps) {
           rows.delete(id);
         }
       }
+      const now = Date.now();
       for (const item of questions) {
+        if (timeIsUp(item, now)) continue; // a refresh that still lists a permission past its time does not bring it back
         let row = rows.get(item.question.id);
         if (!row) {
           row = buildRow(item);

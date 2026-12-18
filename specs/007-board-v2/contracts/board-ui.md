@@ -32,10 +32,17 @@ permission only; red under 2 min), `q-thread`, `q-text` (full text, wrapped, esc
   (Enter sends, empty refused). While sending, controls disabled. Errors in `q-error`
   (`already_answered`, `question_expired`, `unauthorized` → "answer link expired or revoked: run
   `team board --web --answer`").
-- Without: `q-command` shows `team answer <id> yes|no|"<text>"` with a copy button `q-copy`, and a
+- Without: a question shows `q-command` = `team answer <id> "<your answer>"` with a copy button `q-copy`; a
+  permission shows two separate commands `q-command-yes` = `team answer <id> yes` and `q-command-no` =
+  `team answer <id> no`, each with its own `q-copy-yes` / `q-copy-no` (never `yes|no` in one: a POSIX
+  shell would run `yes` as a pipeline and grant by accident); and a
   banner `questions-readonly` explains `team board --web --answer`.
 - Empty: `questions-empty` "No open questions".
-- Rows disappear on `question.closed` or after a successful answer (≤2 s, SC-002).
+- Rows disappear on `question.closed` or after a successful answer (≤2 s, SC-002); a permission whose
+  `expiresAt` has passed leaves the list and the count by itself at that moment (FR-002), without waiting
+  for the poll or the server's sweep.
+- A fresh link (fragment with a token) replaces what the tab kept: the answer tokens of earlier links are
+  dropped; only a reload without a fragment keeps them.
 
 ## Agents view (`agents`)
 

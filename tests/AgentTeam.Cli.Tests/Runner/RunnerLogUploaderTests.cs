@@ -203,10 +203,52 @@ public class RunnerLogUploaderTests
 
         await rig.UntilAsync(() => rig.Sent.Sum(s => s.Request.Lines.Count) >= 1000, TimeSpan.FromSeconds(1));
 
+        // Research R7: when the queue is full the OLDEST go; the gap comes first, then the recent lines in order.
         Assert.Equal(500, rig.Sent[0].Request.Gap);
         Assert.All(rig.Sent.Skip(1), s => Assert.Equal(0, s.Request.Gap));
         Assert.Equal(1000, rig.Sent.Sum(s => s.Request.Lines.Count));
-        Assert.Equal("line 0", rig.Sent[0].Request.Lines[0].Text); // the oldest are kept, the newest were dropped
+        Assert.Equal("line 500", rig.Sent[0].Request.Lines[0].Text);
+        Assert.Equal("line 1499", rig.Sent.SelectMany(s => s.Request.Lines).Last().Text);
+    }
+
+    /// <summary>pr-reviewer 007 (5): lines of a batch being sent stay where they are; the gap goes after them, before the recent lines.</summary>
+    [Fact]
+    public async Task Lines_dropped_while_a_batch_is_in_flight_keep_their_place_the_gap_follows_the_batch_and_precedes_the_recent_lines()
+    {
+        var release = new TaskCompletionSource();
+        await using var rig = new Rig((_, n) => n == 1 ? release.Task : Task.CompletedTask);
+        for (var i = 0; i < 300; i++)
+        {
+            rig.Uploader.Add(Cli(1, $"line {i}"));
+        }
+        await rig.UntilAsync(() => rig.Attempts >= 1, TimeSpan.FromMilliseconds(100)); // batch of lines 0..199 in flight
+        for (var i = 300; i < 1700; i++)
+        {
+            rig.Uploader.Add(Cli(1, $"line {i}")); // 1400 more: the queue (1000) overflows while the first batch is out
+        }
+        release.SetResult();
+
+        await rig.UntilAsync(() => rig.Sent.Sum(s => s.Request.Lines.Count) >= 1000, TimeSpan.FromSeconds(1));
+
+        // The stream the server stores: [batch 1 as sent] [gap n] [the newest lines up to line 1699], strictly in order.
+        var stream = new List<string>();
+        foreach (var (_, request) in rig.Sent)
+        {
+            if (request.Gap > 0)
+            {
+                stream.Add($"gap {request.Gap}");
+            }
+            stream.AddRange(request.Lines.Select(l => l.Text));
+        }
+        Assert.Equal("line 0", stream[0]);
+        Assert.Equal("line 199", stream[199]);
+        var gapAt = stream.FindIndex(s => s.StartsWith("gap ", StringComparison.Ordinal));
+        Assert.Equal(200, gapAt); // right after the batch that was in flight
+        var dropped = int.Parse(stream[gapAt][4..]);
+        Assert.Equal($"line {200 + dropped}", stream[gapAt + 1]); // the first line after the gap is the first one that was kept
+        Assert.Equal("line 1699", stream[^1]);
+        Assert.Equal(1700, stream.Count - 1 + dropped); // every line is either sent or counted in the gap
+        Assert.Single(stream, s => s.StartsWith("gap ", StringComparison.Ordinal));
     }
 
     [Fact]

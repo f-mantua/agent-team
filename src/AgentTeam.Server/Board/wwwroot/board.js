@@ -170,6 +170,11 @@ function takeFragment(projectId) {
   if (token || others.length > 0 || answer) {
     history.replaceState(history.state, '', location.pathname + location.search);
   }
+  // A fresh link is the capability it carries and no more: the answer tokens the tab kept from earlier links are dropped
+  // (only a reload without a fragment keeps them).
+  if (token || answer) {
+    for (const id of new Set([projectId, ...registry.order])) forgetAnswer(id);
+  }
   if (token) remember(projectId, token);
   // 007: the answer token (research.md R2) is kept apart from the board token and only for the project of the link.
   if (token && answer && SAFE_VALUE.test(answer)) rememberAnswer(projectId, answer);
@@ -318,6 +323,11 @@ async function start() {
       showQuestions(openQuestions);
     },
     onStale: () => loadQuestions(),
+    // A permission ran out of time: the count and the lists follow at once (FR-002), the server's list catches up later.
+    onExpired: (ids) => {
+      const next = openQuestions.filter((item) => !ids.includes(item.question.id));
+      if (next.length !== openQuestions.length) showQuestions(next);
+    },
   };
   const questionsView = createQuestionsView(SECTIONS.questions, questionHandlers);
   agentView = createAgentView(SECTIONS.agentView, {
