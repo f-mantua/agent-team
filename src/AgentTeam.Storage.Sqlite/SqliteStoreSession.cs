@@ -15,4 +15,5 @@ internal sealed class SqliteStoreSession(SqliteDb db) : IStoreSession
     public IReservationRepository Reservations { get; } = new SqliteReservationRepository(db);
     public IEventRepository Events { get; } = new SqliteEventRepository(db);
     public ICommentRepository Comments { get; } = new SqliteCommentRepository(db);
+    public IRunnerLogRepository RunnerLog { get; } = new SqliteRunnerLogRepository(db);
 }

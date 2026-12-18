@@ -503,6 +503,105 @@ public abstract class StoreContractTests
             due.Select(m => m.Id).Order(StringComparer.Ordinal));
     }
 
+    // ---------- Runner log (007 T020) ----------
+
+    private async Task<(ITeamStore Store, Project A, Project B)> WithAgentsAsync()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        await store.WriteAsync(async s =>
+        {
+            await s.Agents.InsertAsync(NewAgent(a.Id, "dev-1"));
+            await s.Agents.InsertAsync(NewAgent(a.Id, "dev-2"));
+            await s.Agents.InsertAsync(NewAgent(b.Id, "dev-1"));
+            return 0;
+        });
+        return (store, a, b);
+    }
+
+    private static Task<int> UpsertAsync(ITeamStore store, string project, string agent, DateTimeOffset life,
+        IReadOnlyList<RunnerTurnDto> turns, int keep) =>
+        store.WriteAsync(async s =>
+        {
+            await s.RunnerLog.UpsertTurnsAsync(project, agent, life, turns, keep);
+            return 0;
+        });
+
+    private static RunnerLogLineDto Line(string text, int? turn = 1, RunnerLogKind kind = RunnerLogKind.Cli) =>
+        new() { At = T0, Turn = turn, Kind = kind, Text = text };
+
+    [Fact]
+    public async Task Runner_log_lines_get_increasing_seq_per_agent_and_read_after_a_seq()
+    {
+        var (store, a, b) = await WithAgentsAsync();
+        var first = await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("one"), Line("two", null, RunnerLogKind.Runner)], 2000));
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("three")], 2000));
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-2", [Line("other agent")], 2000));
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(b.Id, "dev-1", [Line("other project")], 2000));
+
+        Assert.Equal([1L, 2L], first.Select(l => l.Seq));
+        var all = await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-1", 0, 100));
+        Assert.Equal(["one", "two", "three"], all.Select(l => l.Text));
+        Assert.Equal([1L, 2L, 3L], all.Select(l => l.Seq));
+        Assert.Null(all[1].Turn);
+        Assert.Equal(RunnerLogKind.Runner, all[1].Kind);
+        Assert.Equal(T0, all[0].At);
+        Assert.Equal(["three"], (await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-1", 2, 100))).Select(l => l.Text));
+        Assert.Equal(["one"], (await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-1", 0, 1))).Select(l => l.Text));
+        Assert.Equal(["other agent"], (await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-2", 0, 100))).Select(l => l.Text));
+    }
+
+    [Fact]
+    public async Task Runner_log_keeps_only_the_newest_lines_and_seq_is_never_reused()
+    {
+        var (store, a, _) = await WithAgentsAsync();
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("1"), Line("2"), Line("3")], 3));
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("4"), Line("5")], 3));
+
+        var kept = await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-1", 0, 100));
+
+        Assert.Equal(["3", "4", "5"], kept.Select(l => l.Text));
+        Assert.Equal([3L, 4L, 5L], kept.Select(l => l.Seq));
+        var more = await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("6")], 3));
+        Assert.Equal(6L, more[0].Seq);
+    }
+
+    [Fact]
+    public async Task Runner_turns_are_replaced_by_key_listed_newest_first_and_capped()
+    {
+        var (store, a, _) = await WithAgentsAsync();
+        var life1 = T0;
+        var life2 = T0.AddHours(1);
+        RunnerTurnDto Turn(int n, DateTimeOffset startedAt, string? outcome = null, DateTimeOffset? ended = null) =>
+            new() { Turn = n, StartedAt = startedAt, EndedAt = ended, Outcome = outcome, ExitCode = outcome is null ? null : 0, CostUsd = outcome is null ? null : 0.125m };
+        await UpsertAsync(store, a.Id, "dev-1", life1, [Turn(1, T0.AddMinutes(1)), Turn(2, T0.AddMinutes(2))], 50);
+        await UpsertAsync(store, a.Id, "dev-1", life1, [Turn(2, T0.AddMinutes(2), "ok", T0.AddMinutes(3))], 50);
+        await UpsertAsync(store, a.Id, "dev-1", life2, [Turn(1, T0.AddHours(1).AddMinutes(1))], 50);
+
+        var turns = await store.ReadAsync(s => s.RunnerLog.ListTurnsAsync(a.Id, "dev-1", 50));
+
+        Assert.Equal([(life2, 1), (life1, 2), (life1, 1)], turns.Select(t => (t.RunnerStartedAt!.Value, t.Turn)));
+        Assert.Equal("ok", turns[1].Outcome);
+        Assert.Equal(0.125m, turns[1].CostUsd);
+        Assert.Equal(T0.AddMinutes(3), turns[1].EndedAt);
+        Assert.Null(turns[2].Outcome);
+
+        await UpsertAsync(store, a.Id, "dev-1", life2, [Turn(2, T0.AddHours(2))], 2);
+        Assert.Equal([(life2, 2), (life2, 1)],
+            (await store.ReadAsync(s => s.RunnerLog.ListTurnsAsync(a.Id, "dev-1", 50))).Select(t => (t.RunnerStartedAt!.Value, t.Turn)));
+    }
+
+    [Fact]
+    public async Task Runner_log_has_any_only_for_agents_that_uploaded()
+    {
+        var (store, a, _) = await WithAgentsAsync();
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("x")], 10));
+        await UpsertAsync(store, a.Id, "dev-2", T0, [new RunnerTurnDto { Turn = 1, StartedAt = T0 }], 10);
+
+        Assert.True(await store.ReadAsync(s => s.RunnerLog.HasAnyAsync(a.Id, "dev-1")));
+        Assert.True(await store.ReadAsync(s => s.RunnerLog.HasAnyAsync(a.Id, "dev-2")));
+        Assert.False(await store.ReadAsync(s => s.RunnerLog.HasAnyAsync(a.Id, "nobody")));
+    }
+
     // ---------- Task ----------
 
     private BoardTask NewTask(string projectId, int number, string? assignee = null) =>

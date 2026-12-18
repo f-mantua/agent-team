@@ -24,6 +24,7 @@ public interface IStoreSession
     IReservationRepository Reservations { get; }
     IEventRepository Events { get; }
     ICommentRepository Comments { get; }
+    IRunnerLogRepository RunnerLog { get; }
 }
 
 /// <summary>The only area without ProjectId in read methods: lists and looks up the instance's projects.</summary>
@@ -172,6 +173,24 @@ public interface ICommentRepository
     Task<IReadOnlyList<TaskComment>> ListAsync(string projectId, string taskId);
     /// <summary>Number of comments per task of the project, keyed by task id (tasks without comments are left out).</summary>
     Task<IReadOnlyDictionary<string, int>> CountByTaskAsync(string projectId);
+}
+
+/// <summary>007: the readable runner log and the turns of an agent's runner, as the runner uploaded them.</summary>
+public interface IRunnerLogRepository
+{
+    /// <summary>
+    /// Stores the lines with the next sequence numbers of the agent (increasing, never reused) and deletes the oldest
+    /// beyond <paramref name="keep"/>; returns the lines as stored (with Seq).
+    /// </summary>
+    Task<IReadOnlyList<RunnerLogLineDto>> AppendLinesAsync(string projectId, string agent, IReadOnlyList<RunnerLogLineDto> lines, int keep);
+    /// <summary>The agent's lines with Seq greater than <paramref name="after"/>, oldest first, at most <paramref name="limit"/>.</summary>
+    Task<IReadOnlyList<RunnerLogLineDto>> ListLinesAsync(string projectId, string agent, long after, int limit);
+    /// <summary>Adds or replaces the turns (key: runner life + turn number) and keeps the <paramref name="keep"/> newest by start.</summary>
+    Task UpsertTurnsAsync(string projectId, string agent, DateTimeOffset runnerStartedAt, IReadOnlyList<RunnerTurnDto> turns, int keep);
+    /// <summary>The agent's turns, newest first.</summary>
+    Task<IReadOnlyList<RunnerTurnDto>> ListTurnsAsync(string projectId, string agent, int limit);
+    /// <summary>True when the agent's runner ever uploaded a line or a turn.</summary>
+    Task<bool> HasAnyAsync(string projectId, string agent);
 }
 
 public interface IEventRepository

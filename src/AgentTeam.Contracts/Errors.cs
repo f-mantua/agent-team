@@ -14,6 +14,8 @@ public static class ErrorCodes
     public const string DirectiveForbidden = "directive_forbidden";
     public const string HumanOnly = "human_only";
     public const string ForbiddenOrigin = "forbidden_origin";
+    /// <summary>007: the caller may not do this to that agent (e.g. upload another agent's runner log).</summary>
+    public const string Forbidden = "forbidden";
     public const string NotJoined = "not_joined";
     public const string ProjectNotFound = "project_not_found";
     public const string RecipientNotFound = "recipient_not_found";

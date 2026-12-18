@@ -49,9 +49,13 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string), FileReservation> Reservations { get; init; } = [];
         public List<TeamEvent> Events { get; init; } = [];
         public Dictionary<(string, string), TaskComment> Comments { get; init; } = [];
+        public Dictionary<(string, string), List<RunnerLogLineDto>> RunnerLines { get; init; } = [];
+        public Dictionary<(string, string, DateTimeOffset, int), RunnerTurnDto> RunnerTurns { get; init; } = [];
 
         public State Clone() => new()
         {
+            RunnerLines = RunnerLines.ToDictionary(p => p.Key, p => new List<RunnerLogLineDto>(p.Value)),
+            RunnerTurns = new(RunnerTurns),
             Projects = new(Projects),
             Teams = new(Teams),
             Agents = new(Agents),
@@ -70,8 +74,55 @@ public sealed class InMemoryTeamStore : ITeamStore
     }
 
     private sealed class Session(State s) : IStoreSession, IProjectRepository, ITeamRepository, IAgentRepository,
-        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository
+        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository,
+        IRunnerLogRepository
     {
+        public IRunnerLogRepository RunnerLog => this;
+        Task<IReadOnlyList<RunnerLogLineDto>> IRunnerLogRepository.AppendLinesAsync(string projectId, string agent,
+            IReadOnlyList<RunnerLogLineDto> lines, int keep)
+        {
+            if (!s.RunnerLines.TryGetValue((projectId, agent), out var list))
+            {
+                s.RunnerLines[(projectId, agent)] = list = [];
+            }
+            var seq = list.Count == 0 ? 0 : list.Max(l => l.Seq);
+            var stored = new List<RunnerLogLineDto>();
+            foreach (var line in lines)
+            {
+                var withSeq = line with { Seq = ++seq };
+                list.Add(withSeq);
+                stored.Add(withSeq);
+            }
+            list.RemoveAll(l => l.Seq <= seq - keep);
+            return R<IReadOnlyList<RunnerLogLineDto>>(stored);
+        }
+        Task<IReadOnlyList<RunnerLogLineDto>> IRunnerLogRepository.ListLinesAsync(string projectId, string agent, long after, int limit) =>
+            R<IReadOnlyList<RunnerLogLineDto>>([.. (s.RunnerLines.GetValueOrDefault((projectId, agent)) ?? [])
+                .Where(l => l.Seq > after).OrderBy(l => l.Seq).Take(limit)]);
+        Task IRunnerLogRepository.UpsertTurnsAsync(string projectId, string agent, DateTimeOffset runnerStartedAt,
+            IReadOnlyList<RunnerTurnDto> turns, int keep)
+        {
+            foreach (var t in turns)
+            {
+                s.RunnerTurns[(projectId, agent, runnerStartedAt, t.Turn)] = t with { RunnerStartedAt = runnerStartedAt };
+            }
+            var mine = s.RunnerTurns.Where(p => p.Key.Item1 == projectId && p.Key.Item2 == agent)
+                .OrderByDescending(p => p.Value.StartedAt).ThenByDescending(p => p.Key.Item3).ThenByDescending(p => p.Key.Item4)
+                .Skip(keep).Select(p => p.Key).ToList();
+            foreach (var key in mine)
+            {
+                s.RunnerTurns.Remove(key);
+            }
+            return Done;
+        }
+        Task<IReadOnlyList<RunnerTurnDto>> IRunnerLogRepository.ListTurnsAsync(string projectId, string agent, int limit) =>
+            R<IReadOnlyList<RunnerTurnDto>>([.. s.RunnerTurns.Where(p => p.Key.Item1 == projectId && p.Key.Item2 == agent)
+                .OrderByDescending(p => p.Value.StartedAt).ThenByDescending(p => p.Key.Item3).ThenByDescending(p => p.Key.Item4)
+                .Take(limit).Select(p => p.Value)]);
+        Task<bool> IRunnerLogRepository.HasAnyAsync(string projectId, string agent) =>
+            R((s.RunnerLines.GetValueOrDefault((projectId, agent))?.Count ?? 0) > 0
+                || s.RunnerTurns.Keys.Any(k => k.Item1 == projectId && k.Item2 == agent));
+
         public ICommentRepository Comments => this;
         Task ICommentRepository.InsertAsync(TaskComment comment) { s.Comments.Add((comment.ProjectId, comment.Id), comment); return Done; }
         Task<IReadOnlyList<TaskComment>> ICommentRepository.ListAsync(string projectId, string taskId) =>

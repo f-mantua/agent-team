@@ -30,6 +30,8 @@ public sealed record RunnerLogLineDto
 public sealed record RunnerTurnDto
 {
     public required int Turn { get; init; }
+    /// <summary>When the runner life that ran the turn started; filled by the server (turn numbers restart at every start).</summary>
+    public DateTimeOffset? RunnerStartedAt { get; init; }
     public required DateTimeOffset StartedAt { get; init; }
     /// <summary>Null while the turn is running.</summary>
     public DateTimeOffset? EndedAt { get; init; }

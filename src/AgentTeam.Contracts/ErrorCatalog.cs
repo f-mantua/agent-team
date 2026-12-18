@@ -15,6 +15,7 @@ public static class ErrorCatalog
         [ErrorCodes.DirectiveForbidden] = (403, 3),
         [ErrorCodes.HumanOnly] = (403, 3),
         [ErrorCodes.ForbiddenOrigin] = (403, 3),
+        [ErrorCodes.Forbidden] = (403, 3),
         [ErrorCodes.ProjectNotFound] = (404, 4),
         [ErrorCodes.RecipientNotFound] = (404, 4),
         [ErrorCodes.TeamNotFound] = (404, 4),

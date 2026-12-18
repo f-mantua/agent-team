@@ -10,7 +10,8 @@ public sealed record EventFilter(
     string? Team = null,
     string? Agent = null,
     string? Thread = null,
-    string? Type = null);
+    string? Type = null,
+    bool IncludeRunner = false);
 
 /// <summary>Dispatches newly recorded events to subscribers (team watch, SSE).</summary>
 public sealed class EventStream : IEventSink
@@ -43,6 +44,26 @@ public sealed class EventStream : IEventSink
         foreach (var sub in targets)
         {
             if (Matches(sub.Filter, teamEvent.ProjectId, dto))
+            {
+                sub.OnEvent(dto);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 007: a transient event (runner.log, runner.turn): never stored, delivered only to subscribers that asked for
+    /// runner events (<see cref="EventFilter.IncludeRunner"/>), and, when they filter by agent, for that agent.
+    /// </summary>
+    public void PublishTransient(string projectId, EventDto dto)
+    {
+        Subscription[] targets;
+        lock (_lock)
+        {
+            targets = [.. _subscriptions];
+        }
+        foreach (var sub in targets)
+        {
+            if (sub.Filter is { IncludeRunner: true } && Matches(sub.Filter, projectId, dto))
             {
                 sub.OnEvent(dto);
             }

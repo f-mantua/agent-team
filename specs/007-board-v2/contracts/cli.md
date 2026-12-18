@@ -5,7 +5,8 @@
 - `--answer`: also create an answer token (human only; refused inside an agent session as today).
   Prints `Answer link valid until <local time> (revoke: team board --web --revoke).`
 - `--answer-hours N`: 1–168, default 8; only with `--answer`.
-- `--revoke`: unchanged command, now also revokes answer tokens; prints both counts.
+- `--revoke`: unchanged command (`DELETE` stays 204), now also revokes answer tokens; prints one line:
+  `Revoked all board links and answer links of project <name>.` (no per-kind counts).
 
 ## `team answer <id> <text>` (behaviour change)
 
