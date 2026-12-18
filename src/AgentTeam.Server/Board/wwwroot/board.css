@@ -145,6 +145,51 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .agent-row .none { color: var(--muted); }
 .agent-row .unread { color: var(--warn); font-weight: 600; }
 
+.banner.readonly { margin: 0 0 0.75rem; border: 1px solid var(--border); border-radius: 6px; background: var(--warn-bg); color: var(--warn); }
+
+.question-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; }
+
+.question { padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-left: 3px solid var(--warn); border-radius: 6px; background: var(--panel); }
+.q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; font-size: 0.85rem; color: var(--muted); }
+.q-asker { font-weight: 600; color: var(--text); }
+.q-expiry { font-variant-numeric: tabular-nums; }
+.q-expiry.urgent { color: var(--bad); font-weight: 600; }
+.q-thread { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.75rem; }
+.q-thread::before { content: "#"; }
+.q-text { margin: 0.4rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.q-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.q-controls .button { margin-top: 0; }
+.q-input { flex: 1; min-width: 12rem; padding: 0.3rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+.q-command { padding: 0.2rem 0.4rem; border-radius: 4px; background: var(--sunken); overflow-wrap: anywhere; }
+.question .error { margin-top: 0.4rem; }
+
+.av-section { margin-top: 1.25rem; }
+.av-section .section-title { margin-bottom: 0.4rem; }
+
+.av-turn-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.av-turn { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.8rem; font-size: 0.85rem; }
+.turn-number { font-weight: 600; }
+.turn-cost, .turn-start { color: var(--muted); }
+.turn-outcome.running { color: var(--accent); }
+
+.av-log-lines {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--sunken);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+}
+
+.log-line { white-space: pre; }
+.log-line.gap { color: var(--warn); font-style: italic; }
+.log-time, .log-turn { margin-right: 0.6rem; color: var(--muted); }
+
+.av-command { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }
+.av-command .button { margin-top: 0; }
+
 .av-header { margin: 0.5rem 0; }
 .av-name { margin: 0 0 0.25rem; }
 

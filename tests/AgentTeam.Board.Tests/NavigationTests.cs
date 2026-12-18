@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AgentTeam.Contracts;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -246,61 +245,30 @@ public sealed class NavigationTests(BoardFixture board) : IClassFixture<BoardFix
 
     // ---------- T009: the questions count (GET /questions/open is stubbed until the server has it, T-33) ----------
 
-    private sealed class OpenQuestionsStub
-    {
-        public List<object> Questions { get; } = [];
-    }
-
-    private static async Task StubOpenQuestionsAsync(IPage page, OpenQuestionsStub stub) =>
-        await page.RouteAsync("**/questions/open", async route =>
-            await route.FulfillAsync(new RouteFulfillOptions
-            {
-                ContentType = "application/json",
-                Body = JsonSerializer.Serialize(new { questions = stub.Questions }, TeamJson.Options),
-            }));
-
-    private static object OpenQuestion(string id, string from) => new
-    {
-        question = new
-        {
-            id,
-            projectId = "p",
-            from = $"{from}@default",
-            to = new[] { "human" },
-            type = "question",
-            thread = "t",
-            body = "Bash: npm test",
-            createdAt = DateTimeOffset.UtcNow,
-        },
-        kind = "permission",
-        expiresAt = (DateTimeOffset?)null,
-    };
-
     [Fact]
     public async Task The_questions_item_shows_the_open_count_hidden_at_zero_and_follows_events()
     {
         var project = await board.SeedProjectAsync("nav-count");
         var seed = new ProjectSeed(board, project);
         var token = await seed.JoinAsync("asker");
-        var stub = new OpenQuestionsStub();
+        var stub = new QuestionStub();
         var page = await board.NewPageAsync();
-        await StubOpenQuestionsAsync(page, stub);
+        await stub.InstallAsync(page);
         await page.GotoAsync(project.AccessUrl);
         await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live");
         await Expect(page.GetByTestId("nav-questions-count")).ToBeHiddenAsync();
 
-        stub.Questions.Add(OpenQuestion("q1", "asker"));
-        stub.Questions.Add(OpenQuestion("q2", "asker"));
+        stub.Set(QuestionStub.Question("q1"), QuestionStub.Question("q2"));
         await seed.SendAsync(token, ["human"], MessageType.Question, "may I?"); // the event makes the page ask again
 
         await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("2", new() { Timeout = 3000 });
 
-        stub.Questions.RemoveAt(0);
+        stub.Remove("q1");
         // question.closed is sent by the server (T-33); until then any message event refreshes the count.
         await seed.SendAsync(token, ["human"], MessageType.Info, "ping");
         await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("1", new() { Timeout = 3000 });
 
-        stub.Questions.Clear();
+        stub.Set();
         await seed.SendAsync(token, ["human"], MessageType.Info, "ping 2");
         await Expect(page.GetByTestId("nav-questions-count")).ToBeHiddenAsync(new() { Timeout = 3000 });
     }
