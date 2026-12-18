@@ -185,6 +185,18 @@ export function createFeed(root, api, guarded) {
   return {
     /** First page, with the current filters. */
     start: () => load(null),
+    /** Another project (switcher): drops the rows and the filters; the caller then `start()`s again. */
+    reset() {
+      generation += 1;
+      agent.value = '';
+      thread.value = '';
+      type.value = '';
+      current = { agent: '', thread: '', type: '' };
+      shown.clear();
+      list.replaceChildren();
+      hasMore = false;
+      updateChrome();
+    },
     /** Agent names for the agent filter. */
     setAgents(names) {
       const all = [...new Set(['human', ...names])].sort();

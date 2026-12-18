@@ -1,4 +1,6 @@
 using System.CommandLine;
+using AgentTeam.Cli.Client;
+using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
@@ -49,10 +51,20 @@ public static class BoardWebCommand
                 return 0;
             }
             var access = await api.CreateBoardAccessAsync(project.Id, ct);
+            var (others, elsewhere) = await SwitcherTokensAsync(ctx, project.Id, ct);
+            if (others.Count > 0)
+            {
+                // contracts/board-switcher.md: #token=<current>&p=<pid>.<token>,… (ids and tokens are url-safe).
+                access = access with { Url = $"{access.Url}&p={string.Join(',', others.Select(o => $"{o.ProjectId}.{o.Token}"))}" };
+            }
             var opened = !noOpen && IsSafeToOpen(access.Url, ctx.ServerUrl, project.Id) && TryOpen(ctx.Env, access.Url);
             ctx.Printer.Result(access, () =>
             {
                 ctx.Printer.Line($"Board of project {project.Name}: {access.Url}");
+                if (elsewhere > 0)
+                {
+                    ctx.Printer.Line($"Switcher: {others.Count} projects ({elsewhere} on other servers not included).");
+                }
                 ctx.Printer.Line(opened ? "Opened in your browser. " + RevokeHint
                     : noOpen ? RevokeHint
                     : "Could not open the browser: open the link above manually. " + RevokeHint);
@@ -60,6 +72,52 @@ public static class BoardWebCommand
             return 0;
         }
     }
+
+    /// <summary>
+    /// T055: a new board token for every other known project (<see cref="KnownProjects.List"/>: those human holds a token
+    /// for) on the same origin as the current one, plus how many are on other servers. A project whose token cannot be
+    /// made (gone, revoked, server refuses) is left out; it is not an error of the command.
+    /// </summary>
+    private static async Task<(List<(string ProjectId, string Token)> Others, int Elsewhere)> SwitcherTokensAsync(
+        CommandContext ctx, string currentProjectId, CancellationToken ct)
+    {
+        var others = new List<(string, string)>();
+        var elsewhere = 0;
+        IReadOnlyList<KnownProject> known;
+        try
+        {
+            known = new KnownProjects(ctx.Env.DataDirectory, ctx.Env.Time).List();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CliException or System.Text.Json.JsonException)
+        {
+            return (others, 0); // an unreadable projects.json only means no switcher
+        }
+        foreach (var other in known.Where(p => p.ProjectId != currentProjectId))
+        {
+            if (!SameOrigin(other.Server, ctx.ServerUrl))
+            {
+                elsewhere++;
+                continue;
+            }
+            if (ctx.Credentials.Get(other.ProjectId, Identity.Human) is not { } token)
+            {
+                continue;
+            }
+            try
+            {
+                using var otherApi = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
+                others.Add((other.ProjectId, (await otherApi.CreateBoardAccessAsync(other.ProjectId, ct)).Token));
+            }
+            catch (CliException)
+            {
+            }
+        }
+        return (others, elsewhere);
+    }
+
+    private static bool SameOrigin(string a, string b) =>
+        Uri.TryCreate(a, UriKind.Absolute, out var left) && Uri.TryCreate(b, UriKind.Absolute, out var right)
+        && string.Equals(left.GetLeftPart(UriPartial.Authority), right.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Only a link to this project's board page on the server we talk to is handed to the system's opener (which on
