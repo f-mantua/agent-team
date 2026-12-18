@@ -1,0 +1,48 @@
+# Board UI contract (007, extends 002 board-ui.md and 006 board-switcher.md)
+
+Stable `data-testid` attributes for Playwright tests.
+
+## Menu (`nav`)
+
+Items `nav-overview` (default), `nav-kanban`, `nav-questions` (with `nav-questions-count`, hidden
+at 0), `nav-agents`, `nav-feed`; the current one has `aria-current="page"`. The 006 project
+switcher stays in the header; switching project keeps the current view (agent view → Agents of the
+new project when the agent does not exist there).
+
+## Routes
+
+`/board/{pid}` overview (today's page) · `/kanban` · `/questions` · `/agents` · `/agents/{name}` ·
+`/feed` (all under `/board/{pid}`). Menu clicks use `pushState`; back/forward re-render; reload
+lands on the same view. Unknown sub-path → overview. No token ever in the path or query.
+
+## Questions view (`questions`)
+
+Rows `question-{id}`: `q-asker`, `q-age` (relative, updated every 10 s), `q-expiry` (time left,
+permission only; red under 2 min), `q-thread`, `q-text` (full text, wrapped, escaped).
+- With an answer token: permission → buttons `q-yes`, `q-no`; question → `q-input` + `q-send`
+  (Enter sends, empty refused). While sending, controls disabled. Errors in `q-error`
+  (`already_answered`, `question_expired`, `unauthorized` → "answer link expired or revoked: run
+  `team board --web --answer`").
+- Without: `q-command` shows `team answer <id> yes|no|"<text>"` with a copy button `q-copy`, and a
+  banner `questions-readonly` explains `team board --web --answer`.
+- Empty: `questions-empty` "No open questions".
+- Rows disappear on `question.closed` or after a successful answer (≤2 s, SC-002).
+
+## Agents view (`agents`)
+
+Rows `agent-row-{name}`: name, role, CLI, status, current task, unacked count, open questions count,
+runner state when known. Click → agent view.
+
+## Agent view (`agent-view`)
+
+Header: name, role, CLI, status, current task, reserved files (`av-files`).
+Sections: `av-questions` (open questions of this agent, same rows and controls as Questions view),
+`av-turns` (last turns: start, duration, outcome, cost), `av-log` (live log, newest at bottom,
+auto-scroll unless the user scrolled up; `av-log-gap` rows for gaps; `av-log-none` "No runner log
+for this agent (not started by a runner)"), `av-messages` (recent messages from/to the agent),
+`av-commands` (`team logs -f <name>`, `team attach <name>`, `team restart <name>`, each with copy).
+Log lines: plain text, control characters as `\uXXXX`, one line, cut at 2000 chars with `…`.
+
+## Feed view (`feed-full`)
+
+The 002 feed with its filters, full height.
