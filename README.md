@@ -221,10 +221,12 @@ team stop --all                 # stop after the current turns (--now interrupts
   `medium` for a tester and the most capable one at `high` for a reviewer. Codex chooses the session
   id itself; the runner stores it after the first turn and resumes it for the next messages. To
   move an agent from `claude` to `codex`, change `cli` and run `team restart <name>`: it starts a
-  new session. Codex runs headless and never asks: the profile is its sandbox (`ask` and `readonly`
-  = read-only, `edits` = write in the working folder **with network access on**, so `team` can reach
-  the server, `trusted` = no sandbox), so `ask` refuses what it cannot do instead of asking you.
-  `allow` is ignored, and `deny` is refused at `team doctor` / `team up`: Codex cannot enforce it.
+  new session. Codex runs headless and never asks: the profile is its sandbox. Codex agents need
+  `"permissions": "edits"` (write in the working folder **with network access on**, a widening
+  compared with Claude, so that `team` can reach the server) or `trusted` (no sandbox). `ask` and
+  `readonly` are refused at `team doctor` / `team up` (field `permissions`): in Codex's read-only
+  sandbox there is no network, so the agent could not reach the team server.
+  `allow` is ignored, and `deny` is refused too: Codex cannot enforce it.
 - **Your subscriptions**: the runners start your own, unmodified `claude`, `copilot` and `codex` with your
   own login, on your computer; Agent Team never reads or stores their credentials. Consumer plans
   are sized for ordinary individual use: a team working unattended can use far more, so keep

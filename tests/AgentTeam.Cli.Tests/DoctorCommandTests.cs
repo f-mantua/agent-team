@@ -161,10 +161,10 @@ public class DoctorCommandTests
     [Fact]
     public async Task A_codex_agent_starts_when_codex_is_found_and_recent_enough()
     {
-        var ok = await Doctor.CheckAsync([Agent("qa", "codex")], Probe(), false, CancellationToken.None);
-        var old = await Doctor.CheckAsync([Agent("qa", "codex")], Probe(codex: "codex-cli 0.177.9"), false, CancellationToken.None);
-        var missing = await Doctor.CheckAsync([Agent("qa", "codex")], Probe(codex: null), false, CancellationToken.None);
-        var unreadable = await Doctor.CheckAsync([Agent("qa", "codex")], Probe(codex: "-"), false, CancellationToken.None);
+        var ok = await Doctor.CheckAsync([Agent("qa", "codex", PermissionProfile.Edits)], Probe(), false, CancellationToken.None);
+        var old = await Doctor.CheckAsync([Agent("qa", "codex", PermissionProfile.Edits)], Probe(codex: "codex-cli 0.177.9"), false, CancellationToken.None);
+        var missing = await Doctor.CheckAsync([Agent("qa", "codex", PermissionProfile.Edits)], Probe(codex: null), false, CancellationToken.None);
+        var unreadable = await Doctor.CheckAsync([Agent("qa", "codex", PermissionProfile.Edits)], Probe(codex: "-"), false, CancellationToken.None);
 
         Assert.Equal(new AgentCheck("qa", "codex", true, null), ok.Agents.Single());
         Assert.Equal("codex: version 0.177.9 is older than the minimum 0.178.0", old.Agents.Single().Reason);
@@ -173,9 +173,18 @@ public class DoctorCommandTests
     }
 
     [Fact]
+    public async Task A_codex_agent_with_ask_cannot_start_because_read_only_has_no_network()
+    {
+        var report = await Doctor.CheckAsync([Agent("qa", "codex")], Probe(), false, CancellationToken.None);
+
+        Assert.Equal("permissions: codex agents need permissions edits or trusted: in Codex read-only mode the team CLI cannot reach the server",
+            report.Agents.Single().Reason);
+    }
+
+    [Fact]
     public async Task A_codex_agent_with_deny_rules_cannot_start()
     {
-        var agent = Agent("qa", "codex") with { Deny = ["shell(git push)"] };
+        var agent = Agent("qa", "codex", PermissionProfile.Edits) with { Deny = ["shell(git push)"] };
 
         var report = await Doctor.CheckAsync([agent], Probe(), false, CancellationToken.None);
 

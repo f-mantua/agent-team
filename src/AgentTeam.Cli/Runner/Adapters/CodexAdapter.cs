@@ -24,6 +24,10 @@ public sealed class CodexAdapter : ICliAdapter
         var errors = AdapterText.CommonErrors(agent, supportsReasoningEffort: true);
         if (agent.ReasoningEffort is { } effort && !ReasoningEfforts.Contains(effort))
             errors.Add(("reasoningEffort", $"'{AdapterText.OneLine(effort)}' is not one of {string.Join(", ", ReasoningEfforts)}"));
+        // Codex has no config key for network access in read-only mode (architect, tested on 0.178): the team CLI could not
+        // reach the server, so these profiles are refused rather than silently widened to workspace-write.
+        if (agent.Permissions is PermissionProfile.Ask or PermissionProfile.ReadOnly)
+            errors.Add(("permissions", "codex agents need permissions edits or trusted: in Codex read-only mode the team CLI cannot reach the server"));
         // Codex exec never asks, so there is nothing for `allow` to approve beyond the sandbox: accepted, ignored.
         // `deny` would need an execpolicy rules file, which exec cannot take for one run (research R4): refused, not ignored.
         for (var i = 0; i < agent.Deny.Count; i++)

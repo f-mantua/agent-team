@@ -271,6 +271,11 @@ public sealed class AdapterConformanceTests : IDisposable
         var adapter = Adapters.Find(cli)!;
         foreach (var profile in new[] { PermissionProfile.Ask, PermissionProfile.Edits })
         {
+            if (cli == "codex" && profile == PermissionProfile.Ask)
+            {
+                continue; // refused: read-only has no network for the team CLI (CodexAdapterTests)
+            }
+
             var agent = Agent(cli, profile, allow: AllowFor(cli));
             Assert.Empty(adapter.Validate(agent));
             var args = adapter.BuildTurn(Turn(agent, true, "p")).Arguments;
@@ -371,7 +376,7 @@ public sealed class AdapterConformanceTests : IDisposable
         var adapter = Adapters.Find(cli)!;
         foreach (var model in new[] { "opus", "claude-sonnet-5.5", "gpt-5.1-codex", "claude-opus-5-5[1m]" })
         {
-            var agent = Agent(cli, PermissionProfile.Ask) with { Model = model };
+            var agent = Agent(cli, PermissionProfile.Edits) with { Model = model };
             Assert.Empty(adapter.Validate(agent));
             var args = adapter.BuildTurn(Turn(agent, true, "p")).Arguments;
             Assert.Contains(args, a => a == model || a == "--model=" + model);

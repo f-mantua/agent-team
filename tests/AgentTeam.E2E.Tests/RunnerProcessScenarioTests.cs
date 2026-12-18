@@ -177,6 +177,48 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.Equal(RunnerStatus.Stopped, dev.ReadState()!.State);
     }
 
+    /// <summary>
+    /// 008 US4: a Codex agent started by `team up`. Stop --now interrupts a long turn after Codex reported its thread id,
+    /// the id is kept, restart starts a new runner on it, and the next message resumes that thread.
+    /// </summary>
+    [Fact]
+    public async Task Codex_agent_stop_now_keeps_its_thread_and_restart_resumes_it()
+    {
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"),
+            """{"version":1,"agents":[{"name":"tester","role":"tester","cli":"codex","permissions":"edits"}]}""");
+        Script("tester", "codex", Sleep(60_000));
+        var up = await TeamAsync("up", "tester", "--accept-wider"); // first start with edits: confirmed
+        Assert.True(up.ExitCode == 0, up.Error + up.Out);
+        var tester = Files("tester");
+        await Eventually(() => tester.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Equal("", tester.ReadState()!.SessionId);
+        await HumanSendsAsync("tester", "long job");
+        await Eventually(() => tester.ReadState() is { State: RunnerStatus.Running, SessionCreated: true }, "turn running with its thread known");
+        var thread = tester.ReadState()!.SessionId;
+        Assert.True(Guid.TryParse(thread, out _), thread);
+
+        var now = await TeamAsync("stop", "tester", "--now");
+        Assert.Contains("tester: stopped", now.Out, StringComparison.Ordinal);
+        Assert.Contains(fake.ReadLog(), r => r.Event == "sigint");
+        Assert.Equal(TurnOutcome.Interrupted, tester.ReadState()!.LastTurn!.Outcome);
+        Assert.Equal(thread, tester.ReadState()!.SessionId);
+
+        Script("tester", "codex", Ack);
+        var restart = await TeamAsync("restart", "tester");
+        Assert.True(restart.ExitCode == 0, restart.Error + restart.Out);
+        await Eventually(() => tester.ReadState() is { State: RunnerStatus.Waiting } && tester.IsRunnerLocked(), "waiting after restart");
+        // The interrupted message was never acknowledged: the new runner recovers it in a turn that resumes the thread (it
+        // may already have run when we get here), then "carry on" is one more turn on the same thread.
+        await HumanSendsAsync("tester", "carry on");
+        await Eventually(() => Starts().Count == 3 && tester.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "recovery and second turn");
+        Assert.All(Starts().Skip(1), s =>
+        {
+            Assert.Equal(["exec", "resume"], s.Argv.Take(2));
+            Assert.Contains(thread, s.Argv);
+        });
+        Assert.Equal(thread, tester.ReadState()!.SessionId);
+    }
+
     /// <summary>`team restart`: a new runner process on the same session.</summary>
     [Fact]
     public async Task Restart_starts_a_new_runner_on_the_same_session()
@@ -1188,7 +1230,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     private static string Sleep(int ms) => new JsonObject { ["fake"] = "sleep", ["ms"] = ms }.ToJsonString();
 
     /// <summary>The turns (`-p`); run-agent also starts the CLI for `--version`.</summary>
-    private List<FakeCliRecord> Starts() => fake.ReadLog().Where(r => r.Event == "start" && r.Argv.Contains("-p")).ToList();
+    private List<FakeCliRecord> Starts() => fake.ReadLog().Where(r => r.Event == "start" && (r.Argv.Contains("-p") || r.Argv.FirstOrDefault() == "exec")).ToList();
 
     private async Task HumanSendsAsync(string to, string body)
     {

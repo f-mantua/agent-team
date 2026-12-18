@@ -7,8 +7,8 @@
 
 - [x] T001 Update `specs/005-agent-autostart/contracts/adapters.md` and `src/AgentTeam.Cli/Runner/Contracts.cs`: `ICliAdapter.SessionIdFromCli`, `ICliAdapter.SessionIdFrom(string stdoutLine)`, `TurnRequest.SessionId` may be empty when `CreateSession` and the CLI chooses the id (research R1); existing adapters return false/null
 - [x] T002 [P] FakeCli Codex mode in `tests/AgentTeam.FakeCli/`: `exec --json` and `exec resume <id> --json` print the R0 event sequence (thread.started with a generated or resumed id, agent_message, command_execution, turn.completed), env knobs for failure/auth failure/slow turn as for the other modes; `--version` → `codex-cli 0.178.0`; `login status`; `resume <id>` interactive for attach
-- [~] T003 Spike (real Codex, small prompts, scratch repo): MCP bearer token key (`bearer_token_env_var` or `http_headers`), passing a deny rules file with `--ignore-user-config`/`--ignore-rules`, SIGINT ends `codex exec` cleanly; record results in research.md R2/R4/R7 (human approved spending a little Codex subscription)
-  - As built: the first-turn and resume events are recorded from Codex 0.178.0 (`Recorded/codex-*.jsonl`). `--ignore-user-config` still authenticates; there is **no per-run rules file option**, so `deny` is refused by `Validate` (R4). Auth failure = stderr "Not logged in", exit 1. **Not done**: SIGINT behaviour of `codex exec`, and MCP bearer (the agent uses the `team` shell CLI, not MCP, in this MVP). Open design question to the architect: the read-only sandbox has no network, so `ask`/`readonly` agents cannot run `team` (the mapping is one `switch` in `AddCommon`).
+- [x] T003 Spike (real Codex, small prompts, scratch repo): MCP bearer token key (`bearer_token_env_var` or `http_headers`), passing a deny rules file with `--ignore-user-config`/`--ignore-rules`, SIGINT ends `codex exec` cleanly; record results in research.md R2/R4/R7 (human approved spending a little Codex subscription)
+  - As built: the first-turn and resume events are recorded from Codex 0.178.0 (`Recorded/codex-*.jsonl`). `--ignore-user-config` still authenticates; there is **no per-run rules file option**, so `deny` is refused by `Validate` (R4). Auth failure = stderr "Not logged in", exit 1. SIGINT verified (R7): the turn ends without a result event, the thread stays resumable. MCP bearer not spiked (the agent uses the `team` shell CLI, not MCP, in the MVP; architect: can wait). Read-only has no network: `ask`/`readonly` are refused by validation (field `permissions`).
 
 ## Phase 2: US1 — run an agent on Codex with team up (P1)
 
@@ -30,8 +30,8 @@
 
 ## Phase 4: US4 — attach, stop, interrupt, move an agent (P3)
 
-- [~] T013 [US4] Tests + implementation: attach runs `codex resume <id>` interactive in the workdir with the same flags; stop/stop --now/restart/interrupt with the 005 rules (E2E with FakeCli)
-  - As built: attach is `codex resume <id>` with the same sandbox flags (adapter and FakeCli tests). Stop/interrupt go through the generic `ProcessHost` process-group kill, not tested against a Codex persona in E2E yet, and the SIGINT spike (T003) is open.
+- [x] T013 [US4] Tests + implementation: attach runs `codex resume <id>` interactive in the workdir with the same flags; stop/stop --now/restart/interrupt with the 005 rules (E2E with FakeCli)
+  - As built: attach is `codex resume <id>` with the same sandbox flags (adapter and FakeCli tests). E2E `RunnerProcessScenarioTests.Codex_agent_stop_now_keeps_its_thread_and_restart_resumes_it` (real `team up`/`stop --now`/`restart` processes with the FakeCli codex persona): SIGINT sent, outcome Interrupted, the thread id kept, the restarted runner recovers the unacknowledged message and the next turn resume the same thread.
 - [x] T014 [P] [US4] Docs: README/docs runner section — agents.json codex example (tester: fast coding model, medium effort; reviewer: most capable model, high effort), moving an agent from claude to codex (one edit + `team restart`, new session), level 1 refuses instead of asking, network on for `edits`
 
 **Checkpoint**: MVP — tester and pr-reviewer can move into agents.json with `"cli": "codex"`.

@@ -56,8 +56,8 @@ Done in a scratch git repo with `gpt-6.2-sol`, reasoning effort `low`. Results:
 
 | profile | sandbox_mode | network | notes |
 |---|---|---|---|
-| readonly | read-only | off | |
-| ask (level 1) | read-only | off | nothing changes without approval → refused |
+| readonly | read-only | off | **refused**, same reason as `ask` |
+| ask (level 1) | read-only | off | **refused by `agents.json` validation** (architect, tested on 0.178: Codex has no config key for network in read-only, so the team CLI could not reach the server): "use edits" |
 | edits | workspace-write | on (team CLI must reach the server) | writable = workdir only |
 | trusted | danger-full-access | on | only with `acceptRisk` |
 
@@ -91,7 +91,14 @@ Minimum version 0.178.0 (`codex --version` → `codex-cli X.Y.Z`); login check `
 ## R7 Attach, stop, interrupt
 
 Attach: `codex resume <id> -m … -c …` interactive in the workdir. Interrupt: SIGINT as for the
-others (verify that `codex exec` ends the turn cleanly on SIGINT, T013).
+others.
+
+**Verified (fe-dev, T003, real codex-cli 0.178.0)**: SIGINT during a tool call (`sleep 60`) ends
+`codex exec` within the timeout, with **no** `turn.completed` / `turn.failed` event; stderr only has
+`failed to record rollout items: thread <id> not found`. The thread id had already been printed in
+`thread.started`, and `codex exec resume <that id>` afterwards works (new turn, `PONG`). So an
+interrupted turn keeps its session: the runner stores the id from `thread.started` as it streams
+(R1), and the interruption is reported as `Interrupted` by the runner (cancel), not by the adapter.
 
 ## R8 Level 2 (app-server approvals)
 

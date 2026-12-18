@@ -12,7 +12,7 @@ public class CodexAdapterTests
     readonly CodexAdapter _adapter = new();
 
     static AgentSpec Codex(
-        PermissionProfile profile = PermissionProfile.Ask, string? model = null, string? effort = null,
+        PermissionProfile profile = PermissionProfile.Edits, string? model = null, string? effort = null,
         string[]? allow = null, string[]? deny = null, bool acceptRisk = false) =>
         Agent(profile, "codex", model, allow, deny, acceptRisk) with { ReasoningEffort = effort };
 
@@ -138,6 +138,19 @@ public class CodexAdapterTests
     [InlineData("-c x=1")]
     public void Validate_refuses_other_reasoning_efforts_naming_the_field(string effort) =>
         Assert.Contains(_adapter.Validate(Codex(effort: effort)), e => e.Field == "reasoningEffort");
+
+    [Theory]
+    [InlineData(PermissionProfile.Ask)]
+    [InlineData(PermissionProfile.ReadOnly)]
+    public void Ask_and_readonly_are_refused_naming_the_field_because_read_only_has_no_network(PermissionProfile profile)
+    {
+        var error = Assert.Single(_adapter.Validate(Codex(profile)));
+
+        Assert.Equal("permissions", error.Field);
+        Assert.Equal("codex agents need permissions edits or trusted: in Codex read-only mode the team CLI cannot reach the server", error.Message);
+        Assert.Empty(_adapter.Validate(Codex(PermissionProfile.Edits)));
+        Assert.Empty(_adapter.Validate(Codex(PermissionProfile.Trusted, acceptRisk: true)));
+    }
 
     [Fact]
     public void Allow_rules_are_accepted_and_ignored_and_deny_rules_are_refused_naming_the_field()
