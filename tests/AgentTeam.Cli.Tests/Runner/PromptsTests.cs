@@ -86,7 +86,9 @@ public class PromptsTests
 
         Assert.Equal(
             "Read TEAM.md and follow it. You are be-dev, role dev, team core; you have already joined.\n" +
-            "You are managed by `team up`: follow the section \"If you are managed by team up\" of TEAM.md.\n" +
+            "You are managed by `team up`: follow the section \"If you are managed by team up\" of TEAM.md if it has one. " +
+            "Either way: do not wait for messages (never run `team wait`): the runner starts your next turn when one arrives. " +
+            "Acknowledge each message you handled with `team --as be-dev ack <id>`, then end your turn.\n" +
             "\n" +
             Prompts.MessagesBlock([Status, Directive]) + "\n" +
             "\n" +

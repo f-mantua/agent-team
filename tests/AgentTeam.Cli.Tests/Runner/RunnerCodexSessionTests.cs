@@ -128,6 +128,35 @@ public sealed class RunnerCodexSessionTests : IAsyncLifetime
         Assert.Equal("", state.SessionId);
     }
 
+    /// <summary>pr-reviewer, 008 finding 2: an ok turn that never reported a thread must not become "created" with an empty id.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("--dangerously-bypass-approvals-and-sandbox")]
+    [InlineData("-c")]
+    public async Task An_ok_turn_without_a_valid_thread_id_does_not_create_a_session_and_the_next_turn_creates_again(string badId)
+    {
+        host.Turn = (_, stdout, _, _) =>
+        {
+            if (badId.Length > 0)
+                stdout(Started(badId));
+            stdout(Completed());
+            return Task.FromResult(0);
+        };
+        Start();
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await SendAsync("first");
+        await Eventually(() => host.Turns.Count == 1 && files.ReadState() is { TurnInProgress: false, LastTurn.EndedAt: not null }, "first turn done");
+
+        var state = files.ReadState()!;
+        Assert.False(state.SessionCreated);
+        Assert.Equal("", state.SessionId);
+        await SendAsync("second");
+        await Eventually(() => host.Turns.Count == 2 && files.ReadState() is { TurnInProgress: false, State: RunnerStatus.Waiting }, "second turn done");
+        Assert.DoesNotContain("resume", host.Turns.Last().Arguments);
+        Assert.DoesNotContain("--dangerously-bypass-approvals-and-sandbox", host.Turns.Last().Arguments);
+    }
+
     [Fact]
     public async Task A_turn_that_fails_after_thread_started_still_created_the_session()
     {

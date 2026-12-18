@@ -191,6 +191,8 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         Assert.True(up.ExitCode == 0, up.Error + up.Out);
         var tester = Files("tester");
         await Eventually(() => tester.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        // the server knows the agent as a Codex one (it joined as claude before the review)
+        Assert.Equal(CliKind.Codex, (await h.TeamAsync(dir, "--json", "members")).Json<List<AgentDto>>().Single(a => a.Name == "tester").CliKind);
         Assert.Equal("", tester.ReadState()!.SessionId);
         await HumanSendsAsync("tester", "long job");
         await Eventually(() => tester.ReadState() is { State: RunnerStatus.Running, SessionCreated: true }, "turn running with its thread known");

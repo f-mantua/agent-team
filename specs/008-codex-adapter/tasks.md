@@ -20,6 +20,7 @@
 - [x] T008 [US1] Adapter conformance tests include codex (`tests/AgentTeam.Cli.Tests/Runner/AdapterConformanceTests.cs`)
 - [x] T009 [US1] Doctor: codex presence, min version 0.178.0, login (`codex login status`) with the same messages/exit codes (tests + implementation where the doctor code is CLI-specific)
   - As built: the doctor loops over `Adapters.All`, so presence and version need no new code (tests added). **No login check**: the other CLIs have none either; a missing login surfaces on the first turn as `authentication failed: run codex login`.
+  - **Deferred (recorded after pr-reviewer's 008 review, architect OK'd the option)**: FR-009's `codex login status` check and the T011 "allow rules are ignored" doctor notice are NOT built. Both need a new probe (`ICliProbe` runs only `--version`) and a non-failing notice channel in `AgentCheck`/`Doctor.Format` (it only reports "can start"/"cannot start"). Until then: the first turn reports the missing login (stderr "Not logged in", exit 1 → `AuthFailed`: "authentication failed: run `codex login`", the runner stops asking and tells human), and the README says `allow` is ignored for Codex. Follow-up task T019 below.
 - [x] T010 [US1] E2E `tests/AgentTeam.E2E.Tests/CodexRunnerScenarioTests.cs` with FakeCli: team up → message → turn → session recorded → second message resumes same id → team logs readable → stop
   - As built: `RunnerScenarioTests.Codex_first_turn_creates_its_own_session_and_the_next_message_resumes_it` (in-process runner like the other scenarios; stop is covered by the 005 scenarios).
 
@@ -44,6 +45,8 @@
 ## Follow-up: option 3, MCP for Codex (after Phase 4)
 
 - [ ] T018 Codex agents talk to the team over MCP instead of the `team` shell CLI (`join` first, then the MCP tools), so a read-only sandbox works: then `ask`/`readonly` stop being refused by validation (field `permissions`, `CodexAdapter.Validate`). Needs: how Codex gets the project MCP server for a run (`-c mcp_servers.…` flags, no user config), the MCP bearer/identity question left open in T003 (identity comes from `join`; a re-join with the same name/role only adds a session), a Codex-specific prompt (join first; no "file-viewing tool, not the shell" rule), tests with FakeCli, doctor/README update. Architect decision, 2026-12-18.
+
+- [ ] T019 `team doctor` / `team up` for Codex: login check (`codex login status`, exit 0 = logged in, through a probe next to `ReadVersionAsync`) with the same message style as a missing CLI, and a notice (not a failure) per agent whose `allow` is ignored. Deferred from T009/T011 (pr-reviewer, 008 review).
 
 ## Polish
 

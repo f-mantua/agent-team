@@ -113,6 +113,13 @@ public class CodexAdapterTests
     }
 
     [Theory]
+    [InlineData("claude", AgentTeam.Contracts.CliKind.Claude)]
+    [InlineData("copilot", AgentTeam.Contracts.CliKind.Copilot)]
+    [InlineData("codex", AgentTeam.Contracts.CliKind.Codex)]
+    public void A_runner_joins_the_server_with_its_own_cli_kind(string cli, AgentTeam.Contracts.CliKind expected) =>
+        Assert.Equal(expected, AgentTeam.Cli.Commands.RunnerCommands.KindOf(cli));
+
+    [Theory]
     [InlineData("codex-cli 0.178.0", "0.178.0")]
     [InlineData("codex-cli 0.178.0\n", "0.178.0")]
     [InlineData("0.200.3", "0.200.3")]
@@ -241,6 +248,53 @@ public class CodexAdapterTests
         Assert.Equal(TurnOutcome.AuthFailed, report.Outcome);
         Assert.Contains("codex login", report.Error, StringComparison.Ordinal);
     }
+
+    /// <summary>pr-reviewer, 008 finding 3: what a tool printed is not a diagnostic of the CLI.</summary>
+    [Theory]
+    [InlineData("""{"type":"item.completed","item":{"type":"command_execution","command":"curl x","aggregated_output":"HTTP 401 Unauthorized","exit_code":22}}""")]
+    [InlineData("""{"type":"item.completed","item":{"type":"agent_message","text":"the docs say: Not logged in"}}""")]
+    public void A_tool_that_printed_an_auth_marker_followed_by_an_unrelated_failure_is_not_an_auth_failure(string toolLine)
+    {
+        string[] stdout = ["""{"type":"thread.started","thread_id":"t-1"}""", toolLine, """{"type":"turn.failed","error":{"message":"model overloaded"}}"""];
+
+        var report = _adapter.Summarize(stdout, [], 1);
+
+        Assert.Equal(TurnOutcome.Failed, report.Outcome);
+        Assert.Equal("model overloaded", report.Error);
+    }
+
+    [Fact]
+    public void An_error_event_of_the_cli_that_says_401_is_an_auth_failure()
+    {
+        string[] stdout = ["""{"type":"error","message":"unexpected status 401 Unauthorized: Missing bearer"}""", """{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized"}}"""];
+
+        Assert.Equal(TurnOutcome.AuthFailed, _adapter.Summarize(stdout, [], 1).Outcome);
+    }
+
+    // ---- the thread id is data from the CLI: never an option (pr-reviewer, 008 finding 2) ---------------------------------------
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("-c")]
+    [InlineData("--dangerously-bypass-approvals-and-sandbox")]
+    [InlineData("a b")]
+    [InlineData("x\ny")]
+    [InlineData("é")]
+    public void A_thread_id_that_could_be_an_option_or_is_not_one_token_is_not_adopted(string id)
+    {
+        var line = System.Text.Json.JsonSerializer.Serialize(new { type = "thread.started", thread_id = id });
+
+        Assert.Null(_adapter.SessionIdFrom(line));
+        Assert.Null(_adapter.Summarize([line, """{"type":"turn.completed"}"""], [], 0).SessionId);
+        Assert.Throws<InvalidOperationException>(() => _adapter.BuildTurn(Later(Codex(PermissionProfile.Edits)) with { SessionId = id }));
+        Assert.Throws<InvalidOperationException>(() => _adapter.BuildAttach(Later(Codex(PermissionProfile.Edits)) with { SessionId = id }));
+    }
+
+    [Theory]
+    [InlineData("01a28915-2226-7612-a506-f1e03bd9ea70")]
+    [InlineData("t-1")]
+    public void An_ordinary_thread_id_is_adopted(string id) =>
+        Assert.Equal(id, _adapter.SessionIdFrom($$"""{"type":"thread.started","thread_id":"{{id}}"}"""));
 
     [Fact]
     public void Summarize_exit_0_with_noise_that_looks_like_login_is_not_an_auth_failure()

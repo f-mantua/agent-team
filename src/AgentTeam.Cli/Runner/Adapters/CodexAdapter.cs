@@ -50,6 +50,8 @@ public sealed class CodexAdapter : ICliAdapter
     public CliInvocation BuildTurn(TurnRequest request)
     {
         EnsureBuildable(request.Agent);
+        if (!request.CreateSession)
+            RequireThreadId(request.SessionId);
         List<string> args = ["exec"];
         if (!request.CreateSession)
             args.Add("resume");
@@ -66,6 +68,7 @@ public sealed class CodexAdapter : ICliAdapter
     public CliInvocation BuildAttach(TurnRequest request)
     {
         EnsureBuildable(request.Agent);
+        RequireThreadId(request.SessionId);
         List<string> args = ["resume", request.SessionId];
         // A person is at the keyboard: what the sandbox does not allow is asked, not refused (trusted has no sandbox to ask for).
         AddCommon(args, request.Agent, request.Agent.Permissions == PermissionProfile.Trusted ? "never" : "on-request");
@@ -93,14 +96,29 @@ public sealed class CodexAdapter : ICliAdapter
         args.AddRange(["-c", $"approval_policy={approval}"]);
     }
 
+    /// <summary>
+    /// A thread id is data from the CLI that ends up as an argument of `exec resume` and `resume`: one token that cannot be
+    /// read as an option (no leading '-', no spaces, line breaks or non-ASCII).
+    /// </summary>
+    public static bool IsThreadId(string? id) =>
+        id is { Length: > 0 and <= 128 } && id[0] != '-' && id.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_' or '.');
+
+    static void RequireThreadId(string id)
+    {
+        if (!IsThreadId(id))
+            throw new InvalidOperationException("The Codex thread id is not usable as an argument.");
+    }
+
     public string? SessionIdFrom(string stdoutLine) =>
-        AdapterText.ParseObject(stdoutLine) is { } o && o.Str("type") == "thread.started" && o.Str("thread_id") is { Length: > 0 } id ? id : null;
+        AdapterText.ParseObject(stdoutLine) is { } o && o.Str("type") == "thread.started" && o.Str("thread_id") is { } id && IsThreadId(id) ? id : null;
 
     public TurnReport Summarize(IReadOnlyList<string> stdout, IReadOnlyList<string> stderr, int exitCode)
     {
         string? session = null;
         var completed = false;
         string? failure = null;
+        // What the CLI itself says (stderr, error and turn.failed events): never what a tool printed (finding 3).
+        var diagnostics = new List<string>(stderr);
         foreach (var line in stdout)
         {
             if (AdapterText.ParseObject(line) is not { } o)
@@ -108,18 +126,19 @@ public sealed class CodexAdapter : ICliAdapter
             switch (o.Str("type"))
             {
                 case "thread.started":
-                    session = o.Str("thread_id") ?? session;
+                    session = o.Str("thread_id") is { } id && IsThreadId(id) ? id : session;
                     break;
                 case "turn.completed":
                     completed = true;
                     break;
                 case "turn.failed" or "error":
                     failure = o.Prop("error")?.Str("message") ?? o.Str("message") ?? failure ?? "the turn failed";
+                    diagnostics.Add(failure);
                     break;
             }
         }
 
-        if (exitCode != 0 && stderr.Concat(stdout).Any(IsAuthMarker))
+        if (exitCode != 0 && diagnostics.Any(IsAuthMarker))
             return new TurnReport { Outcome = TurnOutcome.AuthFailed, SessionId = session, Error = "authentication failed: run `codex login`" };
         if (failure is not null)
             return new TurnReport { Outcome = TurnOutcome.Failed, SessionId = session, Error = AdapterText.OneLine(failure) };

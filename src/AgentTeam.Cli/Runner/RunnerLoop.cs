@@ -743,7 +743,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         Save(state with
         {
             CliProcess = null,
-            SessionCreated = state.SessionCreated || (exitCode == 0 && report.Outcome == TurnOutcome.Ok)
+            // (A CLI that chooses its own id and never reported a valid one has no session to resume: not created.)
+            SessionCreated = state.SessionCreated || (exitCode == 0 && report.Outcome == TurnOutcome.Ok && state.SessionId.Length > 0)
                 || string.Equals(reportedSession, state.SessionId, StringComparison.OrdinalIgnoreCase),
             LastTurn = new LastTurn
             {

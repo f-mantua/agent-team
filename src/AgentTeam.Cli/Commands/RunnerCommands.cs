@@ -167,6 +167,15 @@ public static class RunnerCommands
         return spec;
     }
 
+    /// <summary>The kind a runner joins with: its adapter's CLI (008: codex was joining as claude).</summary>
+    public static CliKind KindOf(string cli) => cli switch
+    {
+        "copilot" => CliKind.Copilot,
+        "codex" => CliKind.Codex,
+        "claude" => CliKind.Claude,
+        _ => CliKind.Other,
+    };
+
     private static async Task<TeamApiClient> JoinAsync(CommandContext ctx, string projectId, AgentSpec agent, CancellationToken ct)
     {
         using var anonymous = ctx.Anonymous();
@@ -175,7 +184,7 @@ public static class RunnerCommands
             Name = agent.Name,
             Role = agent.Role,
             Team = agent.Team,
-            CliKind = agent.Cli == "copilot" ? CliKind.Copilot : CliKind.Claude,
+            CliKind = KindOf(agent.Cli),
         }, ct);
         ctx.Credentials.Save(projectId, res.Agent.Name, res.Token);
         return TeamApiClient.Create(ctx.Env, ctx.ServerUrl, res.Token);
