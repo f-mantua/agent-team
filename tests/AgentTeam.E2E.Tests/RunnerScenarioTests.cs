@@ -125,6 +125,49 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         });
     }
 
+    /// <summary>
+    /// 008 US1: Codex chooses its own session id. The first turn carries none, the runner stores the thread id from the
+    /// stream, the next message resumes that same thread, and `team logs` shows the turns readably.
+    /// </summary>
+    [Fact]
+    public async Task Codex_first_turn_creates_its_own_session_and_the_next_message_resumes_it()
+    {
+        Script("dev-1", "codex", Exec("--as", "${TEAM_AGENT}", "ack", "--all"));
+        var files = StartRunner("dev-1", "dev", "codex");
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "runner waiting");
+        Assert.Equal("", files.ReadState()!.SessionId);
+        Assert.False(files.ReadState()!.SessionCreated);
+
+        await HumanSendsAsync("dev-1", "please build the login page");
+        await Eventually(() => files.ReadState() is { State: RunnerStatus.Waiting, SessionCreated: true }, "first turn done");
+        var thread = files.ReadState()!.SessionId;
+        Assert.True(Guid.TryParse(thread, out _), $"thread id '{thread}'");
+
+        await HumanSendsAsync("dev-1", "now add the logout button");
+        await Eventually(() => Starts().Count == 2, "second turn started");
+        await Eventually(() => files.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null } s && s.LastTurn.Outcome == TurnOutcome.Ok, "second turn done");
+
+        var (first, second) = (Starts()[0].Argv, Starts()[1].Argv);
+        Assert.Equal("exec", first[0]);
+        Assert.DoesNotContain("resume", first);
+        Assert.DoesNotContain(thread, first);
+        Assert.Contains("please build the login page", string.Join(' ', first), StringComparison.Ordinal);
+        Assert.Equal(["exec", "resume"], second.Take(2));
+        Assert.Contains(thread, second);
+        Assert.Contains("now add the logout button", string.Join(' ', second), StringComparison.Ordinal);
+        Assert.Equal(thread, files.ReadState()!.SessionId);
+        Assert.DoesNotContain(Log(files), e => (string?)e["event"] == "session_changed");
+
+        // Explicit sandbox flags on every turn (the `edits` profile).
+        var turnStarts = Log(files).Where(e => (string?)e["event"] == "turn_start").ToList();
+        Assert.Equal(2, turnStarts.Count);
+        Assert.All(turnStarts, e => Assert.Contains(e["args"]!.AsArray(), a => (string?)a == "sandbox_mode=workspace-write"));
+
+        var logs = await h.TeamAsync(dir, "logs", "dev-1", "--turns", "2");
+        Assert.True(logs.ExitCode == 0, logs.Error);
+        Assert.Contains("result: ok", logs.Out, StringComparison.Ordinal);
+    }
+
     /// <summary>spec edge case: messages the agent did not acknowledge do not start new turns (wait returns only new ones).</summary>
     [Fact]
     public async Task Messages_the_agent_did_not_acknowledge_do_not_start_more_turns()
@@ -416,7 +459,7 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
             Connect = _ => Task.FromResult(TeamApiClient.Create(h.Env(dir), h.ServerUrl, h.Token(projectId, name))),
             TeamExecutable = TeamExecutable,
             CliExecutable = fake.ExecutablePath(cli),
-            CliVersion = cli == "claude" ? "2.1.341" : "1.0.117",
+            CliVersion = cli switch { "claude" => "2.1.341", "codex" => "0.178.0", _ => "1.0.117" },
             Timings = timings ?? Timings,
         });
         runners.Add((files, Task.Run(() => loop.RunAsync(CancellationToken.None))));
@@ -487,6 +530,8 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         public string Cli => inner.Cli;
         public string ExecutableName => inner.ExecutableName;
         public Version MinimumVersion => inner.MinimumVersion;
+        public bool SessionIdFromCli => inner.SessionIdFromCli;
+        public string? SessionIdFrom(string stdoutLine) => inner.SessionIdFrom(stdoutLine);
         public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent) => inner.Validate(agent);
         public Version? ParseVersion(string versionOutput) => inner.ParseVersion(versionOutput);
         public CliInvocation BuildTurn(TurnRequest request) => Add(inner.BuildTurn(request));
