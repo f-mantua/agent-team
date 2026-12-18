@@ -34,7 +34,7 @@ public sealed record Agent(
 
 /// <summary>Kind of an agent token (data-model.md AgentToken.kind).</summary>
 /// <summary>The agent a token belongs to, with the token's kind and creation time.</summary>
-public sealed record TokenMatch(Agent Agent, TokenKind Kind, DateTimeOffset CreatedAt);
+public sealed record TokenMatch(Agent Agent, TokenKind Kind, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt = null);
 
 /// <summary>An authenticated caller: the agent and the kind of token it used.</summary>
 public sealed record Caller(Agent Agent, TokenKind Kind);
@@ -45,6 +45,8 @@ public enum TokenKind
     Session,
     /// <summary>From board access: a revocable web board link, always for `human`.</summary>
     Board,
+    /// <summary>From board access with an answer option (007): answers questions to the human, nothing else; always expires.</summary>
+    Answer,
 }
 
 public sealed record MessageRef(RefKind Kind, string Value, bool? Pushed, string? Note);

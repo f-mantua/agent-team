@@ -10,6 +10,8 @@ public static class EventKinds
     public const string AgentLeft = "agent.left";
     public const string MessageSent = "message.sent";
     public const string MessageAcked = "message.acked";
+    /// <summary>007: a question to the human was answered or expired. Data: { questionId, state: answered|expired }.</summary>
+    public const string QuestionClosed = "question.closed";
     public const string TaskCreated = "task.created";
     public const string TaskUpdated = "task.updated";
     public const string TaskCommented = "task.commented";

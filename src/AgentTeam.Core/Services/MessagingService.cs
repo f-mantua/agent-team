@@ -36,7 +36,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     }
 
     /// <summary>A message inserted inside a write, to be published with <see cref="Publish"/> after the commit.</summary>
-    internal sealed record Sent(Message Message, MessageDto Dto, TeamEvent Event);
+    internal sealed record Sent(Message Message, MessageDto Dto, TeamEvent Event, TeamEvent? Closed = null);
 
     /// <summary>
     /// The send path inside the caller's write (resolution, replyTo rules, insert, message.sent event): other services
@@ -50,15 +50,20 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         var agents = await AgentsByNameAsync(s, caller.ProjectId);
         var recipients = await AddressResolver.ResolveAsync(s, caller, [.. request.To.Select(Address.Parse)], agents);
 
+        Message? original = null;
         if (request.ReplyTo is not null)
         {
-            var original = await s.Messages.GetAsync(caller.ProjectId, request.ReplyTo)
+            original = await s.Messages.GetAsync(caller.ProjectId, request.ReplyTo)
                 ?? throw TeamException.NotFound(ErrorCodes.MessageNotFound,
                     $"Message '{request.ReplyTo}' given in replyTo does not exist.", ("replyTo", request.ReplyTo));
             if (request.Type == MessageType.Answer && original.Type != MessageType.Question)
             {
                 throw TeamException.Validation("An 'answer' must reply (replyTo) to a message of type 'question'.",
                     ("field", "replyTo"));
+            }
+            if (request.Type == MessageType.Answer && caller.IsHuman && original.Recipients.Contains(Names.HumanAgent))
+            {
+                await RequireOpenQuestionAsync(s, original);
             }
         }
         else if (request.Type == MessageType.Answer)
@@ -77,13 +82,60 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         await s.Messages.InsertAsync(message);
         var dto = ToDto(message, agents);
         var e = await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageSent, id, dto);
-        return new Sent(message, dto, e);
+        var closed = await RecordQuestionClosedAsync(s, caller, message, original);
+        return new Sent(message, dto, e, closed);
+    }
+
+    /// <summary>
+    /// 007: the human's answer or the asker's expiry notice closes a question to the human: one question.closed event
+    /// (data { questionId, state }), so every open board drops it without polling. Null for any other message.
+    /// </summary>
+    private async Task<TeamEvent?> RecordQuestionClosedAsync(IStoreSession s, Agent caller, Message message, Message? original)
+    {
+        if (original is not { Type: MessageType.Question } || !original.Recipients.Contains(Names.HumanAgent))
+        {
+            return null;
+        }
+        var state = message.Type == MessageType.Answer && caller.IsHuman ? "answered"
+            : message.Type == MessageType.Status && message.From == original.From && message.Body == ExpiryNotice.Body(original.Id) ? "expired"
+            : null;
+        return state is null
+            ? null
+            : await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.QuestionClosed, original.Id,
+                new { questionId = original.Id, state });
+    }
+
+    /// <summary>
+    /// 007 (research R6): the human answers a question to the human once and not after it ended. Runs inside the send's
+    /// write, so two answers at once leave exactly one. already_answered carries who answered and when;
+    /// question_expired carries the expiresAt or the id of the expiry notice.
+    /// </summary>
+    private async Task RequireOpenQuestionAsync(IStoreSession s, Message question)
+    {
+        var replies = await s.Messages.ListRepliesAsync(question.ProjectId, question.Id);
+        if (replies.FirstOrDefault(r => r.Type == MessageType.Answer && r.From == Names.HumanAgent) is { } answered)
+        {
+            throw TeamException.Conflict(ErrorCodes.AlreadyAnswered, $"Question '{question.Id}' was already answered.",
+                ("questionId", question.Id), ("answeredBy", answered.From), ("answeredAt", answered.CreatedAt.ToString("O")));
+        }
+        var notice = replies.FirstOrDefault(r => r.Type == MessageType.Status && r.From == question.From
+            && r.Body == ExpiryNotice.Body(question.Id));
+        if (notice is not null)
+        {
+            throw TeamException.Conflict(ErrorCodes.QuestionExpired, $"Question '{question.Id}' expired: nobody is waiting for the answer.",
+                ("questionId", question.Id), ("noticeId", notice.Id));
+        }
+        if (question.ExpiresAt is { } expiresAt && time.GetUtcNow() >= expiresAt)
+        {
+            throw TeamException.Conflict(ErrorCodes.QuestionExpired, $"Question '{question.Id}' expired: nobody is waiting for the answer.",
+                ("questionId", question.Id), ("expiresAt", expiresAt.ToString("O")));
+        }
     }
 
     /// <summary>After the commit: publishes the message.sent event and wakes up the recipients' waits.</summary>
     internal void Publish(Sent sent)
     {
-        events.Publish([sent.Event]);
+        events.Publish(sent.Closed is null ? [sent.Event] : [sent.Event, sent.Closed]);
         foreach (var r in sent.Message.Recipients)
         {
             notifier.Signal(sent.Message.ProjectId, r);

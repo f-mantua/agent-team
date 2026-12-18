@@ -23,11 +23,16 @@ internal sealed class SqliteAgentRepository(SqliteDb db) : IAgentRepository
         await AddTokenAsync(agent.ProjectId, agent.Name, agent.TokenHash, agent.JoinedAt);
     }
 
-    public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session) =>
+    public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session,
+        DateTimeOffset? expiresAt = null) =>
         db.ExecuteAsync("""
-            INSERT OR REPLACE INTO agent_tokens (project_id, agent, token_hash, created_at, kind)
-            VALUES ($p, $agent, $token, $at, $kind)
-            """, ("$p", projectId), ("$agent", agent), ("$token", tokenHash), ("$at", Date(at)), ("$kind", Enum(kind)));
+            INSERT OR REPLACE INTO agent_tokens (project_id, agent, token_hash, created_at, kind, expires_at)
+            VALUES ($p, $agent, $token, $at, $kind, $expires)
+            """, ("$p", projectId), ("$agent", agent), ("$token", tokenHash), ("$at", Date(at)), ("$kind", Enum(kind)),
+            ("$expires", DateOrNull(expiresAt)));
+
+    public Task RemoveExpiredTokensAsync(DateTimeOffset now) =>
+        db.ExecuteAsync("DELETE FROM agent_tokens WHERE expires_at IS NOT NULL AND expires_at <= $now", ("$now", Date(now)));
 
     public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null) =>
         db.ExecuteAsync("""
@@ -55,10 +60,11 @@ internal sealed class SqliteAgentRepository(SqliteDb db) : IAgentRepository
 
     public Task<TokenMatch?> FindByTokenHashAsync(string projectId, string tokenHash) =>
         db.FirstOrDefaultAsync($"""
-            SELECT {Prefixed}, t.kind AS token_kind, t.created_at AS token_created_at FROM agents a
+            SELECT {Prefixed}, t.kind AS token_kind, t.created_at AS token_created_at, t.expires_at AS token_expires_at FROM agents a
             JOIN agent_tokens t ON t.project_id = a.project_id AND t.agent = a.name
             WHERE a.project_id = $p AND t.token_hash = $token LIMIT 1
-            """, r => new TokenMatch(Map(r), r.Enum<TokenKind>("token_kind"), r.Date("token_created_at")),
+            """, r => new TokenMatch(Map(r), r.Enum<TokenKind>("token_kind"), r.Date("token_created_at"),
+                r.DateOrNull("token_expires_at")),
             ("$p", projectId), ("$token", tokenHash));
 
     public async Task<string?> FindProjectOfTokenAsync(string tokenHash) =>

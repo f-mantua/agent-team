@@ -13,10 +13,14 @@ public static class BoardEndpoints
 {
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
+        // The body is optional ({ "answer": true, "answerHours": 8 }): without it, only a board token (protocol 1.1).
         project.MapPost("/board/access", async (HttpContext http, TeamCore core, CancellationToken ct) =>
         {
             var serverUrl = $"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}";
-            return TypedResults.Created((string?)null, await core.WebBoard.CreateAccessAsync(http.Caller(), serverUrl, ct));
+            var request = http.Request.ContentLength is > 0 || http.Request.Headers.TransferEncoding.Count > 0
+                ? await http.Request.ReadFromJsonAsync<BoardAccessRequest>(TeamJson.Options, ct)
+                : null;
+            return TypedResults.Created((string?)null, await core.WebBoard.CreateAccessAsync(http.Caller(), serverUrl, request, ct));
         });
         project.MapDelete("/board/access", async (HttpContext http, TeamCore core, CancellationToken ct) =>
         {
@@ -25,6 +29,9 @@ public static class BoardEndpoints
         });
         project.MapGet("/board/view", (HttpContext http, TeamCore core, CancellationToken ct) =>
             core.WebBoard.GetViewAsync(http.Caller(), ct)).AllowBoardLink();
+        // 007: what the Questions view lists; the human's session token or the board link.
+        project.MapGet("/questions/open", (HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.WebBoard.OpenQuestionsAsync(http.Caller(), ct)).AllowBoardLink();
         // Same path as POST messages (send): GET is the human's feed.
         project.MapGet("/messages", (string? agent, string? thread, string? type, string? task, string? before, int? limit,
             HttpContext http, TeamCore core, CancellationToken ct) =>

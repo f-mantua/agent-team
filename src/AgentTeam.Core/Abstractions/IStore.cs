@@ -53,7 +53,10 @@ public interface IAgentRepository
     Task<IReadOnlyList<Agent>> ListAsync(string projectId, string? team = null);
     /// <summary>Registers one more session token for the agent (MCP and CLI may each have one).
     /// <see cref="InsertAsync"/> also registers the agent's TokenHash as the first token.</summary>
-    Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session);
+    Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session,
+        DateTimeOffset? expiresAt = null);
+    /// <summary>Deletes the tokens whose expiry is at or before <paramref name="now"/>.</summary>
+    Task RemoveExpiredTokensAsync(DateTimeOffset now);
     /// <summary>Revokes the agent's tokens of the given kind (all of them if null).</summary>
     Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null);
     /// <summary>The agent that owns any one of its session tokens.</summary>
@@ -93,6 +96,11 @@ public interface IMessageRepository
     /// An answer from another agent does not close a question to the human.
     /// </summary>
     Task<IReadOnlyList<Message>> OpenQuestionsToHumanAsync(string projectId, DateTimeOffset now);
+    /// <summary>
+    /// 007 (the expiry sweep, every project): the questions to `human` whose ExpiresAt is at or before
+    /// <paramref name="now"/>, that no answer or expiry notice closed and that no `question.closed` event names yet.
+    /// </summary>
+    Task<IReadOnlyList<Message>> ExpiredQuestionsToAnnounceAsync(DateTimeOffset now);
     /// <summary>The project's messages matching every given filter, newest (highest id) first. Reads only.</summary>
     Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter);
 }

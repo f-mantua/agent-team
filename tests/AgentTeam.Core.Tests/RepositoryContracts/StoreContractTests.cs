@@ -471,6 +471,38 @@ public abstract class StoreContractTests
         Assert.Equal([future.Id, never.Id], await OpenQuestionIdsAsync(store, a.Id));
     }
 
+    [Fact]
+    public async Task Expired_questions_to_announce_are_those_past_expiresAt_nobody_closed_and_no_event_told_about()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var past = Question(a.Id, expiresAt: Now.AddSeconds(-1));
+        var exactly = Question(a.Id, expiresAt: Now);
+        var future = Question(a.Id, expiresAt: Now.AddSeconds(1));
+        var never = Question(a.Id);
+        var answered = Question(a.Id, expiresAt: Now.AddMinutes(-5));
+        var noticed = Question(a.Id, expiresAt: Now.AddMinutes(-5));
+        var announced = Question(a.Id, expiresAt: Now.AddMinutes(-5));
+        var otherProject = Question(b.Id, expiresAt: Now.AddMinutes(-5));
+        var toAgent = Question(a.Id, to: "tester", expiresAt: Now.AddMinutes(-5));
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { past, exactly, future, never, answered, noticed, announced, otherProject, toAgent })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            await s.Messages.InsertAsync(Reply(answered, MessageType.Answer, "human", "yes"));
+            await s.Messages.InsertAsync(Reply(noticed, MessageType.Status, "dev-1@default", $"permission question {noticed.Id} expired: denied"));
+            await s.Events.InsertAsync(new TeamEvent(Id(), a.Id, T0, "system", EventKinds.QuestionClosed, announced.Id,
+                """{"questionId":"x","state":"expired"}"""));
+            return 0;
+        });
+
+        var due = await store.ReadAsync(s => s.Messages.ExpiredQuestionsToAnnounceAsync(Now));
+
+        Assert.Equal(new[] { past.Id, exactly.Id, otherProject.Id }.Order(StringComparer.Ordinal),
+            due.Select(m => m.Id).Order(StringComparer.Ordinal));
+    }
+
     // ---------- Task ----------
 
     private BoardTask NewTask(string projectId, int number, string? assignee = null) =>

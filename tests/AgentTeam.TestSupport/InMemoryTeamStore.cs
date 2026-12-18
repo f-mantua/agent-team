@@ -38,7 +38,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string), Team> Teams { get; init; } = [];
         public Dictionary<(string, string), Agent> Agents { get; init; } = [];
         /// <summary>token hash → (project, agent, kind)</summary>
-        public Dictionary<string, (string ProjectId, string Agent, TokenKind Kind, DateTimeOffset At)> Tokens { get; init; } = [];
+        public Dictionary<string, (string ProjectId, string Agent, TokenKind Kind, DateTimeOffset At, DateTimeOffset? ExpiresAt)> Tokens { get; init; } = [];
         public Dictionary<(string, string), Message> Messages { get; init; } = [];
         public Dictionary<(string, string, string), Receipt> Receipts { get; init; } = [];
         public Dictionary<(string, string), BoardTask> Tasks { get; init; } = [];
@@ -116,12 +116,21 @@ public sealed class InMemoryTeamStore : ITeamStore
         Task IAgentRepository.InsertAsync(Agent agent)
         {
             s.Agents.Add((agent.ProjectId, agent.Name), agent);
-            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session, agent.JoinedAt);
+            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session, agent.JoinedAt, null);
             return Done;
         }
-        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session)
+        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session,
+            DateTimeOffset? expiresAt = null)
         {
-            s.Tokens[tokenHash] = (projectId, agent, kind, at);
+            s.Tokens[tokenHash] = (projectId, agent, kind, at, expiresAt);
+            return Done;
+        }
+        public Task RemoveExpiredTokensAsync(DateTimeOffset now)
+        {
+            foreach (var key in s.Tokens.Where(t => t.Value.ExpiresAt is { } e && e <= now).Select(t => t.Key).ToList())
+            {
+                s.Tokens.Remove(key);
+            }
             return Done;
         }
         public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null)
@@ -142,7 +151,7 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .OrderBy(a => a.Name, StringComparer.Ordinal)]);
         public Task<TokenMatch?> FindByTokenHashAsync(string projectId, string tokenHash) =>
             R(s.Tokens.TryGetValue(tokenHash, out var t) && t.ProjectId == projectId && s.Agents.TryGetValue((projectId, t.Agent), out var a)
-                ? new TokenMatch(a, t.Kind, t.At) : null);
+                ? new TokenMatch(a, t.Kind, t.At, t.ExpiresAt) : null);
         public Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
             R(s.Tokens.TryGetValue(tokenHash, out var t) ? t.ProjectId : null);
 
@@ -217,6 +226,16 @@ public sealed class InMemoryTeamStore : ITeamStore
                     && !s.Messages.Values.Any(a => a.ProjectId == projectId && a.ReplyTo == m.Id
                         && ((a.Type == MessageType.Answer && a.From == Names.HumanAgent)
                             || (a.Type == MessageType.Status && a.From == m.From && a.Body == ExpiryNotice.Body(m.Id)))))
+                .OrderBy(m => m.Id, StringComparer.Ordinal)]);
+
+        public Task<IReadOnlyList<Message>> ExpiredQuestionsToAnnounceAsync(DateTimeOffset now) =>
+            R<IReadOnlyList<Message>>([.. s.Messages.Values
+                .Where(m => m.Type == MessageType.Question && m.ExpiresAt is { } e && e <= now
+                    && s.Receipts.ContainsKey((m.ProjectId, m.Id, Names.HumanAgent))
+                    && !s.Messages.Values.Any(a => a.ProjectId == m.ProjectId && a.ReplyTo == m.Id
+                        && ((a.Type == MessageType.Answer && a.From == Names.HumanAgent)
+                            || (a.Type == MessageType.Status && a.From == m.From && a.Body == ExpiryNotice.Body(m.Id))))
+                    && !s.Events.Any(ev => ev.ProjectId == m.ProjectId && ev.Kind == EventKinds.QuestionClosed && ev.SubjectId == m.Id))
                 .OrderBy(m => m.Id, StringComparer.Ordinal)]);
 
         public Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter) =>

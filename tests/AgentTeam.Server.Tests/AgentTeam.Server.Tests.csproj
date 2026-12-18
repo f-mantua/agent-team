@@ -3,6 +3,7 @@
     <ProjectReference Include="../../src/AgentTeam.Server/AgentTeam.Server.csproj" />
     <ProjectReference Include="../AgentTeam.TestSupport/AgentTeam.TestSupport.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="ModelContextProtocol" />
   </ItemGroup>
 </Project>

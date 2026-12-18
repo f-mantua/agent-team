@@ -66,4 +66,10 @@ public sealed record AskRequest
     public int TimeoutSeconds { get; init; } = 60;
 }
 
+/// <summary>Body of POST questions/{questionId}/answer.</summary>
+public sealed record AnswerRequest
+{
+    public required string Body { get; init; }
+}
+
 public sealed record AskResponse(MessageDto Question, MessageDto? Answer);

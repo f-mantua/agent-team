@@ -132,6 +132,25 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
             ("$p", projectId), ("$human", Names.HumanAgent), ("$now", Date(now)),
             ("$prefix", ExpiryNotice.Prefix), ("$suffix", ExpiryNotice.Suffix));
 
+    public async Task<IReadOnlyList<Message>> ExpiredQuestionsToAnnounceAsync(DateTimeOffset now) =>
+        await db.QueryAsync($"""
+            SELECT {Columns} FROM messages m
+            WHERE m.type = 'question' AND m.expires_at IS NOT NULL AND m.expires_at <= $now
+                AND EXISTS (SELECT 1 FROM receipts r WHERE r.project_id = m.project_id AND r.message_id = m.id AND r.agent = $human)
+                AND NOT EXISTS (
+                    SELECT 1 FROM messages a
+                    WHERE a.project_id = m.project_id AND a.reply_to = m.id
+                        AND ((a.type = 'answer' AND a.from_agent = $human)
+                            OR (a.type = 'status' AND a.from_agent = m.from_agent
+                                AND a.body = $prefix || m.id || $suffix)))
+                AND NOT EXISTS (
+                    SELECT 1 FROM events e
+                    WHERE e.project_id = m.project_id AND e.kind = $closed AND e.subject_id = m.id)
+            ORDER BY m.id
+            """, Map,
+            ("$now", Date(now)), ("$human", Names.HumanAgent), ("$closed", EventKinds.QuestionClosed),
+            ("$prefix", ExpiryNotice.Prefix), ("$suffix", ExpiryNotice.Suffix));
+
     /// <summary>
     /// Newest first along the primary key (project_id, id); the agent filter uses the receipts primary key,
     /// task refs are matched inside the refs JSON.

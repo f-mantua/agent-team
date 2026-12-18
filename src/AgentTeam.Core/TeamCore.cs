@@ -25,7 +25,7 @@ public sealed class TeamCore
         Agents = new AgentService(store, Time, Tokens, Notifier, Events);
         Teams = new TeamService(store, Time, Agents);
         Messaging = new MessagingService(store, Time, Ids, Notifier, Events);
-        Questions = new QuestionService(store, Time, Notifier, Messaging);
+        Questions = new QuestionService(store, Time, Notifier, Messaging, Events);
         Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
