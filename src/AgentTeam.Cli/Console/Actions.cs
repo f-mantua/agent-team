@@ -17,6 +17,13 @@ public sealed class ConsoleActions(CliEnvironment env)
     /// <summary>The command line every action goes through (the same code as the `team` commands).</summary>
     public Palette Palette { get; } = new(env);
 
+    /// <summary>The built-in and custom agent profiles.</summary>
+    public Profiles.ProfileStore AgentProfiles { get; } = new(env.DataDirectory);
+
+    /// <summary>Adds an agent from a profile (git worktree, agents.json, runner, starting prompt), step by step.</summary>
+    public Task<Profiles.AddAgentReport> AddAgentAsync(Profiles.AddAgentRequest request, Action<string> progress, CancellationToken ct) =>
+        Task.Run(() => new Profiles.AddAgentRun(new Profiles.AddAgentHost(env, this)).RunAsync(request, progress, ct), CancellationToken.None);
+
     /// <summary>
     /// Runs a `team` command as human in the project's folder (shortcuts and palette alike); <paramref name="confirm"/>
     /// answers the confirmation question when the command needs one. Off the UI thread.

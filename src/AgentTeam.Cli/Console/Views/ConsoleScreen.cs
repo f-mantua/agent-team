@@ -1,4 +1,5 @@
 using AgentTeam.Cli.Console.Model;
+using AgentTeam.Cli.Console.Profiles;
 using AgentTeam.Cli.Console.Views.Dialogs;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -28,6 +29,9 @@ public sealed class ScreenActions
 
     /// <summary>The forms and the palette.</summary>
     public IConsoleDialogs? Dialogs { get; init; }
+
+    /// <summary>Adds an agent from a profile (progress lines on the UI thread are the caller's business).</summary>
+    public Func<AddAgentRequest, Action<string>, Task<AddAgentReport>>? AddAgent { get; init; }
 }
 
 /// <summary>
@@ -212,9 +216,38 @@ public abstract class ConsoleScreen : Window
             case 't' when Model.View is ConsoleView.Project:
                 AddTask(projectId);
                 return true;
+            case 'a' when Model.View is ConsoleView.Project:
+                AddAgent(projectId);
+                return true;
             default:
                 return false;
         }
+    }
+
+    /// <summary>`a`: profile, name, folder and confirmation in dialogs, then the run in the background with its steps reported.</summary>
+    private void AddAgent(string projectId)
+    {
+        if (Model.Find(projectId) is not { } project || Actions.Dialogs is not { } dialogs || Actions.AddAgent is not { } add)
+        {
+            return;
+        }
+        if (Model.AddAgentRunning)
+        {
+            ShowStatus("An add-agent run is already in progress.");
+            return;
+        }
+        if (dialogs.AskAddAgent(project.Known) is not { } request)
+        {
+            return;
+        }
+        Model.AddAgentRunning = true;
+        ShowStatus($"Adding {request.AgentName} from profile {request.Profile.Name}…");
+        var task = add(request, line => Ui.Invoke(() => ShowStatus(line)));
+        task.ContinueWith(t => Ui.Invoke(() =>
+        {
+            Model.AddAgentRunning = false;
+            ShowStatus(t.IsCompletedSuccessfully ? t.Result.Text(request.AgentName) : $"Adding {request.AgentName} failed: {t.Exception?.GetBaseException().Message}");
+        }), TaskScheduler.Default);
     }
 
     private void Compose(string projectId, string? agent, bool directive)
@@ -270,6 +303,14 @@ public abstract class ConsoleScreen : Window
         if (key == new Key('?'))
         {
             help = !help;
+            return true;
+        }
+        if (key.AsRune.Value == 'P')
+        {
+            if (Actions.Dialogs?.ManageProfiles() is { } done)
+            {
+                ShowStatus(done);
+            }
             return true;
         }
         if (key == new Key(':'))

@@ -1,6 +1,7 @@
 using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Console;
 using AgentTeam.Cli.Console.Model;
+using AgentTeam.Cli.Console.Profiles;
 using AgentTeam.Cli.Console.Views;
 using AgentTeam.Cli.Console.Views.Dialogs;
 using AgentTeam.Runner;
@@ -23,6 +24,24 @@ public sealed class ScriptedDialogs : IConsoleDialogs
     }
 
     public void Palette(string projectId) => Palettes.Add(projectId);
+
+    public Queue<AddAgentRequest?> AddAgentAnswers { get; } = new();
+    public List<string> AddAgentAsked { get; } = [];
+
+    public AddAgentRequest? AskAddAgent(KnownProject project)
+    {
+        AddAgentAsked.Add(project.ProjectId);
+        return AddAgentAnswers.Count > 0 ? AddAgentAnswers.Dequeue() : null;
+    }
+
+    public string? ProfilesResult { get; set; }
+    public int ProfilesOpened { get; private set; }
+
+    public string? ManageProfiles()
+    {
+        ProfilesOpened++;
+        return ProfilesResult;
+    }
 }
 
 /// <summary>006 T038: the action keys run the same commands as the palette would, and show the result.</summary>

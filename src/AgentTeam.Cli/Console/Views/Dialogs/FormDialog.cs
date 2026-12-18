@@ -19,8 +19,12 @@ public sealed class FormDialog : Dialog
     private readonly List<(FormField Field, TextField Input)> inputs = [];
     private readonly Label problem = new() { X = 0, Width = Dim.Fill() };
 
-    public FormDialog(string title, IReadOnlyList<FormField> fields)
+    private readonly Func<IReadOnlyDictionary<string, string>, string?>? validate;
+
+    /// <param name="validate">Extra check of the whole form: a message keeps the dialog open and shows it, null accepts.</param>
+    public FormDialog(string title, IReadOnlyList<FormField> fields, Func<IReadOnlyDictionary<string, string>, string?>? validate = null)
     {
+        this.validate = validate;
         Title = title;
         Width = Dim.Percent(80);
         Height = fields.Count + 7;
@@ -67,6 +71,12 @@ public sealed class FormDialog : Dialog
             problem.Text = $"{missing.Label} is required.";
             return false;
         }
+        if (validate?.Invoke(values) is { } refused)
+        {
+            problem.Text = refused;
+            return false;
+        }
+        problem.Text = "";
         Values = values;
         Close();
         return true;

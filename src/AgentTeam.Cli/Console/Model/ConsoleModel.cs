@@ -102,6 +102,9 @@ public sealed class ConsoleModel
     /// <summary>What the palette's output pane shows: typed commands, their output, and every action's result.</summary>
     public PaletteOutput PaletteOutput { get; } = new();
 
+    /// <summary>True while an add-agent run is in progress: `q` asks before quitting (UI thread only).</summary>
+    public bool AddAgentRunning { get; set; }
+
     public ConsoleProject? Find(string projectId) => projects.Find(p => p.Known.ProjectId == projectId);
 
     /// <summary>

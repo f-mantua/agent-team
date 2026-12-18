@@ -1,0 +1,252 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AgentTeam.Cli.Config;
+using AgentTeam.Cli.Runner;
+using AgentTeam.Runner;
+
+namespace AgentTeam.Cli.Console.Profiles;
+
+/// <summary>What `AddAgentRun` needs from outside: git, `team` commands as human, and the runner's state.</summary>
+public interface IAddAgentHost
+{
+    /// <summary>Runs `git &lt;args&gt;` in <paramref name="folder"/>.</summary>
+    Task<(int Code, string Output)> GitAsync(string folder, IReadOnlyList<string> args, CancellationToken ct);
+
+    /// <summary>Runs a `team` command as human in the project.</summary>
+    Task<PaletteResult> TeamAsync(KnownProject project, IReadOnlyList<string> args, CancellationToken ct);
+
+    /// <summary>True once the agent's runner is waiting for messages (it started and joined), within <paramref name="limit"/>.</summary>
+    Task<bool> WaitWaitingAsync(KnownProject project, string agent, TimeSpan limit, CancellationToken ct);
+}
+
+/// <summary>The steps of an add-agent run, in order (data-model.md "Add agent").</summary>
+public enum AddAgentStep
+{
+    Validated,
+    WorktreeCreated,
+    FilesCopied,
+    AgentsFileWritten,
+    RunnerStarted,
+    Joined,
+    PromptSent,
+}
+
+/// <summary>What to add: the profile, the agent's name, its (new) folder and the git ref to branch from.</summary>
+public sealed record AddAgentRequest(KnownProject Project, AgentProfile Profile, string AgentName, string Folder, string BaseRef = "HEAD")
+{
+    public string Branch => $"agent/{AgentName}";
+}
+
+/// <summary>The outcome: the steps that were done, and when it stopped early why and how to finish by hand.</summary>
+public sealed record AddAgentReport(IReadOnlyList<AddAgentStep> Done, string? Failure, IReadOnlyList<string> ByHand)
+{
+    public bool Ok => Failure is null;
+
+    /// <summary>The report as lines for the palette output and the status line.</summary>
+    public string Text(string agent) => Ok
+        ? $"Added {agent}: worktree, agents.json, runner started, starting prompt sent."
+        : $"Adding {agent} stopped: {Failure} Done: {(Done.Count == 0 ? "nothing" : string.Join(", ", Done))}."
+            + (ByHand.Count == 0 ? "" : " To finish by hand: " + string.Join("; ", ByHand));
+}
+
+/// <summary>
+/// 006 T051: adds an agent from a profile (FR-014/015): git worktree on a new branch, the project's untracked TEAM.md
+/// and .mcp.json copied, the entry written to agents.json (whole file, temp + rename), the runner started and waited
+/// for, the starting prompt sent as a human message. Everything is checked before the first change; a failure later
+/// stops there and leaves what exists (the worktree is never removed, agents.json is whole or untouched).
+/// </summary>
+public sealed class AddAgentRun(IAddAgentHost host)
+{
+    public static readonly TimeSpan WaitingLimit = TimeSpan.FromSeconds(30);
+
+    private static readonly string[] CopiedFiles = ["TEAM.md", ".mcp.json"];
+
+    public async Task<AddAgentReport> RunAsync(AddAgentRequest request, Action<string> progress, CancellationToken ct)
+    {
+        var done = new List<AddAgentStep>();
+        var root = request.Project.Folder;
+        var name = request.AgentName;
+        var folder = Path.GetFullPath(request.Folder);
+        var branch = request.Branch;
+
+        AddAgentReport Stop(string failure, params string[] byHand) => new(done, failure, byHand);
+
+        if (Check(request, root, folder) is { } refused)
+        {
+            return Stop(refused);
+        }
+        var branchTaken = await host.GitAsync(root, ["rev-parse", "--verify", "--quiet", $"refs/heads/{branch}"], ct);
+        if (branchTaken.Code == 0)
+        {
+            return Stop($"The branch {branch} already exists.");
+        }
+        done.Add(AddAgentStep.Validated);
+        progress("Checked: name, folder and profile are fine.");
+
+        var worktree = await host.GitAsync(root, ["worktree", "add", folder, "-b", branch, request.BaseRef], ct);
+        if (worktree.Code != 0)
+        {
+            return Stop($"git worktree add failed: {worktree.Output}", $"git worktree add {folder} -b {branch} {request.BaseRef}");
+        }
+        done.Add(AddAgentStep.WorktreeCreated);
+        progress($"Worktree {folder} on branch {branch}.");
+
+        foreach (var file in CopiedFiles)
+        {
+            var source = Path.Combine(root, file);
+            var target = Path.Combine(folder, file);
+            if (!File.Exists(source) || File.Exists(target))
+            {
+                continue; // nothing to copy, or tracked: the worktree already has it
+            }
+            try
+            {
+                File.Copy(source, target);
+            }
+            catch (IOException ex)
+            {
+                return Stop($"Copying {file} failed: {ex.Message}", $"cp {source} {target}");
+            }
+        }
+        done.Add(AddAgentStep.FilesCopied);
+
+        var entry = request.Profile.ToAgentEntry(name, Path.GetRelativePath(root, folder));
+        try
+        {
+            WriteAgentsFile(root, entry);
+        }
+        catch (Exception ex) when (ex is CliException or IOException or JsonException)
+        {
+            return Stop($"Writing .team/agents.json failed: {ex.Message}",
+                $"add the agent '{name}' to .team/agents.json (workdir {Path.GetRelativePath(root, folder)})", $"team up {name}");
+        }
+        done.Add(AddAgentStep.AgentsFileWritten);
+        progress("agents.json updated.");
+
+        var up = await host.TeamAsync(request.Project, ["up", name, "--accept-wider"], ct);
+        if (!up.Ok)
+        {
+            return Stop($"team up {name} failed: {up.Output}", $"team up {name}");
+        }
+        done.Add(AddAgentStep.RunnerStarted);
+        progress($"Runner of {name} started; waiting for it to join…");
+        if (!await host.WaitWaitingAsync(request.Project, name, WaitingLimit, ct))
+        {
+            return Stop($"{name} did not reach waiting within {WaitingLimit.TotalSeconds:0} s.", $"team runners", $"team send {name} \"<starting prompt>\"");
+        }
+        done.Add(AddAgentStep.Joined);
+
+        var sent = await host.TeamAsync(request.Project, ["send", "--type", "info", "--", name, request.Profile.StartingPrompt], ct);
+        if (!sent.Ok)
+        {
+            return Stop($"Sending the starting prompt failed: {sent.Output}", $"team send {name} \"<starting prompt>\"");
+        }
+        done.Add(AddAgentStep.PromptSent);
+        return new(done, null, []);
+    }
+
+    private static string? Check(AddAgentRequest request, string root, string folder)
+    {
+        if (request.Profile.Validate() is [var problem, ..])
+        {
+            return $"The profile is invalid: {problem}";
+        }
+        if (!Core.Domain.Names.IsValidAgentSegment(request.AgentName) || Core.Domain.Names.IsReserved(request.AgentName))
+        {
+            return $"'{request.AgentName}' is not a valid agent name: use 1-63 lowercase letters, digits or '-'.";
+        }
+        try
+        {
+            if (AgentsFile.Load(root).Any(a => a.Name == request.AgentName))
+            {
+                return $"The name '{request.AgentName}' is already in .team/agents.json.";
+            }
+        }
+        catch (CliException ex)
+        {
+            return ex.Message;
+        }
+        return Directory.Exists(folder) || File.Exists(folder) ? $"The folder {folder} already exists." : null;
+    }
+
+    /// <summary>Reads agents.json again, adds the entry, validates the whole file, writes it to a temporary file and renames it over.</summary>
+    private static void WriteAgentsFile(string root, JsonObject entry)
+    {
+        var path = AgentsFile.PathIn(root);
+        var document = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })
+            as JsonObject ?? throw new CliException("validation_error", $"{path} must contain a JSON object.");
+        if (document["agents"] is not JsonArray agents)
+        {
+            throw new CliException("validation_error", $"{path} has no agents array.");
+        }
+        agents.Add(entry);
+        AgentsFile.Parse(document, root, path); // the whole file as `team up` will read it
+        var temp = path + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temp, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+}
+
+/// <summary>The real host: git as a child process, `team` commands through the console's actions, the runner's state file.</summary>
+public sealed class AddAgentHost(CliEnvironment env, ConsoleActions actions) : IAddAgentHost
+{
+    public async Task<(int Code, string Output)> GitAsync(string folder, IReadOnlyList<string> args, CancellationToken ct)
+    {
+        var info = new ProcessStartInfo("git")
+        {
+            WorkingDirectory = folder,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (var arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+        try
+        {
+            using var process = Process.Start(info)!;
+            var output = process.StandardOutput.ReadToEndAsync(ct);
+            var error = process.StandardError.ReadToEndAsync(ct);
+            await process.WaitForExitAsync(ct);
+            return (process.ExitCode, ((await output) + (await error)).Trim());
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return (127, $"git could not be started: {ex.Message}");
+        }
+    }
+
+    public Task<PaletteResult> TeamAsync(KnownProject project, IReadOnlyList<string> args, CancellationToken ct) =>
+        actions.RunAsync(project, args, _ => Task.FromResult(false), ct);
+
+    public async Task<bool> WaitWaitingAsync(KnownProject project, string agent, TimeSpan limit, CancellationToken ct)
+    {
+        var deadline = env.Time.GetUtcNow() + limit;
+        while (env.Time.GetUtcNow() < deadline)
+        {
+            try
+            {
+                var files = RunnerFiles.For(env.DataDirectory, project.ProjectId, agent, env.Time);
+                if (RunnerStatusReader.Read(files).Display == DisplayState.Waiting)
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex) when (ex is RunnerException or ArgumentException)
+            {
+                // not written yet
+            }
+            await Task.Delay(TimeSpan.FromMilliseconds(250), env.Time, ct);
+        }
+        return false;
+    }
+}

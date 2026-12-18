@@ -122,6 +122,17 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
             if (key == Key.Q)
             {
                 key.Handled = true;
+                if (model.AddAgentRunning && screen is not null)
+                {
+                    screen.Ask("An add-agent run is in progress: quit anyway? (it keeps running as far as it got)", a =>
+                    {
+                        if (a == true)
+                        {
+                            app.RequestStop();
+                        }
+                    });
+                    return;
+                }
                 app.RequestStop();
             }
             else if (screen is not null)
@@ -179,7 +190,8 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
             Attach = Attach,
             OpenLog = services?.OpenLog,
             Run = Run,
-            Dialogs = new TerminalDialogs(app, model, Run),
+            Dialogs = new TerminalDialogs(app, model, Run, services?.Actions.AgentProfiles),
+            AddAgent = services is null ? null : (request, progress) => services.Actions.AddAgentAsync(request, progress, CancellationToken.None),
         };
     }
 
