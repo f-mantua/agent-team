@@ -88,6 +88,52 @@ public sealed class ProjectSeed(BoardFixture board, BoardProject project)
         return await ReadAsync<MessageDto>(res);
     }
 
+    /// <summary>A board link with an answer link, as `team board --web --answer` makes it (the real server's tokens).</summary>
+    public async Task<BoardAccessDto> AnswerAccessAsync(int? hours = null)
+    {
+        using var http = board.Http(Human);
+        var res = await http.PostAsJsonAsync(P(Routes.BoardAccess), new BoardAccessRequest { Answer = true, AnswerHours = hours }, TeamJson.Options);
+        return await ReadAsync<BoardAccessDto>(res);
+    }
+
+    public async Task RevokeAccessAsync()
+    {
+        using var http = board.Http(Human);
+        await EnsureAsync(await http.DeleteAsync(P(Routes.BoardAccess)));
+    }
+
+    /// <summary>A question to the human like `team permit` asks it (thread perm-…, expiry) or an agent's own question.</summary>
+    public async Task<MessageDto> AskHumanAsync(string token, string body, bool permission = true, TimeSpan? expiresIn = null)
+    {
+        using var http = board.Http(token);
+        var res = await http.PostAsJsonAsync(P(Routes.Messages), new SendMessageRequest
+        {
+            To = ["human"],
+            Type = MessageType.Question,
+            Body = body,
+            Thread = permission ? "perm-" + Guid.NewGuid().ToString("N")[..8] : null,
+            ExpiresAt = permission ? DateTimeOffset.UtcNow + (expiresIn ?? TimeSpan.FromMinutes(10)) : null,
+        }, TeamJson.Options);
+        return await ReadAsync<MessageDto>(res);
+    }
+
+    /// <summary>The human's answer through the REST endpoint (session token, not the page).</summary>
+    public async Task<HttpResponseMessage> AnswerAsHumanAsync(string questionId, string body)
+    {
+        using var http = board.Http(Human);
+        return await http.PostAsJsonAsync(P(Routes.QuestionAnswer, ("questionId", questionId)), new AnswerRequest { Body = body }, TeamJson.Options);
+    }
+
+    /// <summary>What a runner uploads: the agent's own token posts lines and turns.</summary>
+    public async Task UploadRunnerLogAsync(string token, string agent, DateTimeOffset runnerStartedAt,
+        IReadOnlyList<RunnerLogLineDto>? lines = null, IReadOnlyList<RunnerTurnDto>? turns = null, int gap = 0)
+    {
+        using var http = board.Http(token);
+        var res = await http.PostAsJsonAsync(P(Routes.RunnerLog, ("name", agent)),
+            new RunnerLogUploadRequest { RunnerStartedAt = runnerStartedAt, Lines = lines ?? [], Turns = turns ?? [], Gap = gap }, TeamJson.Options);
+        await EnsureAsync(res);
+    }
+
     public async Task<ReservationDto> ReserveAsync(string token, params string[] patterns)
     {
         using var http = board.Http(token);

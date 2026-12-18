@@ -233,6 +233,5 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
         await Expect(page.GetByTestId("questions-empty")).ToBeVisibleAsync();
     }
 
-    [Fact(Skip = "Waiting for T-33 (be-dev): the server's question.closed event across two real pages (T013/T016).")]
-    public Task An_answer_in_one_page_closes_the_question_in_another_within_two_seconds() => Task.CompletedTask;
+    // The answer in one page closing the question in another (the server's question.closed) is in RealServerTests.
 }

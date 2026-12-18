@@ -51,7 +51,8 @@ export async function copyText(node) {
 export function failureText(error) {
   if (error instanceof AnswerUnauthorizedError) return 'Answer link expired or revoked: run `team board --web --answer`.';
   if (error?.code === 'already_answered') {
-    const by = error.details?.answeredBy;
+    // `details` is the whole error body; the server puts who answered under its own `details`.
+    const by = error.details?.details?.answeredBy ?? error.details?.answeredBy;
     return by ? `Already answered by ${escapeText(by)}.` : 'Already answered.';
   }
   if (error?.code === 'question_expired') return 'This question has expired.';
