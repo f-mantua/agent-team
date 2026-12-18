@@ -144,6 +144,11 @@ You are managed by `team up`: follow the section "If you are managed by team up"
 Read files with your file-viewing tool, not the shell. A denied permission is final: do not retry it in this turn; tell human what you needed with team send.
 ```
 
+The last paragraph depends on the CLI (008): Codex has no file-viewing tool and never asks a permission
+question, so its agents get "Read files with the shell (cat, sed -n, rg). Run team only as `team --as <name> …`:
+another name after --as is refused. A command your sandbox does not allow fails and nobody is asked: do not retry it
+in this turn; tell human what you needed with `team --as <name> send human`." (`Prompts.Rules`).
+
 Later turns:
 
 ```

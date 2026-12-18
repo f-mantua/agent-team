@@ -12,6 +12,37 @@ public class PromptsTests
     private static readonly MessageDto Directive = Message("01B", MessageType.Directive, "human", "stop everything");
     private static readonly MessageDto Task = Message("01C", MessageType.Task, "architect", "You have been assigned T-4");
 
+    [Theory]
+    [InlineData("claude")]
+    [InlineData("copilot")]
+    public void Claude_and_copilot_rules_keep_the_file_viewing_tool_sentence(string cli)
+    {
+        var rules = Prompts.Rules(Agent with { Cli = cli });
+
+        Assert.StartsWith("Read files with your file-viewing tool, not the shell. ", rules, StringComparison.Ordinal);
+        Assert.Contains("needs a permission question", rules, StringComparison.Ordinal);
+    }
+
+    /// <summary>008: the real Codex refused to work when told to use a file-viewing tool it does not have.</summary>
+    [Fact]
+    public void Codex_rules_read_files_with_the_shell_and_never_mention_a_viewing_tool_or_permission_questions()
+    {
+        var codex = Agent with { Cli = "codex" };
+
+        var rules = Prompts.Rules(codex);
+
+        Assert.Equal(
+            "Read files with the shell (cat, sed -n, rg). Run team only as `team --as be-dev …`: another name after --as is refused. " +
+            "A command your sandbox does not allow fails and nobody is asked: do not retry it in this turn; tell human what you needed with `team --as be-dev send human`.",
+            rules);
+        foreach (var prompt in new[] { Prompts.First(codex, [Status]), Prompts.Later(codex, [Status]), Prompts.Recovery(codex, [Status], createSession: true) })
+        {
+            Assert.EndsWith(rules, prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("file-viewing", prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain("permission question", prompt, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void Messages_block_frames_each_message_as_one_json_line_with_directives_first()
     {
