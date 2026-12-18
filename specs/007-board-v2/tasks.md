@@ -24,10 +24,13 @@ Format: `- [ ] T### [P?] [US?] description with path`
 
 Independent test: every view from the menu, reload, back/forward, live questions count (quickstart Q9).
 
-- [ ] T006 [P] [US2] Playwright tests `tests/AgentTeam.Board.Tests/NavigationTests.cs`: menu items and `aria-current`, each route renders its view, reload keeps the view, back/forward, unknown sub-path → overview, no token in address, switcher keeps the view (contracts/board-ui.md Menu, Routes)
-- [ ] T007 [US2] Server route fallback: `/board/{pid}/{view}` and `/board/{pid}/agents/{name}` serve `index.html` in `src/AgentTeam.Server/Board/BoardStaticFiles.cs` (+ test in `tests/AgentTeam.Server.Tests/BoardStaticFilesTests.cs`)
-- [ ] T008 [US2] `src/AgentTeam.Server/Board/wwwroot/router.js` (pathname → view, pushState, popstate) and menu in `index.html`/`board.css`; `board.js` mounts views: overview (today), kanban (kanban.js + detail.js), feed full height (feed.js), agents list (team.js data, new `agents.js`) (T006)
-- [ ] T009 [US2] Questions count in the menu (`nav-questions-count`) from `GET /questions/open` + live updates (`message.sent` question to human, `question.closed`); until T013 lands, test with the endpoint stubbed in the fixture
+- [x] T006 [P] [US2] Playwright tests `tests/AgentTeam.Board.Tests/NavigationTests.cs`: menu items and `aria-current`, each route renders its view, reload keeps the view, back/forward, unknown sub-path → overview, no token in address, switcher keeps the view (contracts/board-ui.md Menu, Routes)
+- [x] T007 [US2] Server route fallback: `/board/{pid}/{view}` and `/board/{pid}/agents/{name}` serve `index.html` in `src/AgentTeam.Server/Board/BoardStaticFiles.cs` (+ test in `tests/AgentTeam.Server.Tests/BoardStaticFilesTests.cs`)
+- [x] T008 [US2] `src/AgentTeam.Server/Board/wwwroot/router.js` (pathname → view, pushState, popstate) and menu in `index.html`/`board.css`; `board.js` mounts views: overview (today), kanban (kanban.js + detail.js), feed full height (feed.js), agents list (team.js data, new `agents.js`) (T006)
+- [x] T009 [US2] Questions count in the menu (`nav-questions-count`) from `GET /questions/open` + live updates (`message.sent` question to human, `question.closed`); until T013 lands, test with the endpoint stubbed in the fixture
+
+> **US2 as built (fe-dev, feat/007-web):** one page, sections shown or hidden by `router.js` (`board.js` `VISIBLE` table); overview keeps the 002 layout and address. The server serves `index.html` for every `/board/{pid}/{**view}` (one catch-all; the page decides, unknown → overview and the address is made canonical). Tests for T007 are in the existing `tests/AgentTeam.Server.Tests/Board/StaticFilesTests.cs`. The team panel list is now `team-agents` so `agents` is the Agents view (contract); in the feed view the feed section's testid is `feed-full`, elsewhere `feed`. An agent that does not exist in the project falls back to the Agents list (also after a switcher change). T009: the count refreshes from `GET /questions/open` at load, every 5 s and (throttled 1 s) after any `message.*`/`question.*` event.
+> **UI for US1 and US3 as built (T017, T018, T025, T026, fe-dev):** written against the contracts with Playwright route stubs until T-33 landed; live runner lines/turns are republished as `board:event` from the page's own `include=runner&agent=` stream, closed on leaving the view. The answer token is kept in `sessionStorage` as `agent-team.answer-token.{pid}` (only for the project of the link) and dropped when the server refuses it. Countdown format `1m 29s` under 10 min. Integration (be-dev, feat/007-integration) is described in the note below.
 
 ## Phase 4: US1 — Answer open questions from the web (P1)
 
@@ -45,8 +48,8 @@ Independent test: quickstart Q1–Q8.
 
 ### UI (fe-dev)
 
-- [ ] T017 [P] [US1] Playwright `tests/AgentTeam.Board.Tests/QuestionsViewTests.cs`: rows and fields, countdown, read-only mode with `q-command`/`q-copy`/banner, Yes/No/text answers, errors (`already_answered`, `question_expired`, unauthorized), live disappearance on `question.closed` across two pages, hostile text (contracts/board-ui.md Questions view)
-- [ ] T018 [US1] `src/AgentTeam.Server/Board/wwwroot/questions.js` + `api.js` (answer call with answer token, JSON, bearer) + fragment/sessionStorage handling of `answer` in `board.js` (research R2) (T017)
+- [x] T017 [P] [US1] Playwright `tests/AgentTeam.Board.Tests/QuestionsViewTests.cs`: rows and fields, countdown, read-only mode with `q-command`/`q-copy`/banner, Yes/No/text answers, errors (`already_answered`, `question_expired`, unauthorized), live disappearance on `question.closed` across two pages, hostile text (contracts/board-ui.md Questions view)
+- [x] T018 [US1] `src/AgentTeam.Server/Board/wwwroot/questions.js` + `api.js` (answer call with answer token, JSON, bearer) + fragment/sessionStorage handling of `answer` in `board.js` (research R2) (T017)
 
 **Checkpoint**: US1 complete — MVP (P1).
 
@@ -66,8 +69,8 @@ Independent test: quickstart Q10–Q13.
 
 ### UI (fe-dev)
 
-- [ ] T025 [P] [US3] Playwright `tests/AgentTeam.Board.Tests/AgentViewTests.cs`: header, questions section answerable, turns, live log with auto-scroll/hold, gap rows, `av-log-none`, commands with copy, escaped hostile lines, agents list rows (contracts/board-ui.md Agents view, Agent view)
-- [ ] T026 [US3] `src/AgentTeam.Server/Board/wwwroot/agentview.js` (+ `agents.js` details, `sse.js` `include=runner&agent=` stream on enter/leave) (T025)
+- [x] T025 [P] [US3] Playwright `tests/AgentTeam.Board.Tests/AgentViewTests.cs`: header, questions section answerable, turns, live log with auto-scroll/hold, gap rows, `av-log-none`, commands with copy, escaped hostile lines, agents list rows (contracts/board-ui.md Agents view, Agent view)
+- [x] T026 [US3] `src/AgentTeam.Server/Board/wwwroot/agentview.js` (+ `agents.js` details, `sse.js` `include=runner&agent=` stream on enter/leave) (T025)
 
 ## Phase 6: Polish
 

@@ -9,7 +9,7 @@ const ATTENTION_TEXT = {
 };
 
 export function createTeam(root) {
-  const list = el('ul', { className: 'agents', testid: 'agents' });
+  const list = el('ul', { className: 'agents', testid: 'team-agents' });
   const empty = el('p', { className: 'empty', text: 'No agent has joined yet.' });
   replaceChildren(root, el('h2', { text: 'Team' }), list, empty);
 

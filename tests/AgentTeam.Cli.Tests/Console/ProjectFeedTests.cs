@@ -143,6 +143,22 @@ public sealed class ProjectFeedTests : IAsyncDisposable
     /// <summary>Lets the feed's tasks run to their next wait, without moving the clock.</summary>
     static Task Settle() => Task.Delay(50);
 
+    /// <summary>
+    /// Moves the clock by <paramref name="step"/> until <paramref name="condition"/> holds. A fixed settle time before one
+    /// advance assumes the feed has already started its timer; under load it may not have, and a timer started after the
+    /// advance never fires on a fake clock. Advancing again is harmless: nothing waits when nothing is pending.
+    /// </summary>
+    async Task AdvanceUntil(TimeSpan step, Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting for: {what}");
+            time.Advance(step);
+            await Task.Delay(20);
+        }
+    }
+
     [Fact]
     public async Task It_takes_the_board_and_the_newest_messages_then_reads_the_stream_from_the_boards_last_event()
     {
@@ -166,10 +182,8 @@ public sealed class ProjectFeedTests : IAsyncDisposable
 
         await source.Events.Writer.WriteAsync(Message(2), cts.Token);
         await source.Events.Writer.WriteAsync(Message(3), cts.Token);
-        await Settle();
-        time.Advance(TimeSpan.FromMilliseconds(500));
 
-        await Eventually(() => Snapshot().Feed.Count == 2, "feed");
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Snapshot().Feed.Count == 2, "feed");
         Assert.Equal(["m00002", "m00003"], Snapshot().Feed.Select(m => m.Id));
     }
 
@@ -185,8 +199,7 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         }
         await Settle();
         Assert.Single(source.BoardCalls);
-        time.Advance(TimeSpan.FromMilliseconds(500));
-        await Eventually(() => source.BoardCalls.Count == 2 && Snapshot().Feed.Count == 5, "one refresh with the feed");
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => source.BoardCalls.Count == 2 && Snapshot().Feed.Count == 5, "one refresh with the feed");
         var after = Published();
         time.Advance(TimeSpan.FromMilliseconds(500));
         await Settle();
@@ -207,9 +220,7 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         {
             await source.Events.Writer.WriteAsync(Message(i), cts.Token);
         }
-        await Settle();
-        time.Advance(TimeSpan.FromMilliseconds(500));
-        await Eventually(() => Snapshot().Feed.Count == 200 && Snapshot().FeedHidden == 50, "capped feed");
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Snapshot().Feed.Count == 200 && Snapshot().FeedHidden == 50, "capped feed");
 
         Assert.Equal("m00051", Snapshot().Feed[0].Id);
         Assert.Equal("m00250", Snapshot().Feed[^1].Id);
@@ -221,17 +232,13 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         Start();
         await Eventually(() => source.Connections.Count == 1, "stream opened");
         await source.Events.Writer.WriteAsync(Message(1), cts.Token);
-        await Settle();
-        time.Advance(TimeSpan.FromMilliseconds(500));
-        await Eventually(() => Snapshot().Feed.Count == 1, "feed");
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Snapshot().Feed.Count == 1, "feed");
 
         source.Drop();
         await Eventually(() => Snapshot().State == ProjectState.Offline, "offline");
         Assert.Equal("v2", Snapshot().Board!.LastEventId); // last snapshot kept
         Assert.Contains("stream closed", Snapshot().Error, StringComparison.Ordinal);
-        await Settle();
-        time.Advance(TimeSpan.FromSeconds(1));
-        await Eventually(() => source.Connections.Count == 2, "reconnected after 1 s");
+        await AdvanceUntil(TimeSpan.FromSeconds(1), () => source.Connections.Count == 2, "reconnected after 1 s");
 
         Assert.Equal(["v1", "v3"], source.Connections);
         await Eventually(() => Snapshot().State == ProjectState.Online, "online again");

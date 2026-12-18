@@ -20,6 +20,16 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+const HIDDEN_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+
+/**
+ * Text from an agent or a runner as the page shows it: control, bidirectional and zero-width characters become
+ * `\uXXXX` so they cannot move the cursor, flip the text or hide anything (newline and tab stay).
+ */
+export function escapeText(text) {
+  return String(text).replace(HIDDEN_CHARS, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+}
+
 /** Replaces all children of `node`. */
 export function replaceChildren(node, ...children) {
   node.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));

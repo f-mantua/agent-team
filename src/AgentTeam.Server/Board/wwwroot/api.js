@@ -3,22 +3,27 @@
 /** 401/403 from the server: the board link is not valid (any more) for this project. */
 export class UnauthorizedError extends Error {}
 
-/** Any other error response; `code` and `message` come from the server's error body. */
+/** Any other error response; `code` and `message` come from the server's error body (`details`: the whole body). */
 export class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, details = null) {
     super(message || `HTTP ${status}`);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
+
+/** The answer token is not accepted (expired, revoked, never valid): the board link itself may still work. */
+export class AnswerUnauthorizedError extends Error {}
 
 /**
  * Calls under /api/v1/projects/{projectId}; paths are relative to it ('' is the project itself).
  * `use(projectId, token)` points the same api at another project (the project switcher, 006 US5): modules keep
  * their reference and every later call goes to the new project with its own token.
  */
-export function createApi(initialProjectId, initialToken) {
+export function createApi(initialProjectId, initialToken, initialAnswerToken = null) {
   let token = initialToken;
+  let answerToken = initialAnswerToken;
   let base = `/api/v1/projects/${encodeURIComponent(initialProjectId)}`;
 
   async function request(method, path, body) {
@@ -37,9 +42,29 @@ export function createApi(initialProjectId, initialToken) {
     }
     if (!res.ok) {
       const error = await res.json().catch(() => null);
-      throw new ApiError(res.status, error?.code, error?.message);
+      throw new ApiError(res.status, error?.code, error?.message, error);
     }
     return res.status === 204 ? null : res.json();
+  }
+
+  /**
+   * Answers a question to the human with the ANSWER token (never the board token; research.md R2, R3). The browser adds
+   * the `Origin` header, which the server compares with its own. 401, and 403 other than the origin/addressee checks,
+   * mean the answer link is no good (AnswerUnauthorizedError); other errors (409 already_answered, question_expired…)
+   * are ApiError with their code.
+   */
+  async function answer(questionId, text) {
+    const res = await fetch(`${base}/questions/${encodeURIComponent(questionId)}/answer`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${answerToken}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: text }),
+      cache: 'no-store',
+    });
+    if (res.ok) return res.status === 204 ? null : res.json().catch(() => null);
+    const error = await res.json().catch(() => null);
+    const refusal = error?.code === 'forbidden_origin' || error?.code === 'forbidden';
+    if (res.status === 401 || (res.status === 403 && !refusal)) throw new AnswerUnauthorizedError(`HTTP ${res.status}`);
+    throw new ApiError(res.status, error?.code, error?.message, error);
   }
 
   return {
@@ -49,10 +74,19 @@ export function createApi(initialProjectId, initialToken) {
     get token() {
       return token;
     },
-    use(projectId, newToken) {
+    get answerToken() {
+      return answerToken;
+    },
+    use(projectId, newToken, newAnswerToken = null) {
       base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
       token = newToken;
+      answerToken = newAnswerToken;
     },
+    /** The answer link no longer works: later answers are not even tried. */
+    dropAnswerToken() {
+      answerToken = null;
+    },
+    answer,
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body ?? {}),
     del: (path) => request('DELETE', path),
