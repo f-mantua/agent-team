@@ -9,6 +9,15 @@ at 0), `nav-agents`, `nav-feed`; the current one has `aria-current="page"`. The 
 switcher stays in the header; switching project keeps the current view (agent view → Agents of the
 new project when the agent does not exist there).
 
+## Testids that differ between views
+
+- The overview's team panel list is `team-agents` (the Agents view owns `agents`; its rows are `agent-row-{name}` with
+  `agent-row-name|status|task|unread|questions|runner` inside).
+- The feed section is `feed` in the overview and `feed-full` in the Feed view (same element, same filters).
+- Questions list `questions-list`; agent view: `av-name`, `av-status`, `av-task`, `av-turn-rows`, `av-turn-{n}`,
+  `av-log-lines`, `av-log-line`, `av-log-latest`, `av-message-rows`, `av-questions-empty`, `av-cmd-{logs|attach|restart}`,
+  `av-copy-{…}`.
+
 ## Routes
 
 `/board/{pid}` overview (today's page) · `/kanban` · `/questions` · `/agents` · `/agents/{name}` ·
