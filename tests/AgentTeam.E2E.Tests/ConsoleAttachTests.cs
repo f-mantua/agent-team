@@ -100,8 +100,10 @@ public sealed class ConsoleAttachTests : IAsyncLifetime
         await EventuallyAsync(() => RunnerStatusReader.Read(Files()).Display == DisplayState.Attached, "runner attached");
         await TmuxAsync("send-keys", "-t", "console", "hello from the console", "Enter");
 
-        var back = await PaneWhenAsync(s => s.Contains($"dev-1: the CLI exited with code {FakeExitCode}", StringComparison.Ordinal));
-        Assert.Contains("> dev-1 [", back, StringComparison.Ordinal); // the same project view, the same agent selected
+        // The exit line is printed on the plain terminal before the new application opens: wait for the view as well
+        // (under load that takes a while), the same project view with the same agent selected.
+        await PaneWhenAsync(s => s.Contains($"dev-1: the CLI exited with code {FakeExitCode}", StringComparison.Ordinal)
+            && s.Contains("> dev-1 [", StringComparison.Ordinal), seconds: 20);
         var input = Assert.Single(fake.ReadLog(), r => r.Event == "input");
         Assert.Equal("hello from the console", input.Stdout);
         var attach = Assert.Single(fake.ReadLog(), r => r.Event == "start" && !r.Argv.Contains("-p") && !r.Argv.Contains("--version"));
@@ -112,10 +114,10 @@ public sealed class ConsoleAttachTests : IAsyncLifetime
         await TmuxAsync("send-keys", "-t", "console", "q");
         var dead = "";
         var deadline = DateTime.UtcNow.AddSeconds(15);
-        while ((dead = (await TmuxAsync("display-message", "-p", "-t", "console", "#{pane_dead} #{pane_dead_status}")).Out.Trim()) != "1 0")
+        while ((dead = (await TmuxAsync("display-message", "-p", "-t", "console", "#{pane_dead} #{pane_dead_status} #{pane_dead_signal}")).Out.Trim()) != "1 0")
         {
             Assert.True(DateTime.UtcNow < deadline,
-                $"console did not quit on q with exit 0 (pane_dead pane_dead_status = '{dead}'):\n{(await TmuxAsync("capture-pane", "-p", "-t", "console")).Out}");
+                $"console did not quit on q with exit 0 (pane_dead pane_dead_status pane_dead_signal = '{dead}'):\n{(await TmuxAsync("capture-pane", "-p", "-t", "console")).Out}");
             await Task.Delay(50);
         }
     }
