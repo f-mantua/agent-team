@@ -183,9 +183,25 @@ public sealed partial record RunnerFiles
         {
             File.Move(LogPath, RotatedLogPath, overwrite: true);
         }
-        using var stream = new FileStream(LogPath, OwnerOnly(FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete));
-        stream.Write(bytes);
+        using (var stream = new FileStream(LogPath, OwnerOnly(FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete)))
+        {
+            stream.Write(bytes);
+        }
+        try
+        {
+            LogObserver?.Invoke(entry);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An observer (the log upload) must never break the log itself.
+        }
     }
+
+    /// <summary>
+    /// Called with every entry this instance appends, after it is written (007: the runner's log upload). Only the
+    /// runner process sets it; attach and `team permit` write through their own instance.
+    /// </summary>
+    public Action<JsonObject>? LogObserver { get; set; }
 
     /// <summary>A runner event: <c>{"ts","kind":"runner","event",...fields}</c>.</summary>
     public void LogEvent(string name, JsonObject? fields = null)
