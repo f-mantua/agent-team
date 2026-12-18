@@ -683,17 +683,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 : await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
             exitCode = result.ExitCode;
             endedByItself = !result.Canceled;
-            if (result.Canceled)
-            {
-                // T-21: a canceled create turn still tells whether the CLI had already started our session (claude
-                // system/init, copilot session.start): then the next turn resumes it instead of creating it again.
-                reportedSession = options.Adapter.Summarize(Snapshot(stdout), Snapshot(stderr), result.ExitCode).SessionId;
-                report = Canceled(reason);
-            }
-            else
-            {
-                report = options.Adapter.Summarize(stdout, stderr, result.ExitCode);
-            }
+            // T-21: whatever the outcome (canceled, failed, timeout), output that already named our session (claude
+            // system/init, copilot session.start) means the CLI created it: the next turn resumes it instead of creating it again.
+            var summary = options.Adapter.Summarize(Snapshot(stdout), Snapshot(stderr), result.ExitCode);
+            reportedSession = summary.SessionId;
+            report = result.Canceled ? Canceled(reason) : summary;
             if (report.Outcome == TurnOutcome.Ok && report.SessionId is { } reported
                 && !string.Equals(reported, state.SessionId, StringComparison.OrdinalIgnoreCase))
             {

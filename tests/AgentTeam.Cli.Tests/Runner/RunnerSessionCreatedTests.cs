@@ -72,6 +72,32 @@ public sealed class RunnerSessionCreatedTests : IAsyncLifetime
         Assert.True(state.SessionCreated, "the CLI reported our session: it exists");
     }
 
+    /// <summary>Whatever the outcome: a turn that fails on its own after the CLI reported our session still created it.</summary>
+    [Fact]
+    public async Task A_first_turn_that_fails_after_the_cli_reported_our_session_marks_it_created()
+    {
+        host.Turn = (invocation, stdout, stderr, _) =>
+        {
+            stdout(Init(SessionOf(invocation)));
+            stderr("Error: something broke");
+            return Task.FromResult(1);
+        };
+        Start(new RunnerTimings
+        {
+            TurnBackoff = [TimeSpan.FromSeconds(30)],
+            Poll = TimeSpan.FromMilliseconds(10),
+            WaitPerCall = TimeSpan.FromSeconds(1),
+        });
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await SendAsync("please build");
+        await Eventually(() => files.ReadState() is { ConsecutiveFailures: 1, LastTurn.EndedAt: not null }, "failure counted");
+
+        var state = files.ReadState()!;
+        Assert.Equal(TurnOutcome.Failed, state.LastTurn!.Outcome);
+        Assert.True(state.SessionCreated, "the CLI reported our session: it exists");
+    }
+
     [Fact]
     public async Task A_first_turn_stopped_before_the_cli_reported_a_session_leaves_it_not_created()
     {
@@ -226,7 +252,7 @@ public sealed class RunnerSessionCreatedTests : IAsyncLifetime
         return args[(i >= 0 ? i : args.IndexOf("--resume")) + 1];
     }
 
-    private void Start()
+    private void Start(RunnerTimings? timings = null)
     {
         var loop = new RunnerLoop(new RunnerLoopOptions
         {
@@ -237,7 +263,7 @@ public sealed class RunnerSessionCreatedTests : IAsyncLifetime
             Connect = _ => Task.FromResult(TeamApiClient.Create(h.Environment(), Server, new CredentialStore(h.Dirs.DataDir).Get(projectId, "be-dev"))),
             TeamExecutable = "/opt/team/team",
             CliExecutable = "/usr/bin/claude",
-            Timings = new RunnerTimings
+            Timings = timings ?? new RunnerTimings
             {
                 TurnBackoff = [TimeSpan.FromMilliseconds(50)],
                 ServerBackoff = [TimeSpan.FromMilliseconds(50)],
