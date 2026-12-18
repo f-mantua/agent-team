@@ -17,6 +17,8 @@ public static partial class BoardStaticFiles
     private const string Csp =
         "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
+    private const string BoardViewPaths = Routes.BoardPage + "/{**view}";
+
     private static readonly Dictionary<string, string> ContentTypes = new(StringComparer.Ordinal)
     {
         [".js"] = "text/javascript",
@@ -29,6 +31,9 @@ public static partial class BoardStaticFiles
     public static void Map(IEndpointRouteBuilder app)
     {
         app.MapGet(Routes.BoardPage, (HttpContext http) => Serve(http, "index.html", "text/html"));
+        // 007: the views live under the project (/kanban, /questions, /agents, /agents/{name}, /feed); the page's router
+        // decides what to show, so every sub-path gets the same page. "/board/assets/…" is more specific and wins.
+        app.MapGet(BoardViewPaths, (HttpContext http) => Serve(http, "index.html", "text/html"));
         app.MapGet(Routes.BoardAssets, (string file, HttpContext http) =>
             AssetName().IsMatch(file) && ContentTypes.TryGetValue(Path.GetExtension(file), out var type)
                 ? Serve(http, file, type)
