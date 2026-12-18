@@ -86,6 +86,13 @@ public interface IMessageRepository
     Task<IReadOnlyList<Message>> ListThreadAsync(string projectId, string thread);
     /// <summary>Messages replying to a given message, in id order.</summary>
     Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId);
+    /// <summary>
+    /// 007: the `question` messages addressed to `human` that are still open at <paramref name="now"/>, oldest first: no
+    /// `answer` from `human` replies to them, no expiry notice (a `status` from the asker saying
+    /// "permission question &lt;id&gt; expired: denied") replies to them, and their ExpiresAt (if any) is after <paramref name="now"/>.
+    /// An answer from another agent does not close a question to the human.
+    /// </summary>
+    Task<IReadOnlyList<Message>> OpenQuestionsToHumanAsync(string projectId, DateTimeOffset now);
     /// <summary>The project's messages matching every given filter, newest (highest id) first. Reads only.</summary>
     Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter);
 }

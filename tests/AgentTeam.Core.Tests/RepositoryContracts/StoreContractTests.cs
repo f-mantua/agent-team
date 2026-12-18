@@ -356,6 +356,121 @@ public abstract class StoreContractTests
         Assert.Null(await store.ReadAsync(s => s.Messages.GetAsync(b.Id, q.Id)));
     }
 
+    // ---------- Questions to the human (007 T003) ----------
+
+    private static readonly DateTimeOffset Now = T0.AddHours(1);
+
+    private Message Question(string projectId, string from = "dev-1@default", string to = "human", DateTimeOffset? expiresAt = null,
+        string thread = "perm-dev-1") =>
+        NewMessage(projectId, from, [to], thread) with { Type = MessageType.Question, ExpiresAt = expiresAt };
+
+    private Message Reply(Message question, MessageType type, string from, string? body = null) =>
+        NewMessage(question.ProjectId, from, [question.From.Split('@')[0]], question.Thread, replyTo: question.Id)
+            with { Type = type, Body = body ?? "reply" };
+
+    private async Task<IReadOnlyList<string>> OpenQuestionIdsAsync(ITeamStore store, string projectId) =>
+        [.. (await store.ReadAsync(s => s.Messages.OpenQuestionsToHumanAsync(projectId, Now))).Select(m => m.Id)];
+
+    [Fact]
+    public async Task Messages_keep_expiresAt_when_stored_and_read()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var expires = T0.AddMinutes(30);
+        var question = Question(a.Id, expiresAt: expires);
+        var plain = NewMessage(a.Id, "dev-1@default", ["human"]);
+        await store.WriteAsync(async s =>
+        {
+            await s.Messages.InsertAsync(question);
+            await s.Messages.InsertAsync(plain);
+            return 0;
+        });
+
+        Assert.Equal(expires, (await store.ReadAsync(s => s.Messages.GetAsync(a.Id, question.Id)))!.ExpiresAt);
+        Assert.Null((await store.ReadAsync(s => s.Messages.GetAsync(a.Id, plain.Id)))!.ExpiresAt);
+    }
+
+    [Fact]
+    public async Task Open_questions_are_the_questions_to_human_nobody_closed_oldest_first()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var first = Question(a.Id);
+        var toDev = Question(a.Id, to: "tester");
+        var info = NewMessage(a.Id, "dev-1@default", ["human"]);
+        var second = Question(a.Id, from: "tester@default", thread: "perm-tester");
+        var otherProject = Question(b.Id);
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { first, toDev, info, second, otherProject })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            return 0;
+        });
+
+        Assert.Equal([first.Id, second.Id], await OpenQuestionIdsAsync(store, a.Id));
+        Assert.Equal([otherProject.Id], await OpenQuestionIdsAsync(store, b.Id));
+    }
+
+    [Fact]
+    public async Task An_answer_from_human_closes_a_question_but_an_answer_from_an_agent_does_not()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var byHuman = Question(a.Id);
+        var byAgent = Question(a.Id);
+        await store.WriteAsync(async s =>
+        {
+            await s.Messages.InsertAsync(byHuman);
+            await s.Messages.InsertAsync(byAgent);
+            await s.Messages.InsertAsync(Reply(byHuman, MessageType.Answer, "human"));
+            await s.Messages.InsertAsync(Reply(byAgent, MessageType.Answer, "tester@default"));
+            return 0;
+        });
+
+        Assert.Equal([byAgent.Id], await OpenQuestionIdsAsync(store, a.Id));
+    }
+
+    [Fact]
+    public async Task An_expiry_notice_from_the_asker_closes_a_question_but_another_status_does_not()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var expired = Question(a.Id);
+        var chatter = Question(a.Id);
+        var forged = Question(a.Id);
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { expired, chatter, forged })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            await s.Messages.InsertAsync(Reply(expired, MessageType.Status, "dev-1@default", $"permission question {expired.Id} expired: denied"));
+            await s.Messages.InsertAsync(Reply(chatter, MessageType.Status, "dev-1@default", "still working on it"));
+            await s.Messages.InsertAsync(Reply(forged, MessageType.Status, "tester@default", $"permission question {forged.Id} expired: denied"));
+            return 0;
+        });
+
+        Assert.Equal([chatter.Id, forged.Id], await OpenQuestionIdsAsync(store, a.Id));
+    }
+
+    [Fact]
+    public async Task A_question_whose_expiresAt_has_passed_is_not_open()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var past = Question(a.Id, expiresAt: Now.AddSeconds(-1));
+        var exactly = Question(a.Id, expiresAt: Now);
+        var future = Question(a.Id, expiresAt: Now.AddSeconds(1));
+        var never = Question(a.Id);
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { past, exactly, future, never })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            return 0;
+        });
+
+        Assert.Equal([future.Id, never.Id], await OpenQuestionIdsAsync(store, a.Id));
+    }
+
     // ---------- Task ----------
 
     private BoardTask NewTask(string projectId, int number, string? assignee = null) =>

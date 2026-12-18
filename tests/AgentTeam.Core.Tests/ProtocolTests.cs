@@ -32,7 +32,20 @@ public class ProtocolTests
         Schema.Evaluate(JsonDocument.Parse(message.ToJsonString()).RootElement).IsValid;
 
     [Fact]
-    public void Current_protocol_version_is_1_1() => Assert.Equal("1.1", Protocol.Version);
+    public void Current_protocol_version_is_1_2() => Assert.Equal("1.2", Protocol.Version);
+
+    /// <summary>007: a question may carry expiresAt (set by `team permit`); the envelope schema knows it.</summary>
+    [Fact]
+    public void Schema_accepts_expiresAt_on_a_1_2_question()
+    {
+        var question = CommentMessage("1.2");
+        question["type"] = "question";
+        question["expiresAt"] = "2026-12-18T10:30:00Z";
+
+        Assert.True(Valid(question));
+        question["expiresAt"] = 5; // `format` is an annotation in this evaluator: the type is what is checked
+        Assert.False(Valid(question));
+    }
 
     [Fact]
     public void Comment_type_serializes_as_comment()
@@ -44,12 +57,13 @@ public class ProtocolTests
     [Theory]
     [InlineData("1.0")]
     [InlineData("1.1")]
-    public void Schema_accepts_comment_messages_of_both_minor_versions(string version) =>
+    [InlineData("1.2")]
+    public void Schema_accepts_comment_messages_of_every_minor_version(string version) =>
         Assert.True(Valid(CommentMessage(version)));
 
     [Theory]
     [InlineData("2.0")]
-    [InlineData("1.2")]
+    [InlineData("1.3")]
     [InlineData("1.10")]
     public void Schema_rejects_unknown_protocol_versions(string version) =>
         Assert.False(Valid(CommentMessage(version)));
@@ -61,7 +75,7 @@ public class ProtocolTests
             "t", null, Priority.Normal, "hi", [], null, DateTimeOffset.UnixEpoch);
         var old = fresh with { ProtocolVersion = "1.0" };
 
-        Assert.Equal("1.1", fresh.ToDto().ProtocolVersion);
+        Assert.Equal("1.2", fresh.ToDto().ProtocolVersion);
         Assert.Equal("1.0", old.ToDto().ProtocolVersion);
     }
 }

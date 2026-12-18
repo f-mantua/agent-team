@@ -27,6 +27,8 @@ public static class ErrorCatalog
         [ErrorCodes.AgentNameConflict] = (409, 5),
         [ErrorCodes.TeamNameConflict] = (409, 5),
         [ErrorCodes.TaskAlreadyClaimed] = (409, 5),
+        [ErrorCodes.AlreadyAnswered] = (409, 5),
+        [ErrorCodes.QuestionExpired] = (409, 5),
         [ErrorCodes.InvalidTransition] = (409, 5),
         [ErrorCodes.VersionConflict] = (409, 5),
         [ErrorCodes.ReservationConflict] = (409, 5),

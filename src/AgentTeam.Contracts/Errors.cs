@@ -27,6 +27,10 @@ public static class ErrorCodes
     public const string AgentNameConflict = "agent_name_conflict";
     public const string TeamNameConflict = "team_name_conflict";
     public const string TaskAlreadyClaimed = "task_already_claimed";
+    /// <summary>007: a question to the human was already answered by the human (details: answeredBy, answeredAt).</summary>
+    public const string AlreadyAnswered = "already_answered";
+    /// <summary>007: the question's expiresAt passed or an expiry notice replied to it.</summary>
+    public const string QuestionExpired = "question_expired";
     public const string InvalidTransition = "invalid_transition";
     public const string VersionConflict = "version_conflict";
     public const string ReservationConflict = "reservation_conflict";

@@ -11,7 +11,7 @@ public sealed class MigrationsTests : IDisposable
     [
         "teams", "agents", "messages", "receipts", "tasks", "task_dependencies", "task_history",
         "contracts", "contract_versions", "contract_subscriptions", "file_reservations", "events", "agent_tokens",
-        "task_comments",
+        "task_comments", "runner_log_lines", "runner_turns",
     ];
 
     public void Dispose() => _dir.Dispose();
@@ -47,7 +47,7 @@ public sealed class MigrationsTests : IDisposable
         Assert.True(File.Exists(_dir.DatabasePath));
         using var c = OpenRaw();
         Assert.Equal("wal", Strings(c, "PRAGMA journal_mode").Single());
-        Assert.Equal(["1", "2", "3"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     [Fact]
@@ -81,7 +81,45 @@ public sealed class MigrationsTests : IDisposable
         }
 
         using var c = OpenRaw();
-        Assert.Equal(["1", "2", "3"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+    }
+
+    /// <summary>007 T002: messages.expires_at, agent_tokens.expires_at, runner_log_lines and runner_turns; data of 0003 stays.</summary>
+    [Fact]
+    public void Migration_0004_upgrades_a_0003_database_keeping_its_data()
+    {
+        Directory.CreateDirectory(_dir.Path);
+        using var c = OpenRaw();
+        Exec(c, "CREATE TABLE schema_migrations (version INTEGER NOT NULL PRIMARY KEY, applied_at TEXT NOT NULL)");
+        foreach (var (version, sql) in MigrationRunner.Available.Where(m => m.Version <= 3))
+        {
+            Exec(c, sql);
+            Exec(c, $"INSERT INTO schema_migrations VALUES ({version}, '2026-11-01T00:00:00.0000000Z')");
+        }
+        Exec(c, """
+            INSERT INTO projects (id, name, board_provider, created_at) VALUES ('p1', 'shop', 'local', 't');
+            INSERT INTO teams (project_id, name, created_at) VALUES ('p1', 'default', 't');
+            INSERT INTO agents (project_id, name, team, role, cli_kind, manual_status, token_hash, last_seen_at, joined_at)
+                VALUES ('p1', 'human', 'default', 'human', 'human', 'idle', 'h1', 't', 't');
+            INSERT INTO agent_tokens (project_id, agent, token_hash, created_at, kind) VALUES ('p1', 'human', 'h1', 't', 'board');
+            INSERT INTO messages (project_id, id, protocol_version, from_agent, to_raw, recipients, type, thread, priority, body, refs, created_at)
+                VALUES ('p1', 'm1', '1.1', 'human', '[]', '[]', 'question', 't', 'normal', 'b', '[]', 't');
+            """);
+
+        Assert.Equal(1, MigrationRunner.Apply(c));
+
+        Assert.Equal(["board"], Strings(c, "SELECT kind FROM agent_tokens"));
+        Assert.Equal([""], Strings(c, "SELECT COALESCE(expires_at, '') FROM agent_tokens"));
+        Assert.Equal([""], Strings(c, "SELECT COALESCE(expires_at, '') FROM messages"));
+        Assert.Equal(["m1"], Strings(c, "SELECT id FROM messages"));
+        Assert.Equal(
+            ["project_id", "agent", "seq", "at", "turn", "kind", "text"],
+            Strings(c, "SELECT name FROM pragma_table_info('runner_log_lines')"));
+        Assert.Equal(
+            ["project_id", "agent", "runner_started_at", "turn", "started_at", "ended_at", "outcome", "exit_code", "cost_usd"],
+            Strings(c, "SELECT name FROM pragma_table_info('runner_turns')"));
+        var indexes = Strings(c, "SELECT name FROM sqlite_master WHERE type = 'index'");
+        Assert.Contains("ix_messages_reply_to", indexes); // from 0001, used by the open-question query
     }
 
     [Fact]
@@ -104,7 +142,7 @@ public sealed class MigrationsTests : IDisposable
             INSERT INTO agent_tokens (project_id, agent, token_hash, created_at) VALUES ('p1', 'human', 'h1', 't');
             """);
 
-        Assert.Equal(1, MigrationRunner.Apply(c));
+        Assert.Equal(2, MigrationRunner.Apply(c));
 
         Assert.Equal(["session"], Strings(c, "SELECT kind FROM agent_tokens"));
         Exec(c, "INSERT INTO agent_tokens (project_id, agent, token_hash, created_at) VALUES ('p1', 'human', 'h2', 't')");
@@ -128,8 +166,8 @@ public sealed class MigrationsTests : IDisposable
         Directory.CreateDirectory(_dir.Path);
         using var c = OpenRaw();
 
-        Assert.Equal(3, MigrationRunner.Apply(c));
+        Assert.Equal(4, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
-        Assert.Equal(["1", "2", "3"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 }

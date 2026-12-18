@@ -66,6 +66,9 @@ public sealed record Message(
 {
     /// <summary>Version the message was created with; stored messages keep theirs (protocol §9).</summary>
     public string ProtocolVersion { get; init; } = Protocol.Version;
+
+    /// <summary>1.2, only on a question: nobody can answer it after this moment (`team permit` sets it).</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
 }
 
 /// <summary>Delivery state of a message for one recipient (data-model.md Receipt).</summary>

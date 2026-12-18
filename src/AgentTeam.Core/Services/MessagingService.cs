@@ -15,6 +15,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     public async Task<SendResult> SendAsync(Agent caller, SendMessageRequest request, CancellationToken ct = default)
     {
         MessageRules.Validate(request);
+        MessageRules.ValidateExpiresAt(request, time.GetUtcNow());
         var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
 
         var outcome = await store.WriteAsync(async s =>
@@ -69,7 +70,10 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         var message = new Message(id, caller.ProjectId, caller.Address,
             [.. request.To.Select(t => t.Trim().ToLowerInvariant())], recipients, request.Type,
             thread ?? id, request.ReplyTo, request.Priority ?? Priority.Normal, request.Body,
-            [.. (request.Refs ?? []).Select(r => r.ToDomain())], key, time.GetUtcNow());
+            [.. (request.Refs ?? []).Select(r => r.ToDomain())], key, time.GetUtcNow())
+        {
+            ExpiresAt = request.ExpiresAt,
+        };
         await s.Messages.InsertAsync(message);
         var dto = ToDto(message, agents);
         var e = await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageSent, id, dto);

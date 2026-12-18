@@ -15,6 +15,9 @@ public static class Routes
     public const string Me = Agents + "/me";
     public const string MeStatus = Me + "/status";
     public const string MeLeave = Me + "/leave";
+    /// <summary>007: POST by the agent itself (runner upload), GET by the human, the board link or the agent.</summary>
+    public const string RunnerLog = Agents + "/{name}/runner-log";
+    public const string RunnerTurns = Agents + "/{name}/runner-turns";
     public const string Messages = Project + "/messages";
     public const string Message = Messages + "/{messageId}";
     public const string MessageAck = Message + "/ack";
@@ -23,6 +26,10 @@ public static class Routes
     public const string InboxWait = Inbox + "/wait";
     public const string Thread = Project + "/threads/{thread}";
     public const string Questions = Project + "/questions";
+    /// <summary>007: GET, the questions to the human that are still open.</summary>
+    public const string QuestionsOpen = Questions + "/open";
+    /// <summary>007: POST, answers a question (human session token, answer token or the agent it was addressed to).</summary>
+    public const string QuestionAnswer = Questions + "/{questionId}/answer";
     public const string Tasks = Project + "/tasks";
     public const string Task = Tasks + "/{taskId}";
     public const string TaskClaim = Task + "/claim";

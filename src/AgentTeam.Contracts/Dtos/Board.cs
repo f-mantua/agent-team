@@ -3,8 +3,35 @@ using System.Text.Json.Serialization;
 
 namespace AgentTeam.Contracts;
 
-/// <summary>A new board link (POST board/access): the token travels in the url fragment.</summary>
-public sealed record BoardAccessDto(string Token, string Url);
+/// <summary>Optional body of POST board/access (007): also create an answer token, valid `AnswerHours` (1-168, default 8).</summary>
+public sealed record BoardAccessRequest
+{
+    public bool Answer { get; init; }
+    public int? AnswerHours { get; init; }
+}
+
+/// <summary>
+/// A new board link (POST board/access): the tokens travel in the url fragment. 007: `AnswerToken` (and when it ends) only
+/// when an answer token was asked for; the url then also carries `&amp;answer=&lt;token&gt;`.
+/// </summary>
+public sealed record BoardAccessDto(string Token, string Url)
+{
+    public string? AnswerToken { get; init; }
+    public DateTimeOffset? AnswerExpiresAt { get; init; }
+}
+
+/// <summary>Why a question is open for the human: a `team permit` question, or an agent's own question.</summary>
+public enum OpenQuestionKind { Permission, Question }
+
+/// <summary>A question addressed to the human that nobody has answered yet and that has not expired (007 GET questions/open).</summary>
+public sealed record OpenQuestionDto
+{
+    public required MessageDto Question { get; init; }
+    public required OpenQuestionKind Kind { get; init; }
+    public DateTimeOffset? ExpiresAt { get; init; }
+}
+
+public sealed record OpenQuestionsDto(IReadOnlyList<OpenQuestionDto> Questions);
 
 /// <summary>Everything the board page needs at open, from one store read (data-model.md BoardView).</summary>
 public sealed record BoardViewDto

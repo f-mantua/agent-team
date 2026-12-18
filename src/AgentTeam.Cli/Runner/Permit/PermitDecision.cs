@@ -185,7 +185,7 @@ public sealed partial class PermitDecision(
                 Type = MessageType.Status,
                 Thread = $"perm-{agent}",
                 ReplyTo = questionId,
-                Body = $"permission question {questionId} expired: denied",
+                Body = ExpiryNotice.Body(questionId),
             }, ct);
             return true;
         }

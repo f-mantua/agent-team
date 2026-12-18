@@ -26,6 +26,23 @@ public static class MessageRules
         }
     }
 
+    /// <summary>007 (protocol 1.2): expiresAt exists only on a `question` and must lie after <paramref name="now"/>.</summary>
+    public static void ValidateExpiresAt(SendMessageRequest r, DateTimeOffset now)
+    {
+        if (r.ExpiresAt is not { } expiresAt)
+        {
+            return;
+        }
+        if (r.Type != MessageType.Question)
+        {
+            throw TeamException.Validation("expiresAt is only valid on a 'question'.", ("field", "expiresAt"));
+        }
+        if (expiresAt <= now)
+        {
+            throw TeamException.Validation("expiresAt must be after the moment the question is sent.", ("field", "expiresAt"));
+        }
+    }
+
     public static void Validate(SendMessageRequest r)
     {
         if (r.To is null || r.To.Count == 0)

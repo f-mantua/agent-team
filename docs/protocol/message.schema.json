@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://agent-team.local/schemas/message/1.1",
-  "title": "Agent Team Message Envelope v1.1",
+  "$id": "https://agent-team.local/schemas/message/1.2",
+  "title": "Agent Team Message Envelope v1.2",
   "type": "object",
   "required": [
     "id",
@@ -25,8 +25,8 @@
     },
     "protocolVersion": {
       "type": "string",
-      "pattern": "^1\\.[01]$",
-      "description": "1.1 for new messages; stored 1.0 messages keep 1.0"
+      "pattern": "^1\\.[012]$",
+      "description": "1.2 for new messages; stored 1.0 and 1.1 messages keep theirs"
     },
     "projectId": {
       "type": "string",
@@ -139,6 +139,14 @@
     "createdAt": {
       "type": "string",
       "format": "date-time"
+    },
+    "expiresAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "1.2, only on a question: it cannot be answered after this moment (team permit sets it)"
     },
     "receipt": {
       "type": "object",
