@@ -237,6 +237,118 @@ public sealed class RunnerSessionCreatedTests : IAsyncLifetime
         Assert.False(files.ReadState()!.SessionCreated);
     }
 
+    /// <summary>pr-reviewer T-21: any failed turn that mentions our session id and "already in use" is not a session conflict.</summary>
+    [Fact]
+    public async Task A_failed_result_that_says_a_port_is_already_in_use_is_a_normal_failure_not_a_session_conflict()
+    {
+        host.Turn = (invocation, stdout, _, _) =>
+        {
+            var id = SessionOf(invocation);
+            stdout(Init(id));
+            stdout($$"""{"type":"result","subtype":"error_during_execution","is_error":true,"result":"listen EADDRINUSE: port already in use","session_id":"{{id}}"}""");
+            return Task.FromResult(1);
+        };
+        Start();
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await SendAsync("please build");
+        await Eventually(() => files.ReadState() is { ConsecutiveFailures: >= 1 }, "failure counted");
+
+        Assert.DoesNotContain("session_in_use", File.ReadAllText(files.LogPath), StringComparison.Ordinal);
+        Assert.All(host.Turns, t => Assert.Contains("--session-id", t.Arguments)); // never rerun as a resume at once
+        Assert.Equal(1, files.ReadState()!.ConsecutiveFailures);
+    }
+
+    [Fact]
+    public async Task A_result_that_says_no_conversation_found_for_another_text_is_a_normal_failure()
+    {
+        var first = true;
+        host.Turn = (invocation, stdout, _, _) =>
+        {
+            var id = SessionOf(invocation);
+            if (first)
+            {
+                first = false;
+                stdout(Init(id));
+                stdout(Result(id));
+                return Task.FromResult(0);
+            }
+            stdout($$"""{"type":"result","is_error":true,"result":"No conversation found in the search index","session_id":"{{id}}"}""");
+            return Task.FromResult(1);
+        };
+        Start();
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await SendAsync("first");
+        await Eventually(() => files.ReadState() is { SessionCreated: true, LastTurn.EndedAt: not null, TurnInProgress: false }, "first done");
+
+        await SendAsync("second");
+        await Eventually(() => files.ReadState() is { ConsecutiveFailures: >= 1 }, "failure counted");
+
+        Assert.DoesNotContain("session_missing", File.ReadAllText(files.LogPath), StringComparison.Ordinal);
+    }
+
+    /// <summary>pr-reviewer T-21: the retry is a turn like any other: maxTurnsPerHour (005 FR-011) holds it back.</summary>
+    [Fact]
+    public async Task The_session_retry_waits_for_the_turn_rate_limit()
+    {
+        host.Turn = (invocation, stdout, stderr, _) =>
+        {
+            var id = SessionOf(invocation);
+            if (invocation.Arguments.Contains("--session-id"))
+            {
+                stderr($"Error: Session ID {id} is already in use.");
+                return Task.FromResult(1);
+            }
+            stdout(Init(id));
+            stdout(Result(id));
+            return Task.FromResult(0);
+        };
+        Start(new RunnerTimings
+        {
+            TurnBackoff = [TimeSpan.FromMilliseconds(50)],
+            ServerBackoff = [TimeSpan.FromMilliseconds(50)],
+            Poll = TimeSpan.FromMilliseconds(10),
+            WaitPerCall = TimeSpan.FromSeconds(1),
+            RateWindow = TimeSpan.FromSeconds(2),
+        }, Spec with { MaxTurnsPerHour = 1 });
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        await SendAsync("please build");
+        await Eventually(() => host.Turns.Count == 1, "first start");
+        await Task.Delay(700);
+        Assert.Single(host.Turns); // the retry is held back by the window
+
+        await Eventually(() => host.Turns.Count == 2, "retry after the window");
+        Assert.Contains("--resume", host.Turns.ToList()[1].Arguments);
+    }
+
+    [Fact]
+    public async Task A_stop_request_while_the_retry_waits_for_the_rate_limit_ends_the_runner_without_a_second_start()
+    {
+        host.Turn = (invocation, _, stderr, _) =>
+        {
+            stderr($"Error: Session ID {SessionOf(invocation)} is already in use.");
+            return Task.FromResult(1);
+        };
+        Start(new RunnerTimings
+        {
+            TurnBackoff = [TimeSpan.FromMilliseconds(50)],
+            ServerBackoff = [TimeSpan.FromMilliseconds(50)],
+            Poll = TimeSpan.FromMilliseconds(10),
+            WaitPerCall = TimeSpan.FromSeconds(1),
+            RateWindow = TimeSpan.FromMinutes(5),
+        }, Spec with { MaxTurnsPerHour = 1 });
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await SendAsync("please build");
+        await Eventually(() => host.Turns.Count == 1, "first start");
+        await Task.Delay(300);
+
+        files.RequestStop(new StopRequest(true, DateTimeOffset.UtcNow));
+        await run!.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Single(host.Turns);
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     private static string Init(string session) =>
@@ -252,12 +364,12 @@ public sealed class RunnerSessionCreatedTests : IAsyncLifetime
         return args[(i >= 0 ? i : args.IndexOf("--resume")) + 1];
     }
 
-    private void Start(RunnerTimings? timings = null)
+    private void Start(RunnerTimings? timings = null, AgentSpec? spec = null)
     {
         var loop = new RunnerLoop(new RunnerLoopOptions
         {
             Files = files,
-            Agent = new RunnerAgent(projectId, Server, Spec),
+            Agent = new RunnerAgent(projectId, Server, spec ?? Spec),
             Adapter = new ClaudeAdapter(),
             Host = host,
             Connect = _ => Task.FromResult(TeamApiClient.Create(h.Environment(), Server, new CredentialStore(h.Dirs.DataDir).Get(projectId, "be-dev"))),

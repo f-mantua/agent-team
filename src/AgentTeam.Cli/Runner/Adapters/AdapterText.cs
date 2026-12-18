@@ -91,17 +91,21 @@ static partial class AdapterText
 
     /// <summary>
     /// T-21: the CLI refused to create <paramref name="sessionId"/> because it already exists (claude: "Session ID &lt;id&gt; is
-    /// already in use"). Only a line naming our own session counts.
+    /// already in use"). Only the CLI's own startup diagnostic for our session counts, not any text that holds the id and
+    /// the words "already in use" (a JSON result line carries session_id; a port can be in use too).
     /// </summary>
     public static bool IsSessionInUse(IEnumerable<string> lines, string sessionId) =>
-        lines.Any(l => l.Contains(sessionId, StringComparison.OrdinalIgnoreCase) && l.Contains("already in use", StringComparison.OrdinalIgnoreCase));
+        Mentions(lines, $"Session ID {sessionId} is already in use");
 
     /// <summary>
     /// T-21: the CLI cannot resume <paramref name="sessionId"/> because it does not exist (claude: "No conversation found
-    /// with session ID: &lt;id&gt;"). Only a line naming our own session counts.
+    /// with session ID: &lt;id&gt;"). Only that diagnostic naming our own session counts.
     /// </summary>
     public static bool IsSessionMissing(IEnumerable<string> lines, string sessionId) =>
-        lines.Any(l => l.Contains(sessionId, StringComparison.OrdinalIgnoreCase) && l.Contains("No conversation found", StringComparison.OrdinalIgnoreCase));
+        Mentions(lines, $"No conversation found with session ID: {sessionId}");
+
+    private static bool Mentions(IEnumerable<string> lines, string diagnostic) =>
+        lines.Any(l => l.Contains(diagnostic, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>`exit N` plus the last non-blank stderr line, for a turn that ended without a result.</summary>
     public static string NoResult(IReadOnlyList<string> stderr, int exitCode)

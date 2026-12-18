@@ -754,17 +754,29 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 Log("session_in_use", new JsonObject { ["turn"] = turn, ["sessionId"] = state.SessionId });
                 Save(state with { SessionCreated = true });
                 // The same prompt (with the introduction): the existing session may never have had it.
+                if (!await MayRetryAsync(ct))
+                {
+                    return (report, exitCode);
+                }
                 return await RunOneTurnAsync(messages, recovery, ct, prompt);
             }
             if (!create && AdapterText.IsSessionMissing(output, state.SessionId))
             {
                 Log("session_missing", new JsonObject { ["turn"] = turn, ["sessionId"] = state.SessionId });
                 Save(state with { SessionCreated = false });
+                if (!await MayRetryAsync(ct))
+                {
+                    return (report, exitCode);
+                }
                 return await RunOneTurnAsync(messages, recovery, ct, PromptFor(messages, recovery));
             }
         }
         return (report, exitCode);
     }
+
+    /// <summary>The immediate session retry starts another CLI turn: a stop request ends it, maxTurnsPerHour holds it back (FR-011).</summary>
+    async Task<bool> MayRetryAsync(CancellationToken ct) =>
+        !StopRequested() && await RespectRateLimitAsync(ct) && !StopRequested();
 
     static List<string> Snapshot(List<string> lines)
     {
