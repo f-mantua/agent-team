@@ -95,17 +95,25 @@ static partial class AdapterText
     /// the words "already in use" (a JSON result line carries session_id; a port can be in use too).
     /// </summary>
     public static bool IsSessionInUse(IEnumerable<string> lines, string sessionId) =>
-        Mentions(lines, $"Session ID {sessionId} is already in use");
+        Diagnostic(lines, $"Session ID {Regex.Escape(sessionId)} is already in use\\.?");
 
     /// <summary>
     /// T-21: the CLI cannot resume <paramref name="sessionId"/> because it does not exist (claude: "No conversation found
     /// with session ID: &lt;id&gt;"). Only that diagnostic naming our own session counts.
     /// </summary>
     public static bool IsSessionMissing(IEnumerable<string> lines, string sessionId) =>
-        Mentions(lines, $"No conversation found with session ID: {sessionId}");
+        Diagnostic(lines, $"No conversation found with session ID: {Regex.Escape(sessionId)}\\.?");
 
-    private static bool Mentions(IEnumerable<string> lines, string diagnostic) =>
-        lines.Any(l => l.Contains(diagnostic, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// A whole line that is the diagnostic (optionally after "Error:"), as the CLI prints it on stderr. The caller passes
+    /// stderr lines only; text that merely contains the words (a quoted line in a result, a log) does not match.
+    /// <paramref name="pattern"/> has its literal parts regex-escaped except what the caller wrote as a regex (`\.?`).
+    /// </summary>
+    private static bool Diagnostic(IEnumerable<string> lines, string pattern)
+    {
+        var anchored = new Regex($@"^\s*(?:Error:\s*)?{pattern}\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        return lines.Any(l => anchored.IsMatch(l));
+    }
 
     /// <summary>`exit N` plus the last non-blank stderr line, for a turn that ended without a result.</summary>
     public static string NoResult(IReadOnlyList<string> stderr, int exitCode)
