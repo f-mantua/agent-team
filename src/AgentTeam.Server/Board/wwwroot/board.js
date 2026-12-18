@@ -102,6 +102,19 @@ function forget(projectId) {
   saveOrder();
 }
 
+/** Forgets every project token this tab stored (the link that carries a fragment starts the registry again). */
+function clearStoredRegistry() {
+  try {
+    const parsed = JSON.parse(storageGet(PROJECTS_KEY) ?? '[]');
+    if (Array.isArray(parsed)) {
+      for (const id of parsed) if (typeof id === 'string' && SAFE_VALUE.test(id)) storageRemove(TOKEN_KEY(id));
+    }
+  } catch {
+    // A damaged list: nothing known to remove.
+  }
+  storageRemove(PROJECTS_KEY);
+}
+
 function loadRegistry() {
   let ids = [];
   try {
@@ -124,12 +137,16 @@ function loadRegistry() {
  * as `<projectId>.<token>` separated by commas. Anything that is not made of url-safe characters is ignored.
  */
 function takeFragment(projectId) {
-  loadRegistry();
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get('token');
   const others = (params.get('p') ?? '').split(',').filter(Boolean);
   if (token || others.length > 0) {
+    // A fresh link replaces what this tab knew: the projects of an older link must not survive in it. The registry is
+    // restored from the tab only on a reload or a visit without a fragment.
+    clearStoredRegistry();
     history.replaceState(history.state, '', location.pathname + location.search);
+  } else {
+    loadRegistry();
   }
   if (token) remember(projectId, token);
   for (const entry of others) {
