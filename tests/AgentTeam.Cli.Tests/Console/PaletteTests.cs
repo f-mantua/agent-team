@@ -142,6 +142,64 @@ public sealed class PaletteTests : IAsyncLifetime
         Assert.False(result.ToAction().Ok);
     }
 
+    // ---- approvals are bound to what was shown (pr-reviewer, 006 finding 2) --------------------------------------------------
+
+    void WriteAgents(string json)
+    {
+        Directory.CreateDirectory(Path.Combine(h.Dirs.Project, ".team"));
+        File.WriteAllText(AgentTeam.Cli.Runner.AgentsFile.PathIn(h.Dirs.Project), json);
+    }
+
+    [Fact]
+    public async Task An_approval_is_void_when_agents_json_changed_after_the_question_was_shown()
+    {
+        WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"edits"}]}""");
+        var question = "";
+
+        var result = await new Palette(h.Environment()).RunAsync(project, ["up", "qa"], q =>
+        {
+            question = q;
+            // someone widens the agent while the question is on screen
+            WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"trusted","acceptRisk":true}]}""");
+            return Task.FromResult(true);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Contains("permissions edits", question, StringComparison.Ordinal);
+        Assert.False(result.Ok);
+        Assert.Contains("changed since", result.Output, StringComparison.Ordinal);
+        Assert.Contains("nothing was run", result.Output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("up")]
+    [InlineData("restart")]
+    public void An_approved_up_or_restart_runs_with_accept_wider_so_no_second_blind_answer_is_needed(string command)
+    {
+        Assert.Equal([command, "qa", "dev", "--accept-wider"], Palette.Approved([command, "qa", "dev"]));
+        Assert.Equal([command, "--accept-wider"], Palette.Approved([command, "--accept-wider"]));
+        Assert.Equal(["stop", "--now"], Palette.Approved(["stop", "--now"]));
+    }
+
+    [Fact]
+    public async Task Two_wider_agents_are_approved_once_for_what_was_shown_and_started()
+    {
+        WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"edits"},{"name":"qb","role":"tester","cli":"claude","permissions":"edits"}]}""");
+        var questions = new List<string>();
+
+        // No claude on PATH: the command fails after the approval, which is all this test needs to see.
+        var result = await new Palette(h.Environment()).RunAsync(project, ["up"], q =>
+        {
+            questions.Add(q);
+            return Task.FromResult(true);
+        }, TestContext.Current.CancellationToken);
+
+        var shown = Assert.Single(questions);
+        Assert.Contains("qa", shown, StringComparison.Ordinal);
+        Assert.Contains("qb", shown, StringComparison.Ordinal);
+        Assert.DoesNotContain("end of input", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("not confirmed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
     // ---- history ------------------------------------------------------------------------------------------------
 
     [Fact]

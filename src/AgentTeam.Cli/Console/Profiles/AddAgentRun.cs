@@ -83,6 +83,8 @@ public sealed class AddAgentRun(IAddAgentHost host)
         }
         done.Add(AddAgentStep.Validated);
         progress("Checked: name, folder and profile are fine.");
+        // The folder the new agent will work in, resolved now: what agents.json must still name once it exists.
+        var expectedWorkdir = Path.Combine(WiderPermissions.RealPath(Path.GetDirectoryName(folder) ?? folder), Path.GetFileName(folder));
 
         var worktree = await host.GitAsync(root, ["worktree", "add", folder, "-b", branch, request.BaseRef], ct);
         if (worktree.Code != 0)
@@ -91,6 +93,11 @@ public sealed class AddAgentRun(IAddAgentHost host)
         }
         done.Add(AddAgentStep.WorktreeCreated);
         progress($"Worktree {folder} on branch {branch}.");
+        if (WiderPermissions.RealPath(folder) != expectedWorkdir)
+        {
+            return Stop($"{folder} resolves to {WiderPermissions.RealPath(folder)}, not the folder that was created ({expectedWorkdir}): nothing was written to agents.json.",
+                $"check {folder}");
+        }
 
         foreach (var file in CopiedFiles)
         {
@@ -114,7 +121,9 @@ public sealed class AddAgentRun(IAddAgentHost host)
         var entry = request.Profile.ToAgentEntry(name, Path.GetRelativePath(root, folder));
         try
         {
-            WriteAgentsFile(root, entry);
+            // One console at a time reads, changes and renames the file; what is then started is what was written here.
+            using var agentsLock = await LockAsync(AgentsFile.PathIn(root), ct);
+            WriteAgentsFile(root, entry, expectedWorkdir);
         }
         catch (Exception ex) when (ex is CliException or IOException or JsonException)
         {
@@ -152,6 +161,10 @@ public sealed class AddAgentRun(IAddAgentHost host)
         {
             return $"The profile is invalid: {problem}";
         }
+        if (!IsProjectFolder(request.Project, root))
+        {
+            return $"The folder {root} is not the project '{request.Project.Name}' any more: its .team/config.json is missing or names another project. Nothing was changed.";
+        }
         if (!Core.Domain.Names.IsValidAgentSegment(request.AgentName) || Core.Domain.Names.IsReserved(request.AgentName))
         {
             return $"'{request.AgentName}' is not a valid agent name: use 1-63 lowercase letters, digits or '-'.";
@@ -170,8 +183,48 @@ public sealed class AddAgentRun(IAddAgentHost host)
         return Directory.Exists(folder) || File.Exists(folder) ? $"The folder {folder} already exists." : null;
     }
 
-    /// <summary>Reads agents.json again, adds the entry, validates the whole file, writes it to a temporary file and renames it over.</summary>
-    private static void WriteAgentsFile(string root, JsonObject entry)
+    /// <summary>The folder holds `.team/config.json` of the project the console is working on (not a swapped or removed one).</summary>
+    private static bool IsProjectFolder(KnownProject project, string root)
+    {
+        try
+        {
+            return ProjectConfig.Find(root) is { } found
+                && found.Config.ProjectId == project.ProjectId
+                && WiderPermissions.RealPath(found.Root) == WiderPermissions.RealPath(root);
+        }
+        catch (CliException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Exclusive lock file next to agents.json, shared by every console: waits up to 10 s for another one to finish.</summary>
+    private static async Task<FileStream> LockAsync(string agentsPath, CancellationToken ct)
+    {
+        var path = agentsPath + ".lock";
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (true)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(50, ct);
+            }
+            catch (IOException ex)
+            {
+                throw new IOException($"another console is changing {agentsPath} ({ex.Message})", ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reads agents.json again (under the lock), adds the entry, validates the whole file, writes it to a temporary file and
+    /// renames it over; then checks the agent as `team up` will read it is the one written, in the folder that was created.
+    /// </summary>
+    private static void WriteAgentsFile(string root, JsonObject entry, string expectedWorkdir)
     {
         var path = AgentsFile.PathIn(root);
         var document = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })
@@ -179,6 +232,11 @@ public sealed class AddAgentRun(IAddAgentHost host)
         if (document["agents"] is not JsonArray agents)
         {
             throw new CliException("validation_error", $"{path} has no agents array.");
+        }
+        var name = (string?)entry["name"];
+        if (agents.Any(a => (string?)a?["name"] == name))
+        {
+            throw new CliException("validation_error", $"The name '{name}' is already in .team/agents.json.");
         }
         agents.Add(entry);
         AgentsFile.Parse(document, root, path); // the whole file as `team up` will read it
@@ -191,6 +249,12 @@ public sealed class AddAgentRun(IAddAgentHost host)
         finally
         {
             File.Delete(temp);
+        }
+        var written = AgentsFile.Load(root).FirstOrDefault(a => a.Name == name);
+        if (written is null || written.Workdir != expectedWorkdir)
+        {
+            throw new CliException("validation_error",
+                $"agents.json now names {written?.Workdir ?? "no such agent"} for '{name}', not the folder that was created ({expectedWorkdir}).");
         }
     }
 }

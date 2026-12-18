@@ -145,6 +145,16 @@ public sealed class Palette(CliEnvironment env)
     }
 
     /// <summary>
+    /// <paramref name="args"/> as run once the human said yes: `up` and `restart` get `--accept-wider` for every agent they
+    /// start, instead of one blind "y" typed into whatever the command asks next (a second wider agent would get EOF).
+    /// </summary>
+    public static IReadOnlyList<string> Approved(IReadOnlyList<string> args)
+    {
+        var at = args.ToList().FindIndex(a => !a.StartsWith('-'));
+        return at >= 0 && args[at] is "up" or "restart" && !args.Contains("--accept-wider") ? [.. args, "--accept-wider"] : args;
+    }
+
+    /// <summary>
     /// Runs the arguments (<see cref="Rejection"/> first). When <see cref="Confirmation"/> has a question, <paramref name="confirm"/>
     /// answers it: no → nothing runs; yes → the command runs with that "y" as its input on a terminal, as if typed.
     /// </summary>
@@ -162,6 +172,12 @@ public sealed class Palette(CliEnvironment env)
             {
                 return new(1, "Cancelled: nothing was run.");
             }
+            // The approval is for what was shown: load it again and refuse when it is not the same (finding 2).
+            if (Confirmation(project, args) != question)
+            {
+                return new(1, "Cancelled: agents.json changed since the question was shown, nothing was run. Run it again to see the new permissions.");
+            }
+            args = Approved(args);
             confirmed = true;
         }
         var variables = env.Variables.Where(v => !SessionVariables.Contains(v.Key, StringComparer.Ordinal))

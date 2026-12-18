@@ -25,6 +25,88 @@ public sealed class AddAgentRunTests : IDisposable
         File.WriteAllText(agentsPath, """{"version":1,"defaults":{"maxTurnsPerHour":5},"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
         File.WriteAllText(Path.Combine(dirs.Project, "TEAM.md"), "team rules");
         File.WriteAllText(Path.Combine(dirs.Project, ".mcp.json"), "{}");
+        new ProjectConfig { ProjectId = "p1", Name = "shop", Server = "http://s" }.Save(dirs.Project);
+    }
+
+    // ---- findings 2 and 3 of the 006 review ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_folder_that_is_no_longer_the_project_is_refused_before_any_change()
+    {
+        new ProjectConfig { ProjectId = "other", Name = "other", Server = "http://s" }.Save(dirs.Project);
+
+        var report = await RunAsync(Request());
+
+        Assert.False(report.Ok);
+        Assert.Contains("not the project", report.Failure, StringComparison.Ordinal);
+        Assert.Empty(host.Calls);
+        Assert.False(Directory.Exists(NewFolder()));
+        Assert.Single(AgentsFile.Load(dirs.Project));
+    }
+
+    [Fact]
+    public async Task A_folder_without_a_project_config_is_refused_before_any_change()
+    {
+        File.Delete(Path.Combine(dirs.Project, ".team", "config.json"));
+
+        var report = await RunAsync(Request());
+
+        Assert.False(report.Ok);
+        Assert.Contains("not the project", report.Failure, StringComparison.Ordinal);
+        Assert.Empty(host.Calls);
+    }
+
+    [Fact]
+    public async Task Writing_agents_json_waits_for_another_console_holding_the_lock()
+    {
+        var lockPath = agentsPath + ".lock";
+        var other = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var run = RunAsync(Request());
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+
+        Assert.False(run.IsCompleted);
+        Assert.Single(AgentsFile.Load(dirs.Project));
+        // the other console adds its agent, then lets go
+        File.WriteAllText(agentsPath, """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"},{"name":"qa","role":"tester","cli":"claude"}]}""");
+        other.Dispose();
+
+        var report = await run.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        Assert.True(report.Ok, report.Failure);
+        Assert.Equal(["be-dev", "qa", "dev-2"], AgentsFile.Load(dirs.Project).Select(a => a.Name));
+    }
+
+    [Fact]
+    public async Task Two_consoles_adding_at_once_both_end_up_in_agents_json()
+    {
+        var second = new FakeHost { AgentsPath = agentsPath };
+        host.AgentsPath = agentsPath;
+        var a = new AddAgentRun(host).RunAsync(Request("dev-2", NewFolder("a")), _ => { }, TestContext.Current.CancellationToken);
+        var b = new AddAgentRun(second).RunAsync(Request("dev-3", NewFolder("b")), _ => { }, TestContext.Current.CancellationToken);
+
+        var reports = await Task.WhenAll(a, b);
+
+        Assert.All(reports, r => Assert.True(r.Ok, r.Failure));
+        Assert.Equal(["be-dev", "dev-2", "dev-3"], AgentsFile.Load(dirs.Project).Select(x => x.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_started_agent_must_be_the_one_written_in_the_folder_that_was_created()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "symbolic links");
+        var elsewhere = dirs.NewDir("elsewhere");
+        host.AfterWorktree = folder =>
+        {
+            // the new folder is swapped for a link to somewhere else before agents.json is written
+            Directory.Delete(folder);
+            Directory.CreateSymbolicLink(folder, elsewhere);
+        };
+
+        var report = await RunAsync(Request());
+
+        Assert.False(report.Ok);
+        Assert.Contains("not the folder", report.Failure, StringComparison.Ordinal);
+        Assert.DoesNotContain(host.Calls, c => c.StartsWith("team up", StringComparison.Ordinal));
     }
 
     public void Dispose() => dirs.Dispose();
@@ -39,10 +121,15 @@ public sealed class AddAgentRunTests : IDisposable
         public bool Waiting { get; set; } = true;
         public string? AgentsAtUp { get; private set; }
         public string? AgentsPath { get; set; }
+        public Action<string>? AfterWorktree { get; set; }
 
         public Task<(int Code, string Output)> GitAsync(string folder, IReadOnlyList<string> args, CancellationToken ct)
         {
-            Calls.Add("git " + string.Join(' ', args));
+            lock (Calls)
+            {
+                Calls.Add("git " + string.Join(' ', args));
+            }
+
             if (args[0] == "rev-parse")
             {
                 return Task.FromResult((BranchExistsCode, ""));
@@ -50,6 +137,7 @@ public sealed class AddAgentRunTests : IDisposable
             if (args[0] == "worktree" && WorktreeCode == 0)
             {
                 Directory.CreateDirectory(args[2]);
+                AfterWorktree?.Invoke(args[2]);
             }
             return Task.FromResult((WorktreeCode, WorktreeCode == 0 ? "" : "fatal: not a git repository"));
         }
