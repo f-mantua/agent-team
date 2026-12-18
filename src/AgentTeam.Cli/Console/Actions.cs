@@ -14,6 +14,17 @@ public sealed class ConsoleActions(CliEnvironment env)
 {
     private readonly CredentialStore credentials = new(env.DataDirectory);
 
+    /// <summary>The command line every action goes through (the same code as the `team` commands).</summary>
+    public Palette Palette { get; } = new(env);
+
+    /// <summary>
+    /// Runs a `team` command as human in the project's folder (shortcuts and palette alike); <paramref name="confirm"/>
+    /// answers the confirmation question when the command needs one. Off the UI thread.
+    /// </summary>
+    public Task<PaletteResult> RunAsync(KnownProject project, IReadOnlyList<string> args, Func<string, Task<bool>> confirm,
+        CancellationToken ct) =>
+        Task.Run(() => Palette.RunAsync(project, args, confirm, ct), CancellationToken.None);
+
     /// <summary>
     /// y/n on a permission question (FR-005): permission.json is read again right before sending, and a question the
     /// runner no longer waits on is not answered. The answer goes out like `team answer &lt;id&gt; yes|no`.

@@ -27,11 +27,7 @@ public sealed class OverviewView : ConsoleScreen
     {
     }
 
-    protected override string ScreenHelp =>
-        "  y / n  answer the selected permission question yes / no\n" +
-        "  ↑ / ↓  select a question\n";
-
-    protected override string Hints => "y/n answer · ↑/↓ select · 1-9 project · ? help · q quit";
+    protected override string Hints => "y/n answer · ↑/↓ select · 1-9 project · : palette · ? help · q quit";
 
     protected override void BeforeRender() =>
         Model.Selection.Reconcile(QuestionList, [.. Model.Questions.Select(q => q.QuestionId)]);

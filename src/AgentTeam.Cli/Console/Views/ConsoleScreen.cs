@@ -1,4 +1,5 @@
 using AgentTeam.Cli.Console.Model;
+using AgentTeam.Cli.Console.Views.Dialogs;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -20,6 +21,13 @@ public sealed class ScreenActions
 
     /// <summary>The log of an agent (project id, agent).</summary>
     public Func<string, string, AgentLog>? OpenLog { get; init; }
+
+    /// <summary>Runs a `team` command as human in a project (shortcuts, forms; the palette uses it too).</summary>
+    public RunCommand Run { get; init; } = (_, _, _, _) =>
+        Task.FromResult(new PaletteResult(1, "Not run: no connection to the console's actions."));
+
+    /// <summary>The forms and the palette.</summary>
+    public IConsoleDialogs? Dialogs { get; init; }
 }
 
 /// <summary>
@@ -31,14 +39,6 @@ public sealed class ScreenActions
 public abstract class ConsoleScreen : Window
 {
     public static readonly TimeSpan StatusDuration = TimeSpan.FromSeconds(5);
-
-    private const string CommonHelp =
-        "  o      overview\n" +
-        "  p      next project\n" +
-        "  1-9    project by number\n" +
-        "  Esc    back\n" +
-        "  ?      show or hide this help\n" +
-        "  q  quit";
 
     private readonly Label content = new() { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(1) };
     private readonly Label status = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
@@ -75,8 +75,8 @@ public abstract class ConsoleScreen : Window
     protected TimeProvider Time { get; }
     protected ScreenActions Actions { get; }
 
-    /// <summary>The keys of this screen, one per line, for the help.</summary>
-    protected abstract string ScreenHelp { get; }
+    /// <summary>The agent the agent keys (s x X R m d) act on: the selected one in a list, the open one in its view.</summary>
+    protected virtual string? SelectedAgent => Model.View is ConsoleView.Agent a ? a.AgentName : null;
 
     /// <summary>The default status line text.</summary>
     protected abstract string Hints { get; }
@@ -95,7 +95,7 @@ public abstract class ConsoleScreen : Window
         {
             shown = null;
         }
-        content.Text = help ? "Keys\n" + ScreenHelp + CommonHelp : Render();
+        content.Text = help ? HelpView.Text : Render();
         status.Text = asking?.Question ?? shown?.Text ?? Hints;
         SetNeedsDraw();
     }
@@ -127,7 +127,7 @@ public abstract class ConsoleScreen : Window
             }
             return true;
         }
-        var used = OnKey(key) || CommonKey(key);
+        var used = OnKey(key) || ActionKey(key) || CommonKey(key);
         if (used)
         {
             Refresh();
@@ -135,10 +135,17 @@ public abstract class ConsoleScreen : Window
         return used;
     }
 
-    /// <summary>Shows <paramref name="text"/> in the status line for <see cref="StatusDuration"/>.</summary>
-    public void ShowStatus(string text)
+    /// <summary>
+    /// Shows <paramref name="text"/> in the status line for <see cref="StatusDuration"/> and, as a result, appends it to
+    /// the palette's output pane (contracts/console-ui.md); a notice such as "running" is only shown.
+    /// </summary>
+    public void ShowStatus(string text, bool result = true)
     {
         shown = (ConsoleText.SafeOneLine(text), Time.GetUtcNow() + StatusDuration);
+        if (result)
+        {
+            Model.PaletteOutput.Add(text);
+        }
         Refresh();
     }
 
@@ -173,11 +180,109 @@ public abstract class ConsoleScreen : Window
         _ => snapshot.State.ToString().ToLowerInvariant(),
     };
 
+    /// <summary>
+    /// The action keys (contracts/console-ui.md): `s` `x` `X` `R` on the selected agent, `m` `d` on the agent or the
+    /// project, `t` on the project. Each runs the same `team` command as the palette would.
+    /// </summary>
+    private bool ActionKey(Key key)
+    {
+        if (CurrentProject() is not { } projectId)
+        {
+            return false;
+        }
+        var agent = SelectedAgent;
+        switch (key.AsRune.Value)
+        {
+            case 's' when agent is not null:
+                RunAction(projectId, ["up", agent]);
+                return true;
+            case 'x' when agent is not null:
+                RunAction(projectId, ["stop", agent]);
+                return true;
+            case 'X' when agent is not null:
+                RunAction(projectId, ["stop", "--now", agent]); // the command line asks first
+                return true;
+            case 'R' when agent is not null:
+                RunAction(projectId, ["restart", agent]);
+                return true;
+            case 'm':
+            case 'd':
+                Compose(projectId, agent, directive: key.AsRune.Value == 'd');
+                return true;
+            case 't' when Model.View is ConsoleView.Project:
+                AddTask(projectId);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void Compose(string projectId, string? agent, bool directive)
+    {
+        var form = Actions.Dialogs?.Ask(directive ? "Send a directive" : "Send a message",
+            [new FormField("to", "To", Required: true, Initial: agent ?? ""), new FormField("body", directive ? "Directive" : "Message", Required: true)]);
+        if (form is not null)
+        {
+            RunAction(projectId, ["send", "--type", directive ? "directive" : "info", "--", form["to"], form["body"]]);
+        }
+    }
+
+    private void AddTask(string projectId)
+    {
+        var form = Actions.Dialogs?.Ask("Add a task",
+            [new FormField("title", "Title", Required: true), new FormField("assignee", "Assign to"), new FormField("team", "Team")]);
+        if (form is null)
+        {
+            return;
+        }
+        List<string> args = ["task", "add"];
+        if (form["assignee"].Length > 0)
+        {
+            args.AddRange(["--assign", form["assignee"]]);
+        }
+        if (form["team"].Length > 0)
+        {
+            args.AddRange(["--team", form["team"]]);
+        }
+        args.AddRange(["--", form["title"]]);
+        RunAction(projectId, args);
+    }
+
+    /// <summary>Runs a command through the same code as the palette (confirmations in the status line); the result goes to the status line.</summary>
+    private void RunAction(string projectId, IReadOnlyList<string> args)
+    {
+        ShowStatus($"Running team {string.Join(' ', args.Take(2).Where(a => a != "--"))}…", result: false);
+        var task = Actions.Run(projectId, args, ConfirmAsync, CancellationToken.None);
+        ShowWhenDone(ToAction(task), "Failed: ");
+    }
+
+    private static async Task<ActionResult> ToAction(Task<PaletteResult> task) => (await task).ToAction();
+
+    private Task<bool> ConfirmAsync(string question)
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Ui.Invoke(() => Ask(question, a => answer.TrySetResult(a == true)));
+        return answer.Task;
+    }
+
     private bool CommonKey(Key key)
     {
         if (key == new Key('?'))
         {
             help = !help;
+            return true;
+        }
+        if (key == new Key(':'))
+        {
+            var projectId = CurrentProject() ?? Model.Projects.FirstOrDefault()?.Known.ProjectId;
+            if (projectId is null || Actions.Dialogs is null)
+            {
+                ShowStatus("No project to run commands in.");
+            }
+            else
+            {
+                Actions.Dialogs.Palette(projectId);
+            }
             return true;
         }
         if (key == new Key('o'))

@@ -1,6 +1,7 @@
 using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Console.Model;
 using AgentTeam.Cli.Console.Views;
+using AgentTeam.Cli.Console.Views.Dialogs;
 using AgentTeam.Runner;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -114,6 +115,10 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
         fetching.Clear();
         app.Keyboard.KeyDown += (_, key) =>
         {
+            if (screen is not null && !ReferenceEquals(app.TopRunnableView, screen))
+            {
+                return; // a dialog is open: its fields and buttons get every key (q included)
+            }
             if (key == Key.Q)
             {
                 key.Handled = true;
@@ -154,20 +159,29 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
         }
     }
 
-    private ScreenActions Actions(IApplication app) => new()
+    private ScreenActions Actions(IApplication app)
     {
-        Answer = (question, yes) => services is not null && model.Find(question.ProjectId) is { } project
-            ? services.Actions.AnswerAsync(project.Known, question, yes, CancellationToken.None)
-            : Task.FromResult(new ActionResult(false, "Not answered: the project is not known.")),
-        Navigate = view =>
+        Task<PaletteResult> Run(string projectId, IReadOnlyList<string> args, Func<string, Task<bool>> confirm, CancellationToken ct) =>
+            services is not null && model.Find(projectId) is { } project
+                ? services.Actions.RunAsync(project.Known, args, confirm, ct)
+                : Task.FromResult(new PaletteResult(1, "Not run: the project is not known."));
+        return new()
         {
-            model.View = view;
-            navigating = true;
-            app.RequestStop();
-        },
-        Attach = Attach,
-        OpenLog = services?.OpenLog,
-    };
+            Answer = (question, yes) => services is not null && model.Find(question.ProjectId) is { } project
+                ? services.Actions.AnswerAsync(project.Known, question, yes, CancellationToken.None)
+                : Task.FromResult(new ActionResult(false, "Not answered: the project is not known.")),
+            Navigate = view =>
+            {
+                model.View = view;
+                navigating = true;
+                app.RequestStop();
+            },
+            Attach = Attach,
+            OpenLog = services?.OpenLog,
+            Run = Run,
+            Dialogs = new TerminalDialogs(app, model, Run),
+        };
+    }
 
     /// <summary>Attach (research R2): refusals and the interrupt question inside the console, then the hand-off.</summary>
     private void Attach(string projectId, string agent)

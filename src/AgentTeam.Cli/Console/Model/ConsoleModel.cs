@@ -99,6 +99,9 @@ public sealed class ConsoleModel
 
     public PaletteHistory PaletteHistory { get; } = new();
 
+    /// <summary>What the palette's output pane shows: typed commands, their output, and every action's result.</summary>
+    public PaletteOutput PaletteOutput { get; } = new();
+
     public ConsoleProject? Find(string projectId) => projects.Find(p => p.Known.ProjectId == projectId);
 
     /// <summary>
@@ -200,6 +203,29 @@ public sealed class Selection
             }
         }
         return now[0];
+    }
+}
+
+/// <summary>The palette's output pane: the newest <see cref="Limit"/> lines, in memory only.</summary>
+public sealed class PaletteOutput
+{
+    public const int Limit = 500;
+
+    private readonly List<string> lines = [];
+
+    public IReadOnlyList<string> Lines => lines;
+
+    /// <summary>Adds the lines of <paramref name="text"/> (escaped for the terminal).</summary>
+    public void Add(string text)
+    {
+        foreach (var line in text.Split('\n'))
+        {
+            lines.Add(ConsoleText.SafeOneLine(line));
+        }
+        if (lines.Count > Limit)
+        {
+            lines.RemoveRange(0, lines.Count - Limit);
+        }
     }
 }
 

@@ -17,11 +17,7 @@ public sealed class AgentView(IApplication app, ConsoleModel model, TimeProvider
 
     private ConsoleView.Agent Current => (ConsoleView.Agent)Model.View;
 
-    protected override string ScreenHelp =>
-        "  r      readable / raw JSON lines\n" +
-        "  Enter  attach to the agent's CLI\n";
-
-    protected override string Hints => "r raw · Enter attach · Esc back · ? help · q quit";
+    protected override string Hints => "r raw · Enter attach · s/x/R run · m/d send · : palette · Esc back · ? help · q quit";
 
     protected override void BeforeRender()
     {

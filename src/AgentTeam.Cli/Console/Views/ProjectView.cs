@@ -26,12 +26,9 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
 
     private string AgentList => $"project:{ProjectId}:agents";
 
-    protected override string ScreenHelp =>
-        "  ↑ / ↓  select an agent\n" +
-        "  Enter  attach to the agent's CLI\n" +
-        "  l      the agent's log\n";
+    protected override string? SelectedAgent => Model.Selection.Get(AgentList);
 
-    protected override string Hints => "↑/↓ agent · Enter attach · l log · Esc back · ? help · q quit";
+    protected override string Hints => "↑/↓ agent · Enter attach · l log · s/x/R run · m/d/t send · : palette · ? help · q quit";
 
     protected override void BeforeRender()
     {

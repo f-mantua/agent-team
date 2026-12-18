@@ -154,7 +154,8 @@ public sealed class OverviewViewTests : IDisposable
 
         var screen = h.Render();
         Assert.Contains("y / n", screen, StringComparison.Ordinal);
-        Assert.Contains("q  quit", screen, StringComparison.Ordinal);
+        Assert.Contains("quit", screen, StringComparison.Ordinal);
+        Assert.Contains("command palette", screen, StringComparison.Ordinal);
     }
 
     [Fact]
