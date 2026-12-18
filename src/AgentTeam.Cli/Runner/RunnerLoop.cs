@@ -176,7 +176,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             State = RunnerStatus.Starting,
             Since = startedAt,
             // Another CLI has no such session (PR #14 item 12): a confirmed cli change starts a new one.
-            SessionId = previous is not null && !cliChanged ? previous.SessionId : Guid.NewGuid().ToString(),
+            // A CLI that chooses its own session id (Codex) has none until its first turn reports it (008 research R1).
+            SessionId = previous is not null && !cliChanged ? previous.SessionId
+                : options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
             SessionCreated = !cliChanged && (previous?.SessionCreated ?? false),
             PendingMessages = previous?.PendingMessages ?? [],
             // Kept until its cleanup is over: a runner killed meanwhile must leave the orphan's identity behind (PR #14).
@@ -676,7 +678,15 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var endedByItself = false;
         try
         {
-            Action<string> onStdout = line => { lock (stdout) { stdout.Add(line); } files.LogCli(turn, line, stderr: false); };
+            Action<string> onStdout = line =>
+            {
+                lock (stdout) { stdout.Add(line); }
+                files.LogCli(turn, line, stderr: false);
+                if (options.Adapter.SessionIdFromCli && options.Adapter.SessionIdFrom(line) is { } cliSession)
+                {
+                    AdoptCliSession(cliSession, turn);
+                }
+            };
             Action<string> onStderr = line => { lock (stderr) { stderr.Add(line); } files.LogCli(turn, line, stderr: true); };
             var result = options.Host is IProcessGroupHost groups
                 ? await groups.RunAsync(invocation, process => Save(state with { CliProcess = turnProcess = process }), onStdout, onStderr, cancel.Token)
@@ -688,7 +698,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             var summary = options.Adapter.Summarize(Snapshot(stdout), Snapshot(stderr), result.ExitCode);
             reportedSession = summary.SessionId;
             report = result.Canceled ? Canceled(reason) : summary;
-            if (report.Outcome == TurnOutcome.Ok && report.SessionId is { } reported
+            if (!options.Adapter.SessionIdFromCli && report.Outcome == TurnOutcome.Ok && report.SessionId is { } reported
                 && !string.Equals(reported, state.SessionId, StringComparison.OrdinalIgnoreCase))
             {
                 // The CLI worked on another session: never store it as ours (runner.md decisions).
@@ -749,7 +759,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         if (retryPrompt is null && report.Outcome == TurnOutcome.Failed)
         {
             var output = Snapshot(stdout).Concat(Snapshot(stderr)).ToList();
-            if (create && AdapterText.IsSessionInUse(output, state.SessionId))
+            if (create && state.SessionId.Length > 0 && AdapterText.IsSessionInUse(output, state.SessionId))
             {
                 Log("session_in_use", new JsonObject { ["turn"] = turn, ["sessionId"] = state.SessionId });
                 Save(state with { SessionCreated = true });
@@ -765,6 +775,29 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         return (report, exitCode);
     }
+
+    /// <summary>
+    /// 008 R1: the session id a CLI that chooses it reported while streaming. Stored at once (state.json), so a turn
+    /// stopped afterwards still resumes it; another id than the stored one replaces it and is logged.
+    /// </summary>
+    void AdoptCliSession(string sessionId, int turn)
+    {
+        lock (sessionGate)
+        {
+            if (state.SessionCreated && string.Equals(state.SessionId, sessionId, StringComparison.Ordinal))
+            {
+                return;
+            }
+            var before = state.SessionCreated ? state.SessionId : "";
+            Save(state with { SessionId = sessionId, SessionCreated = true });
+            if (before.Length > 0)
+            {
+                Log("session_changed", new JsonObject { ["turn"] = turn, ["from"] = before, ["to"] = sessionId });
+            }
+        }
+    }
+
+    readonly object sessionGate = new();
 
     static List<string> Snapshot(List<string> lines)
     {

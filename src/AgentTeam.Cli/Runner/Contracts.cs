@@ -17,7 +17,10 @@ public sealed record TurnRequest
 {
     public required AgentSpec Agent { get; init; }
 
-    /// <summary>The agent's session id, chosen by the runner (a UUID).</summary>
+    /// <summary>
+    /// The agent's session id, chosen by the runner (a UUID). Empty on the turn that creates the session when the CLI
+    /// chooses the id itself (<see cref="ICliAdapter.SessionIdFromCli"/>, 008 research R1).
+    /// </summary>
     public required string SessionId { get; init; }
 
     /// <summary>True on the turn that creates the session (`--session-id`), false to resume it.</summary>
@@ -74,6 +77,15 @@ public interface ICliAdapter
 
     /// <summary>One readable line for `team logs`, or null to skip the line.</summary>
     string? Describe(string stdoutLine);
+
+    /// <summary>
+    /// True when the CLI chooses the session id (Codex `thread_id`): the runner starts the first turn without an id and
+    /// takes it from <see cref="SessionIdFrom"/> while the turn streams (008 research R1). False: the runner chooses.
+    /// </summary>
+    bool SessionIdFromCli => false;
+
+    /// <summary>The session id a stdout line reports (Codex `thread.started`), else null. Only used when <see cref="SessionIdFromCli"/>.</summary>
+    string? SessionIdFrom(string stdoutLine) => null;
 }
 
 /// <summary>How a process ended.</summary>
