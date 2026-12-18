@@ -45,7 +45,8 @@ public class PermitDecisionTests
     {
         public required CliHarness H { get; init; }
         public required string ProjectId { get; init; }
-        public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.Zero));
+        // The test server runs on the real clock and refuses a question that expires in the past (007): start from now.
+        public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
         public FakeJournal Journal { get; } = new();
 
         public TeamApiClient Api(string agent) =>
@@ -164,6 +165,24 @@ public class PermitDecisionTests
         Assert.Equal(["human"], q.To);
         Assert.Equal("perm-be-dev", q.Thread);
         Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", input arguments=\"rm a.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
+        await f.AnswerAsync("human", q, "no");
+        await CompleteAsync(f, decision);
+    }
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(1)]
+    [InlineData(60)]
+    public async Task The_question_expires_when_permit_gives_up_waiting(int timeoutMinutes)
+    {
+        // 007 T014: the board counts down to it and refuses an answer after it.
+        await using var f = await StartAsync();
+        var asked = f.Time.GetUtcNow();
+
+        var decision = f.Decision(Agent(timeoutMinutes)).DecideAsync(Rm, CancellationToken.None);
+        var q = await f.QuestionAsync();
+
+        Assert.Equal(asked.AddMinutes(timeoutMinutes), q.ExpiresAt);
         await f.AnswerAsync("human", q, "no");
         await CompleteAsync(f, decision);
     }

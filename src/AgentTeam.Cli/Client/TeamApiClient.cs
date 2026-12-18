@@ -161,9 +161,13 @@ public sealed class TeamApiClient : IDisposable
 
     // ---------- web board ----------
 
-    public async Task<BoardAccessDto> CreateBoardAccessAsync(string projectId, CancellationToken ct)
+    public async Task<BoardAccessDto> CreateBoardAccessAsync(string projectId, CancellationToken ct, BoardAccessRequest? request = null)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, P(Routes.BoardAccess, projectId));
+        if (request is not null)
+        {
+            req.Content = System.Net.Http.Json.JsonContent.Create(request, options: TeamJson.Options);
+        }
         return await ReadAsync<BoardAccessDto>(await SendAsync(req, ct), ct);
     }
 

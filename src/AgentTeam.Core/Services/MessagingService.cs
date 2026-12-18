@@ -115,22 +115,28 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         var replies = await s.Messages.ListRepliesAsync(question.ProjectId, question.Id);
         if (replies.FirstOrDefault(r => r.Type == MessageType.Answer && r.From == Names.HumanAgent) is { } answered)
         {
-            throw TeamException.Conflict(ErrorCodes.AlreadyAnswered, $"Question '{question.Id}' was already answered.",
+            throw TeamException.Conflict(ErrorCodes.AlreadyAnswered,
+                $"question {question.Id} was already answered by {answered.From} at {answered.CreatedAt:u}.",
                 ("questionId", question.Id), ("answeredBy", answered.From), ("answeredAt", answered.CreatedAt.ToString("O")));
         }
         var notice = replies.FirstOrDefault(r => r.Type == MessageType.Status && r.From == question.From
             && r.Body == ExpiryNotice.Body(question.Id));
         if (notice is not null)
         {
-            throw TeamException.Conflict(ErrorCodes.QuestionExpired, $"Question '{question.Id}' expired: nobody is waiting for the answer.",
+            throw TeamException.Conflict(ErrorCodes.QuestionExpired,
+                $"question {question.Id} expired at {(question.ExpiresAt ?? notice.CreatedAt):u}{DeniedNote(question)}.",
                 ("questionId", question.Id), ("noticeId", notice.Id));
         }
         if (question.ExpiresAt is { } expiresAt && time.GetUtcNow() >= expiresAt)
         {
-            throw TeamException.Conflict(ErrorCodes.QuestionExpired, $"Question '{question.Id}' expired: nobody is waiting for the answer.",
+            throw TeamException.Conflict(ErrorCodes.QuestionExpired,
+                $"question {question.Id} expired at {expiresAt:u}{DeniedNote(question)}.",
                 ("questionId", question.Id), ("expiresAt", expiresAt.ToString("O")));
         }
     }
+
+    private static string DeniedNote(Message question) =>
+        question.Thread.StartsWith("perm-", StringComparison.Ordinal) ? " (permission denied)" : "";
 
     /// <summary>After the commit: publishes the message.sent event and wakes up the recipients' waits.</summary>
     internal void Publish(Sent sent)

@@ -136,6 +136,8 @@ public sealed partial class PermitDecision(
             // The human approves what they read: every part from the agent's CLI is quoted on one line, with what it
             // really holds visible (line breaks, tabs, bidi overrides as escapes; spaces kept); never cut (HOTFIX-005).
             Body = body,
+            // 007: the board shows the countdown and refuses an answer nobody waits for. A 1.1 server ignores the field.
+            ExpiresAt = time.GetUtcNow() + timeout,
             }, linked.Token);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)

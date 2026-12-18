@@ -12,12 +12,22 @@ public sealed class BoardWebOptions
     public Option<bool> NoOpen { get; } = new("--no-open") { Description = "With --web: only print the link" };
     public Option<bool> Revoke { get; } = new("--revoke") { Description = "With --web: revoke all board links of the project" };
 
+    public Option<bool> Answer { get; } = new("--answer") { Description = "With --web: also create an answer link (answer questions from the web board)" };
+    public Option<int?> AnswerHours { get; } = new("--answer-hours") { Description = "With --answer: hours the answer link is valid, 1-168 (default 8)" };
+
     public void AddTo(Command command)
     {
         command.Add(Web);
         command.Add(NoOpen);
         command.Add(Revoke);
+        command.Add(Answer);
+        command.Add(AnswerHours);
     }
+}
+
+internal static class WebBoardLimits
+{
+    public const int MaxAnswerHours = 168;
 }
 
 /// <summary>`team board --web [--no-open]` and `team board --web --revoke` (contracts/cli.md, research R10).</summary>
@@ -30,14 +40,24 @@ public static class BoardWebCommand
     {
         var revoke = ctx.Parse.GetValue(options.Revoke);
         var noOpen = ctx.Parse.GetValue(options.NoOpen);
+        var answer = ctx.Parse.GetValue(options.Answer);
+        var answerHours = ctx.Parse.GetValue(options.AnswerHours);
         if (!ctx.Parse.GetValue(options.Web))
         {
-            if (revoke || noOpen)
+            if (revoke || noOpen || answer || answerHours is not null)
             {
-                var option = revoke ? "--revoke" : "--no-open";
+                var option = revoke ? "--revoke" : noOpen ? "--no-open" : answer ? "--answer" : "--answer-hours";
                 throw new CliException(ErrorCodes.ValidationError, $"{option} is only valid with --web: `team board --web {option}`.");
             }
             return null;
+        }
+        if (answerHours is not null && !answer)
+        {
+            throw new CliException(ErrorCodes.ValidationError, "--answer-hours is only valid with --answer: `team board --web --answer --answer-hours N`.");
+        }
+        if (answerHours is < 1 or > WebBoardLimits.MaxAnswerHours)
+        {
+            throw new CliException(ErrorCodes.ValidationError, $"--answer-hours must be between 1 and {WebBoardLimits.MaxAnswerHours}.");
         }
         // HOTFIX-005: a board link gives the human's view of the project.
         ctx.RefuseInsideAgentSession("board --web", "only the human opens or revokes board links");
@@ -47,10 +67,12 @@ public static class BoardWebCommand
             if (revoke)
             {
                 await api.RevokeBoardAccessAsync(project.Id, ct);
-                ctx.Printer.Result(new { revoked = true }, () => ctx.Printer.Line($"Revoked all board links of project {project.Name}."));
+                ctx.Printer.Result(new { revoked = true },
+                    () => ctx.Printer.Line($"Revoked all board links and answer links of project {project.Name}."));
                 return 0;
             }
-            var access = await api.CreateBoardAccessAsync(project.Id, ct);
+            var access = await api.CreateBoardAccessAsync(project.Id, ct,
+                answer ? new BoardAccessRequest { Answer = true, AnswerHours = answerHours } : null);
             var (others, elsewhere) = await SwitcherTokensAsync(ctx, project.Id, ct);
             if (others.Count > 0)
             {
@@ -68,6 +90,10 @@ public static class BoardWebCommand
                 ctx.Printer.Line(opened ? "Opened in your browser. " + RevokeHint
                     : noOpen ? RevokeHint
                     : "Could not open the browser: open the link above manually. " + RevokeHint);
+                if (access.AnswerExpiresAt is { } until)
+                {
+                    ctx.Printer.Line($"Answer link valid until {until.ToLocalTime():yyyy-MM-dd HH:mm} (revoke: team board --web --revoke).");
+                }
             });
             return 0;
         }
