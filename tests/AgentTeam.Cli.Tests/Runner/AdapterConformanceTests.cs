@@ -16,7 +16,7 @@ public sealed class AdapterConformanceTests : IDisposable
 
     /// <summary>Arguments that would switch every permission check off.</summary>
     private static readonly string[] Unsafe =
-        ["bypassPermissions", "--dangerously-skip-permissions", "--allow-all", "--allow-all-tools", "--yolo"];
+        ["bypassPermissions", "--dangerously-skip-permissions", "--allow-all", "--allow-all-tools", "--yolo", "danger-full-access"];
 
     private readonly TempDirs dirs = new();
 
@@ -78,7 +78,8 @@ public sealed class AdapterConformanceTests : IDisposable
     public void Invocation_is_a_program_with_an_argument_list_never_a_shell_string(string cli, PermissionProfile profile, bool create)
     {
         var adapter = Adapters.Find(cli)!;
-        var agent = Agent(cli, profile, allow: ["Bash(npm run test:*)"], deny: ["shell(git push)"]) with { Model = "some model", AcceptRisk = true };
+        // Codex has no deny rules (008 R4): the adapter refuses them, so its agent has none.
+        var agent = Agent(cli, profile, allow: ["Bash(npm run test:*)"], deny: DenyFor(cli, ["shell(git push)"])) with { Model = "some model", AcceptRisk = true };
 
         foreach (var invocation in new[] { adapter.BuildTurn(Turn(agent, create, "hello world; rm -rf / && echo \"x\"")), adapter.BuildAttach(Turn(agent, create)) })
         {
@@ -88,7 +89,8 @@ public sealed class AdapterConformanceTests : IDisposable
             Assert.All(invocation.Arguments, a => Assert.NotNull(a));
             // a flag never carries another flag in the same argument ("--a x --b y" would be a shell string)
             Assert.DoesNotContain(invocation.Arguments, a => a.StartsWith('-') && a.Contains(" --", StringComparison.Ordinal));
-            Assert.DoesNotContain(invocation.Arguments, a => a is "-c" or "/c" or "-Command");
+            // (Codex takes "-c key=value" config overrides: its option, not a shell switch.)
+            Assert.DoesNotContain(invocation.Arguments, a => a is "/c" or "-Command" || a == "-c" && cli != "codex");
         }
 
         var turn = adapter.BuildTurn(Turn(agent, create, "hello world; rm -rf / && echo \"x\""));
@@ -111,6 +113,9 @@ public sealed class AdapterConformanceTests : IDisposable
             ("copilot", PermissionProfile.Ask or PermissionProfile.Edits) => "--allow-tool",
             ("copilot", PermissionProfile.ReadOnly) => "--available-tools",
             ("copilot", PermissionProfile.Trusted) => "--allow-all",
+            ("codex", PermissionProfile.Ask or PermissionProfile.ReadOnly) => "sandbox_mode=read-only",
+            ("codex", PermissionProfile.Edits) => "sandbox_mode=workspace-write",
+            ("codex", PermissionProfile.Trusted) => "sandbox_mode=danger-full-access",
             _ => throw new InvalidOperationException($"conformance: add the explicit flag of {cli}/{profile} to this table"),
         };
 
@@ -129,10 +134,19 @@ public sealed class AdapterConformanceTests : IDisposable
     public void Attach_uses_the_same_session_and_flags_as_a_turn(string cli, PermissionProfile profile, bool create)
     {
         var adapter = Adapters.Find(cli)!;
-        var agent = Agent(cli, profile, allow: AllowFor(cli), deny: ["Bash(rm:*)"]) with { Model = "m1", AcceptRisk = true };
+        var agent = Agent(cli, profile, allow: AllowFor(cli), deny: DenyFor(cli, ["Bash(rm:*)"])) with { Model = "m1", AcceptRisk = true };
 
         var turn = adapter.BuildTurn(Turn(agent, create, "p")).Arguments;
         var attach = adapter.BuildAttach(Turn(agent, create)).Arguments;
+
+        if (cli == "codex")
+        {
+            // `resume <id>` takes its flags before the id and the id is the CLI's own (008): CodexAdapterTests covers the order.
+            Assert.Contains(Session, attach);
+            Assert.Contains("resume", attach);
+            Assert.DoesNotContain("exec", attach);
+            return;
+        }
 
         Assert.DoesNotContain("-p", attach);
         Assert.Contains(attach, a => a.Contains(Session, StringComparison.Ordinal) && a.StartsWith("--resume", StringComparison.Ordinal)
@@ -148,6 +162,18 @@ public sealed class AdapterConformanceTests : IDisposable
     {
         var adapter = Adapters.Find(cli)!;
         var agent = Agent(cli, PermissionProfile.Ask);
+
+        if (cli == "codex")
+        {
+            // The CLI chooses the id (008 R1): the first turn carries none, a later one resumes ours.
+            var created = adapter.BuildTurn(Turn(agent, create: true, "p")).Arguments;
+            var resumed = adapter.BuildTurn(Turn(agent, create: false, "p")).Arguments;
+            Assert.DoesNotContain(Session, created);
+            Assert.DoesNotContain("resume", created);
+            Assert.Contains("resume", resumed);
+            Assert.Contains(Session, resumed);
+            return;
+        }
 
         var first = adapter.BuildTurn(Turn(agent, create: true, "p")).Arguments;
         var later = adapter.BuildTurn(Turn(agent, create: false, "p")).Arguments;
@@ -167,7 +193,7 @@ public sealed class AdapterConformanceTests : IDisposable
     public void No_bypass_unless_trusted(string cli, PermissionProfile profile)
     {
         var adapter = Adapters.Find(cli)!;
-        var agent = Agent(cli, profile, allow: AllowFor(cli), deny: ["Bash(rm:*)"]) with { AcceptRisk = true };
+        var agent = Agent(cli, profile, allow: AllowFor(cli), deny: DenyFor(cli, ["Bash(rm:*)"])) with { AcceptRisk = true };
 
         foreach (var create in new[] { true, false })
         {
@@ -197,6 +223,11 @@ public sealed class AdapterConformanceTests : IDisposable
     public void Base_team_rule_is_always_allowed(string cli, PermissionProfile profile)
     {
         var adapter = Adapters.Find(cli)!;
+        if (cli == "codex")
+        {
+            return; // no allow-list to put it in: the sandbox decides (008 R3); CodexAdapterTests covers network access
+        }
+
         var agent = Agent(cli, profile);
         // HOTFIX-005: Claude allows only the agent's own `team --as <name>`; Copilot cannot be that narrow (guard in the CLI).
         var rule = cli == "claude" ? $"Bash(team --as {agent.Name} inbox:*)" : "shell(team:*)";
@@ -214,6 +245,15 @@ public sealed class AdapterConformanceTests : IDisposable
         var adapter = Adapters.Find(cli)!;
         string[] deny = cli == "claude" ? ["Bash(git push:*)", "WebFetch"] : ["shell(git push)", "write(secrets/**)"];
         var agent = Agent(cli, profile, deny: deny) with { AcceptRisk = true };
+
+        if (cli == "codex")
+        {
+            // Codex cannot enforce deny rules (008 R4): refuse them, never build a turn that silently drops one.
+            Assert.Contains(adapter.Validate(agent), e => e.Field == "deny[0]");
+            Assert.Throws<InvalidOperationException>(() => adapter.BuildTurn(Turn(agent, create, "p")));
+            return;
+        }
+
 
         foreach (var args in new[] { adapter.BuildTurn(Turn(agent, create, "p")).Arguments, adapter.BuildAttach(Turn(agent, create)).Arguments })
         {
@@ -234,6 +274,11 @@ public sealed class AdapterConformanceTests : IDisposable
             var agent = Agent(cli, profile, allow: AllowFor(cli));
             Assert.Empty(adapter.Validate(agent));
             var args = adapter.BuildTurn(Turn(agent, true, "p")).Arguments;
+            if (cli == "codex")
+            {
+                continue; // allow rules are accepted and ignored: the sandbox is the only limit (008 R3)
+            }
+
             foreach (var rule in agent.Allow)
             {
                 Assert.Contains(args, a => a == rule || a.EndsWith("=" + rule, StringComparison.Ordinal));
@@ -271,6 +316,11 @@ public sealed class AdapterConformanceTests : IDisposable
     public void A_rule_that_is_an_option_or_has_control_characters_is_invalid_and_never_built(string cli, string rule, bool asAllow)
     {
         var adapter = Adapters.Find(cli)!;
+        if (cli == "codex" && asAllow)
+        {
+            return; // allow rules never reach Codex's arguments, so they cannot become options
+        }
+
         foreach (var profile in Enum.GetValues<PermissionProfile>())
         {
             var agent = Agent(cli, profile, allow: asAllow ? ["Read", rule] : [], deny: asAllow ? [] : ["Read", rule]) with { AcceptRisk = true };
@@ -336,6 +386,11 @@ public sealed class AdapterConformanceTests : IDisposable
     public void Rules_with_dashes_inside_spaces_and_globs_stay_valid(string cli)
     {
         var adapter = Adapters.Find(cli)!;
+        if (cli == "codex")
+        {
+            return; // deny rules are refused (008 R4) and allow rules ignored: nothing to pass through
+        }
+
         string[] rules = cli == "claude"
             ? ["Bash(git log --oneline:*)", "Bash(./scripts/check.sh --browser)", "Edit(src/**/*.cs)", "mcp__srv__tool-name"]
             : ["shell(git log --oneline:*)", "shell(./scripts/check.sh)", "write(src/**/*.cs)", "my-server(tool-name)"];
@@ -382,7 +437,7 @@ public sealed class AdapterConformanceTests : IDisposable
     {
         using var fake = FakeCliPath.Create(cli);
         var adapter = Adapters.Find(cli)!;
-        var agent = Agent(cli, PermissionProfile.Edits, allow: AllowFor(cli), deny: ["Bash(rm:*)"]) with { Model = "m1" };
+        var agent = Agent(cli, PermissionProfile.Edits, allow: AllowFor(cli), deny: DenyFor(cli, ["Bash(rm:*)"])) with { Model = "m1" };
 
         foreach (var create in new[] { true, false })
         {
@@ -391,6 +446,13 @@ public sealed class AdapterConformanceTests : IDisposable
 
             var report = adapter.Summarize(stdout, stderr, exit);
             Assert.Equal(TurnOutcome.Ok, report.Outcome);
+            if (cli == "codex" && create)
+            {
+                // The CLI chose the id: the runner reads it from the stream as it comes (SessionIdFrom).
+                Assert.Contains(stdout, line => adapter.SessionIdFrom(line) is { Length: > 0 });
+                continue;
+            }
+
             Assert.Equal(Session, report.SessionId);
             Assert.All(stdout, line => adapter.Describe(line));
             Assert.Contains(stdout, line => adapter.Describe(line)?.StartsWith("result", StringComparison.Ordinal) == true);
@@ -453,7 +515,15 @@ public sealed class AdapterConformanceTests : IDisposable
     {
         var adapter = Adapters.Find(cli)!;
         var evil = System.Text.Json.JsonSerializer.Serialize("x\u001b[2J\r\nfake line\u202Egnp.exe\u200B\u0000")[1..^1]; // JSON-escaped, quotes removed
-        string[] lines = cli == "claude"
+        string[] lines = cli == "codex"
+            ?
+            [
+                "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"" + evil + "\"}}",
+                "{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\",\"command\":\"" + evil + "\"}}",
+                "{\"type\":\"item.completed\",\"item\":{\"type\":\"command_execution\",\"exit_code\":1,\"aggregated_output\":\"" + evil + "\"}}",
+                "{\"type\":\"item.started\",\"item\":{\"type\":\"tool_call\",\"tool\":\"" + evil + "\"}}",
+            ]
+            : cli == "claude"
             ?
             [
                 "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"" + evil + "\"}]}}",
@@ -489,6 +559,8 @@ public sealed class AdapterConformanceTests : IDisposable
         Allow = allow ?? [],
         Deny = deny ?? [],
     };
+
+    private static string[] DenyFor(string cli, string[] rules) => cli == "codex" ? [] : rules;
 
     private static string[] AllowFor(string cli) => cli == "claude"
         ? ["Bash(dotnet test:*)", "Edit(src/**)"]

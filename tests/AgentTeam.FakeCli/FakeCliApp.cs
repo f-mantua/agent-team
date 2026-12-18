@@ -295,7 +295,25 @@ internal static partial class FakeCliApp
     private static string? CodexResumeId(string[] argv)
     {
         var at = Array.IndexOf(argv, "resume");
-        return at >= 0 && at + 1 < argv.Length && !argv[at + 1].StartsWith('-') ? argv[at + 1] : null;
+        if (at < 0)
+        {
+            return null;
+        }
+
+        // Flags may come before the id (`exec resume --json -c k=v <id> <prompt>`): -m, -c and -C take a value.
+        for (var i = at + 1; i < argv.Length; i++)
+        {
+            if (argv[i] is "-m" or "-c" or "-C")
+            {
+                i++;
+            }
+            else if (!argv[i].StartsWith('-'))
+            {
+                return argv[i];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

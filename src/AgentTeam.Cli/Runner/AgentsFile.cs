@@ -31,11 +31,11 @@ public static class AgentsFile
     private static readonly string[] DefaultsProperties = ["permissions", "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes"];
     private static readonly string[] AgentProperties =
     [
-        "name", "role", "team", "cli", "model", "workdir", "permissions", "allow", "deny", "acceptRisk",
+        "name", "role", "team", "cli", "model", "reasoningEffort", "workdir", "permissions", "allow", "deny", "acceptRisk",
         "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes",
     ];
 
-    private static readonly string[] Clis = ["claude", "copilot"];
+    private static readonly string[] Clis = ["claude", "copilot", "codex"];
 
     private static readonly Dictionary<string, PermissionProfile> Profiles = new()
     {
@@ -156,13 +156,26 @@ public static class AgentsFile
             var team = String(obj, "team", $"{at}.team") ?? Names.DefaultTeam;
             Check($"{at}.team", () => Names.ValidateTeam(team));
 
-            var cli = String(obj, "cli", $"{at}.cli") ?? throw Error($"{at}.cli", "is required: claude or copilot.");
+            var cli = String(obj, "cli", $"{at}.cli") ?? throw Error($"{at}.cli", "is required: claude, copilot or codex.");
             if (!Clis.Contains(cli))
             {
-                throw Error($"{at}.cli", $"'{cli}' is not supported: use claude or copilot.");
+                throw Error($"{at}.cli", $"'{cli}' is not supported: use claude, copilot or codex.");
             }
 
             var model = String(obj, "model", $"{at}.model");
+
+            var effort = String(obj, "reasoningEffort", $"{at}.reasoningEffort");
+            if (effort is not null)
+            {
+                if (cli != "codex")
+                {
+                    throw Error($"{at}.reasoningEffort", $"is only supported by the codex CLI, not {cli}.");
+                }
+                if (effort.Length == 0 || !effort.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'))
+                {
+                    throw Error($"{at}.reasoningEffort", "must be a level such as low, medium or high.");
+                }
+            }
 
             var workdir = projectRoot;
             if (String(obj, "workdir", $"{at}.workdir") is { } relative)
@@ -191,6 +204,7 @@ public static class AgentsFile
                 Team = team,
                 Cli = cli,
                 Model = model,
+                ReasoningEffort = effort,
                 Workdir = workdir,
                 Permissions = permissions,
                 Allow = Strings(obj, "allow", $"{at}.allow"),

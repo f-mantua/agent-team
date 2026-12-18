@@ -36,9 +36,16 @@ public sealed class CodexAdapter : ICliAdapter
 
     public Version? ParseVersion(string versionOutput) => AdapterText.ParseVersion(versionOutput);
 
+    static void EnsureBuildable(AgentSpec agent)
+    {
+        AdapterText.EnsureBuildable(agent);
+        if (agent.Deny.Count > 0)
+            throw new InvalidOperationException($"Agent '{agent.Name}': Codex cannot enforce deny rules.");
+    }
+
     public CliInvocation BuildTurn(TurnRequest request)
     {
-        AdapterText.EnsureBuildable(request.Agent);
+        EnsureBuildable(request.Agent);
         List<string> args = ["exec"];
         if (!request.CreateSession)
             args.Add("resume");
@@ -54,7 +61,7 @@ public sealed class CodexAdapter : ICliAdapter
 
     public CliInvocation BuildAttach(TurnRequest request)
     {
-        AdapterText.EnsureBuildable(request.Agent);
+        EnsureBuildable(request.Agent);
         List<string> args = ["resume", request.SessionId];
         // A person is at the keyboard: what the sandbox does not allow is asked, not refused (trusted has no sandbox to ask for).
         AddCommon(args, request.Agent, request.Agent.Permissions == PermissionProfile.Trusted ? "never" : "on-request");
