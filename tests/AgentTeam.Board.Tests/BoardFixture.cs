@@ -1,7 +1,5 @@
-using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using AgentTeam.Contracts;
 using AgentTeam.Server;
 using Microsoft.AspNetCore.Builder;
@@ -37,11 +35,10 @@ public sealed class BoardFixture : IAsyncLifetime
     public BoardFixture()
     {
         Root = Directory.CreateTempSubdirectory("agent-team-board-").FullName;
-        Port = FreePort();
     }
 
     public string Root { get; }
-    public int Port { get; }
+    public int Port { get; private set; }
     public string ServerUrl => $"http://127.0.0.1:{Port}";
 
     /// <summary>The running server's services (e.g. the store, for bulk seeding in load tests).</summary>
@@ -65,7 +62,10 @@ public sealed class BoardFixture : IAsyncLifetime
             DataDir = Directory.CreateDirectory(Path.Combine(Root, "data")).FullName,
             Time = Time,
         });
+        // Let Kestrel bind port 0 atomically on first start. Reuse the assigned port on restart
+        // so open browser pages reconnect to the same origin.
         await _app.StartAsync();
+        Port = new Uri(_app.Urls.Single()).Port;
     }
 
     /// <summary>Stops the server; open pages lose their connection. Restart with <see cref="StartServerAsync"/>.</summary>
@@ -180,12 +180,6 @@ public sealed class BoardFixture : IAsyncLifetime
 
     private static string FirstLine(string text) => text.Split('\n', 2)[0].Trim();
 
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 }
 
 /// <summary>System time plus a forward-only offset, so tests can make agents look inactive (offline).</summary>
