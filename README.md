@@ -177,8 +177,8 @@ first.
 
 Instead of opening one terminal per agent, describe the team once in `.team/agents.json` and let
 `team up` run it. Each agent gets a **runner**, a small `team` process that waits for messages with
-no model involved; when a message arrives it runs one turn of the agent's CLI (Claude Code or
-Copilot CLI, headless) on the agent's own session, then waits again. An idle team spends no tokens.
+no model involved; when a message arrives it runs one turn of the agent's CLI (Claude Code,
+Copilot CLI or Codex CLI, headless) on the agent's own session, then waits again. An idle team spends no tokens.
 
 ```json
 {
@@ -216,7 +216,16 @@ team stop --all                 # stop after the current turns (--now interrupts
   that, `perl` (installed on macOS); `team doctor` shows which one (`process isolation`).
 - **Copilot**: `team up` installs a permission hook in `~/.copilot/hooks/agent-team.json`; it does
   nothing in Copilot sessions not started by a runner.
-- **Your subscriptions**: the runners start your own, unmodified `claude` and `copilot` with your
+- **Codex**: `"cli": "codex"` runs `codex exec` (Codex CLI 0.178 or newer, `codex login` first).
+  `model` and `reasoningEffort` (Codex only) pick the model and its effort, e.g. a fast model at
+  `medium` for a tester and the most capable one at `high` for a reviewer. Codex chooses the session
+  id itself; the runner stores it after the first turn and resumes it for the next messages. To
+  move an agent from `claude` to `codex`, change `cli` and run `team restart <name>`: it starts a
+  new session. Codex runs headless and never asks: the profile is its sandbox (`ask` and `readonly`
+  = read-only, `edits` = write in the working folder **with network access on**, so `team` can reach
+  the server, `trusted` = no sandbox), so `ask` refuses what it cannot do instead of asking you.
+  `allow` is ignored, and `deny` is refused at `team doctor` / `team up`: Codex cannot enforce it.
+- **Your subscriptions**: the runners start your own, unmodified `claude`, `copilot` and `codex` with your
   own login, on your computer; Agent Team never reads or stores their credentials. Consumer plans
   are sized for ordinary individual use: a team working unattended can use far more, so keep
   `maxTurnsPerHour` low, and use API keys or a business plan for heavy or shared use (see the

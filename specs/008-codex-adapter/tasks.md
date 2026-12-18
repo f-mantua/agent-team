@@ -5,29 +5,34 @@
 
 ## Phase 1: Contracts and setup
 
-- [ ] T001 Update `specs/005-agent-autostart/contracts/adapters.md` and `src/AgentTeam.Cli/Runner/Contracts.cs`: `ICliAdapter.SessionIdFromCli`, `ICliAdapter.SessionIdFrom(string stdoutLine)`, `TurnRequest.SessionId` may be empty when `CreateSession` and the CLI chooses the id (research R1); existing adapters return false/null
-- [ ] T002 [P] FakeCli Codex mode in `tests/AgentTeam.FakeCli/`: `exec --json` and `exec resume <id> --json` print the R0 event sequence (thread.started with a generated or resumed id, agent_message, command_execution, turn.completed), env knobs for failure/auth failure/slow turn as for the other modes; `--version` → `codex-cli 0.178.0`; `login status`; `resume <id>` interactive for attach
-- [ ] T003 Spike (real Codex, small prompts, scratch repo): MCP bearer token key (`bearer_token_env_var` or `http_headers`), passing a deny rules file with `--ignore-user-config`/`--ignore-rules`, SIGINT ends `codex exec` cleanly; record results in research.md R2/R4/R7 (human approved spending a little Codex subscription)
+- [x] T001 Update `specs/005-agent-autostart/contracts/adapters.md` and `src/AgentTeam.Cli/Runner/Contracts.cs`: `ICliAdapter.SessionIdFromCli`, `ICliAdapter.SessionIdFrom(string stdoutLine)`, `TurnRequest.SessionId` may be empty when `CreateSession` and the CLI chooses the id (research R1); existing adapters return false/null
+- [x] T002 [P] FakeCli Codex mode in `tests/AgentTeam.FakeCli/`: `exec --json` and `exec resume <id> --json` print the R0 event sequence (thread.started with a generated or resumed id, agent_message, command_execution, turn.completed), env knobs for failure/auth failure/slow turn as for the other modes; `--version` → `codex-cli 0.178.0`; `login status`; `resume <id>` interactive for attach
+- [~] T003 Spike (real Codex, small prompts, scratch repo): MCP bearer token key (`bearer_token_env_var` or `http_headers`), passing a deny rules file with `--ignore-user-config`/`--ignore-rules`, SIGINT ends `codex exec` cleanly; record results in research.md R2/R4/R7 (human approved spending a little Codex subscription)
+  - As built: the first-turn and resume events are recorded from Codex 0.178.0 (`Recorded/codex-*.jsonl`). `--ignore-user-config` still authenticates; there is **no per-run rules file option**, so `deny` is refused by `Validate` (R4). Auth failure = stderr "Not logged in", exit 1. **Not done**: SIGINT behaviour of `codex exec`, and MCP bearer (the agent uses the `team` shell CLI, not MCP, in this MVP). Open design question to the architect: the read-only sandbox has no network, so `ask`/`readonly` agents cannot run `team` (the mapping is one `switch` in `AddCommon`).
 
 ## Phase 2: US1 — run an agent on Codex with team up (P1)
 
-- [ ] T004 [P] [US1] Tests `tests/AgentTeam.Cli.Tests/Runner/CodexAdapterTests.cs`: BuildTurn first turn and resume (exact argument lists per R2, prompt with `<team-instructions>` from TEAM.md on the first turn only), BuildAttach, ParseVersion, Summarize (ok / failed / interrupted / auth), Describe lines (R5, hostile text escaped), SessionIdFrom(thread.started)
-- [ ] T005 [US1] `src/AgentTeam.Cli/Runner/Adapters/CodexAdapter.cs` + register in `Adapters.cs` (T004)
-- [ ] T006 [P] [US1] Tests then runner change in `src/AgentTeam.Cli/Runner/RunnerLoop.cs`: for `SessionIdFromCli` adapters, first turn without id, id recorded in state.json on the first `thread.started` line (sessionCreated true), resumes use it, a different reported id replaces it and logs `session_changed`; Claude/Copilot behaviour unchanged (T-21 tests stay green)
-- [ ] T007 [US1] `agents.json`: `reasoningEffort` (minimal|low|medium|high|xhigh, only for CLIs that support it; codex yes, others → invalid naming the field) in `src/AgentTeam.Cli/Runner/AgentsFile.cs` + tests; FR-012 cli change → new session (check existing logic covers a CLI-chosen id)
-- [ ] T008 [US1] Adapter conformance tests include codex (`tests/AgentTeam.Cli.Tests/Runner/AdapterConformanceTests.cs`)
-- [ ] T009 [US1] Doctor: codex presence, min version 0.178.0, login (`codex login status`) with the same messages/exit codes (tests + implementation where the doctor code is CLI-specific)
-- [ ] T010 [US1] E2E `tests/AgentTeam.E2E.Tests/CodexRunnerScenarioTests.cs` with FakeCli: team up → message → turn → session recorded → second message resumes same id → team logs readable → stop
+- [x] T004 [P] [US1] Tests `tests/AgentTeam.Cli.Tests/Runner/CodexAdapterTests.cs`: BuildTurn first turn and resume (exact argument lists per R2, prompt with `<team-instructions>` from TEAM.md on the first turn only), BuildAttach, ParseVersion, Summarize (ok / failed / interrupted / auth), Describe lines (R5, hostile text escaped), SessionIdFrom(thread.started)
+- [x] T005 [US1] `src/AgentTeam.Cli/Runner/Adapters/CodexAdapter.cs` + register in `Adapters.cs` (T004)
+- [x] T006 [P] [US1] Tests then runner change in `src/AgentTeam.Cli/Runner/RunnerLoop.cs`: for `SessionIdFromCli` adapters, first turn without id, id recorded in state.json on the first `thread.started` line (sessionCreated true), resumes use it, a different reported id replaces it and logs `session_changed`; Claude/Copilot behaviour unchanged (T-21 tests stay green)
+- [x] T007 [US1] `agents.json`: `reasoningEffort` (minimal|low|medium|high|xhigh, only for CLIs that support it; codex yes, others → invalid naming the field) in `src/AgentTeam.Cli/Runner/AgentsFile.cs` + tests; FR-012 cli change → new session (check existing logic covers a CLI-chosen id)
+  - As built: `AgentsFile` accepts `cli: codex` and checks the effort's shape and that the CLI is codex; the allowed level list is checked by `CodexAdapter.Validate`. A CLI change starts a new session: `RunnerLoop` gives a CLI-choosing adapter an empty id until its first turn reports one.
+- [x] T008 [US1] Adapter conformance tests include codex (`tests/AgentTeam.Cli.Tests/Runner/AdapterConformanceTests.cs`)
+- [x] T009 [US1] Doctor: codex presence, min version 0.178.0, login (`codex login status`) with the same messages/exit codes (tests + implementation where the doctor code is CLI-specific)
+  - As built: the doctor loops over `Adapters.All`, so presence and version need no new code (tests added). **No login check**: the other CLIs have none either; a missing login surfaces on the first turn as `authentication failed: run codex login`.
+- [x] T010 [US1] E2E `tests/AgentTeam.E2E.Tests/CodexRunnerScenarioTests.cs` with FakeCli: team up → message → turn → session recorded → second message resumes same id → team logs readable → stop
+  - As built: `RunnerScenarioTests.Codex_first_turn_creates_its_own_session_and_the_next_message_resumes_it` (in-process runner like the other scenarios; stop is covered by the 005 scenarios).
 
 ## Phase 3: US2 — permission profiles (P1)
 
-- [ ] T011 [P] [US2] Tests: profile → sandbox/network/approval flags (research R3 table), trusted only with acceptRisk, deny rules mapping or validation refusal per T003 outcome, allow rules accepted with a doctor note
-- [ ] T012 [US2] Implement in `CodexAdapter.cs` / `AgentsFile.cs` validation (T011)
+- [x] T011 [P] [US2] Tests: profile → sandbox/network/approval flags (research R3 table), trusted only with acceptRisk, deny rules mapping or validation refusal per T003 outcome, allow rules accepted with a doctor note
+- [x] T012 [US2] Implement in `CodexAdapter.cs` / `AgentsFile.cs` validation (T011)
 
 ## Phase 4: US4 — attach, stop, interrupt, move an agent (P3)
 
-- [ ] T013 [US4] Tests + implementation: attach runs `codex resume <id>` interactive in the workdir with the same flags; stop/stop --now/restart/interrupt with the 005 rules (E2E with FakeCli)
-- [ ] T014 [P] [US4] Docs: README/docs runner section — agents.json codex example (tester: fast coding model, medium effort; reviewer: most capable model, high effort), moving an agent from claude to codex (one edit + `team restart`, new session), level 1 refuses instead of asking, network on for `edits`
+- [~] T013 [US4] Tests + implementation: attach runs `codex resume <id>` interactive in the workdir with the same flags; stop/stop --now/restart/interrupt with the 005 rules (E2E with FakeCli)
+  - As built: attach is `codex resume <id>` with the same sandbox flags (adapter and FakeCli tests). Stop/interrupt go through the generic `ProcessHost` process-group kill, not tested against a Codex persona in E2E yet, and the SIGINT spike (T003) is open.
+- [x] T014 [P] [US4] Docs: README/docs runner section — agents.json codex example (tester: fast coding model, medium effort; reviewer: most capable model, high effort), moving an agent from claude to codex (one edit + `team restart`, new session), level 1 refuses instead of asking, network on for `edits`
 
 **Checkpoint**: MVP — tester and pr-reviewer can move into agents.json with `"cli": "codex"`.
 
