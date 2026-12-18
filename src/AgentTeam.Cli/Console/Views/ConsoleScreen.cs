@@ -152,6 +152,17 @@ public abstract class ConsoleScreen : Window
             }
             return true;
         }
+        // No action on something that is not on screen (finding 4): with the help or "terminal too small" showing, the
+        // views' keys (y/n answers, stop, restart…) do nothing; `?` and Esc close the help.
+        if (help || TooSmall)
+        {
+            if (help && (key == new Key('?') || key == Key.Esc))
+            {
+                help = false;
+                Refresh();
+            }
+            return true;
+        }
         var used = OnKey(key) || ActionKey(key) || CommonKey(key);
         if (used)
         {
