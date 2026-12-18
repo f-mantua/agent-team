@@ -53,7 +53,9 @@ public sealed class ConsoleOverviewTests : IAsyncLifetime
         var elsewhere = h.NewProjectDir("elsewhere");
 
         var clock = Stopwatch.StartNew();
+        var exitFile = Path.Combine(h.Home, "console.exit");
         await TmuxAsync("new-session", "-d", "-s", "console", "-x", "100", "-y", "30", "-c", elsewhere,
+            "sh", "-c", "\"$@\"; echo $? > \"$0\"", exitFile,
             "env", "-u", "TEAM_AGENT", "-u", "AGENT_TEAM_RUNNER", "-u", "AGENT_TEAM_PROJECT", "-u", "AGENT_TEAM_SERVER",
             $"HOME={h.Home}", $"{CliEnvironment.HomeVariable}={CliData}", TeamExecutable, "console");
         tmuxStarted = true;
@@ -77,8 +79,9 @@ public sealed class ConsoleOverviewTests : IAsyncLifetime
         Assert.DoesNotContain(await InboxAsync(api, "qa"), m => m.Type == MessageType.Answer);
 
         await TmuxAsync("send-keys", "-t", "console", "q");
-        await EventuallyAsync(async () => (await TmuxAsync("display-message", "-p", "-t", "console", "#{pane_dead} #{pane_dead_status}")).Out.Trim() == "1 0",
-            "console quits on q with exit 0");
+        // The exit code comes from the wrapper's file: under load tmux sometimes reports a dead pane without a status.
+        await EventuallyAsync(() => Task.FromResult(File.Exists(exitFile) && File.ReadAllText(exitFile).Trim().Length > 0), "console quits on q");
+        Assert.Equal("0", (await File.ReadAllTextAsync(exitFile)).Trim());
     }
 
     [Fact]

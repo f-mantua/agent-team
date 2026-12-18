@@ -44,7 +44,36 @@ public sealed class OverviewView : ConsoleScreen
             Answer(key == Key.Y);
             return true;
         }
+        if (key.AsRune.Value == 'f')
+        {
+            Forget();
+            return true;
+        }
         return false;
+    }
+
+    /// <summary>`f`: forgets the projects whose folder is gone, after a y/n (their credentials stay).</summary>
+    private void Forget()
+    {
+        var gone = Model.Projects.Where(p => p.Snapshot.State == ProjectState.FolderNotFound).ToList();
+        if (gone.Count == 0)
+        {
+            ShowStatus("No project to forget: only a project whose folder was not found can be forgotten.");
+            return;
+        }
+        if (Actions.Forget is not { } forget)
+        {
+            return;
+        }
+        Ask($"Forget {string.Join(", ", gone.Select(p => Safe(p.Known.Name)))} (folder not found)? Credentials are kept.", answer =>
+        {
+            if (answer is not true)
+            {
+                return;
+            }
+            var results = gone.Select(p => forget(p.Known.ProjectId)).ToList();
+            ShowStatus(string.Join(" ", results.Select(r => r.Text)));
+        });
     }
 
     protected override string Render()

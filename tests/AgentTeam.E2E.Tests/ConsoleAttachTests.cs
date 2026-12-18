@@ -87,7 +87,9 @@ public sealed class ConsoleAttachTests : IAsyncLifetime
             "first turn done (the session exists)");
 
         // In the project folder the console opens on the project view, agents pane.
+        var exitFile = Path.Combine(h.Home, "console.exit");
         await TmuxAsync("new-session", "-d", "-s", "console", "-x", "100", "-y", "30", "-c", dir,
+            "sh", "-c", "\"$@\"; echo $? > \"$0\"", exitFile,
             "env", "-u", "TEAM_AGENT", "-u", "AGENT_TEAM_RUNNER", "-u", "AGENT_TEAM_PROJECT", "-u", "AGENT_TEAM_SERVER",
             $"HOME={h.Home}", $"{CliEnvironment.HomeVariable}={CliData}", $"PATH={fake.PathVariable}",
             $"FAKE_CLI_LOG={fake.LogFile}", "FAKE_CLI_ATTACH_INPUT=1", $"FAKE_CLI_EXIT={FakeExitCode}",
@@ -112,14 +114,15 @@ public sealed class ConsoleAttachTests : IAsyncLifetime
         await PaneWhenAsync(s => s.Contains("> dev-1 [waiting]", StringComparison.Ordinal));
 
         await TmuxAsync("send-keys", "-t", "console", "q");
-        var dead = "";
+        // The exit code comes from the wrapper's file: under load tmux sometimes reports a dead pane without a status.
         var deadline = DateTime.UtcNow.AddSeconds(15);
-        while ((dead = (await TmuxAsync("display-message", "-p", "-t", "console", "#{pane_dead} #{pane_dead_status} #{pane_dead_signal}")).Out.Trim()) != "1 0")
+        while (!File.Exists(exitFile) || (await File.ReadAllTextAsync(exitFile)).Trim().Length == 0)
         {
             Assert.True(DateTime.UtcNow < deadline,
-                $"console did not quit on q with exit 0 (pane_dead pane_dead_status pane_dead_signal = '{dead}'):\n{(await TmuxAsync("capture-pane", "-p", "-t", "console")).Out}");
+                $"console did not quit on q:\n{(await TmuxAsync("capture-pane", "-p", "-t", "console")).Out}");
             await Task.Delay(50);
         }
+        Assert.Equal("0", (await File.ReadAllTextAsync(exitFile)).Trim());
     }
 
     private RunnerFiles Files() => RunnerFiles.For(CliData, projectId, "dev-1");

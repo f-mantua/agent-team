@@ -89,7 +89,8 @@ public sealed class ConsoleAddAgentTests : IAsyncLifetime
         Assert.Equal("agent/tester-2", (await GitAsync(folder, "rev-parse", "--abbrev-ref", "HEAD")).Trim());
         var entry = JsonNode.Parse(File.ReadAllText(AgentsFile.PathIn(dir)))!["agents"]!.AsArray().Single(a => (string)a!["name"]! == "tester-2")!;
         Assert.Equal(("tester", "edits", "../shop-tester-2"), ((string)entry["role"]!, (string)entry["permissions"]!, (string)entry["workdir"]!));
-        Assert.Equal(DisplayState.Waiting, RunnerStatusReader.Read(Files()).Display);
+        // The starting prompt is already sent: the runner may be waiting or, under load, already in the turn it started.
+        Assert.Contains(RunnerStatusReader.Read(Files()).Display, new[] { DisplayState.Waiting, DisplayState.Attached });
         await EventuallyAsync(() => Files().ReadState() is { LastTurn: not null }, "the starting prompt started a turn");
 
         var before = File.ReadAllText(AgentsFile.PathIn(dir));

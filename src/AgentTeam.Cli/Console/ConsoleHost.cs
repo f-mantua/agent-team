@@ -190,6 +190,19 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
             Attach = Attach,
             OpenLog = services?.OpenLog,
             Run = Run,
+            Forget = services is null ? null : projectId =>
+            {
+                if (model.Find(projectId) is not { } project)
+                {
+                    return new ActionResult(false, "The project is not known.");
+                }
+                var result = services.Actions.Forget(project.Known);
+                if (result.Ok)
+                {
+                    model.SetProjects(model.Projects.Where(p => p.Known.ProjectId != projectId).Select(p => p.Known));
+                }
+                return result;
+            },
             Dialogs = new TerminalDialogs(app, model, Run, services?.Actions.AgentProfiles),
             AddAgent = services is null ? null : (request, progress) => services.Actions.AddAgentAsync(request, progress, CancellationToken.None),
         };

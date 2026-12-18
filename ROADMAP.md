@@ -32,6 +32,13 @@
 - Next steps: **herdr backend** (to evaluate, spike first): run agents in [herdr](https://github.com/herdrdev/herdr) panes (Apache-2.0) instead of headless, driven by the runner through herdr's socket API (`agent start`, `agent.prompt`, `agent.wait`), so the human sees every agent live; agent activity on the web board; inbox paging with a cursor (runner recovery beyond 500 pending messages) (runner output and CLI hooks, `POST agents/{name}/activity`);
   Codex and Gemini/Antigravity adapters; runner state in the agents' DTOs.
 
+### 006 — Team console (in review: `specs/006-team-console`; the web board's project switcher is still to come)
+- `team console`: a terminal UI for the human over all known projects: overview with permission questions
+  (`y`/`n`), project and agent views with live board, feed and logs, attach and return, start/stop/restart,
+  messages, directives, tasks, a palette for any `team` command, adding agents from profiles, forgetting
+  projects. Terminal.Gui, +2.1 MiB on the single-file linux-x64 binary (limit 5 MB).
+- Next: the **herdr backend** (see 005 next steps) now has a place to show its panes.
+
 ### Next: 004 — Network and phone
 Prerequisites before the server may listen beyond loopback:
 - **Invitations**: `team invite dev-1 --role dev` (one use, short-lived, bound to project, name, role

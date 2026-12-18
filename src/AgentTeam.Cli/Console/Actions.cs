@@ -17,6 +17,23 @@ public sealed class ConsoleActions(CliEnvironment env)
     /// <summary>The command line every action goes through (the same code as the `team` commands).</summary>
     public Palette Palette { get; } = new(env);
 
+    /// <summary>
+    /// Forgets a project: its entry leaves projects.json. Credentials and runner folders stay (FR-016): `team console`
+    /// in the folder, `team up` or `team init` list it again.
+    /// </summary>
+    public ActionResult Forget(KnownProject project)
+    {
+        try
+        {
+            new KnownProjects(env.DataDirectory, env.Time).Forget(project.ProjectId);
+            return new(true, $"Forgot {project.Name} (its credentials are kept).");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CliException)
+        {
+            return new(false, $"Not forgotten: {ex.Message}");
+        }
+    }
+
     /// <summary>The built-in and custom agent profiles.</summary>
     public Profiles.ProfileStore AgentProfiles { get; } = new(env.DataDirectory);
 

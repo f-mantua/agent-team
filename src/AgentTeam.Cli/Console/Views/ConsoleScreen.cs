@@ -30,6 +30,9 @@ public sealed class ScreenActions
     /// <summary>The forms and the palette.</summary>
     public IConsoleDialogs? Dialogs { get; init; }
 
+    /// <summary>Forgets a known project (projects.json entry only); the host also drops it from the model.</summary>
+    public Func<string, ActionResult>? Forget { get; init; }
+
     /// <summary>Adds an agent from a profile (progress lines on the UI thread are the caller's business).</summary>
     public Func<AddAgentRequest, Action<string>, Task<AddAgentReport>>? AddAgent { get; init; }
 }
@@ -79,6 +82,24 @@ public abstract class ConsoleScreen : Window
     protected TimeProvider Time { get; }
     protected ScreenActions Actions { get; }
 
+    /// <summary>Below this the console shows a notice only (contracts/console-ui.md).</summary>
+    public const int MinWidth = 40;
+    public const int MinHeight = 10;
+
+    /// <summary>Below this the panes stack in one column.</summary>
+    public const int WideWidth = 80;
+    public const int TallHeight = 20;
+
+    public const string TooSmallText = "terminal too small";
+
+    /// <summary>The terminal's size (a generous default before there is a driver).</summary>
+    protected (int Width, int Height) TerminalSize => Ui.Screen is { Width: > 0, Height: > 0 } s ? (s.Width, s.Height) : (120, 40);
+
+    protected bool TooSmall => TerminalSize is { Width: < MinWidth } or { Height: < MinHeight };
+
+    /// <summary>True below 80×20: the panes stack in one column.</summary>
+    protected bool SingleColumn => TerminalSize is { Width: < WideWidth } or { Height: < TallHeight };
+
     /// <summary>The agent the agent keys (s x X R m d) act on: the selected one in a list, the open one in its view.</summary>
     protected virtual string? SelectedAgent => Model.View is ConsoleView.Agent a ? a.AgentName : null;
 
@@ -99,7 +120,7 @@ public abstract class ConsoleScreen : Window
         {
             shown = null;
         }
-        content.Text = help ? HelpView.Text : Render();
+        content.Text = TooSmall ? TooSmallText : help ? HelpView.Text : Render();
         status.Text = asking?.Question ?? shown?.Text ?? Hints;
         SetNeedsDraw();
     }

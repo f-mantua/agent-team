@@ -90,7 +90,14 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         }
         text.AppendLine();
         text.AppendLine("Board");
-        AppendColumns(text, snapshot.Board?.Tasks ?? []);
+        if (SingleColumn)
+        {
+            AppendStacked(text, snapshot.Board?.Tasks ?? []);
+        }
+        else
+        {
+            AppendColumns(text, snapshot.Board?.Tasks ?? []);
+        }
         text.AppendLine();
         text.AppendLine(snapshot.FeedHidden > 0
             ? string.Create(CultureInfo.InvariantCulture, $"Feed ({snapshot.FeedHidden} more)")
@@ -133,6 +140,24 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         for (var row = 0; row < rows; row++)
         {
             text.AppendLine("  " + string.Concat(columns.Select(c => Cell(row < c.Count ? $"{c[row].Number} {c[row].Title}" : ""))).TrimEnd());
+        }
+    }
+
+    /// <summary>Small terminals: the columns one under the other, a few cards each.</summary>
+    private static void AppendStacked(StringBuilder text, IReadOnlyList<BoardTaskDto> tasks)
+    {
+        foreach (var state in Columns)
+        {
+            var cards = tasks.Where(t => t.Status == state).ToList();
+            text.AppendLine(CultureInfo.InvariantCulture, $"  {state.ToString().ToLowerInvariant()} ({cards.Count})");
+            foreach (var card in cards.Take(3))
+            {
+                text.AppendLine($"    {Safe(card.Number)} {Safe(card.Title)}");
+            }
+            if (cards.Count > 3)
+            {
+                text.AppendLine(CultureInfo.InvariantCulture, $"    … {cards.Count - 3} more");
+            }
         }
     }
 

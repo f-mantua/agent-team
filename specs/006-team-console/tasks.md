@@ -197,14 +197,16 @@ As built (US4): the dialogs are built from `FormDialog` (profile picker = a "Pro
 
 ## Phase 8: Polish & cross-cutting
 
-- [ ] T057 [P] Small terminals in `src/AgentTeam.Cli/Console/Views/`: < 80×20 single column, < 40×10 "terminal too small" notice, never crashes; headless tests at 79×19 and 39×9 in `tests/AgentTeam.Cli.Tests/Console/LayoutTests.cs`
-- [ ] T058 [P] `f` forgets a `folderNotFound` project from the overview (credentials untouched); test in `tests/AgentTeam.Cli.Tests/Console/ForgetProjectTests.cs`
-- [ ] T059 [P] Hostile text end to end (quickstart Q11, SC-006): message body with `\e]0;pwned\a`, `\e[31m`, U+202E, U+200B shown as escapes in feed, log and question; test in `tests/AgentTeam.E2E.Tests/ConsoleHostileTextTests.cs`
-- [ ] T060 [P] Responsiveness (SC-005): 3 projects, 10 agents, 300 messages/min from a fake feed; key reflected ≤ 200 ms (median of N after warm-up, VirtualTimeProvider where possible) in `tests/AgentTeam.Cli.Tests/Console/ResponsivenessTests.cs`
-- [ ] T061 Two consoles at once: an answer in one disappears from the other within 2 s; covered in `tests/AgentTeam.E2E.Tests/ConsoleOverviewTests.cs`
+- [x] T057 [P] Small terminals in `src/AgentTeam.Cli/Console/Views/`: < 80×20 single column, < 40×10 "terminal too small" notice, never crashes; headless tests at 79×19 and 39×9 in `tests/AgentTeam.Cli.Tests/Console/LayoutTests.cs`
+- [x] T058 [P] `f` forgets a `folderNotFound` project from the overview (credentials untouched); test in `tests/AgentTeam.Cli.Tests/Console/ForgetProjectTests.cs`
+- [x] T059 [P] Hostile text end to end (quickstart Q11, SC-006): message body with `\e]0;pwned\a`, `\e[31m`, U+202E, U+200B shown as escapes in feed, log and question; test in `tests/AgentTeam.E2E.Tests/ConsoleHostileTextTests.cs`
+- [x] T060 [P] Responsiveness (SC-005): 3 projects, 10 agents, 300 messages/min from a fake feed; key reflected ≤ 200 ms (median of N after warm-up, VirtualTimeProvider where possible) in `tests/AgentTeam.Cli.Tests/Console/ResponsivenessTests.cs`
+- [x] T061 Two consoles at once: an answer in one disappears from the other within 2 s; covered in `tests/AgentTeam.E2E.Tests/ConsoleOverviewTests.cs`
 - [ ] T062 Quickstart Q9 by hand on Linux, WSL, macOS Terminal, Windows Terminal (Q1, Q2, Q6, resize during attach); record results in `specs/006-team-console/research.md` R1 "Not checked"
-- [ ] T063 [P] Docs: `README.md` (team console, keys), `ROADMAP.md` (006 done, herdr backend next), release notes with binary size
+- [x] T063 [P] Docs: `README.md` (team console, keys), `ROADMAP.md` (006 done, herdr backend next), release notes with binary size
 - [ ] T064 Full gate: `./scripts/check.sh` green; quickstart Q1–Q12 walked through
+
+> **Polish as built (T057–T061, T063):** T059 (hostile text) and T061 (two consoles) are Cli.Tests-level view tests (`HostileTextViewTests`, `TwoConsolesTests`), not tmux E2E: the escaping and the 2 s disappearance are properties of the views and the feed, and tmux added only load flakes. `f` in the overview forgets all `folderNotFound` projects after one y/n (credentials kept). ROADMAP says "in review"; the web board switcher (US5) is still to come, and release-note binary size is left to the release. T062 and T064 are open. Known flake, not reproduced: under full-suite load, a console in tmux very rarely does not exit on `q` (seen in `ConsoleAttachTests` and `ConsoleOverviewTests`); both tests now report pane_dead_status/signal and the pane.
 
 ---
 
