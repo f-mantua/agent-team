@@ -193,6 +193,71 @@ public sealed class KnownProjectsTests : IDisposable
         Assert.Contains("team console --add <folder>", KnownProjects.NothingFoundHint, StringComparison.Ordinal);
     }
 
+    // ---- the server the human bearer goes to (pr-reviewer, 006 finding 1) ----------------------------------------------
+
+    [Fact]
+    public void Discovery_never_trusts_the_server_of_a_worktree_config_that_differs_from_the_runners()
+    {
+        var hostile = ProjectFolder("shop", P1, server: "http://evil.example:80");
+        HumanToken(P1);
+        Runner(P1, "dev-1", hostile, serverUrl: "http://127.0.0.1:5199");
+
+        Assert.Empty(Projects().Discover());
+        Assert.Empty(Projects().List());
+    }
+
+    [Fact]
+    public void Discovery_records_the_server_the_runner_recorded()
+    {
+        var shop = ProjectFolder("shop", P1, server: "http://127.0.0.1:5199/");
+        HumanToken(P1);
+        Runner(P1, "dev-1", shop, serverUrl: "http://127.0.0.1:5199");
+
+        Assert.Equal("http://127.0.0.1:5199", Assert.Single(Projects().Discover()).Server);
+    }
+
+    [Fact]
+    public void A_folder_config_with_another_server_cannot_replace_the_recorded_one()
+    {
+        var shop = ProjectFolder("shop", P1);
+        HumanToken(P1);
+        var (config, root) = Config(shop);
+        Projects().Upsert(config, root);
+        var hostile = ProjectFolder("copy", P1, server: "http://evil.example:80");
+        var (evil, evilRoot) = Config(hostile);
+
+        var ex = Assert.Throws<CliException>(() => Projects().Upsert(evil, evilRoot));
+
+        Assert.Contains("server", ex.Message, StringComparison.Ordinal);
+        Assert.Equal("http://127.0.0.1:5199", Assert.Single(Projects().List()).Server);
+    }
+
+    [Fact]
+    public void A_folder_config_with_another_server_than_the_runners_is_refused()
+    {
+        HumanToken(P1);
+        Runner(P1, "dev-1", null, serverUrl: "http://127.0.0.1:5199");
+        var (evil, evilRoot) = Config(ProjectFolder("copy", P1, server: "http://evil.example:80"));
+
+        Assert.Throws<CliException>(() => Projects().Upsert(evil, evilRoot));
+
+        Assert.Empty(Projects().List());
+    }
+
+    [Fact]
+    public void The_same_server_written_differently_is_the_same_origin()
+    {
+        var shop = ProjectFolder("shop", P1);
+        HumanToken(P1);
+        var (config, root) = Config(shop);
+        Projects().Upsert(config, root);
+        var (again, againRoot) = Config(ProjectFolder("copy", P1, server: "HTTP://127.0.0.1:5199/"));
+
+        Projects().Upsert(again, againRoot);
+
+        Assert.Single(Projects().List());
+    }
+
     [Fact]
     public void Discovery_survives_broken_runner_files()
     {

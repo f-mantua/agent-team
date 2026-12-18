@@ -157,6 +157,33 @@ public sealed class ConsoleCommandTests : IAsyncLifetime
         Assert.Equal(projectId, Assert.Single(new KnownProjects(h.Dirs.DataDir).List()).ProjectId);
     }
 
+    /// <summary>pr-reviewer, 006 finding 1: the first launch inside a project folder used to skip discovery altogether.</summary>
+    [Fact]
+    public async Task First_launch_inside_a_project_still_discovers_the_other_projects_of_the_runners()
+    {
+        var projectId = await h.SetupProjectAsync();
+        const string other = "01JZZZZZZZZZZZZZZZZZZZZZZZ";
+        var server = ProjectConfig.Find(h.Dirs.Project)!.Value.Config.Server;
+        var folder = h.Dirs.NewDir("other");
+        new ProjectConfig { ProjectId = other, Name = "other", Server = server }.Save(folder);
+        new CredentialStore(h.Dirs.DataDir).Save(other, Identity.Human, "h-other");
+        var runner = RunnerFiles.For(h.Dirs.DataDir, other, "dev-1");
+        runner.WriteAgent(new RunnerAgent(other, server, new AgentSpec { Name = "dev-1", Role = "dev", Cli = "claude", Workdir = folder }));
+        runner.WriteState(new RunnerState
+        {
+            Agent = "dev-1", ProjectId = other, Cli = "claude", Pid = 1, State = RunnerStatus.Stopped, Since = DateTimeOffset.UtcNow,
+            SessionId = "s", GrantedPermissions = new GrantedPermissions { Cli = "claude", Workdir = folder },
+        });
+        Assert.False(new KnownProjects(h.Dirs.DataDir).Exists);
+
+        var res = await Run("console");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        var start = Assert.Single(opened);
+        Assert.Equal([other, projectId], start.Model.Projects.Select(p => p.Known.ProjectId).Order(StringComparer.Ordinal));
+        Assert.Equal(new ConsoleView.Project(projectId, ProjectPane.Agents), start.Model.View);
+    }
+
     [Fact]
     public async Task Started_elsewhere_it_opens_the_overview_of_the_known_projects()
     {
@@ -177,6 +204,9 @@ public sealed class ConsoleCommandTests : IAsyncLifetime
         var projectId = await h.SetupProjectAsync();
         var files = RunnerFiles.For(h.Dirs.DataDir, projectId, "be-dev");
         files.EnsureDirectory();
+        // A runner records its server in agent.json (known-projects.md): discovery uses that one, never the folder's.
+        files.WriteAgent(new RunnerAgent(projectId, ProjectConfig.Find(h.Dirs.Project)!.Value.Config.Server,
+            new AgentSpec { Name = "be-dev", Role = "dev", Cli = "claude", Workdir = h.Dirs.Project }));
         files.WriteState(new RunnerState
         {
             Agent = "be-dev", ProjectId = projectId, Cli = "claude", Pid = 1, State = RunnerStatus.Stopped,

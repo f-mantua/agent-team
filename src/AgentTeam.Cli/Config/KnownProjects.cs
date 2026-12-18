@@ -1,4 +1,5 @@
 using AgentTeam.Cli.Runner;
+using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Config;
 
@@ -38,10 +39,59 @@ public sealed class KnownProjects(string dataDirectory, TimeProvider? time = nul
     /// </summary>
     public KnownProject Upsert(ProjectConfig config, string root)
     {
-        var entry = new KnownProject(config.ProjectId, config.Name, WiderPermissions.RealPath(root), config.Server, clock.GetUtcNow());
+        // The console sends the human bearer to this server: a config found in some folder (a clone, a worktree) must not
+        // be able to move it. The server already recorded for the project, else the one its runners were started against,
+        // wins; a different one is refused (pr-reviewer, 006 finding 1).
+        var known = file.Read().Projects.FirstOrDefault(p => p.ProjectId == config.ProjectId)?.Server
+            ?? RecordedServers(config.ProjectId).FirstOrDefault();
+        if (known is not null && !SameOrigin(known, config.Server))
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"The .team/config.json in {root} names server {config.Server}, but project '{config.Name}' is recorded on this machine with server {known}: " +
+                "not recorded. Use the original folder, or run `team init` for a new project.", new() { ["field"] = "server" });
+        }
+        return Record(config, root, known ?? config.Server);
+    }
+
+    private KnownProject Record(ProjectConfig config, string root, string server)
+    {
+        var entry = new KnownProject(config.ProjectId, config.Name, WiderPermissions.RealPath(root), server, clock.GetUtcNow());
         file.Update(f => f with { Projects = [.. f.Projects.Where(p => p.ProjectId != config.ProjectId), entry] });
         return entry;
     }
+
+    /// <summary>The servers the runners of the project were started against (agent.json serverUrl).</summary>
+    private List<string> RecordedServers(string projectId)
+    {
+        try
+        {
+            return RunnerFiles.ForProject(dataDirectory, projectId)
+                .Select(r => RunnerServer(r))
+                .OfType<string>()
+                .ToList();
+        }
+        catch (ArgumentException)
+        {
+            return [];
+        }
+    }
+
+    private static string? RunnerServer(RunnerFiles runner)
+    {
+        try
+        {
+            return runner.ReadAgent()?.ServerUrl is { Length: > 0 } url ? url : null;
+        }
+        catch (RunnerException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Same scheme, host and port (case and a trailing slash do not matter).</summary>
+    private static bool SameOrigin(string a, string b) =>
+        Uri.TryCreate(a, UriKind.Absolute, out var x) && Uri.TryCreate(b, UriKind.Absolute, out var y)
+        && string.Equals(x.GetLeftPart(UriPartial.Authority), y.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Removes the entry (the console's "forget"); the credentials stay.</summary>
     public void Forget(string projectId) =>
@@ -89,9 +139,12 @@ public sealed class KnownProjects(string dataDirectory, TimeProvider? time = nul
                 {
                     continue; // an unreadable config on the way up
                 }
-                if (located is { } l && l.Config.ProjectId == projectId)
+                // The server is the runner's (agent.json), never the worktree config's: a config that names another
+                // server is skipped, so the human bearer cannot be sent there.
+                if (located is { } l && l.Config.ProjectId == projectId
+                    && RunnerServer(runner) is { } server && SameOrigin(server, l.Config.Server))
                 {
-                    found.Add(Upsert(l.Config, l.Root));
+                    found.Add(Record(l.Config, l.Root, server));
                     break;
                 }
             }
