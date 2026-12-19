@@ -34,9 +34,9 @@ Prove only affected runners defer, survive restart and resume within 60 seconds.
 
 Prove an overshoot pauses once and overlapping windows release independently.
 
-- [ ] T013 [P] [US3] Red unsupported and missing metrics, UTC boundaries and concurrent holds in Core.Tests/BudgetTests.cs.
-- [ ] T014 [P] [US3] Red human policy PUT, agent denial, stale revision and inline override in Server.Tests/UsageContractTests.cs. Test raised/removed caps, edits after approval, restart, daily cost, hourly tokens and notice count in E2E.Tests/RunnerUsageTests.cs.
-- [ ] T015 [US3] Load data-model.md Policy.caps in Cli/Runner/AgentsFile.cs. Bind approval in Cli/Runner/WiderPermissions.cs, Cli/Console/Palette.cs and Cli/Commands/RunnerCommands.cs. Persist human grants via Server/Rest/UsageEndpoints.cs and Storage.Sqlite/Repositories/SqliteUsageRepository.cs. Enforce server policy before admission and notify on settlement in Core/Services/UsageService.cs. Show holds via Runner/RunnerModels.cs.
+- [x] T013 [P] [US3] Red unsupported and missing metrics, UTC boundaries and concurrent holds in Core.Tests/BudgetTests.cs.
+- [x] T014 [P] [US3] Red human policy PUT, agent denial, stale revision and inline override in Server.Tests/UsageContractTests.cs. Test raised/removed caps, edits after approval, restart, daily cost, hourly tokens and notice count in E2E.Tests/RunnerUsageTests.cs.
+- [x] T015 [US3] Load data-model.md Policy.caps in Cli/Runner/AgentsFile.cs. Bind approval in Cli/Runner/WiderPermissions.cs, Cli/Console/Palette.cs and Cli/Commands/RunnerCommands.cs. Persist human grants via Server/Rest/UsageEndpoints.cs and Storage.Sqlite/Repositories/SqliteUsageRepository.cs. Enforce server policy before admission and notify on settlement in Core/Services/UsageService.cs. Show holds via Runner/RunnerModels.cs.
 
 ## Phase 6: US4 Session rotation (P2)
 

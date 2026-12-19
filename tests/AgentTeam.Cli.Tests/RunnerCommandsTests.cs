@@ -78,6 +78,44 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
 
     void Agents(string json) => File.WriteAllText(AgentsFile.PathIn(h.Dirs.Project), json);
     [Fact]
+    public async Task Budget_on_a_legacy_state_requires_specific_approval_and_persists_revision()
+    {
+        WidenBeDev();
+        var files = Files("be-dev");
+        files.WriteState(files.ReadState()! with { GrantedPermissions = null });
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var refused = await RunWithInput(null, "up", "--accept-wider");
+        Assert.Empty(host.Detached);
+        Assert.Contains("usage limits:", refused.Out, StringComparison.Ordinal);
+        var accepted = await RunWithInput("y", "up");
+        Assert.True(accepted.ExitCode == 0, accepted.Error);
+        Assert.Single(host.Detached);
+        Assert.Equal(1, files.ReadSpec()!.PolicyRevision);
+        Assert.Equal(100, files.ReadSpec()!.UsageLimits!.TokensPerHour);
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(null)]
+    public async Task Restart_rejects_an_edited_budget_after_approval(int? replacement)
+    {
+        WidenBeDev();
+        var files = Files("be-dev");
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        var state = files.ReadState()! with { GrantedPermissions = GrantedPermissions.From(spec) };
+        files.WriteState(state);
+        var approved = WiderPermissions.Fingerprint(spec, WiderPermissions.ForStart(state, h.Dirs.Project, spec));
+        Agents(replacement is null
+            ? """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}"""
+            : """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":200}}]}""");
+        var result = await Run("restart", "be-dev", "--approved", approved);
+        Assert.Contains("changed since", result.Out, StringComparison.Ordinal);
+        Assert.Empty(host.Detached);
+        Assert.Equal(100, files.ReadState()!.GrantedPermissions!.UsageLimits!.TokensPerHour);
+    }
+
+    [Fact]
     public async Task Budget_grant_rejects_blanket_approval_and_raised_or_removed_caps()
     {
         Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
@@ -921,8 +959,9 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
 
         Assert.True(res.ExitCode == 0, res.Error);
         var lines = Lines(res.Out);
-        Assert.Equal(6, lines.Count);
-        Assert.Contains("usage unavailable", lines[0], StringComparison.Ordinal);
+        Assert.Equal(13, lines.Count);
+        Assert.StartsWith("Usage today (UTC)", lines[6], StringComparison.Ordinal);
+        Assert.StartsWith("  Project:", lines[7], StringComparison.Ordinal);
         Assert.StartsWith("AGENT", lines[0], StringComparison.Ordinal);
         string Row(string agent) => lines.Single(l => l.StartsWith(agent + " ", StringComparison.Ordinal));
         Assert.Contains("permission", Row("be-dev"), StringComparison.Ordinal);

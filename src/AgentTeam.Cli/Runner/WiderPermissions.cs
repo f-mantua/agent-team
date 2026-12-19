@@ -37,7 +37,7 @@ public static class WiderPermissions
     public static IReadOnlyList<string> ForStart(RunnerState? state, string projectRoot, AgentSpec agent) =>
         state is null ? FirstStart(projectRoot, agent)
         : state.GrantedPermissions is { } granted ? Changes(granted, agent)
-        : [NotRecorded];
+        : agent.UsageLimits is null ? [NotRecorded] : [NotRecorded, $"usage limits: {agent.UsageLimits}"];
 
     /// <summary>
     /// What a new agent gets beyond the defaults (ask or narrower, nothing allowed, no acceptRisk, workdir inside the
