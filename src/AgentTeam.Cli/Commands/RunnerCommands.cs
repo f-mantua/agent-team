@@ -39,7 +39,14 @@ public static class RunnerCommands
                     ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
                 }
                 var files = Files(ctx, project, agent.Name);
-                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, root, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider), ctx.Parse.GetValue(approved));
+                // One probe decides: a runner that is locked now is left as it is. Checking again inside StartAsync could find
+                // the lock released (a runner shutting down) and start an agent that was never confirmed.
+                if (files.IsRunnerLocked())
+                {
+                    ctx.Printer.Line($"{agent.Name}: already running");
+                    continue;
+                }
+                var refused = ConfirmWider(ctx, root, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider), ctx.Parse.GetValue(approved));
                 ctx.Printer.Line($"{agent.Name}: {refused ?? await StartAsync(ctx, project, root, agent, team, ct)}");
             }
             return 0;

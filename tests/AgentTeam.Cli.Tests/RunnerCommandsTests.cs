@@ -174,6 +174,18 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Up_leaves_a_live_runner_alone_without_asking_or_checking_anything_else()
+    {
+        await using var live = new SimulatedRunner(Files("be-dev"));
+
+        var res = await Run("up", "be-dev", "--approved", "not-its-fingerprint");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Equal(["be-dev: already running"], Lines(res.Out).Where(l => l.StartsWith("be-dev", StringComparison.Ordinal)));
+        Assert.Empty(host.Detached);
+    }
+
+    [Fact]
     public async Task Up_with_an_unknown_agent_name_is_refused()
     {
         var res = await Run("up", "nobody");
