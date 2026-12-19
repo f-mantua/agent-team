@@ -472,6 +472,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 sessionRetry = SessionRetry.None;
                 sessionRetried = true;
                 Save(state with { TurnInProgress = false });
+                // The whole batch goes back, not only the fitted prefix: what was deferred is still ours to deliver (the next
+                // pass re-checks it under the lock and fits it again; if that inbox read fails it must not be lost).
+                messages = [.. messages, .. carried];
+                carried = [];
                 if (StopRequested())
                 {
                     return TurnEnd.Stop;

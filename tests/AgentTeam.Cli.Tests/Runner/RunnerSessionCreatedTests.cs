@@ -417,6 +417,36 @@ public sealed class RunnerSessionCreatedTests : IAsyncLifetime
         Assert.DoesNotContain("session_missing", File.ReadAllText(files.LogPath), StringComparison.Ordinal);
     }
 
+    /// <summary>pr-reviewer T-21 round 3: a deferred (not yet fitted) message survives the retry even when its inbox read fails.</summary>
+    [Fact]
+    public async Task A_deferred_message_survives_the_session_retry_when_the_retry_inbox_read_fails()
+    {
+        var starts = 0;
+        host.Turn = (invocation, stdout, stderr, _) =>
+        {
+            var id = SessionOf(invocation);
+            if (Interlocked.Increment(ref starts) == 1)
+            {
+                failNextInbox = true; // the read the retry makes under the lock
+                stderr($"Error: Session ID {id} is already in use.");
+                return Task.FromResult(1);
+            }
+            stdout(Init(id));
+            stdout(Result(id));
+            return Task.FromResult(0);
+        };
+        Start(LongBackoff(TimeSpan.FromMilliseconds(50)));
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+
+        var big = new string('x', 50 * 1024);
+        await SendAsync("one " + big);
+        await SendAsync("two " + big);
+        await Eventually(() => host.Turns.Count >= 3 && files.ReadState() is { State: RunnerStatus.Waiting, TurnInProgress: false }, "all delivered");
+
+        Assert.Equal(3, host.Turns.Count); // conflict, the first message resumed, then the deferred one
+        Assert.Empty(files.ReadState()!.PendingMessages);
+    }
+
     private static RunnerTimings LongBackoff(TimeSpan backoff) => new()
     {
         TurnBackoff = [backoff],
@@ -474,7 +504,12 @@ public sealed class RunnerSessionCreatedTests : IAsyncLifetime
             Agent = new RunnerAgent(projectId, Server, spec ?? Spec),
             Adapter = new ClaudeAdapter(),
             Host = host,
-            Connect = _ => Task.FromResult(TeamApiClient.Create(h.Environment(), Server, new CredentialStore(h.Dirs.DataDir).Get(projectId, "be-dev"))),
+            Connect = _ =>
+            {
+                var env = h.Environment();
+                env = env with { HttpHandler = new InboxFlake(this, env.HttpHandler ?? new SocketsHttpHandler()) };
+                return Task.FromResult(TeamApiClient.Create(env, Server, new CredentialStore(h.Dirs.DataDir).Get(projectId, "be-dev")));
+            },
             TeamExecutable = "/opt/team/team",
             CliExecutable = "/usr/bin/claude",
             Timings = timings ?? new RunnerTimings
@@ -501,6 +536,23 @@ public sealed class RunnerSessionCreatedTests : IAsyncLifetime
         {
             Assert.True(DateTime.UtcNow < deadline, $"timed out waiting for: {what}");
             await Task.Delay(10);
+        }
+    }
+
+    /// <summary>Fails the next read of the unacknowledged inbox once when <see cref="FailNextInbox"/> is set (a transient server hiccup).</summary>
+    private volatile bool failNextInbox;
+
+    private sealed class InboxFlake(RunnerSessionCreatedTests test, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (test.failNextInbox && request.Method == HttpMethod.Get
+                && request.RequestUri!.AbsolutePath.EndsWith("/inbox", StringComparison.Ordinal))
+            {
+                test.failNextInbox = false;
+                throw new HttpRequestException("transient failure");
+            }
+            return base.SendAsync(request, ct);
         }
     }
 
