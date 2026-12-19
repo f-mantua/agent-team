@@ -161,6 +161,8 @@ public sealed class ClaudeAdapter : ICliAdapter
             Outcome = error is null ? TurnOutcome.Ok : TurnOutcome.Failed,
             SessionId = session,
             CostUsd = cost,
+            Tokens = UsageReader.Read(r, false),
+            ContextTokens = UsageReader.Count(r, "context_tokens"),
             Error = error,
         };
     }

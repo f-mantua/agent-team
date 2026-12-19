@@ -116,6 +116,7 @@ public sealed class CodexAdapter : ICliAdapter
     {
         string? session = null;
         var completed = false;
+        JsonElement completion = default;
         string? failure = null;
         // What the CLI itself says (stderr, error and turn.failed events): never what a tool printed (finding 3).
         var diagnostics = new List<string>(stderr);
@@ -130,6 +131,7 @@ public sealed class CodexAdapter : ICliAdapter
                     break;
                 case "turn.completed":
                     completed = true;
+                    completion = o;
                     break;
                 case "turn.failed" or "error":
                     failure = o.Prop("error")?.Str("message") ?? o.Str("message") ?? failure ?? "the turn failed";
@@ -146,6 +148,8 @@ public sealed class CodexAdapter : ICliAdapter
             return new TurnReport { Outcome = TurnOutcome.Failed, SessionId = session, Error = AdapterText.NoResult(stderr, exitCode) };
         return new TurnReport
         {
+            Tokens = UsageReader.Read(completion, true),
+            ContextTokens = UsageReader.Count(completion, "context_tokens"),
             Outcome = exitCode == 0 ? TurnOutcome.Ok : TurnOutcome.Failed,
             SessionId = session,
             Error = exitCode == 0 ? null : $"exit {exitCode.ToString(CultureInfo.InvariantCulture)}",
