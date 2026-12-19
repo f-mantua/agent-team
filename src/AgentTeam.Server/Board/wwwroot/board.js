@@ -8,10 +8,14 @@
 // stream. A token the server refuses (401/403) removes its project from the switcher.
 // All data is rendered with textContent (CSP, research.md R8).
 
+import { createAgentView } from './agentview.js';
+import { createAgents } from './agents.js';
 import { UnauthorizedError, createApi } from './api.js';
 import { createDetail } from './detail.js';
 import { createFeed } from './feed.js';
 import { createKanban } from './kanban.js';
+import { createQuestionsView, timeIsUp } from './questions.js';
+import { createRouter, parsePath } from './router.js';
 import { openStream } from './sse.js';
 import { createTeam } from './team.js';
 
@@ -21,7 +25,7 @@ const RECONNECTING_TEXT = 'Connection to the server lost. Reconnecting…';
 const RETRY_MS = [1000, 2000, 5000, 10000];
 const REFRESH_EVERY_MS = 5000;
 const REFRESH_THROTTLE_MS = 1000;
-const VIEW_EVENTS = /^(task\.|message\.|agent\.|reservation\.)/;
+const VIEW_EVENTS = /^(task\.|message\.|agent\.|reservation\.|question\.)/;
 const TOKEN_KEY = (projectId) => `agent-team.board-token.${projectId}`;
 const PROJECTS_KEY = 'agent-team.board-projects';
 const SAFE_VALUE = /^[A-Za-z0-9_-]+$/;
@@ -49,10 +53,27 @@ function resetConnection() {
   setConnection('connecting');
 }
 
-function projectIdFromPath() {
-  const segments = location.pathname.split('/').filter(Boolean);
-  return decodeURIComponent(segments[segments.length - 1] ?? '');
-}
+const SECTIONS = {
+  board: document.querySelector('[data-testid="board"]'),
+  tasks: document.querySelector('.tasks'),
+  team: document.querySelector('[data-testid="team"]'),
+  feed: document.querySelector('[data-testid="feed"]'),
+  questions: document.querySelector('[data-testid="questions"]'),
+  agents: document.querySelector('[data-testid="agents"]'),
+  agentView: document.querySelector('[data-testid="agent-view"]'),
+};
+const navItems = [...document.querySelectorAll('nav [data-view]')];
+const questionsCount = document.querySelector('[data-testid="nav-questions-count"]');
+
+/** Which sections each view shows (the overview is the 002 page). */
+const VISIBLE = {
+  overview: ['tasks', 'team', 'feed'],
+  kanban: ['tasks'],
+  feed: ['feed'],
+  questions: ['questions'],
+  agents: ['agents'],
+  agent: ['agentView'],
+};
 
 // ---------- tokens of the projects of this tab (sessionStorage; in memory when storage is unavailable) ----------
 
@@ -94,7 +115,24 @@ function remember(projectId, token) {
   saveOrder();
 }
 
+const ANSWER_KEY = (projectId) => `agent-team.answer-token.${projectId}`;
+
+/** The answer token of a project, if the link had one (null otherwise); read from the tab's storage. */
+function answerTokenOf(projectId) {
+  const stored = storageGet(ANSWER_KEY(projectId));
+  return stored && SAFE_VALUE.test(stored) ? stored : null;
+}
+
+function rememberAnswer(projectId, answerToken) {
+  storageSet(ANSWER_KEY(projectId), answerToken);
+}
+
+function forgetAnswer(projectId) {
+  storageRemove(ANSWER_KEY(projectId));
+}
+
 function forget(projectId) {
+  forgetAnswer(projectId);
   registry.tokens.delete(projectId);
   registry.names.delete(projectId);
   registry.order = registry.order.filter((id) => id !== projectId);
@@ -107,7 +145,11 @@ function clearStoredRegistry() {
   try {
     const parsed = JSON.parse(storageGet(PROJECTS_KEY) ?? '[]');
     if (Array.isArray(parsed)) {
-      for (const id of parsed) if (typeof id === 'string' && SAFE_VALUE.test(id)) storageRemove(TOKEN_KEY(id));
+      for (const id of parsed) {
+        if (typeof id !== 'string' || !SAFE_VALUE.test(id)) continue;
+        storageRemove(TOKEN_KEY(id));
+        storageRemove(ANSWER_KEY(id)); // 007: the answer token of an earlier link goes with its board token
+      }
     }
   } catch {
     // A damaged list: nothing known to remove.
@@ -139,16 +181,20 @@ function loadRegistry() {
 function takeFragment(projectId) {
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get('token');
+  const answer = params.get('answer');
   const others = (params.get('p') ?? '').split(',').filter(Boolean);
-  if (token || others.length > 0) {
-    // A fresh link replaces what this tab knew: the projects of an older link must not survive in it. The registry is
-    // restored from the tab only on a reload or a visit without a fragment.
+  if (token || others.length > 0 || answer) {
+    // A fresh link replaces what this tab knew: the projects of an older link and the answer tokens kept for them must not
+    // survive in it. The registry is restored from the tab only on a reload or a visit without a fragment.
     clearStoredRegistry();
+    forgetAnswer(projectId);
     history.replaceState(history.state, '', location.pathname + location.search);
   } else {
     loadRegistry();
   }
   if (token) remember(projectId, token);
+  // 007: the answer token (research.md R2) is kept apart from the board token and only for the project of the link.
+  if (token && answer && SAFE_VALUE.test(answer)) rememberAnswer(projectId, answer);
   for (const entry of others) {
     const dot = entry.indexOf('.');
     const id = entry.slice(0, dot);
@@ -171,7 +217,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 function hasLinkFragment() {
   const params = new URLSearchParams(location.hash.slice(1));
-  return Boolean(params.get('token')) || Boolean(params.get('p'));
+  return Boolean(params.get('token')) || Boolean(params.get('p')) || Boolean(params.get('answer'));
 }
 
 // A link opened in a tab that already shows the same board path changes only the hash: the page is not loaded again, so
@@ -184,13 +230,13 @@ window.addEventListener('hashchange', () => {
 });
 
 async function start() {
-  let currentId = projectIdFromPath();
+  let currentId = parsePath(location.pathname).projectId;
   const token = takeFragment(currentId);
   if (!currentId || !token) {
     setConnection('unauthorized');
     return;
   }
-  const api = createApi(currentId, token);
+  const api = createApi(currentId, token, answerTokenOf(currentId));
 
   // `run` identifies the loaded project: whatever a previous project still has in flight is ignored when it answers.
   let run = 0;
@@ -251,15 +297,130 @@ async function start() {
   const team = createTeam(document.querySelector('[data-testid="team"]'));
   const feed = createFeed(document.querySelector('[data-testid="feed"]'), api, guarded);
 
+  // ---------- views (007 US2): the menu, the router and the sections each view shows ----------
+
+  /** Open questions of the project (`GET /questions/open`, oldest first); the count in the menu and the agent rows use it. */
+  let openQuestions = [];
+
+  const router = createRouter({ projectId: () => currentId, onRoute: (route) => applyRoute(route) });
+  const agents = createAgents(SECTIONS.agents, { onOpen: (name) => router.go({ view: 'agent', agent: name }) });
+  let agentView = null; // created below, once the question handlers exist
+
+  for (const item of navItems) {
+    item.addEventListener('click', (event) => {
+      event.preventDefault();
+      router.go({ view: item.dataset.view });
+    });
+  }
+
+  function agentNamed(name) {
+    return view?.agents.find((a) => a.name === name);
+  }
+
+  function applyRoute(route) {
+    // An agent that is not in this project (switcher, old link): the list of agents.
+    if (route.view === 'agent' && view && !agentNamed(route.agent)) {
+      router.go({ view: 'agents' }, { replace: true });
+      return;
+    }
+    const shown = VISIBLE[route.view] ?? VISIBLE.overview;
+    for (const [name, section] of Object.entries(SECTIONS)) {
+      if (name !== 'board') section.hidden = !shown.includes(name);
+    }
+    SECTIONS.board.dataset.view = route.view;
+    SECTIONS.feed.dataset.testid = route.view === 'feed' ? 'feed-full' : 'feed';
+    const current = route.view === 'agent' ? 'agents' : route.view;
+    for (const item of navItems) {
+      item.href = router.href({ view: item.dataset.view });
+      if (item.dataset.view === current) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
+    if (route.view === 'agent' && view) agentView?.show(agentNamed(route.agent), openQuestions, answerMode() === 'answer');
+    else agentView?.leave();
+  }
+
+  /** True once the server refused the answer token of this project during this visit (the page turns read-only). */
+  let answerRefused = false;
+
+  const answerMode = () => (api.answerToken ? 'answer' : answerRefused ? 'expired' : 'readonly');
+
+  // The same handlers for the Questions view and the questions of the agent view.
+  const questionHandlers = {
+    answer: (id, text) => api.answer(id, text),
+    onAnswered: (id) => {
+      showQuestions(openQuestions.filter((item) => item.question.id !== id));
+      loadQuestions();
+    },
+    onUnauthorized: () => {
+      api.dropAnswerToken();
+      forgetAnswer(currentId);
+      answerRefused = true;
+      showQuestions(openQuestions);
+    },
+    onStale: () => loadQuestions(),
+    // A permission ran out of time: the count and the lists follow at once (FR-002), the server's list catches up later.
+    onExpired: (ids) => {
+      const next = openQuestions.filter((item) => !ids.includes(item.question.id));
+      if (next.length !== openQuestions.length) showQuestions(next);
+    },
+  };
+  const questionsView = createQuestionsView(SECTIONS.questions, questionHandlers);
+  agentView = createAgentView(SECTIONS.agentView, {
+    api,
+    guarded,
+    questions: questionHandlers,
+    onBack: () => router.go({ view: 'agents' }),
+    // The agent's runner log, live (007 US3): its own stream with `include=runner`; only runner events are passed on.
+    openStream: (agent, onLive) =>
+      openStream({
+        url: `${api.base}/events/stream?include=runner&agent=${encodeURIComponent(agent)}`,
+        token: api.token,
+        lastEventId: null,
+        onEvent: (event) => {
+          if (event.kind.startsWith('runner.')) publish(event);
+        },
+        onState: (state) => {
+          if (state === 'live') onLive();
+        },
+      }),
+  });
+
+  function showQuestions(all) {
+    // Filtered first: the stored list, the count, the empty text and the rows must all say the same (a stale server list
+    // still holding a permission whose time is up must not bring back a count the rows do not have).
+    const now = Date.now();
+    const next = all.filter((item) => !timeIsUp(item, now));
+    openQuestions = next;
+    questionsCount.textContent = String(next.length);
+    questionsCount.hidden = next.length === 0;
+    questionsView.setQuestions(next, answerMode());
+    if (view) agents.setView(view, openQuestions);
+    if (view && router.route.view === 'agent') {
+      const agent = agentNamed(router.route.agent);
+      if (agent) agentView.show(agent, openQuestions, answerMode() === 'answer');
+    }
+  }
+
+  /** The open questions; a server without the endpoint (or a failure) keeps what was shown. */
+  async function loadQuestions() {
+    const mine = run;
+    const result = await guarded(() => api.get('/questions/open'));
+    if (result && mine === run && Array.isArray(result.questions)) showQuestions(result.questions);
+  }
+
   function showView(next) {
+    const first = view === undefined;
     view = next;
     registry.names.set(currentId, view.project.name);
     projectName.textContent = view.project.name;
     document.title = `${view.project.name} · Agent Team board`;
     kanban.setView(view);
     team.setView(view);
+    agents.setView(view, openQuestions);
     feed.setAgents(view.agents.map((a) => a.name));
     renderSwitcher();
+    if (first) applyRoute(router.route);
+    else if (router.route.view === 'agent') applyRoute(router.route);
   }
 
   /** task.created / task.updated: re-fetch that task and show it at once (open dependencies come with the refresh). */
@@ -286,10 +447,13 @@ async function start() {
     stopProject = () => {};
     const mine = ++run;
     const projectId = currentId;
-    api.use(projectId, registry.tokens.get(projectId));
+    api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId));
+    answerRefused = false;
     detail.close();
     feed.reset();
     view = undefined;
+    agentView.leave();
+    showQuestions([]);
     resetConnection();
     renderSwitcher();
 
@@ -311,6 +475,7 @@ async function start() {
       }
     }
 
+    loadQuestions();
     let refreshing = false;
     let refreshTimer = null;
     let lastRefresh = Date.now();
@@ -319,7 +484,7 @@ async function start() {
       if (refreshing || unauthorized || mine !== run) return;
       refreshing = true;
       lastRefresh = Date.now();
-      const next = await guarded(() => api.get('/board/view'));
+      const [next] = await Promise.all([guarded(() => api.get('/board/view')), loadQuestions()]);
       refreshing = false;
       if (next && mine === run) showView(next);
     }
@@ -379,10 +544,12 @@ async function start() {
     const next = switcher.value;
     if (!next || next === currentId || !registry.tokens.has(next)) return;
     currentId = next;
-    history.replaceState(history.state, '', `/board/${encodeURIComponent(next)}`);
+    // The same view of the other project (an agent that is not there falls back to the agents list once it is loaded).
+    history.replaceState(history.state, '', router.href(router.route));
     loadProject();
   });
 
+  router.start();
   renderSwitcher();
   loadOtherNames();
   await loadProject();

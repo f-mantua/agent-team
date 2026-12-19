@@ -76,7 +76,7 @@ public class BoardWebCommandTests
         var res = await h.RunAsync("board", "--web", "--revoke");
 
         Assert.True(res.ExitCode == 0, res.Error);
-        Assert.Contains("Revoked all board links of project shop.", res.Out);
+        Assert.Contains("Revoked all board links and answer links of project shop.", res.Out);
         Assert.Empty(h.OpenedUrls);
         Assert.Equal(HttpStatusCode.Unauthorized, await TokenStatusAsync(h, pid, first.Url));
         Assert.Equal(HttpStatusCode.Unauthorized, await TokenStatusAsync(h, pid, second.Url));

@@ -159,11 +159,21 @@ public sealed class TeamApiClient : IDisposable
     public Task<List<TaskCommentDto>> ListCommentsAsync(string projectId, string task, CancellationToken ct) =>
         GetAsync<List<TaskCommentDto>>(T(Routes.TaskComments, projectId, task), ct);
 
+    // ---------- runner log (007) ----------
+
+    /// <summary>The runner's batch of log lines and turns (the agent's own token). 202 on success.</summary>
+    public Task<RunnerLogUploadResponse> UploadRunnerLogAsync(string projectId, string agent, RunnerLogUploadRequest request, CancellationToken ct) =>
+        PostAsync<RunnerLogUploadResponse>(C(Routes.RunnerLog, projectId, agent), request, ct);
+
     // ---------- web board ----------
 
-    public async Task<BoardAccessDto> CreateBoardAccessAsync(string projectId, CancellationToken ct)
+    public async Task<BoardAccessDto> CreateBoardAccessAsync(string projectId, CancellationToken ct, BoardAccessRequest? request = null)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, P(Routes.BoardAccess, projectId));
+        if (request is not null)
+        {
+            req.Content = System.Net.Http.Json.JsonContent.Create(request, options: TeamJson.Options);
+        }
         return await ReadAsync<BoardAccessDto>(await SendAsync(req, ct), ct);
     }
 

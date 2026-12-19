@@ -157,7 +157,36 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
     }
 
+    /// <summary>
+    /// 007: the log upload runs beside the loop and never holds it: entries are handed over without waiting, the sending is
+    /// a background task, and at the end only a short best-effort flush is made.
+    /// </summary>
     async Task<RunnerExit> RunLockedAsync(CancellationToken ct)
+    {
+        var uploader = new RunnerLogUploader(time, time.GetUtcNow(), UploadLogAsync, options.Adapter.Describe,
+            (name, fields) => files.LogEvent(name, fields));
+        using var uploading = new CancellationTokenSource();
+        files.LogObserver = uploader.Add;
+        var sending = uploader.RunAsync(uploading.Token);
+        try
+        {
+            return await RunLockedCoreAsync(ct);
+        }
+        finally
+        {
+            await uploading.CancelAsync();
+            await sending;
+            await uploader.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+            files.LogObserver = null;
+        }
+    }
+
+    Task UploadLogAsync(RunnerLogUploadRequest request, CancellationToken ct) =>
+        api is { } current
+            ? current.UploadRunnerLogAsync(projectId, agent.Name, request, ct)
+            : throw new CliException(ErrorCodes.ServerUnreachable, "not connected yet");
+
+    async Task<RunnerExit> RunLockedCoreAsync(CancellationToken ct)
     {
         startedAt = time.GetUtcNow();
         var previous = files.ReadState();
@@ -749,6 +778,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             ["exitCode"] = exitCode,
             ["outcome"] = Snake(report.Outcome),
             ["durationMs"] = clock.ElapsedMilliseconds,
+            ["costUsd"] = report.CostUsd is { } cost ? JsonValue.Create(cost) : null,
         });
         await SetStatusAsync(AgentStatus.Idle, ct);
         Save(state with

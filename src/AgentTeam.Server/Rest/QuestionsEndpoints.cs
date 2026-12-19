@@ -1,5 +1,6 @@
 using AgentTeam.Contracts;
 using AgentTeam.Core;
+using AgentTeam.Core.Domain;
 using AgentTeam.Server.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -20,5 +21,28 @@ public static class QuestionsEndpoints
             var res = await Shutdown.GuardAsync(lifetime, ct, token => core.Questions.AskAsync(http.Caller(), request, token));
             return res.Answer is null ? TypedResults.Accepted((string?)null, res) : TypedResults.Ok(res);
         });
+        // The answer to a question: a session token (agent or human) or, from the web board, an answer token.
+        // The body is read here, not bound: the filter must refuse a wrong content type (answer links) before it is parsed.
+        project.MapPost("/questions/{questionId}/answer", async (string questionId, HttpContext http, TeamCore core, CancellationToken ct) =>
+        {
+            var request = await ReadAnswerAsync(http.Request, ct);
+            return TypedResults.Created((string?)null, await core.Questions.AnswerAsync(http.Caller(), questionId, request.Body,
+                http.CallerTokenKind() == TokenKind.Answer, ct));
+        }).AllowAnswerToken();
+    }
+
+    private static async Task<AnswerRequest> ReadAnswerAsync(HttpRequest request, CancellationToken ct)
+    {
+        try
+        {
+            if (request.HasJsonContentType() && await request.ReadFromJsonAsync<AnswerRequest>(TeamJson.Options, ct) is { Body: not null } body)
+            {
+                return body;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+        throw TeamException.Validation("The body must be JSON like {\"body\": \"yes\"}.", ("field", "body"));
     }
 }

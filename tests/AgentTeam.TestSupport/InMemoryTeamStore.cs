@@ -38,7 +38,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string), Team> Teams { get; init; } = [];
         public Dictionary<(string, string), Agent> Agents { get; init; } = [];
         /// <summary>token hash → (project, agent, kind)</summary>
-        public Dictionary<string, (string ProjectId, string Agent, TokenKind Kind, DateTimeOffset At)> Tokens { get; init; } = [];
+        public Dictionary<string, (string ProjectId, string Agent, TokenKind Kind, DateTimeOffset At, DateTimeOffset? ExpiresAt)> Tokens { get; init; } = [];
         public Dictionary<(string, string), Message> Messages { get; init; } = [];
         public Dictionary<(string, string, string), Receipt> Receipts { get; init; } = [];
         public Dictionary<(string, string), BoardTask> Tasks { get; init; } = [];
@@ -49,9 +49,13 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string), FileReservation> Reservations { get; init; } = [];
         public List<TeamEvent> Events { get; init; } = [];
         public Dictionary<(string, string), TaskComment> Comments { get; init; } = [];
+        public Dictionary<(string, string), List<RunnerLogLineDto>> RunnerLines { get; init; } = [];
+        public Dictionary<(string, string, DateTimeOffset, int), RunnerTurnDto> RunnerTurns { get; init; } = [];
 
         public State Clone() => new()
         {
+            RunnerLines = RunnerLines.ToDictionary(p => p.Key, p => new List<RunnerLogLineDto>(p.Value)),
+            RunnerTurns = new(RunnerTurns),
             Projects = new(Projects),
             Teams = new(Teams),
             Agents = new(Agents),
@@ -70,8 +74,55 @@ public sealed class InMemoryTeamStore : ITeamStore
     }
 
     private sealed class Session(State s) : IStoreSession, IProjectRepository, ITeamRepository, IAgentRepository,
-        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository
+        IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository,
+        IRunnerLogRepository
     {
+        public IRunnerLogRepository RunnerLog => this;
+        Task<IReadOnlyList<RunnerLogLineDto>> IRunnerLogRepository.AppendLinesAsync(string projectId, string agent,
+            IReadOnlyList<RunnerLogLineDto> lines, int keep)
+        {
+            if (!s.RunnerLines.TryGetValue((projectId, agent), out var list))
+            {
+                s.RunnerLines[(projectId, agent)] = list = [];
+            }
+            var seq = list.Count == 0 ? 0 : list.Max(l => l.Seq);
+            var stored = new List<RunnerLogLineDto>();
+            foreach (var line in lines)
+            {
+                var withSeq = line with { Seq = ++seq };
+                list.Add(withSeq);
+                stored.Add(withSeq);
+            }
+            list.RemoveAll(l => l.Seq <= seq - keep);
+            return R<IReadOnlyList<RunnerLogLineDto>>(stored);
+        }
+        Task<IReadOnlyList<RunnerLogLineDto>> IRunnerLogRepository.ListLinesAsync(string projectId, string agent, long after, int limit) =>
+            R<IReadOnlyList<RunnerLogLineDto>>([.. (s.RunnerLines.GetValueOrDefault((projectId, agent)) ?? [])
+                .Where(l => l.Seq > after).OrderBy(l => l.Seq).Take(limit)]);
+        Task IRunnerLogRepository.UpsertTurnsAsync(string projectId, string agent, DateTimeOffset runnerStartedAt,
+            IReadOnlyList<RunnerTurnDto> turns, int keep)
+        {
+            foreach (var t in turns)
+            {
+                s.RunnerTurns[(projectId, agent, runnerStartedAt, t.Turn)] = t with { RunnerStartedAt = runnerStartedAt };
+            }
+            var mine = s.RunnerTurns.Where(p => p.Key.Item1 == projectId && p.Key.Item2 == agent)
+                .OrderByDescending(p => p.Value.StartedAt).ThenByDescending(p => p.Key.Item3).ThenByDescending(p => p.Key.Item4)
+                .Skip(keep).Select(p => p.Key).ToList();
+            foreach (var key in mine)
+            {
+                s.RunnerTurns.Remove(key);
+            }
+            return Done;
+        }
+        Task<IReadOnlyList<RunnerTurnDto>> IRunnerLogRepository.ListTurnsAsync(string projectId, string agent, int limit) =>
+            R<IReadOnlyList<RunnerTurnDto>>([.. s.RunnerTurns.Where(p => p.Key.Item1 == projectId && p.Key.Item2 == agent)
+                .OrderByDescending(p => p.Value.StartedAt).ThenByDescending(p => p.Key.Item3).ThenByDescending(p => p.Key.Item4)
+                .Take(limit).Select(p => p.Value)]);
+        Task<bool> IRunnerLogRepository.HasAnyAsync(string projectId, string agent) =>
+            R((s.RunnerLines.GetValueOrDefault((projectId, agent))?.Count ?? 0) > 0
+                || s.RunnerTurns.Keys.Any(k => k.Item1 == projectId && k.Item2 == agent));
+
         public ICommentRepository Comments => this;
         Task ICommentRepository.InsertAsync(TaskComment comment) { s.Comments.Add((comment.ProjectId, comment.Id), comment); return Done; }
         Task<IReadOnlyList<TaskComment>> ICommentRepository.ListAsync(string projectId, string taskId) =>
@@ -116,12 +167,21 @@ public sealed class InMemoryTeamStore : ITeamStore
         Task IAgentRepository.InsertAsync(Agent agent)
         {
             s.Agents.Add((agent.ProjectId, agent.Name), agent);
-            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session, agent.JoinedAt);
+            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session, agent.JoinedAt, null);
             return Done;
         }
-        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session)
+        public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session,
+            DateTimeOffset? expiresAt = null)
         {
-            s.Tokens[tokenHash] = (projectId, agent, kind, at);
+            s.Tokens[tokenHash] = (projectId, agent, kind, at, expiresAt);
+            return Done;
+        }
+        public Task RemoveExpiredTokensAsync(DateTimeOffset now)
+        {
+            foreach (var key in s.Tokens.Where(t => t.Value.ExpiresAt is { } e && e <= now).Select(t => t.Key).ToList())
+            {
+                s.Tokens.Remove(key);
+            }
             return Done;
         }
         public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null)
@@ -142,7 +202,7 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .OrderBy(a => a.Name, StringComparer.Ordinal)]);
         public Task<TokenMatch?> FindByTokenHashAsync(string projectId, string tokenHash) =>
             R(s.Tokens.TryGetValue(tokenHash, out var t) && t.ProjectId == projectId && s.Agents.TryGetValue((projectId, t.Agent), out var a)
-                ? new TokenMatch(a, t.Kind, t.At) : null);
+                ? new TokenMatch(a, t.Kind, t.At, t.ExpiresAt) : null);
         public Task<string?> FindProjectOfTokenAsync(string tokenHash) =>
             R(s.Tokens.TryGetValue(tokenHash, out var t) ? t.ProjectId : null);
 
@@ -207,6 +267,26 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId) =>
             R<IReadOnlyList<Message>>([.. s.Messages.Values
                 .Where(m => m.ProjectId == projectId && m.ReplyTo == messageId)
+                .OrderBy(m => m.Id, StringComparer.Ordinal)]);
+
+        public Task<IReadOnlyList<Message>> OpenQuestionsToHumanAsync(string projectId, DateTimeOffset now) =>
+            R<IReadOnlyList<Message>>([.. s.Messages.Values
+                .Where(m => m.ProjectId == projectId && m.Type == MessageType.Question
+                    && s.Receipts.ContainsKey((projectId, m.Id, Names.HumanAgent))
+                    && (m.ExpiresAt is null || m.ExpiresAt > now)
+                    && !s.Messages.Values.Any(a => a.ProjectId == projectId && a.ReplyTo == m.Id
+                        && ((a.Type == MessageType.Answer && a.From == Names.HumanAgent)
+                            || (a.Type == MessageType.Status && a.From == m.From && a.Body == ExpiryNotice.Body(m.Id)))))
+                .OrderBy(m => m.Id, StringComparer.Ordinal)]);
+
+        public Task<IReadOnlyList<Message>> ExpiredQuestionsToAnnounceAsync(DateTimeOffset now) =>
+            R<IReadOnlyList<Message>>([.. s.Messages.Values
+                .Where(m => m.Type == MessageType.Question && m.ExpiresAt is { } e && e <= now
+                    && s.Receipts.ContainsKey((m.ProjectId, m.Id, Names.HumanAgent))
+                    && !s.Messages.Values.Any(a => a.ProjectId == m.ProjectId && a.ReplyTo == m.Id
+                        && ((a.Type == MessageType.Answer && a.From == Names.HumanAgent)
+                            || (a.Type == MessageType.Status && a.From == m.From && a.Body == ExpiryNotice.Body(m.Id))))
+                    && !s.Events.Any(ev => ev.ProjectId == m.ProjectId && ev.Kind == EventKinds.QuestionClosed && ev.SubjectId == m.Id))
                 .OrderBy(m => m.Id, StringComparer.Ordinal)]);
 
         public Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter) =>

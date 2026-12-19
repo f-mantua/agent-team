@@ -177,7 +177,7 @@ public class PermitCommandTests
     {
         await using var f = await StartAsync();
         f.WriteAgent(Agent(timeoutMinutes: 1));
-        var time = new FakeTimeProvider();
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow); // the test server (real clock) refuses a question that expires in the past
 
         var run = Cli.Start(f.Env(Recorded("copilot-permission-request.json"), time), ["permit", "--copilot-hook"]);
         while ((await f.PermissionThreadAsync()).Count == 0)

@@ -101,6 +101,16 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             throw TeamException.Of(ErrorCodes.Unauthorized,
                 "This board link has expired: run 'team board --web' in the project folder to get a new one.");
         }
+        if (match.ExpiresAt is { } expiresAt && time.GetUtcNow() >= expiresAt)
+        {
+            await store.WriteAsync(async s =>
+            {
+                await s.Agents.RemoveExpiredTokensAsync(time.GetUtcNow());
+                return 0;
+            }, ct);
+            throw TeamException.Of(ErrorCodes.Unauthorized,
+                "This answer link has expired: run 'team board --web --answer' in the project folder to get a new one.");
+        }
         var agent = match.Agent;
 
         var now = time.GetUtcNow();

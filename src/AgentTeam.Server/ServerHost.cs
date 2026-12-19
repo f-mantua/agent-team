@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace AgentTeam.Server;
 
@@ -37,6 +38,7 @@ public static class ServerHost
         builder.Services.AddSingleton(_ => CreateStore(options));
         builder.Services.AddSingleton(sp => new TeamCore(sp.GetRequiredService<ITeamStore>(), options.Time));
         builder.Services.AddTeamMcp();
+        builder.Services.AddHostedService<QuestionExpirySweep>();
 
         var app = builder.Build();
         app.UseMiddleware<ErrorMapping>();
@@ -57,6 +59,7 @@ public static class ServerHost
         ContractsEndpoints.MapAuthenticated(project);
         ReservationsEndpoints.MapAuthenticated(project);
         BoardEndpoints.MapAuthenticated(project);
+        RunnerLogEndpoints.MapAuthenticated(project);
         app.MapTeamMcp();
         return app;
     }

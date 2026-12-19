@@ -10,6 +10,12 @@ public static class EventKinds
     public const string AgentLeft = "agent.left";
     public const string MessageSent = "message.sent";
     public const string MessageAcked = "message.acked";
+    /// <summary>007: a question to the human was answered or expired. Data: { questionId, state: answered|expired }.</summary>
+    public const string QuestionClosed = "question.closed";
+    /// <summary>007, transient (SSE only, with include=runner): new runner log lines. Data: { agent, lines }.</summary>
+    public const string RunnerLog = "runner.log";
+    /// <summary>007, transient: a turn of the runner started or ended. Data: { agent, turn }.</summary>
+    public const string RunnerTurn = "runner.turn";
     public const string TaskCreated = "task.created";
     public const string TaskUpdated = "task.updated";
     public const string TaskCommented = "task.commented";

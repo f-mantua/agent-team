@@ -15,8 +15,18 @@
     <select class="project-switcher" data-testid="project-switcher" name="project" aria-label="Project" hidden></select>
     <span class="conn" data-testid="conn" data-state="connecting">connecting</span>
   </header>
+  <nav class="menu" data-testid="nav" aria-label="Views">
+    <a href="#" data-testid="nav-overview" data-view="overview">Overview</a>
+    <a href="#" data-testid="nav-kanban" data-view="kanban">Kanban</a>
+    <a href="#" data-testid="nav-questions" data-view="questions">Questions <span class="count" data-testid="nav-questions-count" hidden></span></a>
+    <a href="#" data-testid="nav-agents" data-view="agents">Agents</a>
+    <a href="#" data-testid="nav-feed" data-view="feed">Feed</a>
+  </nav>
   <p class="banner" data-testid="conn-message" hidden></p>
-  <main class="board" data-testid="board">
+  <main class="board" data-testid="board" data-view="overview">
+    <section class="panel questions-view" data-testid="questions" aria-label="Questions" hidden></section>
+    <section class="panel agents-view" data-testid="agents" aria-label="Agents" hidden></section>
+    <section class="panel agent-view" data-testid="agent-view" aria-label="Agent" hidden></section>
     <section class="tasks" aria-label="Tasks">
       <form class="filters" data-testid="filters">
         <label>Team <select data-testid="filter-team" name="team"></select></label>

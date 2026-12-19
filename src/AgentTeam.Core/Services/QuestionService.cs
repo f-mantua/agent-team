@@ -5,9 +5,32 @@ using AgentTeam.Core.Domain;
 namespace AgentTeam.Core.Services;
 
 /// <summary>Questions that wait for the answer (FR-013): question → answer with replyTo.</summary>
-public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxNotifier notifier, MessagingService messaging)
+public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxNotifier notifier, MessagingService messaging,
+    EventService events)
 {
     public const int MaxTimeoutSeconds = 120;
+
+    /// <summary>
+    /// 007 (the server's expiry sweep): tells the boards about the questions to the human whose expiresAt has passed
+    /// and that nothing else closed: one question.closed event (state expired) per question, once. Returns how many.
+    /// </summary>
+    public async Task<int> AnnounceExpiredAsync(CancellationToken ct = default)
+    {
+        var now = time.GetUtcNow();
+        var recorded = await store.WriteAsync(async s =>
+        {
+            var due = await s.Messages.ExpiredQuestionsToAnnounceAsync(now);
+            var list = new List<TeamEvent>();
+            foreach (var q in due)
+            {
+                list.Add(await events.RecordAsync(s, q.ProjectId, "system", EventKinds.QuestionClosed, q.Id,
+                    new { questionId = q.Id, state = "expired" }));
+            }
+            return list;
+        }, ct);
+        events.Publish(recorded);
+        return recorded.Count;
+    }
 
     public async Task<AskResponse> AskAsync(Agent caller, AskRequest request, CancellationToken ct = default)
     {
@@ -46,13 +69,19 @@ public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxN
         }
     }
 
-    public async Task<MessageDto> AnswerAsync(Agent caller, string questionId, string body, CancellationToken ct = default)
+    /// <param name="onlyToHuman">True for an answer link (007): it may answer only questions addressed to the human.</param>
+    public async Task<MessageDto> AnswerAsync(Agent caller, string questionId, string body, bool onlyToHuman = false,
+        CancellationToken ct = default)
     {
         var question = await store.ReadAsync(s => s.Messages.GetAsync(caller.ProjectId, questionId), ct)
             ?? throw TeamException.NotFound(ErrorCodes.MessageNotFound, $"Question '{questionId}' does not exist.", ("questionId", questionId));
         if (question.Type != MessageType.Question)
         {
             throw TeamException.Validation($"Message '{questionId}' is not a question.", ("field", "questionId"));
+        }
+        if (onlyToHuman && !question.Recipients.Contains(Names.HumanAgent))
+        {
+            throw TeamException.Of(ErrorCodes.HumanOnly, "An answer link answers only questions addressed to the human.");
         }
         return (await messaging.SendAsync(caller, new SendMessageRequest
         {

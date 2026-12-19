@@ -39,6 +39,7 @@ public static class Mapping
         Refs = [.. m.Refs.Select(r => r.ToDto())],
         IdempotencyKey = m.IdempotencyKey,
         CreatedAt = m.CreatedAt,
+        ExpiresAt = m.ExpiresAt,
         Receipt = forReader is null ? null : new ReceiptDto { DeliveredAt = forReader.DeliveredAt, AckedAt = forReader.AckedAt },
         Receipts = forSender?.Select(r => new ReceiptDto { Agent = r.Agent, DeliveredAt = r.DeliveredAt, AckedAt = r.AckedAt }).ToList(),
     };

@@ -31,6 +31,21 @@ public sealed class EventService(ITeamStore store, TimeProvider time, IIdGenerat
         }
     }
 
+    /// <summary>The transient kinds of the runner log: never stored, never in a replay (data-model.md, 007 R8).</summary>
+    public static bool IsTransient(string kind) => kind is EventKinds.RunnerLog or EventKinds.RunnerTurn;
+
+    /// <summary>Publishes a runner.log / runner.turn event to the streams that asked for runner events. Not stored.</summary>
+    public void PublishTransient(string projectId, string actor, string kind, object data) =>
+        sink.PublishTransient(projectId, new EventDto
+        {
+            Id = ids.NewId(),
+            At = time.GetUtcNow(),
+            Actor = actor,
+            Kind = kind,
+            SubjectId = actor,
+            Data = JsonSerializer.SerializeToNode(data, TeamJson.Options)?.AsObject(),
+        });
+
     public async Task<IReadOnlyList<EventDto>> ListAsync(string projectId, string? after, int limit)
     {
         var events = await store.ReadAsync(s => s.Events.ListAsync(projectId, after, Math.Clamp(limit, 1, 1000)));
@@ -69,7 +84,12 @@ public sealed class EventService(ITeamStore store, TimeProvider time, IIdGenerat
 
         await foreach (var e in channel.Reader.ReadAllAsync(ct))
         {
-            if (last is null || string.CompareOrdinal(e.Id, last) > 0)
+            if (IsTransient(e.Kind))
+            {
+                // Not part of the log: it does not move the cursor of the stored events.
+                yield return e;
+            }
+            else if (last is null || string.CompareOrdinal(e.Id, last) > 0)
             {
                 last = e.Id;
                 yield return e;

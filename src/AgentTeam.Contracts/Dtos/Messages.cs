@@ -18,6 +18,9 @@ public sealed record SendMessageRequest
     public Priority? Priority { get; init; }
     public IReadOnlyList<RefDto>? Refs { get; init; }
     public string? IdempotencyKey { get; init; }
+
+    /// <summary>1.2, only on a question: after this moment nobody can answer it any more (`team permit` sets it).</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
 }
 
 public sealed record ReceiptDto
@@ -28,7 +31,7 @@ public sealed record ReceiptDto
     public DateTimeOffset? AckedAt { get; init; }
 }
 
-/// <summary>Message envelope v1.1 (docs/protocol/message.schema.json).</summary>
+/// <summary>Message envelope v1.2 (docs/protocol/message.schema.json).</summary>
 public sealed record MessageDto
 {
     public required string Id { get; init; }
@@ -45,6 +48,8 @@ public sealed record MessageDto
     public IReadOnlyList<RefDto> Refs { get; init; } = [];
     public string? IdempotencyKey { get; init; }
     public required DateTimeOffset CreatedAt { get; init; }
+    /// <summary>1.2: only on a question; it cannot be answered after this moment.</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
     /// <summary>State for the reader (inbox reads only).</summary>
     public ReceiptDto? Receipt { get; init; }
     /// <summary>Per-recipient state (sender only).</summary>
@@ -59,6 +64,12 @@ public sealed record AskRequest
     public required string Body { get; init; }
     public string? Thread { get; init; }
     public int TimeoutSeconds { get; init; } = 60;
+}
+
+/// <summary>Body of POST questions/{questionId}/answer.</summary>
+public sealed record AnswerRequest
+{
+    public required string Body { get; init; }
 }
 
 public sealed record AskResponse(MessageDto Question, MessageDto? Answer);

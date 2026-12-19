@@ -39,6 +39,42 @@ public partial class StaticFilesTests
         Assert.Equal(html, await app.Client.GetStringAsync(Page("01JDQ000000000000000000099")));
     }
 
+    [Theory]
+    [InlineData("kanban")]
+    [InlineData("questions")]
+    [InlineData("agents")]
+    [InlineData("agents/dev-1")]
+    [InlineData("feed")]
+    [InlineData("nonsense")]
+    [InlineData("kanban/extra/deep")]
+    [InlineData("agents/")]
+    public async Task Every_view_path_of_a_project_serves_the_same_page_with_the_board_headers(string subPath)
+    {
+        await using var app = await TestApp.StartAsync();
+        var overview = await app.Client.GetStringAsync(Page("p"));
+
+        var res = await app.Client.GetAsync(Page("p") + "/" + subPath);
+
+        Assert.Equal(200, (int)res.StatusCode);
+        Assert.Equal("text/html", res.Content.Headers.ContentType?.MediaType);
+        AssertBoardHeaders(res);
+        Assert.Equal(overview, await res.Content.ReadAsStringAsync()); // no data inside: the router in the page decides the view
+    }
+
+    [Fact]
+    public async Task Assets_still_win_over_the_view_paths_and_the_api_is_untouched()
+    {
+        await using var app = await TestApp.StartAsync();
+
+        var asset = await app.Client.GetAsync("/board/assets/board.js");
+        var missing = await app.Client.GetAsync("/board/assets/nope.js");
+        var api = await app.Client.GetAsync("/api/v1/projects/p/board/view");
+
+        Assert.Equal("text/javascript", asset.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(404, (int)missing.StatusCode);
+        Assert.NotEqual("text/html", api.Content.Headers.ContentType?.MediaType);
+    }
+
     [Fact]
     public async Task Page_has_no_inline_scripts_or_styles()
     {

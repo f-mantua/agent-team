@@ -356,6 +356,252 @@ public abstract class StoreContractTests
         Assert.Null(await store.ReadAsync(s => s.Messages.GetAsync(b.Id, q.Id)));
     }
 
+    // ---------- Questions to the human (007 T003) ----------
+
+    private static readonly DateTimeOffset Now = T0.AddHours(1);
+
+    private Message Question(string projectId, string from = "dev-1@default", string to = "human", DateTimeOffset? expiresAt = null,
+        string thread = "perm-dev-1") =>
+        NewMessage(projectId, from, [to], thread) with { Type = MessageType.Question, ExpiresAt = expiresAt };
+
+    private Message Reply(Message question, MessageType type, string from, string? body = null) =>
+        NewMessage(question.ProjectId, from, [question.From.Split('@')[0]], question.Thread, replyTo: question.Id)
+            with { Type = type, Body = body ?? "reply" };
+
+    private async Task<IReadOnlyList<string>> OpenQuestionIdsAsync(ITeamStore store, string projectId) =>
+        [.. (await store.ReadAsync(s => s.Messages.OpenQuestionsToHumanAsync(projectId, Now))).Select(m => m.Id)];
+
+    [Fact]
+    public async Task Messages_keep_expiresAt_when_stored_and_read()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var expires = T0.AddMinutes(30);
+        var question = Question(a.Id, expiresAt: expires);
+        var plain = NewMessage(a.Id, "dev-1@default", ["human"]);
+        await store.WriteAsync(async s =>
+        {
+            await s.Messages.InsertAsync(question);
+            await s.Messages.InsertAsync(plain);
+            return 0;
+        });
+
+        Assert.Equal(expires, (await store.ReadAsync(s => s.Messages.GetAsync(a.Id, question.Id)))!.ExpiresAt);
+        Assert.Null((await store.ReadAsync(s => s.Messages.GetAsync(a.Id, plain.Id)))!.ExpiresAt);
+    }
+
+    [Fact]
+    public async Task Open_questions_are_the_questions_to_human_nobody_closed_oldest_first()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var first = Question(a.Id);
+        var toDev = Question(a.Id, to: "tester");
+        var info = NewMessage(a.Id, "dev-1@default", ["human"]);
+        var second = Question(a.Id, from: "tester@default", thread: "perm-tester");
+        var otherProject = Question(b.Id);
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { first, toDev, info, second, otherProject })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            return 0;
+        });
+
+        Assert.Equal([first.Id, second.Id], await OpenQuestionIdsAsync(store, a.Id));
+        Assert.Equal([otherProject.Id], await OpenQuestionIdsAsync(store, b.Id));
+    }
+
+    [Fact]
+    public async Task An_answer_from_human_closes_a_question_but_an_answer_from_an_agent_does_not()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var byHuman = Question(a.Id);
+        var byAgent = Question(a.Id);
+        await store.WriteAsync(async s =>
+        {
+            await s.Messages.InsertAsync(byHuman);
+            await s.Messages.InsertAsync(byAgent);
+            await s.Messages.InsertAsync(Reply(byHuman, MessageType.Answer, "human"));
+            await s.Messages.InsertAsync(Reply(byAgent, MessageType.Answer, "tester@default"));
+            return 0;
+        });
+
+        Assert.Equal([byAgent.Id], await OpenQuestionIdsAsync(store, a.Id));
+    }
+
+    [Fact]
+    public async Task An_expiry_notice_from_the_asker_closes_a_question_but_another_status_does_not()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var expired = Question(a.Id);
+        var chatter = Question(a.Id);
+        var forged = Question(a.Id);
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { expired, chatter, forged })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            await s.Messages.InsertAsync(Reply(expired, MessageType.Status, "dev-1@default", $"permission question {expired.Id} expired: denied"));
+            await s.Messages.InsertAsync(Reply(chatter, MessageType.Status, "dev-1@default", "still working on it"));
+            await s.Messages.InsertAsync(Reply(forged, MessageType.Status, "tester@default", $"permission question {forged.Id} expired: denied"));
+            return 0;
+        });
+
+        Assert.Equal([chatter.Id, forged.Id], await OpenQuestionIdsAsync(store, a.Id));
+    }
+
+    [Fact]
+    public async Task A_question_whose_expiresAt_has_passed_is_not_open()
+    {
+        var (store, a, _) = await TwoProjectsAsync();
+        var past = Question(a.Id, expiresAt: Now.AddSeconds(-1));
+        var exactly = Question(a.Id, expiresAt: Now);
+        var future = Question(a.Id, expiresAt: Now.AddSeconds(1));
+        var never = Question(a.Id);
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { past, exactly, future, never })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            return 0;
+        });
+
+        Assert.Equal([future.Id, never.Id], await OpenQuestionIdsAsync(store, a.Id));
+    }
+
+    [Fact]
+    public async Task Expired_questions_to_announce_are_those_past_expiresAt_nobody_closed_and_no_event_told_about()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var past = Question(a.Id, expiresAt: Now.AddSeconds(-1));
+        var exactly = Question(a.Id, expiresAt: Now);
+        var future = Question(a.Id, expiresAt: Now.AddSeconds(1));
+        var never = Question(a.Id);
+        var answered = Question(a.Id, expiresAt: Now.AddMinutes(-5));
+        var noticed = Question(a.Id, expiresAt: Now.AddMinutes(-5));
+        var announced = Question(a.Id, expiresAt: Now.AddMinutes(-5));
+        var otherProject = Question(b.Id, expiresAt: Now.AddMinutes(-5));
+        var toAgent = Question(a.Id, to: "tester", expiresAt: Now.AddMinutes(-5));
+        await store.WriteAsync(async s =>
+        {
+            foreach (var m in new[] { past, exactly, future, never, answered, noticed, announced, otherProject, toAgent })
+            {
+                await s.Messages.InsertAsync(m);
+            }
+            await s.Messages.InsertAsync(Reply(answered, MessageType.Answer, "human", "yes"));
+            await s.Messages.InsertAsync(Reply(noticed, MessageType.Status, "dev-1@default", $"permission question {noticed.Id} expired: denied"));
+            await s.Events.InsertAsync(new TeamEvent(Id(), a.Id, T0, "system", EventKinds.QuestionClosed, announced.Id,
+                """{"questionId":"x","state":"expired"}"""));
+            return 0;
+        });
+
+        var due = await store.ReadAsync(s => s.Messages.ExpiredQuestionsToAnnounceAsync(Now));
+
+        Assert.Equal(new[] { past.Id, exactly.Id, otherProject.Id }.Order(StringComparer.Ordinal),
+            due.Select(m => m.Id).Order(StringComparer.Ordinal));
+    }
+
+    // ---------- Runner log (007 T020) ----------
+
+    private async Task<(ITeamStore Store, Project A, Project B)> WithAgentsAsync()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        await store.WriteAsync(async s =>
+        {
+            await s.Agents.InsertAsync(NewAgent(a.Id, "dev-1"));
+            await s.Agents.InsertAsync(NewAgent(a.Id, "dev-2"));
+            await s.Agents.InsertAsync(NewAgent(b.Id, "dev-1"));
+            return 0;
+        });
+        return (store, a, b);
+    }
+
+    private static Task<int> UpsertAsync(ITeamStore store, string project, string agent, DateTimeOffset life,
+        IReadOnlyList<RunnerTurnDto> turns, int keep) =>
+        store.WriteAsync(async s =>
+        {
+            await s.RunnerLog.UpsertTurnsAsync(project, agent, life, turns, keep);
+            return 0;
+        });
+
+    private static RunnerLogLineDto Line(string text, int? turn = 1, RunnerLogKind kind = RunnerLogKind.Cli) =>
+        new() { At = T0, Turn = turn, Kind = kind, Text = text };
+
+    [Fact]
+    public async Task Runner_log_lines_get_increasing_seq_per_agent_and_read_after_a_seq()
+    {
+        var (store, a, b) = await WithAgentsAsync();
+        var first = await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("one"), Line("two", null, RunnerLogKind.Runner)], 2000));
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("three")], 2000));
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-2", [Line("other agent")], 2000));
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(b.Id, "dev-1", [Line("other project")], 2000));
+
+        Assert.Equal([1L, 2L], first.Select(l => l.Seq));
+        var all = await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-1", 0, 100));
+        Assert.Equal(["one", "two", "three"], all.Select(l => l.Text));
+        Assert.Equal([1L, 2L, 3L], all.Select(l => l.Seq));
+        Assert.Null(all[1].Turn);
+        Assert.Equal(RunnerLogKind.Runner, all[1].Kind);
+        Assert.Equal(T0, all[0].At);
+        Assert.Equal(["three"], (await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-1", 2, 100))).Select(l => l.Text));
+        Assert.Equal(["one"], (await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-1", 0, 1))).Select(l => l.Text));
+        Assert.Equal(["other agent"], (await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-2", 0, 100))).Select(l => l.Text));
+    }
+
+    [Fact]
+    public async Task Runner_log_keeps_only_the_newest_lines_and_seq_is_never_reused()
+    {
+        var (store, a, _) = await WithAgentsAsync();
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("1"), Line("2"), Line("3")], 3));
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("4"), Line("5")], 3));
+
+        var kept = await store.ReadAsync(s => s.RunnerLog.ListLinesAsync(a.Id, "dev-1", 0, 100));
+
+        Assert.Equal(["3", "4", "5"], kept.Select(l => l.Text));
+        Assert.Equal([3L, 4L, 5L], kept.Select(l => l.Seq));
+        var more = await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("6")], 3));
+        Assert.Equal(6L, more[0].Seq);
+    }
+
+    [Fact]
+    public async Task Runner_turns_are_replaced_by_key_listed_newest_first_and_capped()
+    {
+        var (store, a, _) = await WithAgentsAsync();
+        var life1 = T0;
+        var life2 = T0.AddHours(1);
+        RunnerTurnDto Turn(int n, DateTimeOffset startedAt, string? outcome = null, DateTimeOffset? ended = null) =>
+            new() { Turn = n, StartedAt = startedAt, EndedAt = ended, Outcome = outcome, ExitCode = outcome is null ? null : 0, CostUsd = outcome is null ? null : 0.125m };
+        await UpsertAsync(store, a.Id, "dev-1", life1, [Turn(1, T0.AddMinutes(1)), Turn(2, T0.AddMinutes(2))], 50);
+        await UpsertAsync(store, a.Id, "dev-1", life1, [Turn(2, T0.AddMinutes(2), "ok", T0.AddMinutes(3))], 50);
+        await UpsertAsync(store, a.Id, "dev-1", life2, [Turn(1, T0.AddHours(1).AddMinutes(1))], 50);
+
+        var turns = await store.ReadAsync(s => s.RunnerLog.ListTurnsAsync(a.Id, "dev-1", 50));
+
+        Assert.Equal([(life2, 1), (life1, 2), (life1, 1)], turns.Select(t => (t.RunnerStartedAt!.Value, t.Turn)));
+        Assert.Equal("ok", turns[1].Outcome);
+        Assert.Equal(0.125m, turns[1].CostUsd);
+        Assert.Equal(T0.AddMinutes(3), turns[1].EndedAt);
+        Assert.Null(turns[2].Outcome);
+
+        await UpsertAsync(store, a.Id, "dev-1", life2, [Turn(2, T0.AddHours(2))], 2);
+        Assert.Equal([(life2, 2), (life2, 1)],
+            (await store.ReadAsync(s => s.RunnerLog.ListTurnsAsync(a.Id, "dev-1", 50))).Select(t => (t.RunnerStartedAt!.Value, t.Turn)));
+    }
+
+    [Fact]
+    public async Task Runner_log_has_any_only_for_agents_that_uploaded()
+    {
+        var (store, a, _) = await WithAgentsAsync();
+        await store.WriteAsync(s => s.RunnerLog.AppendLinesAsync(a.Id, "dev-1", [Line("x")], 10));
+        await UpsertAsync(store, a.Id, "dev-2", T0, [new RunnerTurnDto { Turn = 1, StartedAt = T0 }], 10);
+
+        Assert.True(await store.ReadAsync(s => s.RunnerLog.HasAnyAsync(a.Id, "dev-1")));
+        Assert.True(await store.ReadAsync(s => s.RunnerLog.HasAnyAsync(a.Id, "dev-2")));
+        Assert.False(await store.ReadAsync(s => s.RunnerLog.HasAnyAsync(a.Id, "nobody")));
+    }
+
     // ---------- Task ----------
 
     private BoardTask NewTask(string projectId, int number, string? assignee = null) =>

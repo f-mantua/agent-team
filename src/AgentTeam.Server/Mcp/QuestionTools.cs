@@ -45,5 +45,5 @@ public sealed class QuestionTools(TeamCore core, McpSessions sessions)
         [Description("Answer text.")] string body,
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
-            await core.Questions.AnswerAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), questionId, body, cancellationToken));
+            await core.Questions.AnswerAsync(await sessions.For(core, server).RequireAgentAsync(cancellationToken), questionId, body, ct: cancellationToken));
 }

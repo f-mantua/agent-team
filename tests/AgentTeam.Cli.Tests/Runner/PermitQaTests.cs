@@ -18,7 +18,7 @@ public sealed class PermitQaTests : IAsyncLifetime
 
     private CliHarness h = null!;
     private string projectId = "";
-    private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 12, 11, 20, 0, 0, TimeSpan.Zero));
+    private readonly FakeTimeProvider time = new(DateTimeOffset.UtcNow); // the server refuses a question that expires in the past
 
     public async ValueTask InitializeAsync()
     {

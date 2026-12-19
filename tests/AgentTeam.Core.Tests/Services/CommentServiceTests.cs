@@ -55,7 +55,7 @@ public class CommentServiceTests
             Assert.Equal("task-T-1", msg.Thread);
             Assert.Equal("[T-1 Login] please cover the empty ISBN case", msg.Body);
             Assert.Equal(Priority.Normal, msg.Priority);
-            Assert.Equal("1.1", msg.ProtocolVersion);
+            Assert.Equal("1.2", msg.ProtocolVersion);
             var r = Assert.Single(msg.Refs);
             Assert.Equal(RefKind.Task, r.Kind);
             Assert.Equal("T-1", r.Value);
@@ -269,6 +269,7 @@ public class CommentServiceTests
             public IContractRepository Contracts => s.Contracts;
             public IReservationRepository Reservations => s.Reservations;
             public ICommentRepository Comments => s.Comments;
+            public IRunnerLogRepository RunnerLog => s.RunnerLog;
             public IEventRepository Events => this;
 
             public Task InsertAsync(TeamEvent teamEvent) =>

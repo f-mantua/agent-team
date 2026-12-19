@@ -16,26 +16,55 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
     /// A new revocable board token for the human (kind board, research.md R2) and the link that carries it in the
     /// fragment: <paramref name="serverUrl"/>/board/{projectId}#token=….
     /// </summary>
-    public async Task<BoardAccessDto> CreateAccessAsync(Agent caller, string serverUrl, CancellationToken ct = default)
+    public Task<BoardAccessDto> CreateAccessAsync(Agent caller, string serverUrl, CancellationToken ct = default) =>
+        CreateAccessAsync(caller, serverUrl, null, ct);
+
+    /// <summary>
+    /// 007: with <see cref="BoardAccessRequest.Answer"/> also an answer token (kind answer) that expires after
+    /// <see cref="BoardAccessRequest.AnswerHours"/> (1-168, default 8) and carries `&amp;answer=…` in the link.
+    /// </summary>
+    public async Task<BoardAccessDto> CreateAccessAsync(Agent caller, string serverUrl, BoardAccessRequest? request, CancellationToken ct = default)
     {
         RequireHuman(caller);
+        var hours = request?.AnswerHours ?? DefaultAnswerHours;
+        if (request is { Answer: true } && hours is < 1 or > MaxAnswerHours)
+        {
+            throw TeamException.Validation($"answerHours must be between 1 and {MaxAnswerHours}.", ("field", "answerHours"));
+        }
+        var now = time.GetUtcNow();
         var token = tokens.NewToken();
+        var answer = request is { Answer: true } ? tokens.NewToken() : null;
+        var answerExpires = now.AddHours(hours);
         await store.WriteAsync(async s =>
         {
-            await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(token), time.GetUtcNow(), TokenKind.Board);
+            await s.Agents.RemoveExpiredTokensAsync(now);
+            await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(token), now, TokenKind.Board);
+            if (answer is not null)
+            {
+                await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(answer), now, TokenKind.Answer, answerExpires);
+            }
             return 0;
         }, ct);
         var page = Routes.Fill(Routes.BoardPage, ("projectId", caller.ProjectId));
-        return new BoardAccessDto(token, $"{serverUrl.TrimEnd('/')}{page}#token={token}");
+        var fragment = answer is null ? $"token={token}" : $"token={token}&answer={answer}";
+        return new BoardAccessDto(token, $"{serverUrl.TrimEnd('/')}{page}#{fragment}")
+        {
+            AnswerToken = answer,
+            AnswerExpiresAt = answer is null ? null : answerExpires,
+        };
     }
 
-    /// <summary>Revokes every board token of the project; the human's session tokens stay valid.</summary>
+    public const int DefaultAnswerHours = 8;
+    public const int MaxAnswerHours = 168;
+
+    /// <summary>Revokes every board and answer token of the project; the human's session tokens stay valid.</summary>
     public async Task RevokeAccessAsync(Agent caller, CancellationToken ct = default)
     {
         RequireHuman(caller);
         await store.WriteAsync(async s =>
         {
             await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, TokenKind.Board);
+            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, TokenKind.Answer);
             return 0;
         }, ct);
     }
@@ -159,6 +188,25 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
             return (await s.Messages.QueryAsync(caller.ProjectId, filter), all);
         }, ct);
         return [.. messages.Select(m => MessagingService.ToDto(m, byName))];
+    }
+
+    /// <summary>
+    /// 007: the questions addressed to the human that nobody answered and that have not expired, oldest first. Human
+    /// (session or board link). Reads only. `permission` when the thread starts with `perm-` (team permit), else `question`.
+    /// </summary>
+    public async Task<OpenQuestionsDto> OpenQuestionsAsync(Agent caller, CancellationToken ct = default)
+    {
+        RequireHuman(caller);
+        var now = time.GetUtcNow();
+        var (questions, byName) = await store.ReadAsync(async s =>
+            (await s.Messages.OpenQuestionsToHumanAsync(caller.ProjectId, now),
+                (await s.Agents.ListAsync(caller.ProjectId)).ToDictionary(a => a.Name)), ct);
+        return new OpenQuestionsDto([.. questions.Select(q => new OpenQuestionDto
+        {
+            Question = MessagingService.ToDto(q, byName),
+            Kind = q.Thread.StartsWith("perm-", StringComparison.Ordinal) ? OpenQuestionKind.Permission : OpenQuestionKind.Question,
+            ExpiresAt = q.ExpiresAt,
+        })]);
     }
 
     internal static void RequireHuman(Agent caller)

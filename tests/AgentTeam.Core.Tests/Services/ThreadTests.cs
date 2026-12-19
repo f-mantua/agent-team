@@ -29,7 +29,8 @@ public class ThreadTests
         await t.SendAsync("human", "dev-1", "no", MessageType.Answer, thread: "perm-dev-1", replyTo: q2.Id);
         var a3 = (await t.SendAsync("tester", "dev-1", "me too", MessageType.Answer, thread: "perm-dev-1", replyTo: q1.Id)).Message;
         // A reply to q1 in another thread is not part of this thread.
-        await t.SendAsync("human", "dev-1", "elsewhere", MessageType.Answer, thread: "other", replyTo: q1.Id);
+        // (From the tester: since 007 the human answers a question to the human only once.)
+        await t.SendAsync("tester", "dev-1", "elsewhere", MessageType.Answer, thread: "other", replyTo: q1.Id);
 
         var replies = await t.Core.Messaging.GetThreadAsync(t["tester"], "perm-dev-1", replyTo: q1.Id);
 
