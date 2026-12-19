@@ -1,0 +1,17 @@
+using AgentTeam.Contracts;
+
+namespace AgentTeam.Core.Abstractions;
+
+public sealed record UsageAttempt(string Agent, string Id, AttemptStart Start, AttemptFinish? Finish = null, long? MicroUsd = null);
+public sealed record UsageSession(string Agent, string Provider, string Session, long? HighWater, long? Context);
+
+public interface IUsageRepository
+{
+    Task<UsageAttempt?> FindAsync(string project, string id);
+    Task<UsageAttempt?> OpenAsync(string project, string agent);
+    Task SaveAsync(string project, UsageAttempt attempt);
+    Task<List<UsageAttempt>> WindowAsync(string project, DateTimeOffset since);
+    Task<UsageSession?> SessionAsync(string project, string agent, string provider, string session);
+    Task<List<UsageSession>> LatestAsync(string project);
+    Task SaveSessionAsync(string project, UsageSession session);
+}

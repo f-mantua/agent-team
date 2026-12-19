@@ -24,6 +24,7 @@ public interface IStoreSession
     IReservationRepository Reservations { get; }
     IEventRepository Events { get; }
     ICommentRepository Comments { get; }
+    IUsageRepository Usage { get; }
     IRunnerLogRepository RunnerLog { get; }
 }
 

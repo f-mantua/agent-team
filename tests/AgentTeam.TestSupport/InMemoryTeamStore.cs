@@ -52,8 +52,13 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string), List<RunnerLogLineDto>> RunnerLines { get; init; } = [];
         public Dictionary<(string, string, DateTimeOffset, int), RunnerTurnDto> RunnerTurns { get; init; } = [];
 
+        public Dictionary<(string, string), UsageAttempt> Attempts { get; init; } = [];
+        public Dictionary<(string, string, string, string), UsageSession> Sessions { get; init; } = [];
+        public Dictionary<(string, string), UsageSession> Latest { get; init; } = [];
+
         public State Clone() => new()
         {
+            Attempts = new(Attempts), Sessions = new(Sessions), Latest = new(Latest),
             RunnerLines = RunnerLines.ToDictionary(p => p.Key, p => new List<RunnerLogLineDto>(p.Value)),
             RunnerTurns = new(RunnerTurns),
             Projects = new(Projects),
@@ -75,8 +80,29 @@ public sealed class InMemoryTeamStore : ITeamStore
 
     private sealed class Session(State s) : IStoreSession, IProjectRepository, ITeamRepository, IAgentRepository,
         IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository,
-        IRunnerLogRepository
+        IRunnerLogRepository, IUsageRepository
     {
+        public IUsageRepository Usage => this;
+        public Task<UsageAttempt?> FindAsync(string project, string id) => R(s.Attempts.GetValueOrDefault((project, id)));
+        public Task<UsageAttempt?> OpenAsync(string project, string agent) =>
+            R<UsageAttempt?>(s.Attempts.FirstOrDefault(x => x.Key.Item1 == project && x.Value.Agent == agent && x.Value.Finish is null).Value);
+        public Task SaveAsync(string project, UsageAttempt attempt)
+        {
+            s.Attempts[(project, attempt.Id)] = attempt;
+            return Task.CompletedTask;
+        }
+        public Task<List<UsageAttempt>> WindowAsync(string project, DateTimeOffset since) =>
+            R(s.Attempts.Where(x => x.Key.Item1 == project && x.Value.Finish?.CompletedAt >= since).Select(x => x.Value).ToList());
+        public Task<UsageSession?> SessionAsync(string project, string agent, string provider, string session) =>
+            R(s.Sessions.GetValueOrDefault((project, agent, provider, session)));
+        public Task<List<UsageSession>> LatestAsync(string project) =>
+            R(s.Latest.Where(x => x.Key.Item1 == project).Select(x => x.Value).ToList());
+        public Task SaveSessionAsync(string project, UsageSession session)
+        {
+            s.Latest[(project, session.Agent)] = s.Sessions[(project, session.Agent, session.Provider, session.Session)] = session;
+            return Task.CompletedTask;
+        }
+
         public IRunnerLogRepository RunnerLog => this;
         Task<IReadOnlyList<RunnerLogLineDto>> IRunnerLogRepository.AppendLinesAsync(string projectId, string agent,
             IReadOnlyList<RunnerLogLineDto> lines, int keep)

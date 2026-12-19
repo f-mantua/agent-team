@@ -108,6 +108,6 @@ public static class McpToolNames
         Join, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
         GetThread, Ask, Answer, ListTasks, GetTask, CreateTask, ClaimTask, AssignTask, UpdateTaskStatus,
         PublishContract, GetContract, ListContracts, SubscribeContract, ReserveFiles, ReleaseFiles,
-        ListReservations, AddComment, ListComments,
+        ListReservations, AddComment, ListComments, GetUsage,
     ];
 }
