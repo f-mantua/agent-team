@@ -69,6 +69,8 @@ public sealed class RunnerLogUploadScenarioTests : IAsyncLifetime
         await Eventually(() => files!.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
 
         using var board = await BoardAsync();
+        var usage = await board.GetFromJsonAsync<UsageSnapshot>(Routes.Fill(Routes.Usage, ("projectId", projectId)), TeamJson.Options);
+        Assert.Equal(1, usage!.Agents["dev-1"].TurnsLastHour);
         var uploaded = await Eventually(async () =>
         {
             var log = await ReadLogAsync(board);
