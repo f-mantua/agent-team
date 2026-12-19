@@ -846,26 +846,6 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     readonly object sessionGate = new();
 
-    enum SessionRetry
-    {
-        None,
-        Retry,
-    }
-
-    /// <summary>Set by <see cref="RunOneTurnAsync"/>: the CLI's session state disagreed with ours, run the batch once more.</summary>
-    SessionRetry sessionRetry;
-
-    /// <summary>The next prompt is the one with the introduction although the session exists (after "already in use").</summary>
-    bool introduceNext;
-
-    static List<string> Snapshot(List<string> lines)
-    {
-        lock (lines)
-        {
-            return [.. lines];
-        }
-    }
-
     /// <summary>
     /// permit is killed with the CLI: a question still pending when the turn ends would stay open in human's inbox
     /// forever. Closed with a status in its thread (contracts/permit.md), then permission.json is removed.
