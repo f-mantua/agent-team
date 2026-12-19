@@ -258,6 +258,28 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task Usage_receipt_replays_after_restart_without_launching_another_child()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var api = f.Api("be-dev");
+        var id = Ulid.NewUlid().ToString();
+        var start = new AttemptStart("fake", "s", true);
+        await api.StartAttemptAsync(f.ProjectId, "be-dev", id, start, ct);
+        var receipt = new AttemptFinish(DateTimeOffset.UtcNow, "completed", "s", new(1,2,0,3,6));
+        await api.FinishAttemptAsync(f.ProjectId, "be-dev", id, receipt, ct);
+        f.Files.WriteState(new RunnerState
+        {
+            Agent = "be-dev", ProjectId = f.ProjectId, Cli = "fake", Pid = 1, State = RunnerStatus.Stopped,
+            SessionId = "s", Since = DateTimeOffset.UtcNow, Usage = new(id, start, receipt),
+        });
+        f.Start();
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, Usage: null }, "receipt acknowledged");
+        Assert.Empty(f.Host.Turns);
+        Assert.Equal(1, (await api.UsageAsync(f.ProjectId, ct)).Agents["be-dev"].TurnsLastHour);
+    }
+
+    [Fact]
     public async Task A_message_runs_one_turn_creating_the_session_and_the_next_resumes_it()
     {
         await using var f = await StartAsync();

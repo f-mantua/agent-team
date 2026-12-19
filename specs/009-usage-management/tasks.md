@@ -15,11 +15,11 @@ Paths below use `src/AgentTeam.` before project names and `tests/AgentTeam.` for
 
 Prove both views reconcile a mixed ten-turn sample including duplicate settlement.
 
-- [ ] T004 [P] [US1] Red normalization, outage, delayed duplicate finish across UTC midnight (day, hour and trailing counts), crash recovery and baseline cases in Cli.Tests/UsageTests.cs and Core.Tests/UsageTests.cs.
-- [ ] T005 [P] [US1] Red start and finish REST contracts plus usage REST and MCP contracts including access checks in Server.Tests/UsageContractTests.cs and mixed board scenario in E2E.Tests/RunnerUsageTests.cs.
-- [ ] T006 [US1] Implement atomic admission, settlement and rollups in Core/Services/UsageService.cs and Storage.Sqlite/Repositories/SqliteUsageRepository.cs per data-model.md Attempt.id, Attempt.state, Attempt.completedAt, Attempt.tokens, Attempt.usd, Session.highWater and Session.context.
-- [ ] T007 [US1] Map Server/Rest/UsageEndpoints.cs and Server/Mcp/UsageTools.cs, register in Server/ServerHost.cs and implement Cli/Runner/Adapters event extraction and RunnerLoop.cs durable timestamp capture and receipt replay.
-- [ ] T008 [US1] Display snapshots and offline gaps in Cli/Commands/RunnerCommands.cs and Server/Board/wwwroot/agents.js.
+- [x] T004 [P] [US1] Red normalization, outage, delayed duplicate finish across UTC midnight (day, hour and trailing counts), crash recovery and baseline cases in Cli.Tests/UsageTests.cs and Core.Tests/UsageTests.cs.
+- [x] T005 [P] [US1] Red start and finish REST contracts plus usage REST and MCP contracts including access checks in Server.Tests/UsageContractTests.cs and mixed board scenario in E2E.Tests/RunnerUsageTests.cs.
+- [x] T006 [US1] Implement atomic admission, settlement and rollups in Core/Services/UsageService.cs and Storage.Sqlite/Repositories/SqliteUsageRepository.cs per data-model.md Attempt.id, Attempt.state, Attempt.completedAt, Attempt.tokens, Attempt.usd, Session.highWater and Session.context.
+- [x] T007 [US1] Map Server/Rest/UsageEndpoints.cs and Server/Mcp/UsageTools.cs, register in Server/ServerHost.cs and implement Cli/Runner/Adapters event extraction and RunnerLoop.cs durable timestamp capture and receipt replay.
+- [x] T008 [US1] Display snapshots and offline gaps in Cli/Commands/RunnerCommands.cs and Server/Board/wwwroot/agents.js.
 
 ## Phase 4: US2 Shared recovery (P1)
 
