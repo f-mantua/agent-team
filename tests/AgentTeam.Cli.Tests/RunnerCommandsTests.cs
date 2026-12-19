@@ -77,6 +77,22 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     Task<CliResult> Run(params string[] args) => Cli.RunAsync(Env(), args);
 
     void Agents(string json) => File.WriteAllText(AgentsFile.PathIn(h.Dirs.Project), json);
+    [Fact]
+    public async Task Budget_grant_rejects_blanket_approval_and_raised_or_removed_caps()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var first = await Run("up","--accept-wider");
+        Assert.Contains("confirmation", first.Out);
+        Assert.Empty(host.Detached);
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        var grant = GrantedPermissions.From(spec);
+        var changes = WiderPermissions.Changes(grant, spec with { UsageLimits = null });
+        Assert.NotEmpty(changes);
+        var raised = spec with { UsageLimits = new UsageLimits(200) };
+        Assert.NotEmpty(WiderPermissions.Changes(grant, raised));
+        Assert.NotEqual(WiderPermissions.Fingerprint(spec, []), WiderPermissions.Fingerprint(raised, []));
+    }
+
 
     RunnerFiles Files(string agent)
     {

@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using AgentTeam.Server.Tests.Mcp;
 using System.Text.Json;
 using AgentTeam.Contracts;
@@ -69,5 +70,25 @@ public class UsageContractTests
         Assert.Equal(401, (int)(await board.DeleteAsync(url)).StatusCode);
         (await human.DeleteAsync(url)).EnsureSuccessStatusCode();
         Assert.DoesNotContain("clear_claude_limit", McpToolNames.All);
+    }
+
+    [Fact]
+    public async Task Policy_changes_require_human_current_revision_and_reject_inline_overrides()
+    {
+        await using var app = await TestApp.StartAsync();
+        var init = await app.InitProjectAsync();
+        var pid = init.Project.Id;
+        using var human = app.ClientWithToken(init.HumanToken);
+        var (agent, _) = await app.JoinAsync(pid, "dev");
+        var url = Api.P(Routes.Project,pid) + "/agents/dev";
+        var policy = new UsagePolicy(0,new(100));
+        Assert.Equal(403, (int)(await agent.PutAsJsonAsync(url + "/usage-policy", policy)).StatusCode);
+        var saved = await (await human.PutAsJsonAsync(url + "/usage-policy", policy)).ReadAsync<UsagePolicy>();
+        Assert.Equal(1, saved.Revision);
+        Assert.False((await human.PutAsJsonAsync(url + "/usage-policy", policy)).IsSuccessStatusCode);
+        Assert.Equal(saved, await (await human.GetAsync(url + "/usage-policy")).ReadAsync<UsagePolicy>());
+        var start = url + "/attempts/" + Ulid.NewUlid() + "/start";
+        Assert.False((await agent.PostJsonAsync(start, new { provider="claude",policyRevision=1,limits=new {} })).IsSuccessStatusCode);
+        Assert.False((await agent.PostJsonAsync(start, new AttemptStart("claude","s",true))).IsSuccessStatusCode);
     }
 }
