@@ -145,6 +145,28 @@ public sealed class ProcessHostTests : IDisposable
     }
 
     /// <summary>T-14 (review 11): what a turn left running in its group after it ended (a dev server started with &amp;).</summary>
+    /// <summary>
+    /// T-30: the test helper `Alive` checked File.Exists and then read /proc/&lt;pid&gt;/stat; a process reaped in between made
+    /// the read throw IOException 'No such process'. Looking at a process while it ends must never throw.
+    /// </summary>
+    [Fact]
+    public void Looking_at_a_process_that_ends_never_throws()
+    {
+        Assert.SkipWhen(!OperatingSystem.IsLinux(), "reads /proc");
+        for (var i = 0; i < 300; i++)
+        {
+            using var process = Process.Start(new ProcessStartInfo("true") { UseShellExecute = false })!;
+            while (!process.HasExited)
+            {
+                Alive(process.Id);
+            }
+            for (var after = 0; after < 300; after++)
+            {
+                Assert.False(Alive(process.Id) && after > 100, "a reaped process is not alive");
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -453,8 +475,15 @@ public sealed class ProcessHostTests : IDisposable
         if (OperatingSystem.IsLinux())
         {
             // A zombie (exited, not yet reaped by its new parent) counts as gone.
-            var stat = $"/proc/{pid}/stat";
-            return File.Exists(stat) && File.ReadAllText(stat).Split(')')[1].Trim()[0] != 'Z';
+            try
+            {
+                return File.ReadAllText($"/proc/{pid}/stat").Split(')')[1].Trim()[0] != 'Z';
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Gone (also between opening and reading: ESRCH 'No such process', T-30).
+                return false;
+            }
         }
         try
         {

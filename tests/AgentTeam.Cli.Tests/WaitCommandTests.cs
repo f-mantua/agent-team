@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
+using Microsoft.Extensions.Time.Testing;
 
 namespace AgentTeam.Cli.Tests;
 
@@ -47,15 +48,14 @@ public class WaitCommandTests
         await using var h = await CliHarness.StartAsync();
         await h.SetupProjectAsync();
         await h.JoinAsync("tester", "tester");
-        var counter = new CountingHandler(h.Handler);
-        var env = h.Environment() with { HttpHandler = counter, MaxWaitPerCall = TimeSpan.FromSeconds(1) };
+        var time = new FakeTimeProvider();
+        var counter = new CountingHandler(h.Handler, time);
+        var env = h.Environment() with { Time = time, HttpHandler = counter, MaxWaitPerCall = TimeSpan.FromSeconds(1) };
 
-        var watch = Stopwatch.StartNew();
         var res = await Cli.RunAsync(env, ["--as", "tester", "wait", "--timeout", "2"]);
 
         Assert.Equal(10, res.ExitCode);
         Assert.StartsWith("error[wait_timeout]", res.Error);
-        Assert.True(watch.Elapsed >= TimeSpan.FromSeconds(1.5), watch.Elapsed.ToString());
         Assert.Equal(2, counter.Count(r => r.RequestUri!.AbsolutePath.EndsWith("/inbox/wait", StringComparison.Ordinal)));
         Assert.All(counter.Requests, r => Assert.Contains("timeoutSeconds=1", r.RequestUri!.Query, StringComparison.Ordinal));
     }
@@ -275,7 +275,7 @@ public class WaitCommandTests
         }
     }
 
-    private sealed class CountingHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    private sealed class CountingHandler(HttpMessageHandler inner, FakeTimeProvider? time = null) : DelegatingHandler(inner)
     {
         public List<HttpRequestMessage> Requests { get; } = [];
 
@@ -286,6 +286,11 @@ public class WaitCommandTests
             lock (Requests)
             {
                 Requests.Add(request);
+            }
+            // Charge each poll one second regardless of server or CI scheduling delays (T-28).
+            if (time is not null && request.RequestUri!.AbsolutePath.EndsWith("/inbox/wait", StringComparison.Ordinal))
+            {
+                time.Advance(TimeSpan.FromSeconds(1));
             }
             return base.SendAsync(request, cancellationToken);
         }
