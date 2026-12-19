@@ -335,6 +335,7 @@ async function start() {
       if (item.dataset.view === current) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
     }
+    if (route.view === 'agents' && view) loadUsage();
     if (route.view === 'agent' && view) agentView?.show(agentNamed(route.agent), openQuestions, answerMode() === 'answer');
     else agentView?.leave();
   }
@@ -408,6 +409,18 @@ async function start() {
     if (result && mine === run && Array.isArray(result.questions)) showQuestions(result.questions);
   }
 
+  // Keep the optional usage request independent of status refresh and discard late replies after project changes.
+  let usageRun;
+  async function loadUsage() {
+    const mine = run;
+    if (usageRun === mine) return;
+    usageRun = mine;
+    const snapshot = await guarded(() => api.get('/usage'));
+    if (mine !== run) return;
+    usageRun = undefined;
+    agents.setUsage(snapshot);
+  }
+
   function showView(next) {
     const first = view === undefined;
     view = next;
@@ -452,6 +465,7 @@ async function start() {
     detail.close();
     feed.reset();
     view = undefined;
+    agents.setUsage(null);
     agentView.leave();
     showQuestions([]);
     resetConnection();
@@ -483,6 +497,7 @@ async function start() {
       refreshTimer = null;
       if (refreshing || unauthorized || mine !== run) return;
       refreshing = true;
+      if (router.route.view === 'agents') loadUsage();
       lastRefresh = Date.now();
       const [next] = await Promise.all([guarded(() => api.get('/board/view')), loadQuestions()]);
       refreshing = false;
