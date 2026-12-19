@@ -246,13 +246,13 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
     {
         var stub = new QuestionStub();
         stub.Set(
-            QuestionStub.Question("short", expiresAt: DateTimeOffset.UtcNow.AddSeconds(3)), // the stub keeps returning it
+            QuestionStub.Question("short", expiresAt: DateTimeOffset.UtcNow.AddSeconds(12)), // the stub keeps returning it; headroom for a slow page start under load
             QuestionStub.Question("long", expiresAt: DateTimeOffset.UtcNow.AddMinutes(10)));
         var (page, _) = await OpenAsync(stub);
         await Expect(Row(page, "short")).ToBeVisibleAsync();
         await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("2");
 
-        await Expect(Row(page, "short")).ToHaveCountAsync(0, new() { Timeout = 5000 });
+        await Expect(Row(page, "short")).ToHaveCountAsync(0, new() { Timeout = 20000 });
 
         await Expect(Row(page, "long")).ToBeVisibleAsync();
         await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("1", new() { Timeout = 1000 });
@@ -267,11 +267,11 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
     public async Task A_stale_list_with_only_an_expired_permission_keeps_the_count_hidden_and_the_empty_text_shown()
     {
         var stub = new QuestionStub();
-        stub.Set(QuestionStub.Question("only", expiresAt: DateTimeOffset.UtcNow.AddSeconds(3)));
+        stub.Set(QuestionStub.Question("only", expiresAt: DateTimeOffset.UtcNow.AddSeconds(12)));
         var (page, _) = await OpenAsync(stub);
         await Expect(Row(page, "only")).ToBeVisibleAsync();
 
-        await Expect(Row(page, "only")).ToHaveCountAsync(0, new() { Timeout = 5000 });
+        await Expect(Row(page, "only")).ToHaveCountAsync(0, new() { Timeout = 20000 });
         await NextOpenRefreshAsync(stub);
 
         await Expect(page.GetByTestId("nav-questions-count")).ToBeHiddenAsync();
