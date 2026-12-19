@@ -1,0 +1,10 @@
+# Interfaces
+
+Project-relative authenticated routes, camelCase, standard project errors. Publish in docs/protocol before code.
+
+- POST `/agents/{name}/attempts/{id}/start` (own runner) sends provider, session reference if known and confirmed policy. Return admitted or held with reasons and retryAt. Serialize with hold changes. Repeat IDs return the original decision, never start two children. Use a new ID after a hold expires.
+- POST same prefix `/finish` sends terminal state, session, token components, context, cumulative USD and optional provider limit/reset. Return recorded totals. Identical replay succeeds, conflicting replay fails. Store no raw prompts or provider errors. On outage retry pending settlement before admission. Rejected limit attempts retain unacked work outside ordinary failure backoff.
+- GET `/usage` and MCP `get_usage` return asOf, agents and project with tokens by category, estimatedUsd, coverage by metric, contextTokens, turnsToday, turnsLastHour and holds. Human and read-only board see project totals, agents only self. Extend `team runners --json` additively and render the same snapshot on board refresh. Offline retains local status with usage marked unavailable.
+- Human-only `team restart <name> --new-session` rotates under the session lock. Separate `--clear-claude-limit` explicitly clears a manual project hold via human-only DELETE `/usage/claude-limit` or MCP `clear_claude_limit`. Show project scope before confirmation. Neither bypasses budgets.
+- Optional per-agent agents.json fields `usageLimits` (tokensPerHour, tokensPerDay, usdPerHour, usdPerDay) and `rotateAbove`. Apply at confirmed up/restart. Omitted means disabled.
+- Add optional noWake to send request and MCP send via `team send <recipient> <body> --type info --no-wake`. Store delivery metadata outside the strict message envelope. Managed wait and recovery request actionable-only pages. Leave manual reads unchanged. Require upgraded server and runners for quiet sends, reject unsupported capability without silently sending.
