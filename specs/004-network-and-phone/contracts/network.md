@@ -1,0 +1,17 @@
+# Proposed v2 interfaces
+
+REST base `/api/v2`. Project paths below are relative to `/projects/{projectId}`. Retain existing DTOs and error envelope unless specified. No anonymous v1 fallback. Use bearer auth, 401 for invalid credentials, 403 for denied scope, 409 for conflicting state and 429 with Retry-After seconds for capacity. No secret in query, path, telemetry or errors.
+
+## Admission and sessions
+
+- First start creates an owner-only admin file in the server data directory, including upgrades. Only admin may GET/POST `/projects`. Creation returns a new project human credential once for local CLI storage. Existing human sessions survive migration. Never put admin in project config, MCP or a board switcher.
+- Human `team invite NAME --role ROLE [--team TEAM]` (default current team) → POST `/invitations` with name, role, team → 201 {invitation, expiresAt}. Deliver privately. `team join NAME --role ROLE --invite-stdin` → POST `/agents/join` with existing fields plus invitation → 200 existing join result. Resume with matching bearer only. MCP join uses the same checks. Runner enrollment uses private one-use handoff before launching the agent.
+- Human `team sessions` → GET `/sessions` → 200 [{id, scope, expiresAt, revokedAt}] for this project. `team revoke ID` → DELETE `/sessions/{id}` → 204 idempotently. `team renew` and MCP `renew_session` rotate self via POST `/sessions/renew` → 200 {token, expiresAt}. Admin rotation at instance path `/admin/renew`. Write replacements atomically. Cancel open waits and streams on invalidation. Expired agents require human-authorized re-enrollment for the same membership via a fresh bound invitation after revoking prior sessions. Lost owner access requires offline owner reset with server stopped, invalidating the replaced credential.
+- Deny admin, invitation, recovery, delegation and revocation commands in agent contexts. MCP tools derive identity from credentials. Never accept caller-supplied human identity.
+
+## Phone and writes
+
+- `team serve --network --host ADDRESS --origin https://HOST:PORT --cert FILE --key FILE` requires matching trusted TLS identity. Validate before bind. Allow only advertised Host and same Origin when supplied. Ignore forwarded headers. Keep shutdown local. Default loopback HTTP stays local. Compose publishes loopback only and must not require a general external HTTP override.
+- `team board --web [--qr] [--answer] [--write]` requires human. QR requires configured HTTPS origin. Encode exactly the displayed single-project URL. Extend 007 POST `/board/access` with write boolean and 201 response with optional writeToken, writeExpiresAt and sessionId. Add `&write=…` to fragment only. Clear fragment immediately, replace tab grants on fresh link and isolate by project. DELETE revokes all board grants. Display effective expiry per power.
+- Board read and answer retain 007 routes. Only explicit write grants authorize the following phone POSTs to `/tasks`, `/tasks/{taskId}/assign`, `/tasks/{taskId}/status` and `/messages` (directive only). Use existing task version checks and message idempotency keys. Derive human sender server-side. Reject all other write-token uses. Existing CLI and MCP operations retain their rules.
+- Stack panels, wrap full text, provide tap alternatives to dragging and show stale state. Disable pending actions, preview directives, refresh on conflicts and show a new-link prompt on expiry. Keep 007 navigation, text escaping, permission controls and copy fallback.
