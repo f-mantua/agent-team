@@ -10,6 +10,7 @@ public sealed record RefDto
 
 public sealed record SendMessageRequest
 {
+    public bool? NoWake { get; init; }
     public required IReadOnlyList<string> To { get; init; }
     public required MessageType Type { get; init; }
     public required string Body { get; init; }

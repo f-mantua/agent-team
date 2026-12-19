@@ -166,7 +166,7 @@ public sealed class MigrationsTests : IDisposable
         Directory.CreateDirectory(_dir.Path);
         using var c = OpenRaw();
 
-        Assert.Equal(4, MigrationRunner.Apply(c));
+        Assert.Equal(5, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
         Assert.Equal(["1", "2", "3", "4", "5"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }

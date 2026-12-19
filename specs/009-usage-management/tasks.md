@@ -4,12 +4,12 @@ Paths below use `src/AgentTeam.` before project names and `tests/AgentTeam.` for
 
 ## Phase 1: Setup
 
-- [ ] T001 Document [interfaces](contracts/usage.md), capability negotiation and delivery rules in docs/protocol/v1.md before code.
+- [x] T001 Document [interfaces](contracts/usage.md), capability negotiation and delivery rules in docs/protocol/v1.md before code.
 
 ## Phase 2: Foundations
 
-- [ ] T002 Red serialization, upgrade from 0004 to 0005, idempotent reopen of 0005, project isolation and uniqueness tests in Server.Tests/UsageContractTests.cs and Storage.Sqlite.Tests/UsageMigrationTests.cs.
-- [ ] T003 Commit Contracts/Dtos/Usage.cs, messaging DTO changes and Storage.Sqlite/Migrations/0005_usage.sql against all [data-model.md](data-model.md) rows before splitting work. Reserve 0006 for feature 004. At integration test both 0004 → 0006 and 0005 → 0006 for preserved data and one application per version in Storage.Sqlite.Tests/UsageMigrationTests.cs.
+- [x] T002 Red serialization, upgrade from 0004 to 0005, idempotent reopen of 0005, project isolation and uniqueness tests in Server.Tests/UsageContractTests.cs and Storage.Sqlite.Tests/UsageMigrationTests.cs.
+- [x] T003 Commit Contracts/Dtos/Usage.cs, messaging DTO changes and Storage.Sqlite/Migrations/0005_usage.sql against all [data-model.md](data-model.md) rows before splitting work. Reserve 0006 for feature 004. At integration test both 0004 → 0006 and 0005 → 0006 for preserved data and one application per version in Storage.Sqlite.Tests/UsageMigrationTests.cs.
 
 ## Phase 3: US1 Usage visibility (P1 MVP)
 
