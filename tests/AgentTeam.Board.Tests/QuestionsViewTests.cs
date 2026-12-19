@@ -245,18 +245,24 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
     public async Task A_permission_whose_time_is_up_leaves_the_list_and_the_count_within_two_seconds_without_any_server_news()
     {
         var stub = new QuestionStub();
+        var expires = DateTimeOffset.UtcNow.AddSeconds(12); // headroom for a slow page start under load
         stub.Set(
-            QuestionStub.Question("short", expiresAt: DateTimeOffset.UtcNow.AddSeconds(12)), // the stub keeps returning it; headroom for a slow page start under load
+            QuestionStub.Question("short", expiresAt: expires), // the stub keeps returning it
             QuestionStub.Question("long", expiresAt: DateTimeOffset.UtcNow.AddMinutes(10)));
         var (page, _) = await OpenAsync(stub);
         await Expect(Row(page, "short")).ToBeVisibleAsync();
         await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("2");
 
-        await Expect(Row(page, "short")).ToHaveCountAsync(0, new() { Timeout = 20000 });
-
-        await Expect(Row(page, "long")).ToBeVisibleAsync();
+        // From here on the server's answers are held: only the page's own timer can end the row, and it must do so by
+        // expiresAt + 2 s (a 5 s poll must not be able to hide a broken timer).
+        var release = new TaskCompletionSource();
+        stub.Gate = release.Task;
+        var untilDeadline = Math.Max(1000, (int)(expires.AddSeconds(2) - DateTimeOffset.UtcNow).TotalMilliseconds);
+        await Expect(Row(page, "short")).ToHaveCountAsync(0, new() { Timeout = untilDeadline });
         await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("1", new() { Timeout = 1000 });
-        await NextOpenRefreshAsync(stub); // the server's list still holds the expired one: neither rows nor count may change
+        await Expect(Row(page, "long")).ToBeVisibleAsync();
+
+        await ReleaseStaleAnswersAsync(stub, release); // the server's list still holds the expired one: neither rows nor count may change
         await Expect(Row(page, "short")).ToHaveCountAsync(0);
         await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("1");
         await Expect(page.GetByTestId("questions").Locator("[data-testid^='question-']")).ToHaveCountAsync(1);
@@ -267,29 +273,41 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
     public async Task A_stale_list_with_only_an_expired_permission_keeps_the_count_hidden_and_the_empty_text_shown()
     {
         var stub = new QuestionStub();
-        stub.Set(QuestionStub.Question("only", expiresAt: DateTimeOffset.UtcNow.AddSeconds(12)));
+        var expires = DateTimeOffset.UtcNow.AddSeconds(12);
+        stub.Set(QuestionStub.Question("only", expiresAt: expires));
         var (page, _) = await OpenAsync(stub);
         await Expect(Row(page, "only")).ToBeVisibleAsync();
 
-        await Expect(Row(page, "only")).ToHaveCountAsync(0, new() { Timeout = 20000 });
-        await NextOpenRefreshAsync(stub);
+        var release = new TaskCompletionSource();
+        stub.Gate = release.Task;
+        var untilDeadline = Math.Max(1000, (int)(expires.AddSeconds(2) - DateTimeOffset.UtcNow).TotalMilliseconds);
+        await Expect(Row(page, "only")).ToHaveCountAsync(0, new() { Timeout = untilDeadline });
+        await Expect(page.GetByTestId("nav-questions-count")).ToBeHiddenAsync(new() { Timeout = 1000 });
+        await Expect(page.GetByTestId("questions-empty")).ToBeVisibleAsync();
+
+        await ReleaseStaleAnswersAsync(stub, release);
 
         await Expect(page.GetByTestId("nav-questions-count")).ToBeHiddenAsync();
         await Expect(page.GetByTestId("questions-empty")).ToBeVisibleAsync();
         await Expect(Row(page, "only")).ToHaveCountAsync(0);
     }
 
-    /// <summary>Waits until the page has asked the server for the open questions once more (it polls every 5 s) and had time to show them.</summary>
-    private static async Task NextOpenRefreshAsync(QuestionStub stub)
+    /// <summary>
+    /// Waits until the page has asked for the open questions again while the answers were held (it polls every 5 s), then lets
+    /// the held (stale) answers through and gives the page time to show them.
+    /// </summary>
+    private static async Task ReleaseStaleAnswersAsync(QuestionStub stub, TaskCompletionSource release)
     {
-        var seen = stub.OpenCalls;
+        var seen = stub.CallsAtGate; // a request the page made after the answers were held is waiting now
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (stub.OpenCalls <= seen)
         {
             Assert.True(DateTime.UtcNow < deadline, "the page did not refresh the open questions");
             await Task.Delay(50);
         }
-        await Task.Delay(300);
+        release.SetResult();
+        stub.Gate = null;
+        await Task.Delay(500);
     }
 
     /// <summary>pr-reviewer 007 (2): a fresh link is the capability it carries, not the old one of the tab.</summary>

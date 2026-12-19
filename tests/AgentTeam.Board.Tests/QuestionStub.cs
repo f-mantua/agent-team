@@ -23,6 +23,22 @@ public sealed class QuestionStub
 
     public int OpenCalls { get; private set; }
 
+    /// <summary>While set, `GET /questions/open` requests that start now wait for it before they are answered (a slow or stale server).</summary>
+    public Task? Gate
+    {
+        get => _held;
+        set
+        {
+            _held = value;
+            CallsAtGate = OpenCalls;
+        }
+    }
+
+    private Task? _held;
+
+    /// <summary>The number of open-question requests seen when the gate was last set.</summary>
+    public int CallsAtGate { get; private set; }
+
     public static object Question(string id, string from = "asker", string body = "Bash: npm test", bool permission = true,
         DateTimeOffset? expiresAt = null, DateTimeOffset? createdAt = null, string thread = "t-1") => new
         {
@@ -75,6 +91,10 @@ public sealed class QuestionStub
             {
                 OpenCalls++;
                 snapshot = [.. _questions];
+            }
+            if (Gate is { } gate)
+            {
+                await gate;
             }
             await route.FulfillAsync(new RouteFulfillOptions
             {
