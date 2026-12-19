@@ -7,6 +7,9 @@ public sealed record UsageSession(string Agent, string Provider, string Session,
 
 public interface IUsageRepository
 {
+    Task<List<(string Scope, UsageHold Hold)>> HoldsAsync(string project);
+    Task HoldAsync(string project, string scope, UsageHold hold);
+    Task ClearAsync(string project, string scope, string reason);
     Task<UsageAttempt?> FindAsync(string project, string id);
     Task<UsageAttempt?> OpenAsync(string project, string agent);
     Task SaveAsync(string project, UsageAttempt attempt);

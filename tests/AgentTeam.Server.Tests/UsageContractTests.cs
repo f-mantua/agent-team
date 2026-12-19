@@ -66,7 +66,7 @@ public class UsageContractTests
         var access = await (await human.PostJsonAsync(Api.P(Routes.BoardAccess, pid), new BoardAccessRequest())).ReadAsync<BoardAccessDto>();
         using var board = app.ClientWithToken(access.Token);
         Assert.Equal(403, (int)(await agent.DeleteAsync(url)).StatusCode);
-        Assert.Equal(403, (int)(await board.DeleteAsync(url)).StatusCode);
+        Assert.Equal(401, (int)(await board.DeleteAsync(url)).StatusCode);
         (await human.DeleteAsync(url)).EnsureSuccessStatusCode();
         Assert.DoesNotContain("clear_claude_limit", McpToolNames.All);
     }

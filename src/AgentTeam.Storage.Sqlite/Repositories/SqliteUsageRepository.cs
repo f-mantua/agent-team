@@ -7,6 +7,18 @@ namespace AgentTeam.Storage.Sqlite.Repositories;
 
 internal sealed class SqliteUsageRepository(SqliteDb db) : IUsageRepository
 {
+    public Task<List<(string Scope, UsageHold Hold)>> HoldsAsync(string project) =>
+        db.QueryAsync("SELECT * FROM usage_holds WHERE project_id=$p",
+            r => (r.Str("scope"), new UsageHold(r.Str("reason"), r.DateOrNull("retry_at"))), ("$p", project));
+
+    public Task HoldAsync(string project, string scope, UsageHold hold) =>
+        db.ExecuteAsync("INSERT OR REPLACE INTO usage_holds VALUES ($p,$s,$r,$at)",
+            ("$p", project), ("$s", scope), ("$r", hold.Reason), ("$at", DateOrNull(hold.RetryAt)));
+
+    public Task ClearAsync(string project, string scope, string reason) =>
+        db.ExecuteAsync("DELETE FROM usage_holds WHERE project_id=$p AND scope=$s AND reason=$r",
+            ("$p", project), ("$s", scope), ("$r", reason));
+
     private static UsageAttempt Attempt(SqliteDataReader r) => new(r.Str("agent"), r.Str("id"), r.Json<AttemptStart>("start_json"),
         r.StrOrNull("finish_json") is { } json ? ParseJson<AttemptFinish>(json) : null, r["micro_usd"] as long?);
 

@@ -30,7 +30,7 @@ public sealed class TeamCore
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
         WebBoard = new WebBoardService(store, Time, Tokens, Agents, Boards);
-        Usage = new UsageService(store, Time);
+        Usage = new UsageService(store, Time, Messaging);
         RunnerLog = new RunnerLogService(store, Events);
         Comments = new CommentService(store, Time, Ids, Boards, Messaging, Events);
     }

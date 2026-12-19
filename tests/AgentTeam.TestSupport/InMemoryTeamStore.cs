@@ -56,9 +56,10 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string, string, string), UsageSession> Sessions { get; init; } = [];
         public Dictionary<(string, string), UsageSession> Latest { get; init; } = [];
 
+        public Dictionary<(string, string, string), UsageHold> Holds { get; init; } = [];
         public State Clone() => new()
         {
-            Attempts = new(Attempts), Sessions = new(Sessions), Latest = new(Latest),
+            Holds = new(Holds), Attempts = new(Attempts), Sessions = new(Sessions), Latest = new(Latest),
             RunnerLines = RunnerLines.ToDictionary(p => p.Key, p => new List<RunnerLogLineDto>(p.Value)),
             RunnerTurns = new(RunnerTurns),
             Projects = new(Projects),
@@ -83,6 +84,18 @@ public sealed class InMemoryTeamStore : ITeamStore
         IRunnerLogRepository, IUsageRepository
     {
         public IUsageRepository Usage => this;
+        public Task<List<(string Scope, UsageHold Hold)>> HoldsAsync(string project) =>
+            R(s.Holds.Where(x => x.Key.Item1 == project).Select(x => (x.Key.Item2, x.Value)).ToList());
+        public Task HoldAsync(string project, string scope, UsageHold hold)
+        {
+            s.Holds[(project, scope, hold.Reason)] = hold;
+            return Task.CompletedTask;
+        }
+        public Task ClearAsync(string project, string scope, string reason)
+        {
+            s.Holds.Remove((project, scope, reason));
+            return Task.CompletedTask;
+        }
         public Task<UsageAttempt?> FindAsync(string project, string id) => R(s.Attempts.GetValueOrDefault((project, id)));
         public Task<UsageAttempt?> OpenAsync(string project, string agent) =>
             R<UsageAttempt?>(s.Attempts.FirstOrDefault(x => x.Key.Item1 == project && x.Value.Agent == agent && x.Value.Finish is null).Value);
