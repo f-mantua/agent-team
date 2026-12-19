@@ -383,9 +383,24 @@ public static class RunnerCommands
                 var (project, _, agents) = await LoadAsync(ctx, ct, validate: false);
                 var now = ctx.Env.Time.GetUtcNow();
                 var rows = agents.Select(a => Describe(ctx, project, a, now)).ToList();
+                UsageSnapshot? usage = null;
+                if (ctx.Credentials.Get(project.Id, "human") is { } token)
+                {
+                    using var client = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
+                    try { usage = await client.UsageAsync(project.Id, ct); }
+                    catch (CliException) { /* Local state remains useful offline. */ }
+                }
+                foreach (var row in rows)
+                {
+                    var summary = usage?.Agents.GetValueOrDefault(row.Json["agent"]!.GetValue<string>());
+                    row.Json["usageAsOf"] = usage?.AsOf;
+                    row.Json["usage"] = JsonSerializer.SerializeToNode(summary, TeamJson.Options);
+                    row.Json["projectUsage"] = JsonSerializer.SerializeToNode(usage?.Project, TeamJson.Options);
+                    row.Cells[^1] = (row.Cells[^1] + " " + FormatUsage(summary)).Trim();
+                }
                 ctx.Printer.Result(new JsonArray(rows.Select(r => (JsonNode)r.Json).ToArray()), () =>
                 {
-                    string[] header = ["AGENT", "STATE", "CLI", "SESSION", "LAST TURN", "TURNS/H", "PERMISSION", "ERROR"];
+                    string[] header = ["AGENT", "STATE", "CLI", "SESSION", "LAST TURN", "TURNS/H", "PERMISSION", "ERROR / USAGE (UTC today)"];
                     var cells = rows.Select(r => r.Cells).Prepend(header).ToList();
                     var widths = Enumerable.Range(0, header.Length - 1).Select(i => cells.Max(c => c[i].Length)).ToList();
                     foreach (var row in cells)
@@ -393,9 +408,23 @@ public static class RunnerCommands
                         var padded = row.Take(header.Length - 1).Select((c, i) => c.PadRight(widths[i])).Append(row[^1]);
                         ctx.Printer.Line(string.Join("  ", padded).TrimEnd());
                     }
+                    if (usage != null)
+                        ctx.Printer.Line($"Project at {usage.AsOf:u} {FormatUsage(usage.Project)}");
                 });
                 return 0;
             });
+
+    private static string FormatUsage(UsageSummary? summary)
+    {
+        if (summary == null) return "usage unavailable";
+        string Value(string key, object? value) => value == null ? "?" :
+            Convert.ToString(value, CultureInfo.InvariantCulture) + (summary.Coverage.GetValueOrDefault(key) == "partial" ? " (partial)" : "");
+        var t = summary.Tokens;
+        return $"tokens {Value("total", t.Total)} (in {Value("input", t.Input)}, cache read {Value("cacheRead", t.CacheRead)}, " +
+            $"write {Value("cacheWrite", t.CacheWrite)}, out {Value("output", t.Output)}) est. USD {Value("estimatedUsd", summary.EstimatedUsd)} " +
+            $"context {Value("contextTokens", summary.ContextTokens)} turns {summary.TurnsToday} ({summary.TurnsLastHour}/h) " +
+            string.Join(", ", summary.Holds.Select(h => h.Reason));
+    }
 
     private static (JsonObject Json, string[] Cells) Describe(CommandContext ctx, ProjectRef project, AgentSpec agent, DateTimeOffset now)
     {

@@ -871,7 +871,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
 
         Assert.True(res.ExitCode == 0, res.Error);
         var lines = Lines(res.Out);
-        Assert.Equal(6, lines.Count);
+        Assert.Equal(7, lines.Count);
         Assert.StartsWith("AGENT", lines[0], StringComparison.Ordinal);
         string Row(string agent) => lines.Single(l => l.StartsWith(agent + " ", StringComparison.Ordinal));
         Assert.Contains("permission", Row("be-dev"), StringComparison.Ordinal);
