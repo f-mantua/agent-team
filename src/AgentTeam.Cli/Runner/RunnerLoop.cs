@@ -513,7 +513,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 {
                     Log("batch_deferred", Ids(carried));
                 }
-                var pending = new PendingUsage(Ulid.NewUlid().ToString(), new(agent.Cli, state.SessionId, !state.SessionCreated));
+                var pending = new PendingUsage(Ulid.NewUlid().ToString(), new(agent.Cli, state.SessionId, !state.SessionCreated, agent.PolicyRevision));
                 Save(state with { Usage = pending });
                 var admission = await WithServerAsync(c => api!.StartAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, c), ct);
                 if (admission is null) return TurnEnd.Stop;

@@ -35,6 +35,8 @@ public sealed record AgentSpec
     public IReadOnlyList<string> Allow { get; init; } = [];
     public IReadOnlyList<string> Deny { get; init; } = [];
     public bool AcceptRisk { get; init; }
+    public AgentTeam.Contracts.UsageLimits? UsageLimits { get; init; }
+    public long PolicyRevision { get; init; }
     public int MaxTurnsPerHour { get; init; } = 20;
     public int PermissionTimeoutMinutes { get; init; } = 15;
     public int TurnTimeoutMinutes { get; init; } = 60;
@@ -59,6 +61,7 @@ public sealed record CliProcess(int Id, DateTimeOffset StartedAt);
 /// <summary>The permissions a runner was started with (state.json `grantedPermissions`), compared at the next up/restart.</summary>
 public sealed record GrantedPermissions
 {
+    public AgentTeam.Contracts.UsageLimits? UsageLimits { get; init; }
     public PermissionProfile Permissions { get; init; } = PermissionProfile.Ask;
     public bool AcceptRisk { get; init; }
     public IReadOnlyList<string> Allow { get; init; } = [];

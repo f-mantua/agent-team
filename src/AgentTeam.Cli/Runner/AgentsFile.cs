@@ -32,7 +32,7 @@ public static class AgentsFile
     private static readonly string[] AgentProperties =
     [
         "name", "role", "team", "cli", "model", "reasoningEffort", "workdir", "permissions", "allow", "deny", "acceptRisk",
-        "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes",
+        "usageLimits", "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes",
     ];
 
     private static readonly string[] Clis = ["claude", "copilot", "codex"];
@@ -204,8 +204,25 @@ public static class AgentsFile
                     "must be true with the trusted profile: the agent runs every command without asking.");
             }
 
+            UsageLimits? limits = null;
+            if (obj["usageLimits"] is { } raw)
+            {
+                if (raw is not JsonObject fields) throw Error($"{at}.usageLimits", "must be an object.");
+                RejectUnknown(fields, ["tokensPerHour", "tokensPerDay", "usdPerHour", "usdPerDay"], $"{at}.usageLimits");
+                try
+                {
+                    limits = fields.Deserialize<UsageLimits>(TeamJson.Options);
+                    AgentTeam.Core.Services.UsageService.ValidateLimits(limits, cli);
+                }
+                catch (Exception ex) when (ex is TeamException or JsonException)
+                {
+                    throw Error($"{at}.usageLimits", ex.Message);
+                }
+            }
+
             return new AgentSpec
             {
+                UsageLimits = limits,
                 Name = name,
                 Role = role,
                 Team = team,

@@ -353,12 +353,14 @@ public static class RunnerCommands
         {
             ctx.Printer.Line($"{agent.Name}: {change}");
         }
-        if (acceptWider)
+        var usageChange = changes.Any(line => line.StartsWith("usage limits:", StringComparison.Ordinal));
+        if (acceptWider && !usageChange)
         {
             return null;
         }
         if (!ctx.Env.InputIsTerminal)
         {
+            if (usageChange) return "cannot start: usage policy needs human confirmation";
             return "cannot start: wider permissions need confirmation, run with --accept-wider";
         }
         ctx.Env.Out.Write("Start with wider permissions? [y/N] ");
@@ -603,6 +605,21 @@ public static class RunnerCommands
             files.ClearStop();
         }
         // The agent as confirmed here: the runner must not read an agents.json edited after the check (PR #14).
+        if (ctx.Credentials.Get(project.Id, "human") is { } token)
+        {
+            using var api = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
+            var current = await api.PolicyAsync(project.Id, agent.Name, ct);
+            if (current.Limits != agent.UsageLimits)
+            {
+                var old = files.ReadState()?.GrantedPermissions;
+                if (old?.UsageLimits != current.Limits)
+                    return "not started: stored usage policy changed. Restore the approved settings before editing them.";
+                current = await api.SetPolicyAsync(project.Id, agent.Name, current with { Limits = agent.UsageLimits }, ct);
+            }
+            agent = agent with { PolicyRevision = current.Revision };
+        }
+        else if (agent.UsageLimits != null)
+            return "not started: a human session is required for usage limits";
         files.WriteSpec(agent);
         ctx.Env.Processes.StartDetached(new CliInvocation(team, ["run-agent", agent.Name, "--spec-file", files.SpecPath], root,
             new Dictionary<string, string>
