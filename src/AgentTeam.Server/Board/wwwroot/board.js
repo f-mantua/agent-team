@@ -165,6 +165,24 @@ function publish(event) {
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * True when the address bar carries a link's fragment (`token` or `p`): every capability read from the fragment is
+ * taken by `takeFragment` at load, and nothing else may read it.
+ */
+function hasLinkFragment() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  return Boolean(params.get('token')) || Boolean(params.get('p'));
+}
+
+// A link opened in a tab that already shows the same board path changes only the hash: the page is not loaded again, so
+// the fragment would stay visible and the old tokens would stay active. Load the page again instead of patching the old
+// state: `takeFragment` then replaces everything the fragment carries (the tab's registry, the tokens in use, every
+// capability read from the fragment) and removes it from the address bar. A capability added to the fragment (the
+// answer token, 007) is handled there, in one place, for both paths.
+window.addEventListener('hashchange', () => {
+  if (hasLinkFragment()) location.reload();
+});
+
 async function start() {
   let currentId = projectIdFromPath();
   const token = takeFragment(currentId);

@@ -14,6 +14,9 @@ No REST change. `team board --web` builds:
   `board/view` (failures → the entry is hidden). A link with a fragment **replaces** what the tab
   stored (the projects and tokens of an older link are dropped, also for a single-project link);
   the stored registry is restored only when the page is loaded without a fragment (reload).
+  A link opened in a tab already on the same path changes only the hash (no document load): a
+  `hashchange` carrying `token` or `p` loads the page again, so the same code path takes the
+  fragment and replaces everything it carries.
 - The switcher (a `<select>` in the header, hidden when there is one project) changes the current
   project: stop the event stream, load `board/view` with that project's token, restart the stream,
   `history.replaceState` to `/board/<pid>`.
