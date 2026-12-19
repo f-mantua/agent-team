@@ -80,7 +80,10 @@ public class WiderPermissionsTests
     [Fact]
     public void A_first_start_with_more_than_the_defaults_shows_all_of_it()
     {
-        var outside = Path.Combine(Path.GetTempPath(), "elsewhere");
+        // Its own repository (a .git folder of its own): a stray /tmp/.git must not make it part of the project's one.
+        using var other = new TempDirs();
+        Directory.CreateDirectory(Path.Combine(other.Root, ".git"));
+        var outside = Path.Combine(other.Root, "elsewhere");
 
         Assert.Equal(
             ["first start: permissions trusted", "first start: acceptRisk true", $"first start: workdir {outside} (outside the project)",
