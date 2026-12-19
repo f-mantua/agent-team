@@ -53,4 +53,21 @@ public class UsageContractTests
         Assert.Null(self.Project);
         Assert.DoesNotContain("dev", self.Agents.Keys);
     }
+
+    [Fact]
+    public async Task Manual_clearance_requires_human_session()
+    {
+        await using var app = await TestApp.StartAsync();
+        var init = await app.InitProjectAsync();
+        var pid = init.Project.Id;
+        using var human = app.ClientWithToken(init.HumanToken);
+        var (agent, _) = await app.JoinAsync(pid, "dev");
+        var url = Api.P(Routes.Usage, pid) + "/claude-limit";
+        var access = await (await human.PostJsonAsync(Api.P(Routes.BoardAccess, pid), new BoardAccessRequest())).ReadAsync<BoardAccessDto>();
+        using var board = app.ClientWithToken(access.Token);
+        Assert.Equal(403, (int)(await agent.DeleteAsync(url)).StatusCode);
+        Assert.Equal(403, (int)(await board.DeleteAsync(url)).StatusCode);
+        (await human.DeleteAsync(url)).EnsureSuccessStatusCode();
+        Assert.DoesNotContain("clear_claude_limit", McpToolNames.All);
+    }
 }

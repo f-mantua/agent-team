@@ -26,4 +26,27 @@ public class UsageTests
         Assert.Equal(40, project.Tokens.Total);
         Assert.Null(project.ContextTokens);
     }
+
+    [Fact]
+    public async Task Lost_admission_response_is_rechecked_after_sibling_limit()
+    {
+        var t = await Team1.CreateAsync(("a","dev","default"), ("b","dev","default"), ("c","dev","default"));
+        var ct = TestContext.Current.CancellationToken;
+        var now = t.H.Time.GetUtcNow();
+        var id = t.Core.Ids.NewId();
+        var other = t.Core.Ids.NewId();
+        Task<Admission> Start(string agent, string attempt, string cli = "claude") =>
+            t.Core.Usage.StartAsync(t[agent], agent, attempt, new(cli, "s", true), ct);
+        Assert.True((await Start("a", id)).Admitted);
+        await Start("b", other);
+        var limit = new AttemptFinish(now, "failed", ClaudeLimit:true, ResetAt:now.AddHours(1));
+        await t.Core.Usage.FinishAsync(t["b"], "b", other, limit, ct);
+        await t.Core.Usage.FinishAsync(t["b"], "b", other, limit, ct);
+        Assert.False((await Start("a", id)).Admitted);
+        Assert.True((await Start("c", t.Core.Ids.NewId(), "codex")).Admitted);
+        Assert.Single(await t.Core.Messaging.InboxAsync(t["human"]));
+        t.H.Time.Advance(TimeSpan.FromHours(1));
+        Assert.True((await Start("a", t.Core.Ids.NewId())).Admitted);
+        Assert.Equal(0, (await t.Core.Usage.GetAsync(t["a"], ct)).Agents["a"].TurnsToday);
+    }
 }
