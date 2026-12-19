@@ -162,6 +162,12 @@ public sealed class TeamApiClient : IDisposable
     // ---------- runner log (007) ----------
 
     /// <summary>The runner's batch of log lines and turns (the agent's own token). 202 on success.</summary>
+    public async Task ClearClaudeLimitAsync(string project, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, P(Routes.Usage, project) + "/claude-limit");
+        (await SendAsync(req, ct)).Dispose();
+    }
+
     public Task<UsageSnapshot> UsageAsync(string project, CancellationToken ct) =>
         GetAsync<UsageSnapshot>(P(Routes.Usage, project), ct);
 

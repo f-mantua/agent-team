@@ -267,6 +267,7 @@ public static class RunnerCommands
     private static Command Restart(CommandFactory f)
     {
         var name = new Argument<string>("name") { Description = "Agent to restart" };
+        var clear = new Option<bool>("--clear-claude-limit") { Description = "Confirm clearing the project's manual Claude hold" };
         var now = new Option<bool>("--now") { Description = "Interrupt the turn in progress instead of waiting for it" };
         var acceptWider = AcceptWiderOption();
         var approved = ApprovedOption();
@@ -279,6 +280,16 @@ public static class RunnerCommands
             ctx.RememberProject(ctx.Located!.Value.Config, root);
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
+            if (ctx.Parse.GetValue(clear))
+            {
+                if (ctx.AsOption != "human" || !ctx.Env.InputIsTerminal)
+                    throw new CliException(ErrorCodes.Forbidden, "Use --as human from an interactive terminal.");
+                ctx.Env.Out.Write($"Clear the manual Claude limit for every Claude runner in {project.Name}? [y/N] ");
+                ctx.Env.Out.Flush();
+                if (ctx.Env.In.ReadLine()?.Trim().ToLowerInvariant() is not ("y" or "yes")) return 1;
+                var (client, _) = await ctx.AuthenticatedAsync(ct);
+                using (client) await client.ClearClaudeLimitAsync(project.Id, ct);
+            }
             // Asked before stopping: a refusal leaves the running runner as it is.
             if (ConfirmWider(ctx, root, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider),
                     ctx.Parse.GetValue(approved)) is { } refused)
@@ -300,6 +311,7 @@ public static class RunnerCommands
             ctx.Printer.Line($"{agent.Name}: {await StartAsync(ctx, project, root, agent, team, ct)}");
             return 0;
         });
+        command.Add(clear);
         command.Add(name);
         command.Add(now);
         command.Add(acceptWider);

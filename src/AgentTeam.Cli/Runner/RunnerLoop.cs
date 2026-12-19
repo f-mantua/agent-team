@@ -519,14 +519,28 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 if (admission is null) return TurnEnd.Stop;
                 if (!admission.Admitted)
                 {
-                    Save(state with { Usage = null });
-                    return TurnEnd.Stop;
+                    sessionLock.Dispose();
+                    var reason = string.Join(", ", admission.Holds.Select(h => h.Reason));
+                    Save(state with { Usage = null, State = RunnerStatus.Paused, LastError = reason, Since = time.GetUtcNow() });
+                    messages = [.. messages, .. carried];
+                    carried = [];
+                    var until = admission.Holds.Min(h => h.RetryAt) ?? time.GetUtcNow().AddSeconds(30);
+                    var delay = Math.Clamp((until - time.GetUtcNow()).TotalSeconds, 1, 30);
+                    if (!await DelayAsync(TimeSpan.FromSeconds(delay), ct)) return TurnEnd.Stop;
+                    continue;
                 }
                 sessionRetry = SessionRetry.None;
                 (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
             }
 
             if (!await FlushUsageAsync(ct)) return TurnEnd.Stop;
+            if (report.LimitReset != null)
+            {
+                Save(state with { TurnInProgress = false });
+                messages = [.. messages, .. carried];
+                carried = [];
+                continue;
+            }
             if (sessionRetry == SessionRetry.Retry)
             {
                 // The lock is free again: the retry is a turn like any other and re-enters through the rate limit, the
@@ -802,7 +816,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var completedAt = time.GetUtcNow();
         Save(state with { Usage = state.Usage! with { Finish = new AttemptFinish(completedAt,
             report.Outcome == TurnOutcome.Ok ? "completed" : "failed", reportedSession ?? state.SessionId,
-            report.Tokens, report.ContextTokens, agent.Cli == "claude" ? report.CostUsd : null) } });
+            report.Tokens, report.ContextTokens, agent.Cli == "claude" ? report.CostUsd : null,
+            report.LimitReset != null, report.LimitReset is string reset ? ClaudeAdapter.ResetAt(reset, completedAt) : null) } });
         await watcher;
         ct.ThrowIfCancellationRequested();
         // T-14 (review 11): a canceled turn's group is already killed; one that ended by itself may have left children.

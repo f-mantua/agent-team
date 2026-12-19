@@ -39,6 +39,7 @@ public sealed record TurnRequest
 public sealed record TurnReport
 {
     public AgentTeam.Contracts.UsageTokens? Tokens { get; init; }
+    public string? LimitReset { get; init; }
     public long? ContextTokens { get; init; }
     public required TurnOutcome Outcome { get; init; }
 
