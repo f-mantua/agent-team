@@ -142,6 +142,91 @@ public sealed class PaletteTests : IAsyncLifetime
         Assert.False(result.ToAction().Ok);
     }
 
+    // ---- approvals are bound to what was shown (pr-reviewer, 006 finding 2) --------------------------------------------------
+
+    void WriteAgents(string json)
+    {
+        Directory.CreateDirectory(Path.Combine(h.Dirs.Project, ".team"));
+        File.WriteAllText(AgentTeam.Cli.Runner.AgentsFile.PathIn(h.Dirs.Project), json);
+    }
+
+    [Fact]
+    public async Task An_approval_is_void_when_agents_json_changed_after_the_question_was_shown()
+    {
+        WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"edits"}]}""");
+        var question = "";
+
+        var result = await new Palette(h.Environment()).RunAsync(project, ["up", "qa"], q =>
+        {
+            question = q;
+            // someone widens the agent while the question is on screen
+            WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"trusted","acceptRisk":true}]}""");
+            return Task.FromResult(true);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Contains("permissions edits", question, StringComparison.Ordinal);
+        // The command itself refuses: what it loads is not what was approved (round 2: bound to the snapshot, not re-asked).
+        Assert.Contains("changed since", result.Output, StringComparison.Ordinal);
+        Assert.Contains("not started", result.Output, StringComparison.Ordinal);
+        Assert.Null(RunnerState(AgentTeamTestRunner("qa")));
+    }
+
+    [Theory]
+    [InlineData("up")]
+    [InlineData("restart")]
+    public async Task A_change_after_the_check_and_before_the_command_loads_agents_json_is_refused(string command)
+    {
+        WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"edits"}]}""");
+        var palette = new Palette(h.Environment());
+        // What the approval was given for: the question and its fingerprints, taken from one snapshot.
+        var args = Palette.Approved([command, "qa"], [Fingerprint("qa")]);
+        // ... then agents.json is widened before the command reads it
+        WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"trusted","acceptRisk":true}]}""");
+
+        var result = await palette.RunAsync(project, args, No, TestContext.Current.CancellationToken);
+
+        Assert.Contains("changed since", result.Output, StringComparison.Ordinal);
+        Assert.Contains("not started", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Approved_adds_one_approved_option_per_fingerprint_and_nothing_else()
+    {
+        Assert.Equal(["up", "qa", "--approved", "aa", "--approved", "bb"], Palette.Approved(["up", "qa"], ["aa", "bb"]));
+        Assert.Equal(["stop", "--now"], Palette.Approved(["stop", "--now"], []));
+    }
+
+    string Fingerprint(string name)
+    {
+        var agent = AgentTeam.Cli.Runner.AgentsFile.Load(h.Dirs.Project).Single(a => a.Name == name);
+        return AgentTeam.Cli.Runner.WiderPermissions.Fingerprint(agent, AgentTeam.Cli.Runner.WiderPermissions.FirstStart(h.Dirs.Project, agent));
+    }
+
+    AgentTeam.Runner.RunnerFiles AgentTeamTestRunner(string name) =>
+        AgentTeam.Runner.RunnerFiles.For(h.Environment().DataDirectory, project.ProjectId, name, TimeProvider.System);
+
+    static AgentTeam.Runner.RunnerState? RunnerState(AgentTeam.Runner.RunnerFiles files) => files.ReadState();
+
+    [Fact]
+    public async Task Two_wider_agents_are_approved_once_for_what_was_shown_and_started()
+    {
+        WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"edits"},{"name":"qb","role":"tester","cli":"claude","permissions":"edits"}]}""");
+        var questions = new List<string>();
+
+        // No claude on PATH: the command fails after the approval, which is all this test needs to see.
+        var result = await new Palette(h.Environment()).RunAsync(project, ["up"], q =>
+        {
+            questions.Add(q);
+            return Task.FromResult(true);
+        }, TestContext.Current.CancellationToken);
+
+        var shown = Assert.Single(questions);
+        Assert.Contains("qa", shown, StringComparison.Ordinal);
+        Assert.Contains("qb", shown, StringComparison.Ordinal);
+        Assert.DoesNotContain("end of input", result.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("not confirmed", result.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
     // ---- history ------------------------------------------------------------------------------------------------
 
     [Fact]

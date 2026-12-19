@@ -124,25 +124,36 @@ public sealed class Palette(CliEnvironment env)
     /// The question to ask before running these arguments, or null (FR-011, R5): `up` and `restart` of an agent whose
     /// permissions got wider (the same check as the commands), and `stop --now`.
     /// </summary>
-    public string? Confirmation(KnownProject project, IReadOnlyList<string> args)
+    public string? Confirmation(KnownProject project, IReadOnlyList<string> args) => Ask(project, args).Question;
+
+    /// <summary>The question and, for up/restart, the fingerprints of what it shows: one snapshot, what the approval binds to.</summary>
+    private (string? Question, List<string> Fingerprints) Ask(KnownProject project, IReadOnlyList<string> args)
     {
         var at = args.ToList().FindIndex(a => !a.StartsWith('-'));
         if (at < 0)
         {
-            return null;
+            return (null, []);
         }
         var names = args.Skip(at + 1).Where(a => !a.StartsWith('-')).ToList();
         switch (args[at])
         {
             case "stop" when args.Contains("--now"):
-                return $"Stop {(names.Count > 0 ? string.Join(", ", names) : "all runners")} now? The turn in progress is interrupted.";
-            case "up" or "restart" when !args.Contains("--accept-wider"):
-                var lines = WiderLines(project, args[at], names);
-                return lines.Count == 0 ? null : "Start with wider permissions? " + string.Join("; ", lines);
+                return ($"Stop {(names.Count > 0 ? string.Join(", ", names) : "all runners")} now? The turn in progress is interrupted.", []);
+            case "up" or "restart" when !args.Contains("--accept-wider") && !args.Contains("--approved"):
+                var (lines, fingerprints) = WiderLines(project, args[at], names);
+                return (lines.Count == 0 ? null : "Start with wider permissions? " + string.Join("; ", lines), fingerprints);
             default:
-                return null;
+                return (null, []);
         }
     }
+
+    /// <summary>
+    /// <paramref name="args"/> as run once the human said yes: `up` and `restart` get `--approved &lt;fingerprint&gt;` for each
+    /// agent whose wider permissions were shown (the agent and the lines as the question showed them), so the command
+    /// refuses an agent that agents.json changed after the question. An agent not listed is refused, not asked about.
+    /// </summary>
+    public static IReadOnlyList<string> Approved(IReadOnlyList<string> args, IReadOnlyList<string> fingerprints) =>
+        [.. args, .. fingerprints.SelectMany(fp => new[] { "--approved", fp })];
 
     /// <summary>
     /// Runs the arguments (<see cref="Rejection"/> first). When <see cref="Confirmation"/> has a question, <paramref name="confirm"/>
@@ -155,14 +166,14 @@ public sealed class Palette(CliEnvironment env)
         {
             return new(2, rejected);
         }
-        var confirmed = false;
-        if (Confirmation(project, args) is { } question)
+        if (Ask(project, args) is ({ } question, var fingerprints))
         {
             if (!await confirm(question))
             {
                 return new(1, "Cancelled: nothing was run.");
             }
-            confirmed = true;
+            // The approval is bound to what was shown: the command checks every agent it starts against these fingerprints.
+            args = Approved(args, fingerprints);
         }
         var variables = env.Variables.Where(v => !SessionVariables.Contains(v.Key, StringComparer.Ordinal))
             .ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal);
@@ -176,8 +187,8 @@ public sealed class Palette(CliEnvironment env)
             Variables = variables,
             Out = writer,
             Error = writer,
-            In = confirmed ? new StringReader("y\n") : TextReader.Null,
-            InputIsTerminal = confirmed,
+            In = TextReader.Null,
+            InputIsTerminal = false,
             OutputIsTerminal = false,
         };
         try
@@ -195,9 +206,10 @@ public sealed class Palette(CliEnvironment env)
         }
     }
 
-    private List<string> WiderLines(KnownProject project, string command, List<string> names)
+    private (List<string> Lines, List<string> Fingerprints) WiderLines(KnownProject project, string command, List<string> names)
     {
         var lines = new List<string>();
+        var fingerprints = new List<string>();
         IReadOnlyList<AgentSpec> agents;
         try
         {
@@ -205,7 +217,7 @@ public sealed class Palette(CliEnvironment env)
         }
         catch (Exception ex) when (ex is CliException or IOException)
         {
-            return lines; // the command itself reports a missing or invalid agents.json
+            return (lines, fingerprints); // the command itself reports a missing or invalid agents.json
         }
         foreach (var agent in agents.Where(a => names.Count == 0 || names.Contains(a.Name, StringComparer.Ordinal)))
         {
@@ -231,8 +243,13 @@ public sealed class Palette(CliEnvironment env)
             {
                 continue;
             }
-            lines.AddRange(WiderPermissions.ForStart(state, project.Folder, agent).Select(change => $"{agent.Name}: {change}"));
+            var changes = WiderPermissions.ForStart(state, project.Folder, agent);
+            if (changes.Count > 0)
+            {
+                lines.AddRange(changes.Select(change => $"{agent.Name}: {change}"));
+                fingerprints.Add(WiderPermissions.Fingerprint(agent, changes));
+            }
         }
-        return lines;
+        return (lines, fingerprints);
     }
 }

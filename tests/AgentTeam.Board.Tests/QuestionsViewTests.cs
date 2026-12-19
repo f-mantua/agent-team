@@ -309,5 +309,24 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
         Assert.Null(await page.EvaluateAsync<string?>($"sessionStorage.getItem('agent-team.answer-token.{project.Id}')"));
     }
 
+    /// <summary>pr-reviewer 007 round 2 (2): on the SAME path only the hash changes (no page load): the new link must still replace the capabilities.</summary>
+    [Fact]
+    public async Task A_fresh_read_only_link_opened_on_the_questions_path_replaces_the_active_answer_token()
+    {
+        var stub = new QuestionStub();
+        stub.Set(QuestionStub.Question("q1"));
+        var (page, project) = await OpenAsync(stub); // ends on /board/{pid}/questions with the answer token active
+        await Expect(Row(page, "q1").GetByTestId("q-yes")).ToBeVisibleAsync();
+        var readOnlyLink = board.PageUrl(project.Id) + "/questions" + project.AccessUrl[project.AccessUrl.IndexOf('#', StringComparison.Ordinal)..];
+
+        await page.GotoAsync(readOnlyLink);
+
+        await Expect(page.GetByTestId("questions-readonly")).ToBeVisibleAsync();
+        await Expect(Row(page, "q1").GetByTestId("q-yes")).ToHaveCountAsync(0);
+        Assert.DoesNotContain("#", page.Url, StringComparison.Ordinal); // the fragment is taken and removed
+        Assert.Null(await page.EvaluateAsync<string?>($"sessionStorage.getItem('agent-team.answer-token.{project.Id}')"));
+        Assert.Empty(stub.Answers);
+    }
+
     // The answer in one page closing the question in another (the server's question.closed) is in RealServerTests.
 }

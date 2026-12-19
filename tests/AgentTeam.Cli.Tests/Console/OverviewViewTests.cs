@@ -158,6 +158,80 @@ public sealed class OverviewViewTests : IDisposable
         Assert.Contains("command palette", screen, StringComparison.Ordinal);
     }
 
+    /// <summary>pr-reviewer, 006 finding 4: y or n must never decide a permission the screen is not showing.</summary>
+    [Theory]
+    [InlineData("y")]
+    [InlineData("n")]
+    public void While_the_help_is_shown_answer_keys_do_nothing_and_the_help_stays(string key)
+    {
+        TwoProjectsWithQuestions();
+        using var view = View();
+        view.HandleKey(new Key('?'));
+
+        view.HandleKey(key == "y" ? Key.Y : Key.N);
+
+        Assert.Empty(answered);
+        Assert.Contains("command palette", h.Render(), StringComparison.Ordinal);
+        view.HandleKey(Key.Esc);
+        Assert.DoesNotContain("command palette", h.Render(), StringComparison.Ordinal);
+        view.HandleKey(Key.Y);
+        Assert.Equal([("q1", true)], answered);
+    }
+
+    [Fact]
+    public void While_the_terminal_is_too_small_answer_and_other_keys_do_nothing()
+    {
+        TwoProjectsWithQuestions();
+        using var view = View();
+        h.App.Driver!.SetScreenSize(39, 9);
+        view.Refresh();
+        Assert.Contains(ConsoleScreen.TooSmallText, h.Render(), StringComparison.Ordinal);
+
+        view.HandleKey(Key.Y);
+        view.HandleKey(Key.N);
+        view.HandleKey(new Key('f'));
+
+        Assert.Empty(answered);
+        h.App.Driver!.SetScreenSize(100, 30);
+        view.Refresh();
+        view.HandleKey(Key.Y);
+        Assert.Equal([("q1", true)], answered);
+    }
+
+    /// <summary>Round 2 (tester, pr-reviewer): a confirmation asked before a resize must not be answerable while it is not shown.</summary>
+    [Fact]
+    public void A_pending_confirmation_cannot_be_answered_while_the_terminal_is_too_small()
+    {
+        using var view = View();
+        var results = new List<bool?>();
+        view.Ask("Start with wider permissions? qa: permissions edits", results.Add);
+        h.App.Driver!.SetScreenSize(39, 9);
+        view.Refresh();
+
+        view.HandleKey(Key.Y);
+        view.HandleKey(Key.N);
+
+        Assert.Empty(results);
+        h.App.Driver!.SetScreenSize(100, 30);
+        view.Refresh();
+        view.HandleKey(Key.Y);
+        Assert.Equal([true], results);
+    }
+
+    [Fact]
+    public void Esc_still_cancels_a_pending_confirmation_while_the_terminal_is_too_small()
+    {
+        using var view = View();
+        var results = new List<bool?>();
+        view.Ask("Start with wider permissions?", results.Add);
+        h.App.Driver!.SetScreenSize(39, 9);
+        view.Refresh();
+
+        view.HandleKey(Key.Esc);
+
+        Assert.Equal([(bool?)null], results);
+    }
+
     [Fact]
     public void Keys_are_ignored_while_a_text_field_has_focus()
     {

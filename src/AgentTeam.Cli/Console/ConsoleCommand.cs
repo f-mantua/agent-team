@@ -32,13 +32,15 @@ public static class ConsoleCommand
                 throw new CliException(ErrorCodes.ValidationError, NeedsTerminal);
             }
             var model = new ConsoleModel();
+            // First launch (no projects.json yet): discover the projects of the runners even inside a project folder,
+            // which would otherwise create the file with that one project and hide the others (finding 1).
+            if (!known.Exists)
+            {
+                known.Discover();
+            }
             if (ctx.Located is { } here)
             {
                 ctx.RememberProject(here.Config, here.Root);
-            }
-            else if (!known.Exists)
-            {
-                known.Discover();
             }
             model.SetProjects(known.List());
             if (ctx.Located is { } opened && model.Find(opened.Config.ProjectId) is not null)

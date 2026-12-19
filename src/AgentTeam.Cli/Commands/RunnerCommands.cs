@@ -22,7 +22,8 @@ public static class RunnerCommands
     {
         var names = new Argument<string[]>("name") { Description = "Agents to start (default: all of .team/agents.json)", Arity = ArgumentArity.ZeroOrMore };
         var acceptWider = AcceptWiderOption();
-        var command = f.Create("up", "Start a runner for each agent of .team/agents.json that is not running yet", async (ctx, ct) =>
+        var approved = ApprovedOption();
+        var command = f.Create("up","Start a runner for each agent of .team/agents.json that is not running yet", async (ctx, ct) =>
         {
             RefuseInsideAgentSession(ctx, "up");
             var team = TeamExecutable.Require(ctx.Env);
@@ -38,13 +39,14 @@ public static class RunnerCommands
                     ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
                 }
                 var files = Files(ctx, project, agent.Name);
-                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, root, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider));
+                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, root, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider), ctx.Parse.GetValue(approved));
                 ctx.Printer.Line($"{agent.Name}: {refused ?? await StartAsync(ctx, project, root, agent, team, ct)}");
             }
             return 0;
         });
         command.Add(names);
         command.Add(acceptWider);
+        command.Add(approved);
         return command;
     }
 
@@ -251,7 +253,8 @@ public static class RunnerCommands
         var name = new Argument<string>("name") { Description = "Agent to restart" };
         var now = new Option<bool>("--now") { Description = "Interrupt the turn in progress instead of waiting for it" };
         var acceptWider = AcceptWiderOption();
-        var command = f.Create("restart", "Stop an agent's runner, then start it again on the same session", async (ctx, ct) =>
+        var approved = ApprovedOption();
+        var command = f.Create("restart","Stop an agent's runner, then start it again on the same session", async (ctx, ct) =>
         {
             RefuseInsideAgentSession(ctx, "restart");
             var team = TeamExecutable.Require(ctx.Env);
@@ -261,7 +264,8 @@ public static class RunnerCommands
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
             // Asked before stopping: a refusal leaves the running runner as it is.
-            if (ConfirmWider(ctx, root, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider)) is { } refused)
+            if (ConfirmWider(ctx, root, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider),
+                    ctx.Parse.GetValue(approved)) is { } refused)
             {
                 ctx.Printer.Line($"{agent.Name}: {refused}");
                 return 0;
@@ -283,8 +287,12 @@ public static class RunnerCommands
         command.Add(name);
         command.Add(now);
         command.Add(acceptWider);
+        command.Add(approved);
         return command;
     }
+
+    private static Option<string[]> ApprovedOption() =>
+        new("--approved") { Description = "Fingerprint of an agent and its wider permissions as shown and approved (console); repeatable", AllowMultipleArgumentsPerToken = false };
 
     private static Option<bool> AcceptWiderOption() =>
         new("--accept-wider") { Description = "Start agents whose permissions in agents.json got wider since their last start, without asking" };
@@ -293,7 +301,8 @@ public static class RunnerCommands
     /// T-9: lists what got wider since the runner's last start; null when the agent may start (nothing wider, first start,
     /// --accept-wider, or a yes on the terminal), otherwise the outcome line. Without a terminal it never asks.
     /// </summary>
-    private static string? ConfirmWider(CommandContext ctx, string projectRoot, AgentSpec agent, RunnerState? state, bool acceptWider)
+    private static string? ConfirmWider(CommandContext ctx, string projectRoot, AgentSpec agent, RunnerState? state, bool acceptWider,
+        string[]? approved = null)
     {
         var changes = WiderPermissions.ForStart(state, projectRoot, agent);
         if (changes.Count == 0)
@@ -307,6 +316,13 @@ public static class RunnerCommands
         if (acceptWider)
         {
             return null;
+        }
+        // An approval given for what was shown (console, add-agent): valid only for the very agent and lines it was given for.
+        if (approved is { Length: > 0 })
+        {
+            return approved.Contains(WiderPermissions.Fingerprint(agent, changes), StringComparer.Ordinal)
+                ? null
+                : "not started: agents.json changed since the permissions were approved, run it again to see the new ones";
         }
         if (!ctx.Env.InputIsTerminal)
         {

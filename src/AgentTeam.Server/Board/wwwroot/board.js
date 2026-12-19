@@ -140,6 +140,23 @@ function forget(projectId) {
   saveOrder();
 }
 
+/** Forgets every project token this tab stored (the link that carries a fragment starts the registry again). */
+function clearStoredRegistry() {
+  try {
+    const parsed = JSON.parse(storageGet(PROJECTS_KEY) ?? '[]');
+    if (Array.isArray(parsed)) {
+      for (const id of parsed) {
+        if (typeof id !== 'string' || !SAFE_VALUE.test(id)) continue;
+        storageRemove(TOKEN_KEY(id));
+        storageRemove(ANSWER_KEY(id)); // 007: the answer token of an earlier link goes with its board token
+      }
+    }
+  } catch {
+    // A damaged list: nothing known to remove.
+  }
+  storageRemove(PROJECTS_KEY);
+}
+
 function loadRegistry() {
   let ids = [];
   try {
@@ -162,18 +179,18 @@ function loadRegistry() {
  * as `<projectId>.<token>` separated by commas. Anything that is not made of url-safe characters is ignored.
  */
 function takeFragment(projectId) {
-  loadRegistry();
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get('token');
   const answer = params.get('answer');
   const others = (params.get('p') ?? '').split(',').filter(Boolean);
   if (token || others.length > 0 || answer) {
+    // A fresh link replaces what this tab knew: the projects of an older link and the answer tokens kept for them must not
+    // survive in it. The registry is restored from the tab only on a reload or a visit without a fragment.
+    clearStoredRegistry();
+    forgetAnswer(projectId);
     history.replaceState(history.state, '', location.pathname + location.search);
-  }
-  // A fresh link is the capability it carries and no more: the answer tokens the tab kept from earlier links are dropped
-  // (only a reload without a fragment keeps them).
-  if (token || answer) {
-    for (const id of new Set([projectId, ...registry.order])) forgetAnswer(id);
+  } else {
+    loadRegistry();
   }
   if (token) remember(projectId, token);
   // 007: the answer token (research.md R2) is kept apart from the board token and only for the project of the link.
@@ -193,6 +210,24 @@ function publish(event) {
 }
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * True when the address bar carries a link's fragment (`token` or `p`): every capability read from the fragment is
+ * taken by `takeFragment` at load, and nothing else may read it.
+ */
+function hasLinkFragment() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  return Boolean(params.get('token')) || Boolean(params.get('p')) || Boolean(params.get('answer'));
+}
+
+// A link opened in a tab that already shows the same board path changes only the hash: the page is not loaded again, so
+// the fragment would stay visible and the old tokens would stay active. Load the page again instead of patching the old
+// state: `takeFragment` then replaces everything the fragment carries (the tab's registry, the tokens in use, every
+// capability read from the fragment) and removes it from the address bar. A capability added to the fragment (the
+// answer token, 007) is handled there, in one place, for both paths.
+window.addEventListener('hashchange', () => {
+  if (hasLinkFragment()) location.reload();
+});
 
 async function start() {
   let currentId = parsePath(location.pathname).projectId;

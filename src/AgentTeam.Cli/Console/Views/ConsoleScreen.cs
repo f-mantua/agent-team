@@ -143,12 +143,28 @@ public abstract class ConsoleScreen : Window
         }
         if (asking is { } question)
         {
+            // A question the screen is too small to show (resized after it was asked) cannot be answered yes or no: only Esc.
+            if (TooSmall && key != Key.Esc)
+            {
+                return true;
+            }
             bool? answer = key == Key.Y ? true : key == Key.N ? false : null;
             if (answer is not null || key == Key.Esc)
             {
                 asking = null;
                 Refresh();
                 question.Answered(answer);
+            }
+            return true;
+        }
+        // No action on something that is not on screen (finding 4): with the help or "terminal too small" showing, the
+        // views' keys (y/n answers, stop, restart…) do nothing; `?` and Esc close the help.
+        if (help || TooSmall)
+        {
+            if (help && (key == new Key('?') || key == Key.Esc))
+            {
+                help = false;
+                Refresh();
             }
             return true;
         }

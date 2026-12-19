@@ -98,6 +98,68 @@ public sealed class SwitcherTests(BoardFixture board) : IClassFixture<BoardFixtu
         await Expect(Switcher(page).Locator("option")).ToHaveTextAsync(["reload-alpha", "reload-beta"]);
     }
 
+    /// <summary>pr-reviewer, 006 finding 5: a new single-project link in the same tab must not keep the tokens of the old one.</summary>
+    [Fact]
+    public async Task A_fresh_single_project_link_in_the_same_tab_drops_the_projects_of_the_old_link()
+    {
+        var alpha = await board.SeedProjectAsync("tab-alpha");
+        var beta = await board.SeedProjectAsync("tab-beta");
+        var gamma = await board.SeedProjectAsync("tab-gamma");
+        var page = await OpenAsync(LinkWithOthers(alpha, beta));
+        await Expect(Switcher(page).Locator("option")).ToHaveCountAsync(2);
+
+        await page.GotoAsync(gamma.AccessUrl);
+
+        await Expect(page.GetByTestId("project-name")).ToHaveTextAsync("tab-gamma");
+        await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live");
+        await Expect(Switcher(page)).ToBeHiddenAsync(Within3sHidden);
+        Assert.Null(await page.EvaluateAsync<string?>($"sessionStorage.getItem('agent-team.board-token.{alpha.Id}')"));
+        Assert.Null(await page.EvaluateAsync<string?>($"sessionStorage.getItem('agent-team.board-token.{beta.Id}')"));
+        Assert.Equal(gamma.BoardToken, await page.EvaluateAsync<string>($"sessionStorage.getItem('agent-team.board-token.{gamma.Id}')"));
+
+        await page.ReloadAsync(); // no fragment now: the registry of this tab is restored, which is gamma only
+
+        await Expect(page.GetByTestId("project-name")).ToHaveTextAsync("tab-gamma");
+        await Expect(Switcher(page)).ToBeHiddenAsync(Within3sHidden);
+    }
+
+    [Fact]
+    public async Task A_new_multi_project_link_replaces_the_projects_of_the_old_one()
+    {
+        var alpha = await board.SeedProjectAsync("repl-alpha");
+        var beta = await board.SeedProjectAsync("repl-beta");
+        var gamma = await board.SeedProjectAsync("repl-gamma");
+        var delta = await board.SeedProjectAsync("repl-delta");
+        var page = await OpenAsync(LinkWithOthers(alpha, beta));
+        await Expect(Switcher(page).Locator("option")).ToHaveCountAsync(2);
+
+        await page.GotoAsync(LinkWithOthers(gamma, delta));
+
+        await Expect(Switcher(page).Locator("option")).ToHaveTextAsync(["repl-gamma", "repl-delta"]);
+        Assert.Null(await page.EvaluateAsync<string?>($"sessionStorage.getItem('agent-team.board-token.{alpha.Id}')"));
+    }
+
+    /// <summary>Round 2 (tester probe): the same path with only another hash is not a document load.</summary>
+    [Fact]
+    public async Task A_fresh_link_to_the_same_board_path_replaces_the_registry_and_clears_the_fragment()
+    {
+        var alpha = await board.SeedProjectAsync("hash-alpha");
+        var beta = await board.SeedProjectAsync("hash-beta");
+        var page = await OpenAsync(LinkWithOthers(alpha, beta));
+        await Expect(Switcher(page).Locator("option")).ToHaveCountAsync(2);
+        Assert.DoesNotContain("#", page.Url, StringComparison.Ordinal);
+
+        await page.EvaluateAsync($"location.hash = '{alpha.AccessUrl[alpha.AccessUrl.IndexOf('#', StringComparison.Ordinal)..]}'");
+
+        await Expect(page.GetByTestId("project-name")).ToHaveTextAsync("hash-alpha");
+        await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live");
+        await Expect(Switcher(page)).ToBeHiddenAsync(Within3sHidden);
+        Assert.DoesNotContain("#", page.Url, StringComparison.Ordinal);
+        Assert.DoesNotContain(alpha.BoardToken, page.Url, StringComparison.Ordinal);
+        Assert.Null(await page.EvaluateAsync<string?>($"sessionStorage.getItem('agent-team.board-token.{beta.Id}')"));
+        Assert.Equal(alpha.BoardToken, await page.EvaluateAsync<string>($"sessionStorage.getItem('agent-team.board-token.{alpha.Id}')"));
+    }
+
     [Fact]
     public async Task A_link_without_p_has_no_switcher()
     {
