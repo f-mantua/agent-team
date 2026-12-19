@@ -143,6 +143,11 @@ public abstract class ConsoleScreen : Window
         }
         if (asking is { } question)
         {
+            // A question the screen is too small to show (resized after it was asked) cannot be answered yes or no: only Esc.
+            if (TooSmall && key != Key.Esc)
+            {
+                return true;
+            }
             bool? answer = key == Key.Y ? true : key == Key.N ? false : null;
             if (answer is not null || key == Key.Esc)
             {
