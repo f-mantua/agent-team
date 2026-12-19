@@ -196,16 +196,16 @@ public sealed class AttachCommandTests : IDisposable
     const string Session1 = "5f0c2f4e-0000-4000-8000-000000000001";
 
     /// <summary>A project whose runner for be-dev wrote agent.json and state.json; PATH holds only the fake claude.</summary>
-    CliEnvironment CommandEnv(FakeCliPath fake, FakeHost host, bool sessionCreated = true, bool runner = true)
+    CliEnvironment CommandEnv(FakeCliPath fake, FakeHost host, bool sessionCreated = true, bool runner = true, string cli = "claude")
     {
         new ProjectConfig { ProjectId = "01PROJECT", Name = "shop", Server = "http://127.0.0.1:5199" }.Save(dirs.Project);
         if (runner)
         {
             files.WriteAgent(new RunnerAgent("01PROJECT", "http://127.0.0.1:5199",
-                new AgentSpec { Name = "be-dev", Role = "dev", Cli = "claude", Workdir = dirs.Project, Model = "opus" }));
+                new AgentSpec { Name = "be-dev", Role = "dev", Cli = cli, Workdir = dirs.Project, Model = "opus", Permissions = PermissionProfile.Edits }));
             files.WriteState(new RunnerState
             {
-                Agent = "be-dev", ProjectId = "01PROJECT", Cli = "claude", Pid = 1, State = RunnerStatus.Waiting,
+                Agent = "be-dev", ProjectId = "01PROJECT", Cli = cli, Pid = 1, State = RunnerStatus.Waiting,
                 Since = DateTimeOffset.UtcNow, SessionId = Session1, SessionCreated = sessionCreated,
             });
         }
@@ -239,6 +239,27 @@ public sealed class AttachCommandTests : IDisposable
         Assert.True(host.SessionLockedDuringRun);
         Assert.False(files.IsSessionLocked());
         Assert.Equal(["attached", "detached"], Events());
+    }
+
+    /// <summary>008: `team attach` of a Codex agent runs interactive `codex resume &lt;thread&gt;` in the workdir with the runner's flags.</summary>
+    [Fact]
+    public async Task Attach_of_a_codex_agent_runs_codex_resume_on_its_thread_in_the_workdir()
+    {
+        using var fake = FakeCliPath.Create("codex");
+        var host = new FakeHost { Files = files, OnRun = _ => 3 };
+
+        var res = await Cli.RunAsync(CommandEnv(fake, host, cli: "codex"), ["attach", "be-dev"]);
+
+        Assert.Equal(3, res.ExitCode);
+        var run = Assert.Single(host.Interactive);
+        Assert.Equal(fake.ExecutablePath("codex"), run.FileName);
+        Assert.Equal(["resume", Session1, "-m", "opus"], run.Arguments.Take(4));
+        Assert.DoesNotContain("exec", run.Arguments);
+        Assert.Contains("sandbox_mode=workspace-write", run.Arguments);
+        Assert.Contains("approval_policy=on-request", run.Arguments);
+        Assert.Equal(dirs.Project, run.WorkingDirectory);
+        Assert.Equal("be-dev", run.Environment["TEAM_AGENT"]);
+        Assert.True(host.SessionLockedDuringRun);
     }
 
     [Fact]

@@ -39,6 +39,21 @@ public sealed class ProcessHostTests : IDisposable
         Assert.Equal("be-dev", start.Env["TEAM_AGENT"]);
     }
 
+    /// <summary>`codex exec` prints "Reading additional input from stdin" and waits for EOF: the host must close the pipe.</summary>
+    [Fact]
+    public async Task The_turn_gets_a_closed_stdin_so_a_cli_reading_it_does_not_wait()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "uses sh and cat");
+        var invocation = new CliInvocation("/bin/sh", ["-c", "cat >/dev/null; echo eof-seen"], dirs.Project, new Dictionary<string, string>());
+        var stdout = new List<string>();
+
+        var result = await host.RunAsync(invocation, stdout.Add, _ => { }, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ProcessResult(0, Canceled: false), result);
+        Assert.Equal(["eof-seen"], stdout);
+    }
+
     [Fact]
     public async Task Cancel_interrupts_the_turn_and_reports_it_canceled()
     {

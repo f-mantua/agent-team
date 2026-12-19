@@ -20,7 +20,18 @@ public static class Prompts
     /// and retrying a denied command asks human again until the turn times out. HOTFIX-005: only `team --as &lt;name&gt;` is
     /// allowed without a question.
     /// </summary>
-    public static string Rules(AgentSpec agent) =>
+    public static string Rules(AgentSpec agent) => agent.Cli == "codex" ? CodexRules(agent) : ClaudeAndCopilotRules(agent);
+
+    /// <summary>
+    /// Codex has no file-viewing tool (it reads through the shell) and never asks a permission question: what its sandbox
+    /// does not allow simply fails (008, found in real use).
+    /// </summary>
+    static string CodexRules(AgentSpec agent) =>
+        "Read files with the shell (cat, sed -n, rg). " +
+        $"Run team only as `team --as {agent.Name} …`: another name after --as is refused. " +
+        $"A command your sandbox does not allow fails and nobody is asked: do not retry it in this turn; tell human what you needed with `team --as {agent.Name} send human`.";
+
+    static string ClaudeAndCopilotRules(AgentSpec agent) =>
         "Read files with your file-viewing tool, not the shell. " +
         $"Run team only as `team --as {agent.Name} …`: any other form needs a permission question, and another name after --as is refused. " +
         $"A denied permission is final: do not retry it in this turn; tell human what you needed with `team --as {agent.Name} send human`.";
@@ -133,7 +144,10 @@ public static class Prompts
 
     private static string Introduction(AgentSpec agent) =>
         $"Read TEAM.md and follow it. You are {agent.Name}, role {agent.Role}, team {agent.Team}; you have already joined.\n" +
-        "You are managed by `team up`: follow the section \"If you are managed by team up\" of TEAM.md.\n";
+        // Stated here as well: an older TEAM.md has no such section and tells agents to wait (pr-reviewer, 008 finding 4).
+        "You are managed by `team up`: follow the section \"If you are managed by team up\" of TEAM.md if it has one. " +
+        $"Either way: do not wait for messages (never run `team wait`): the runner starts your next turn when one arrives. " +
+        $"Acknowledge each message you handled with `team --as {agent.Name} ack <id>`, then end your turn.\n";
 
     private static string Closing(AgentSpec agent) =>
         "Handle them following TEAM.md (directives first), acknowledge the ones you handled\n" +

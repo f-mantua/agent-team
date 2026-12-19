@@ -108,6 +108,28 @@ public class AgentsFileTests
     }
 
     [Fact]
+    public void A_codex_agent_may_set_model_and_reasoning_effort()
+    {
+        using var dirs = new TempDirs();
+        Write(dirs, """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "codex", "model": "gpt-5.5", "reasoningEffort": "high" } ] }""");
+
+        var agent = Assert.Single(AgentsFile.Load(dirs.Project));
+
+        Assert.Equal("codex", agent.Cli);
+        Assert.Equal("gpt-5.5", agent.Model);
+        Assert.Equal("high", agent.ReasoningEffort);
+    }
+
+    [Fact]
+    public void Reasoning_effort_is_unset_by_default()
+    {
+        using var dirs = new TempDirs();
+        Write(dirs, """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "codex" } ] }""");
+
+        Assert.Null(Assert.Single(AgentsFile.Load(dirs.Project)).ReasoningEffort);
+    }
+
+    [Fact]
     public void An_absolute_workdir_is_kept()
     {
         using var dirs = new TempDirs();
@@ -140,7 +162,12 @@ public class AgentsFileTests
         { """{ "version": 1, "agents": [] }""", "agents" },
         { """{ "version": 1, "agents": {} }""", "agents" },
         { """{ "version": 1, "agents": [ 5 ] }""", "agents[0]" },
-        { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "claude" }, { "name": "b", "role": "dev", "cli": "codex" } ] }""", "agents[1].cli" },
+        { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "claude" }, { "name": "b", "role": "dev", "cli": "gemini" } ] }""", "agents[1].cli" },
+        { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "claude", "reasoningEffort": "high" } ] }""", "agents[0].reasoningEffort" },
+        { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "copilot", "reasoningEffort": "low" } ] }""", "agents[0].reasoningEffort" },
+        { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "codex", "reasoningEffort": "" } ] }""", "agents[0].reasoningEffort" },
+        { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "codex", "reasoningEffort": "Very High!" } ] }""", "agents[0].reasoningEffort" },
+        { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "codex", "reasoningEffort": 3 } ] }""", "agents[0].reasoningEffort" },
         { """{ "version": 1, "agents": [ { "name": "a", "role": "dev" } ] }""", "agents[0].cli" },
         { """{ "version": 1, "defaults": { "permissions": "yolo" }, "agents": [ { "name": "a", "role": "dev", "cli": "claude" } ] }""", "defaults.permissions" },
         { """{ "version": 1, "agents": [ { "name": "a", "role": "dev", "cli": "claude", "permissions": "all" } ] }""", "agents[0].permissions" },

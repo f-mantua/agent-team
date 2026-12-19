@@ -25,6 +25,9 @@ public sealed record AgentSpec
 
     public string? Model { get; init; }
 
+    /// <summary>`minimal|low|medium|high|xhigh`, only for CLIs that take one (codex); null = the CLI's default (008).</summary>
+    public string? ReasoningEffort { get; init; }
+
     /// <summary>Absolute working folder of the agent's CLI.</summary>
     public required string Workdir { get; init; }
 

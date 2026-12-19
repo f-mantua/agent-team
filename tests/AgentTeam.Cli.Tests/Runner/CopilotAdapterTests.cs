@@ -278,8 +278,9 @@ public class CopilotAdapterTests
     {
         Assert.IsType<ClaudeAdapter>(Adapters.Find("claude"));
         Assert.IsType<CopilotAdapter>(Adapters.Find("copilot"));
-        Assert.Null(Adapters.Find("codex"));
-        Assert.Equal(["claude", "copilot"], Adapters.All.Select(a => a.Cli));
+        Assert.IsType<CodexAdapter>(Adapters.Find("codex"));
+        Assert.Null(Adapters.Find("gemini"));
+        Assert.Equal(["claude", "copilot", "codex"], Adapters.All.Select(a => a.Cli));
     }
 
     // Rule safety (adapters.md): a rule is data, never an option or a line break.

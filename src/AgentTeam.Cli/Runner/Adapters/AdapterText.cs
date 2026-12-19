@@ -127,9 +127,11 @@ static partial class AdapterText
     /// Errors common to every CLI: `trusted` needs `acceptRisk`; a rule is data, never an option (adapters.md
     /// "Rule safety"): not empty, not starting with '-', no control characters.
     /// </summary>
-    public static List<(string Field, string Message)> CommonErrors(AgentSpec agent)
+    public static List<(string Field, string Message)> CommonErrors(AgentSpec agent, bool supportsReasoningEffort = false)
     {
         var errors = new List<(string, string)>();
+        if (agent.ReasoningEffort is not null && !supportsReasoningEffort)
+            errors.Add(("reasoningEffort", $"the {agent.Cli} CLI has no reasoning effort option: remove the field"));
         if (agent.Permissions == PermissionProfile.Trusted && !agent.AcceptRisk)
             errors.Add(("acceptRisk", "the trusted profile requires acceptRisk: true"));
         if (agent.Model is not null && ValueError(agent.Model, "a model") is { } modelError)

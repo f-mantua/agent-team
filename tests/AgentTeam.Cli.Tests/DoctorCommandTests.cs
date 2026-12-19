@@ -36,9 +36,12 @@ public class DoctorCommandTests
         }
     }
 
-    static FakeProbe Probe(string? claude = "2.1.341 (Claude Code)", string? copilot = "GitHub Copilot CLI 1.0.117.", bool pwsh = false)
+    static FakeProbe Probe(string? claude = "2.1.341 (Claude Code)", string? copilot = "GitHub Copilot CLI 1.0.117.", bool pwsh = false,
+        string? codex = "codex-cli 0.178.0")
     {
         var found = new Dictionary<string, (string, string?)>();
+        if (codex is not null)
+            found["codex"] = ("/usr/bin/codex", codex == "-" ? null : codex);
         if (claude is not null)
             found["claude"] = ("/usr/bin/claude", claude == "-" ? null : claude);
         if (copilot is not null)
@@ -82,6 +85,7 @@ public class DoctorCommandTests
         Assert.Equal([
             new CliCheck("claude", "/usr/bin/claude", "2.1.341", "2.1.0", true, null),
             new CliCheck("copilot", "/usr/bin/copilot", "1.0.117", "1.0.100", true, null),
+            new CliCheck("codex", "/usr/bin/codex", "0.178.0", "0.178.0", true, null),
         ], report.Clis);
         Assert.Equal([new AgentCheck("be-dev", "claude", true, null), new AgentCheck("fe-dev", "copilot", true, null)], report.Agents);
         Assert.True(report.AllAgentsCanStart);
@@ -132,8 +136,8 @@ public class DoctorCommandTests
 
         var report = await Doctor.CheckAsync([Agent("a", "claude"), Agent("b", "claude")], probe, false, CancellationToken.None);
 
-        Assert.Equal(2, report.Clis.Count);
-        Assert.Equal(["/usr/bin/claude", "/usr/bin/copilot"], probe.VersionsRead);
+        Assert.Equal(3, report.Clis.Count);
+        Assert.Equal(["/usr/bin/claude", "/usr/bin/copilot", "/usr/bin/codex"], probe.VersionsRead);
     }
 
     [Fact]
@@ -149,9 +153,42 @@ public class DoctorCommandTests
     [Fact]
     public async Task An_unknown_cli_cannot_start()
     {
-        var report = await Doctor.CheckAsync([Agent("x", "codex")], Probe(), false, CancellationToken.None);
+        var report = await Doctor.CheckAsync([Agent("x", "gemini")], Probe(), false, CancellationToken.None);
 
-        Assert.Equal(new AgentCheck("x", "codex", false, "no adapter for cli 'codex' (supported: claude, copilot)"), report.Agents.Single());
+        Assert.Equal(new AgentCheck("x", "gemini", false, "no adapter for cli 'gemini' (supported: claude, copilot, codex)"), report.Agents.Single());
+    }
+
+    [Fact]
+    public async Task A_codex_agent_starts_when_codex_is_found_and_recent_enough()
+    {
+        var ok = await Doctor.CheckAsync([Agent("qa", "codex", PermissionProfile.Edits)], Probe(), false, CancellationToken.None);
+        var old = await Doctor.CheckAsync([Agent("qa", "codex", PermissionProfile.Edits)], Probe(codex: "codex-cli 0.177.9"), false, CancellationToken.None);
+        var missing = await Doctor.CheckAsync([Agent("qa", "codex", PermissionProfile.Edits)], Probe(codex: null), false, CancellationToken.None);
+        var unreadable = await Doctor.CheckAsync([Agent("qa", "codex", PermissionProfile.Edits)], Probe(codex: "-"), false, CancellationToken.None);
+
+        Assert.Equal(new AgentCheck("qa", "codex", true, null), ok.Agents.Single());
+        Assert.Equal("codex: version 0.177.9 is older than the minimum 0.178.0", old.Agents.Single().Reason);
+        Assert.Equal("codex: not found on PATH", missing.Agents.Single().Reason);
+        Assert.Equal("codex: cannot read its version (codex --version)", unreadable.Agents.Single().Reason);
+    }
+
+    [Fact]
+    public async Task A_codex_agent_with_ask_cannot_start_because_read_only_has_no_network()
+    {
+        var report = await Doctor.CheckAsync([Agent("qa", "codex")], Probe(), false, CancellationToken.None);
+
+        Assert.Equal("permissions: codex agents need permissions edits or trusted: in Codex read-only mode the team CLI cannot reach the server",
+            report.Agents.Single().Reason);
+    }
+
+    [Fact]
+    public async Task A_codex_agent_with_deny_rules_cannot_start()
+    {
+        var agent = Agent("qa", "codex", PermissionProfile.Edits) with { Deny = ["shell(git push)"] };
+
+        var report = await Doctor.CheckAsync([agent], Probe(), false, CancellationToken.None);
+
+        Assert.StartsWith("deny[0]: Codex cannot enforce deny rules", report.Agents.Single().Reason, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -274,11 +311,12 @@ public class DoctorCommandTests
         var lines = Lines(res.Out);
         Assert.Equal($"claude    ok       2.1.341 (minimum 2.1.0)  {fake.ExecutablePath("claude")}", lines[0]);
         Assert.Equal($"copilot   ok       1.0.117 (minimum 1.0.100)  {fake.ExecutablePath("copilot")}", lines[1]);
-        var agentsAt = 2;
+        Assert.Equal($"codex     ok       0.178.0 (minimum 0.178.0)  {fake.ExecutablePath("codex")}", lines[2]);
+        var agentsAt = 3;
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Matches("^process isolation: (setsid|perl)$", lines[2]);
-            agentsAt = 3;
+            Assert.Matches("^process isolation: (setsid|perl)$", lines[3]);
+            agentsAt = 4;
         }
         Assert.Equal(["be-dev    claude   can start", "fe-dev    copilot  can start"], lines[agentsAt..]);
     }
@@ -320,7 +358,7 @@ public class DoctorCommandTests
 
         Assert.Equal(1, res.ExitCode);
         var report = JsonSerializer.Deserialize<DoctorReport>(res.Out, TeamJson.Options)!;
-        Assert.Equal(["claude", "copilot"], report.Clis.Select(c => c.Cli));
+        Assert.Equal(["claude", "copilot", "codex"], report.Clis.Select(c => c.Cli));
         Assert.True(report.Clis[0].Ok);
         Assert.Equal("not found on PATH", report.Clis[1].Problem);
         Assert.Equal([true, false], report.Agents.Select(a => a.CanStart));

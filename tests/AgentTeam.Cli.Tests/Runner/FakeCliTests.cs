@@ -398,6 +398,73 @@ public sealed class FakeCliTests : IDisposable
         return psi;
     }
 
+    // ---------- 008: the Codex persona (`codex exec --json`, `codex exec resume <id>`, `codex login status`) ----------
+
+    private const string CodexRecordedThread = "01a28915-2226-7612-a506-f1e03bd9ea70";
+
+    [Fact]
+    public async Task Codex_version_and_login_status_have_the_real_format()
+    {
+        var version = await RunFakeAsync("codex", ["--version"]);
+        var login = await RunFakeAsync("codex", ["login", "status"]);
+        var loggedOut = await RunFakeAsync("codex", ["login", "status"], new() { ["FAKE_CLI_AUTH_ERROR"] = "1" });
+
+        Assert.Equal(["codex-cli 0.178.0"], version.Out);
+        Assert.Equal(0, login.ExitCode);
+        Assert.Equal(["Logged in using ChatGPT"], login.Out);
+        Assert.Equal(1, loggedOut.ExitCode);
+    }
+
+    [Fact]
+    public async Task Codex_first_turn_prints_the_recorded_events_with_a_thread_id_the_fake_chose()
+    {
+        var result = await RunFakeAsync("codex", ["exec", "--json", "do it"], new() { ["FAKE_CLI_THREAD_ID"] = NewSession });
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal($$"""{"type":"thread.started","thread_id":"{{NewSession}}"}""", result.Out[0]);
+        Assert.Contains(result.Out, l => l.Contains("\"turn.completed\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Out, l => l.Contains(CodexRecordedThread, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Codex_resume_keeps_the_thread_id_it_was_given_and_prints_the_resume_recording()
+    {
+        var result = await RunFakeAsync("codex", ["exec", "resume", NewSession, "--json", "again"]);
+
+        Assert.Equal($$"""{"type":"thread.started","thread_id":"{{NewSession}}"}""", result.Out[0]);
+        Assert.Contains(result.Out, l => l.Contains("You asked me to run", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Codex_without_an_id_makes_a_new_one_each_time()
+    {
+        var first = await RunFakeAsync("codex", ["exec", "--json", "a"]);
+        var second = await RunFakeAsync("codex", ["exec", "--json", "b"]);
+
+        Assert.NotEqual(first.Out[0], second.Out[0]);
+        Assert.DoesNotContain(CodexRecordedThread, first.Out[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Codex_auth_failure_is_the_real_message_on_stderr_with_exit_1()
+    {
+        var result = await RunFakeAsync("codex", ["exec", "--json", "x"], new() { ["FAKE_CLI_AUTH_ERROR"] = "1" });
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Empty(result.Out);
+        Assert.Contains("Not logged in", result.Err, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Codex_resume_without_exec_is_the_interactive_attach_and_prints_nothing()
+    {
+        var result = await RunFakeAsync("codex", ["resume", NewSession], new() { ["FAKE_CLI_EXIT"] = "7" });
+
+        Assert.Equal(7, result.ExitCode);
+        Assert.Empty(result.Out);
+        Assert.Equal(["resume", NewSession], Assert.Single(fake.ReadLog(), r => r.Event == "start").Argv);
+    }
+
     private Task<Run> RunFakeAsync(string cli, string[] args, Dictionary<string, string?>? env = null) =>
         RunAsync(FakeStartInfo(cli, args, env));
 

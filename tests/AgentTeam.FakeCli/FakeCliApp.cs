@@ -28,7 +28,7 @@ namespace AgentTeam.FakeCli;
 /// </summary>
 internal static partial class FakeCliApp
 {
-    public static readonly string[] Personas = ["claude", "copilot"];
+    public static readonly string[] Personas = ["claude", "copilot", "codex"];
 
     private static readonly string[] RecordedVariables =
     [
@@ -57,7 +57,25 @@ internal static partial class FakeCliApp
         if (argv.Contains("--version"))
         {
             var version = Env("FAKE_CLI_VERSION");
-            Console.WriteLine(cli == "claude" ? $"{version ?? "2.1.341"} (Claude Code)" : $"GitHub Copilot CLI {version ?? "1.0.117"}.");
+            Console.WriteLine(cli switch
+            {
+                "claude" => $"{version ?? "2.1.341"} (Claude Code)",
+                "codex" => $"codex-cli {version ?? "0.178.0"}",
+                _ => $"GitHub Copilot CLI {version ?? "1.0.117"}.",
+            });
+            return 0;
+        }
+
+        if (cli == "codex" && argv is ["login", "status", ..])
+        {
+            // `codex login status`: exit 0 when logged in (FAKE_CLI_AUTH_ERROR set = not logged in).
+            if (Env("FAKE_CLI_AUTH_ERROR") is { Length: > 0 })
+            {
+                Console.Error.WriteLine("Not logged in");
+                return 1;
+            }
+
+            Console.WriteLine("Logged in using ChatGPT");
             return 0;
         }
 
@@ -81,7 +99,9 @@ internal static partial class FakeCliApp
         var sleep = int.TryParse(Env("FAKE_CLI_SLEEP_MS"), out var ms) ? ms : 0;
         try
         {
-            if (!argv.Contains("-p"))
+            // Headless turn: `-p` for claude and copilot, `exec …` for codex (`resume <id>` alone is the interactive attach).
+            var headless = cli == "codex" ? argv is ["exec", ..] : argv.Contains("-p");
+            if (!headless)
             {
                 Pause(sleep, interrupted.Token);
                 if (Env("FAKE_CLI_ATTACH_INPUT") is "1" or "true")
@@ -97,6 +117,7 @@ internal static partial class FakeCliApp
             {
                 Console.Error.WriteLine(auth != "1" ? auth
                     : cli == "claude" ? "Invalid API key · Please run /login"
+                    : cli == "codex" ? "Error: Not logged in. Run `codex login` or set CODEX_API_KEY."
                     : "Error: authentication failed. Please run /login to sign in again.");
                 return finalCode != 0 ? finalCode : 1;
             }
@@ -113,7 +134,7 @@ internal static partial class FakeCliApp
     private static int? Replay(string cli, string[] argv, Log log, int sleep, CancellationToken ct)
     {
         var session = SessionId(cli, argv);
-        var lines = File.ReadAllLines(ScriptPath(cli)).Where(l => l.Trim().Length > 0).ToList();
+        var lines = File.ReadAllLines(ScriptPath(cli, argv)).Where(l => l.Trim().Length > 0).ToList();
         var recorded = RecordedSessionId(lines);
         var agent = Env("TEAM_AGENT") ?? "";
         for (var i = 0; i < lines.Count; i++)
@@ -255,12 +276,12 @@ internal static partial class FakeCliApp
         }
     }
 
-    private static string ScriptPath(string cli)
+    private static string ScriptPath(string cli, string[] argv)
     {
         var script = Env("FAKE_CLI_SCRIPT");
         if (string.IsNullOrEmpty(script))
         {
-            return DefaultScript(cli);
+            return DefaultScript(cli, argv);
         }
 
         if (!Directory.Exists(script))
@@ -271,14 +292,48 @@ internal static partial class FakeCliApp
         var candidates = new[] { Env("TEAM_AGENT"), cli }
             .Where(n => !string.IsNullOrEmpty(n))
             .Select(n => Path.Combine(script, n + ".jsonl"));
-        return candidates.FirstOrDefault(File.Exists) ?? DefaultScript(cli);
+        return candidates.FirstOrDefault(File.Exists) ?? DefaultScript(cli, argv);
     }
 
-    private static string DefaultScript(string cli) => Path.Combine(AppContext.BaseDirectory, "Recorded", cli + "-first-turn.jsonl");
+    private static string DefaultScript(string cli, string[] argv) =>
+        Path.Combine(AppContext.BaseDirectory, "Recorded", cli == "codex" && CodexResumeId(argv) is not null ? "codex-resume-turn.jsonl" : cli + "-first-turn.jsonl");
 
-    /// <summary>`--session-id X` / `--resume X` (claude) or `--session-id=X` / `--resume=X` (copilot).</summary>
+    /// <summary>`exec resume &lt;id&gt; …`: the thread id to continue; null on a first turn.</summary>
+    private static string? CodexResumeId(string[] argv)
+    {
+        var at = Array.IndexOf(argv, "resume");
+        if (at < 0)
+        {
+            return null;
+        }
+
+        // Flags may come before the id (`exec resume --json -c k=v <id> <prompt>`): -m, -c and -C take a value.
+        for (var i = at + 1; i < argv.Length; i++)
+        {
+            if (argv[i] is "-m" or "-c" or "-C")
+            {
+                i++;
+            }
+            else if (!argv[i].StartsWith('-'))
+            {
+                return argv[i];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// `--session-id X` / `--resume X` (claude) or `--session-id=X` / `--resume=X` (copilot). Codex chooses its own thread
+    /// id: the one after `resume`, else FAKE_CLI_THREAD_ID, else a new one.
+    /// </summary>
     private static string? SessionId(string cli, string[] argv)
     {
+        if (cli == "codex")
+        {
+            return CodexResumeId(argv) ?? Env("FAKE_CLI_THREAD_ID") ?? Guid.NewGuid().ToString();
+        }
+
         for (var i = 0; i < argv.Length; i++)
         {
             foreach (var flag in new[] { "--session-id", "--resume" })
@@ -310,7 +365,7 @@ internal static partial class FakeCliApp
                     continue;
                 }
 
-                var id = o["session_id"] ?? o["sessionId"] ?? (o["data"] as JsonObject)?["sessionId"];
+                var id = o["session_id"] ?? o["sessionId"] ?? o["thread_id"] ?? (o["data"] as JsonObject)?["sessionId"];
                 if (id is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 && text != "{{SESSION_ID}}")
                 {
                     return text;
