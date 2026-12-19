@@ -156,7 +156,8 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
         Assert.Equal(3, Starts().Count);
         var state = files.ReadState()!;
         Assert.Equal(RunnerStatus.Failed, state.State);
-        Assert.False(state.SessionCreated);
+        // T-21: the recorded script names our session before failing, so the CLI did create it.
+        Assert.True(state.SessionCreated);
         var bug = Assert.Single(await InboxAsync("human"), m => m.Type == MessageType.Bug);
         Assert.Contains("dev-1", bug.Body, StringComparison.Ordinal);
         Assert.Contains("something broke", bug.Body, StringComparison.Ordinal);

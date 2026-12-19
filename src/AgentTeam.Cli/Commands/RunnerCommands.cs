@@ -39,7 +39,14 @@ public static class RunnerCommands
                     ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
                 }
                 var files = Files(ctx, project, agent.Name);
-                var refused = files.IsRunnerLocked() ? null : ConfirmWider(ctx, root, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider), ctx.Parse.GetValue(approved));
+                // One probe decides: a runner that is locked now is left as it is. Checking again inside StartAsync could find
+                // the lock released (a runner shutting down) and start an agent that was never confirmed.
+                if (files.IsRunnerLocked())
+                {
+                    ctx.Printer.Line($"{agent.Name}: already running");
+                    continue;
+                }
+                var refused = ConfirmWider(ctx, root, agent, files.ReadState(), ctx.Parse.GetValue(acceptWider), ctx.Parse.GetValue(approved));
                 ctx.Printer.Line($"{agent.Name}: {refused ?? await StartAsync(ctx, project, root, agent, team, ct)}");
             }
             return 0;
@@ -305,6 +312,18 @@ public static class RunnerCommands
         string[]? approved = null)
     {
         var changes = WiderPermissions.ForStart(state, projectRoot, agent);
+        // An approval given for what was shown (console, add-agent) binds every agent the command starts, also one with
+        // nothing wider: a replacement that happens to need no question is still not what was approved.
+        if (approved is { Length: > 0 })
+        {
+            foreach (var change in changes)
+            {
+                ctx.Printer.Line($"{agent.Name}: {change}");
+            }
+            return approved.Contains(WiderPermissions.Fingerprint(agent, changes), StringComparer.Ordinal)
+                ? null
+                : "not started: agents.json changed since the permissions were approved, run it again to see the new ones";
+        }
         if (changes.Count == 0)
         {
             return null;
@@ -316,13 +335,6 @@ public static class RunnerCommands
         if (acceptWider)
         {
             return null;
-        }
-        // An approval given for what was shown (console, add-agent): valid only for the very agent and lines it was given for.
-        if (approved is { Length: > 0 })
-        {
-            return approved.Contains(WiderPermissions.Fingerprint(agent, changes), StringComparer.Ordinal)
-                ? null
-                : "not started: agents.json changed since the permissions were approved, run it again to see the new ones";
         }
         if (!ctx.Env.InputIsTerminal)
         {

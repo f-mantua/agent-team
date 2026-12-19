@@ -189,6 +189,23 @@ public sealed class PaletteTests : IAsyncLifetime
         Assert.Contains("not started", result.Output, StringComparison.Ordinal);
     }
 
+    /// <summary>pr-reviewer round 2: a replacement with nothing wider is still not what was approved.</summary>
+    [Theory]
+    [InlineData("up")]
+    [InlineData("restart")]
+    public async Task A_replacement_that_needs_no_question_is_refused_too(string command)
+    {
+        WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"tester","cli":"claude","permissions":"edits"}]}""");
+        var args = Palette.Approved([command, "qa"], [Fingerprint("qa")]);
+        WriteAgents("""{"version":1,"agents":[{"name":"qa","role":"reviewer","cli":"claude","permissions":"ask"}]}""");
+
+        var result = await new Palette(h.Environment()).RunAsync(project, args, No, TestContext.Current.CancellationToken);
+
+        Assert.Contains("changed since", result.Output, StringComparison.Ordinal);
+        Assert.Contains("not started", result.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("not on PATH", result.Output, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Approved_adds_one_approved_option_per_fingerprint_and_nothing_else()
     {
