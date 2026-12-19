@@ -133,7 +133,7 @@ public sealed class AddAgentRun(IAddAgentHost host)
             var written = WriteAgentsFile(root, entry, expectedWorkdir);
             // What `team up` is allowed to start: this very agent with the first-start lines it will show.
             var lines = WiderPermissions.FirstStart(root, written);
-            approval = lines.Count == 0 ? [] : ["--approved", WiderPermissions.Fingerprint(written, lines)];
+            approval = ["--approved", WiderPermissions.Fingerprint(written, lines)]; // also with no lines: the agent is bound
         }
         catch (Exception ex) when (ex is CliException or IOException or JsonException)
         {
@@ -250,7 +250,8 @@ public sealed class AddAgentRun(IAddAgentHost host)
             throw new CliException("validation_error", $"The name '{name}' is already in .team/agents.json.");
         }
         agents.Add(entry);
-        AgentsFile.Parse(document, root, path); // the whole file as `team up` will read it
+        // The whole file as `team up` will read it; the new agent as intended is kept to compare with what is read back.
+        var intended = AgentsFile.Parse(document, root, path).First(a => a.Name == name);
         var temp = path + $".{Guid.NewGuid():N}.tmp";
         try
         {
@@ -267,7 +268,13 @@ public sealed class AddAgentRun(IAddAgentHost host)
             throw new CliException("validation_error",
                 $"agents.json now names {written?.Workdir ?? "no such agent"} for '{name}', not the folder that was created ({expectedWorkdir}).");
         }
-        return written;
+        // A concurrent edit between the rename and this read (a console that ignores the lock) must not become the approved agent.
+        if (WiderPermissions.Fingerprint(written, WiderPermissions.FirstStart(root, written))
+            != WiderPermissions.Fingerprint(intended, WiderPermissions.FirstStart(root, intended)))
+        {
+            throw new CliException("validation_error", $"agents.json changed while '{name}' was being added: what is there is not the agent that was written.");
+        }
+        return intended;
     }
 }
 

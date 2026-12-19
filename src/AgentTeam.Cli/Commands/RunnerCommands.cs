@@ -305,6 +305,18 @@ public static class RunnerCommands
         string[]? approved = null)
     {
         var changes = WiderPermissions.ForStart(state, projectRoot, agent);
+        // An approval given for what was shown (console, add-agent) binds every agent the command starts, also one with
+        // nothing wider: a replacement that happens to need no question is still not what was approved.
+        if (approved is { Length: > 0 })
+        {
+            foreach (var change in changes)
+            {
+                ctx.Printer.Line($"{agent.Name}: {change}");
+            }
+            return approved.Contains(WiderPermissions.Fingerprint(agent, changes), StringComparer.Ordinal)
+                ? null
+                : "not started: agents.json changed since the permissions were approved, run it again to see the new ones";
+        }
         if (changes.Count == 0)
         {
             return null;
@@ -316,13 +328,6 @@ public static class RunnerCommands
         if (acceptWider)
         {
             return null;
-        }
-        // An approval given for what was shown (console, add-agent): valid only for the very agent and lines it was given for.
-        if (approved is { Length: > 0 })
-        {
-            return approved.Contains(WiderPermissions.Fingerprint(agent, changes), StringComparer.Ordinal)
-                ? null
-                : "not started: agents.json changed since the permissions were approved, run it again to see the new ones";
         }
         if (!ctx.Env.InputIsTerminal)
         {

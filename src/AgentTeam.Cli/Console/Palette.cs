@@ -244,11 +244,9 @@ public sealed class Palette(CliEnvironment env)
                 continue;
             }
             var changes = WiderPermissions.ForStart(state, project.Folder, agent);
-            if (changes.Count > 0)
-            {
-                lines.AddRange(changes.Select(change => $"{agent.Name}: {change}"));
-                fingerprints.Add(WiderPermissions.Fingerprint(agent, changes));
-            }
+            lines.AddRange(changes.Select(change => $"{agent.Name}: {change}"));
+            // Every agent the command will start, also one with nothing wider: the approval is for this very set.
+            fingerprints.Add(WiderPermissions.Fingerprint(agent, changes));
         }
         return (lines, fingerprints);
     }
