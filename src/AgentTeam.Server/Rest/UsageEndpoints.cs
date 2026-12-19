@@ -11,6 +11,11 @@ public static class UsageEndpoints
 {
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
+        const string policy = "/agents/{name}/usage-policy";
+        project.MapGet(policy, (string name, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Usage.PolicyAsync(http.Caller(), name, ct));
+        project.MapPut(policy, (string name, UsagePolicy request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Usage.SetPolicyAsync(http.Caller(), name, request, ct));
         const string prefix = "/agents/{name}/attempts/{id}";
         project.MapPost(prefix + "/start", (string name, string id, AttemptStart request, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Usage.StartAsync(http.Caller(), name, id, request, ct));

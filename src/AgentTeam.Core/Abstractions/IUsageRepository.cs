@@ -7,6 +7,8 @@ public sealed record UsageSession(string Agent, string Provider, string Session,
 
 public interface IUsageRepository
 {
+    Task<UsagePolicy> PolicyAsync(string project, string agent);
+    Task SavePolicyAsync(string project, string agent, UsagePolicy policy);
     Task<List<(string Scope, UsageHold Hold)>> HoldsAsync(string project);
     Task HoldAsync(string project, string scope, UsageHold hold);
     Task ClearAsync(string project, string scope, string reason);

@@ -57,9 +57,10 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string), UsageSession> Latest { get; init; } = [];
 
         public Dictionary<(string, string, string), UsageHold> Holds { get; init; } = [];
+        public Dictionary<(string, string), UsagePolicy> Policies { get; init; } = [];
         public State Clone() => new()
         {
-            Holds = new(Holds), Attempts = new(Attempts), Sessions = new(Sessions), Latest = new(Latest),
+            Policies = new(Policies), Holds = new(Holds), Attempts = new(Attempts), Sessions = new(Sessions), Latest = new(Latest),
             RunnerLines = RunnerLines.ToDictionary(p => p.Key, p => new List<RunnerLogLineDto>(p.Value)),
             RunnerTurns = new(RunnerTurns),
             Projects = new(Projects),
@@ -84,6 +85,12 @@ public sealed class InMemoryTeamStore : ITeamStore
         IRunnerLogRepository, IUsageRepository
     {
         public IUsageRepository Usage => this;
+        public Task<UsagePolicy> PolicyAsync(string project, string agent) => R(s.Policies.GetValueOrDefault((project, agent)) ?? new());
+        public Task SavePolicyAsync(string project, string agent, UsagePolicy policy)
+        {
+            s.Policies[(project, agent)] = policy;
+            return Task.CompletedTask;
+        }
         public Task<List<(string Scope, UsageHold Hold)>> HoldsAsync(string project) =>
             R(s.Holds.Where(x => x.Key.Item1 == project).Select(x => (x.Key.Item2, x.Value)).ToList());
         public Task HoldAsync(string project, string scope, UsageHold hold)

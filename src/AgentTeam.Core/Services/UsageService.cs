@@ -20,6 +20,79 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
         }, ct);
     }
 
+    public Task<UsagePolicy> PolicyAsync(Agent caller, string agent, CancellationToken ct)
+    {
+        if (!caller.IsHuman && caller.Name != agent) throw TeamException.Of(ErrorCodes.Forbidden, "Only your own policy is visible.");
+        return store.ReadAsync(s => s.Usage.PolicyAsync(caller.ProjectId, agent), ct);
+    }
+
+    public static void ValidateLimits(UsageLimits? limits, string? provider = null)
+    {
+        if (limits == null) return;
+        if (limits.TokensPerHour <= 0 || limits.TokensPerDay <= 0 ||
+            new[] { limits.UsdPerHour, limits.UsdPerDay }.Any(n => n is decimal d && (d <= 0 || decimal.Round(d,6) != d)))
+            throw TeamException.Validation("Use positive whole tokens and positive USD with at most six decimal places.");
+        if (provider != null && (provider is not ("claude" or "codex") ||
+            provider != "claude" && (limits.UsdPerDay != null || limits.UsdPerHour != null)))
+            throw TeamException.Validation("The runner cannot report this metric.");
+    }
+
+    public async Task<UsagePolicy> SetPolicyAsync(Agent caller, string agent, UsagePolicy policy, CancellationToken ct)
+    {
+        if (!caller.IsHuman) throw TeamException.Of(ErrorCodes.Forbidden, "Only the human can change usage policy.");
+        ValidateLimits(policy.Limits);
+        var p = caller.ProjectId;
+        MessagingService.Sent? notice = null;
+        var saved = await store.WriteAsync(async s =>
+        {
+            var current = await s.Usage.PolicyAsync(p, agent);
+            if (current.Revision != policy.Revision) throw TeamException.Validation("Stale usage policy.");
+            var next = policy with { Revision = checked(current.Revision + 1) };
+            await s.Usage.SavePolicyAsync(p, agent, next);
+            notice = await BudgetsAsync(s, caller, agent, next.Limits);
+            return next;
+        }, ct);
+        if (notice != null) messaging.Publish(notice);
+        return saved;
+    }
+
+    private async Task<MessagingService.Sent?> BudgetsAsync(IStoreSession s, Agent caller, string agent, UsageLimits? limits)
+    {
+        var p = caller.ProjectId;
+        var now = time.GetUtcNow();
+        var day = new DateTimeOffset(now.UtcDateTime.Date);
+        var hour = day.AddHours(now.Hour);
+        var prior = (await s.Usage.HoldsAsync(p)).Where(h => h.Scope == agent).ToList();
+        var next = new List<UsageHold>();
+        if (limits != null)
+        {
+            var rows = (await s.Usage.WindowAsync(p, day)).Where(a => a.Agent == agent && a.Finish!.CompletedAt < day.AddDays(1)).ToList();
+            void Evaluate(decimal? cap, bool hourly, bool dollars)
+            {
+                if (cap == null) return;
+                var values = rows.Where(a => !hourly || a.Finish!.CompletedAt >= hour)
+                    .Select(a => dollars ? a.MicroUsd / 1000000m : a.Finish!.Tokens?.Total).ToList();
+                var missing = values.Any(v => v == null);
+                if (!missing && values.Sum() < cap) return;
+                var used = missing ? "unknown" : values.Sum().ToString();
+                next.Add(new UsageHold($"{(hourly ? "Hourly" : "Daily")} {(dollars ? "USD" : "tokens")} {used}/{cap}",
+                    hourly ? hour.AddHours(1) : day.AddDays(1)));
+            }
+            Evaluate(limits.TokensPerHour,true,false);
+            Evaluate(limits.TokensPerDay,false,false);
+            Evaluate(limits.UsdPerHour,true,true);
+            Evaluate(limits.UsdPerDay,false,true);
+        }
+        foreach (var old in prior) await s.Usage.ClearAsync(p, agent, old.Hold.Reason);
+        foreach (var hold in next) await s.Usage.HoldAsync(p, agent, hold);
+        if (next.Count == 0 || prior.Any(h => h.Hold.RetryAt > now)) return null;
+        return await messaging.InsertAsync(s, caller, new SendMessageRequest
+        {
+            Type = MessageType.Status, To = ["human"],
+            Body = $"{agent} paused. " + string.Join(", ", next.Select(h => $"{h.Reason} until {h.RetryAt:u}"))
+        });
+    }
+
     private static void Own(Agent caller, string agent, string id)
     {
         if (caller.IsHuman || agent != caller.Name)
@@ -35,6 +108,9 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
             throw TeamException.Validation("Unknown runner provider.");
         return store.WriteAsync(async s =>
         {
+            var policy = await s.Usage.PolicyAsync(p, agent);
+            if (request.PolicyRevision != policy.Revision) throw TeamException.Validation("Stale usage policy. Restart the runner.");
+            ValidateLimits(policy.Limits, request.Provider);
             var existing = await s.Usage.FindAsync(p, id);
             var attempt = new UsageAttempt(agent, id, request);
             if (existing != null && existing != attempt)
@@ -45,7 +121,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
             if (holds.Count > 0)
             {
                 // A lost response can leave a reservation behind. Retire without a completion timestamp.
-                await s.Usage.SaveAsync(p, attempt with { Finish = new(default, "deferred") });
+                if (existing != null) await s.Usage.SaveAsync(p, attempt with { Finish = new(default, "deferred") });
                 return new Admission(false, holds);
             }
             if (existing == null)
@@ -67,6 +143,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
             finish.Tokens is { } t && new[] { t.Input, t.Output, t.CacheWrite, t.CacheRead, t.Total }.Any(n => n is < 0 or > 10000000000))
             throw TeamException.Validation("Invalid completion.");
         MessagingService.Sent? notice = null;
+        MessagingService.Sent? budget = null;
         var result = await store.WriteAsync(async s =>
         {
             var a = await s.Usage.FindAsync(p, id);
@@ -99,10 +176,13 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
                 var high = prior?.HighWater is long last && !(cost > last) ? last : cost;
                 await s.Usage.SaveSessionAsync(p, new(agent, a.Start.Provider, session, high, finish.ContextTokens));
                 await s.Usage.SaveAsync(p, a with { Finish = finish, MicroUsd = delta });
+                var policy = await s.Usage.PolicyAsync(p, agent);
+                if (policy.Limits != null) budget = await BudgetsAsync(s, caller, agent, policy.Limits);
             }
             return (await Snapshot(s, caller)).Agents[agent];
         }, ct);
         if (notice != null) messaging.Publish(notice);
+        if (budget != null) messaging.Publish(budget);
         return result;
     }
 

@@ -7,6 +7,14 @@ namespace AgentTeam.Storage.Sqlite.Repositories;
 
 internal sealed class SqliteUsageRepository(SqliteDb db) : IUsageRepository
 {
+    public async Task<UsagePolicy> PolicyAsync(string project, string agent) =>
+        await db.FirstOrDefaultAsync("SELECT policy_json FROM usage_policies WHERE project_id=$p AND agent=$a",
+            r => r.Json<UsagePolicy>("policy_json"), ("$p", project), ("$a", agent)) ?? new();
+
+    public Task SavePolicyAsync(string project, string agent, UsagePolicy policy) =>
+        db.ExecuteAsync("INSERT OR REPLACE INTO usage_policies VALUES ($p,$a,$policy)",
+            ("$p", project), ("$a", agent), ("$policy", Json(policy)));
+
     public Task<List<(string Scope, UsageHold Hold)>> HoldsAsync(string project) =>
         db.QueryAsync("SELECT * FROM usage_holds WHERE project_id=$p",
             r => (r.Str("scope"), new UsageHold(r.Str("reason"), r.DateOrNull("retry_at"))), ("$p", project));
