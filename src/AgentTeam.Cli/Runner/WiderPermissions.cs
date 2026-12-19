@@ -61,6 +61,21 @@ public static class WiderPermissions
         return lines;
     }
 
+    /// <summary>
+    /// What an approval binds to (round 2 of the 006 review): a hash of everything that decides what the agent may do (CLI,
+    /// model, the workdir with links resolved, profile, acceptRisk, rules, limits) and of the lines the human was shown.
+    /// `up`/`restart --approved` accept a start only when the agent they load hashes to it.
+    /// </summary>
+    public static string Fingerprint(AgentSpec agent, IReadOnlyList<string> changes)
+    {
+        var text = System.Text.Json.JsonSerializer.Serialize(new object?[]
+        {
+            agent.Name, agent.Role, agent.Team, agent.Cli, agent.Model, RealPath(agent.Workdir), Name(agent.Permissions), agent.AcceptRisk,
+            agent.Allow, agent.Deny, agent.MaxTurnsPerHour, agent.PermissionTimeoutMinutes, agent.TurnTimeoutMinutes, changes,
+        });
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
+
     /// <summary>One line per widening, in a stable order; empty when nothing got wider or on a first start (no granted).</summary>
     public static IReadOnlyList<string> Changes(GrantedPermissions? granted, AgentSpec agent)
     {

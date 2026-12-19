@@ -119,11 +119,21 @@ public sealed class AddAgentRun(IAddAgentHost host)
         done.Add(AddAgentStep.FilesCopied);
 
         var entry = request.Profile.ToAgentEntry(name, Path.GetRelativePath(root, folder));
+        IReadOnlyList<string> approval = [];
         try
         {
             // One console at a time reads, changes and renames the file; what is then started is what was written here.
             using var agentsLock = await LockAsync(AgentsFile.PathIn(root), ct);
-            WriteAgentsFile(root, entry, expectedWorkdir);
+            // The wait may have been long: the folder must still be this project's, right before it is written.
+            if (!IsProjectFolder(request.Project, root))
+            {
+                return Stop($"The folder {root} is not the project '{request.Project.Name}' any more: nothing was written to agents.json.",
+                    $"git worktree remove {folder}", $"git branch -D {branch}");
+            }
+            var written = WriteAgentsFile(root, entry, expectedWorkdir);
+            // What `team up` is allowed to start: this very agent with the first-start lines it will show.
+            var lines = WiderPermissions.FirstStart(root, written);
+            approval = lines.Count == 0 ? [] : ["--approved", WiderPermissions.Fingerprint(written, lines)];
         }
         catch (Exception ex) when (ex is CliException or IOException or JsonException)
         {
@@ -133,8 +143,9 @@ public sealed class AddAgentRun(IAddAgentHost host)
         done.Add(AddAgentStep.AgentsFileWritten);
         progress("agents.json updated.");
 
-        var up = await host.TeamAsync(request.Project, ["up", name, "--accept-wider"], ct);
-        if (!up.Ok)
+        var up = await host.TeamAsync(request.Project, ["up", name, .. approval], ct);
+        // `team up` answers a refusal (changed agents.json, wider permissions) with a line and exit code 0.
+        if (!up.Ok || up.Output.Contains("not started", StringComparison.Ordinal) || up.Output.Contains("cannot start", StringComparison.Ordinal))
         {
             return Stop($"team up {name} failed: {up.Output}", $"team up {name}");
         }
@@ -224,7 +235,7 @@ public sealed class AddAgentRun(IAddAgentHost host)
     /// Reads agents.json again (under the lock), adds the entry, validates the whole file, writes it to a temporary file and
     /// renames it over; then checks the agent as `team up` will read it is the one written, in the folder that was created.
     /// </summary>
-    private static void WriteAgentsFile(string root, JsonObject entry, string expectedWorkdir)
+    private static AgentSpec WriteAgentsFile(string root, JsonObject entry, string expectedWorkdir)
     {
         var path = AgentsFile.PathIn(root);
         var document = JsonNode.Parse(File.ReadAllText(path), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })
@@ -256,6 +267,7 @@ public sealed class AddAgentRun(IAddAgentHost host)
             throw new CliException("validation_error",
                 $"agents.json now names {written?.Workdir ?? "no such agent"} for '{name}', not the folder that was created ({expectedWorkdir}).");
         }
+        return written;
     }
 }
 

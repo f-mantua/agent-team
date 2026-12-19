@@ -109,6 +109,45 @@ public sealed class AddAgentRunTests : IDisposable
         Assert.DoesNotContain(host.Calls, c => c.StartsWith("team up", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task A_change_to_agents_json_after_it_was_written_is_refused_by_up_and_reported()
+    {
+        host.AgentsPath = agentsPath;
+        var run = new AddAgentRun(host).RunAsync(Request(), p =>
+        {
+            progress.Add(p);
+            if (p == "agents.json updated.")
+            {
+                // widened between the write and `team up`
+                File.WriteAllText(agentsPath, File.ReadAllText(agentsPath).Replace("\"edits\"", "\"trusted\", \"acceptRisk\": true", StringComparison.Ordinal));
+            }
+        }, TestContext.Current.CancellationToken);
+
+        var report = await run;
+
+        Assert.False(report.Ok);
+        Assert.Contains("changed since", report.Failure, StringComparison.Ordinal);
+        Assert.DoesNotContain(host.Calls, c => c.StartsWith("wait", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_project_is_checked_again_under_the_lock_before_writing()
+    {
+        var other = new FileStream(agentsPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var run = RunAsync(Request());
+        await Task.Delay(400, TestContext.Current.CancellationToken);
+        // while this console waits, the folder becomes another project
+        new ProjectConfig { ProjectId = "other", Name = "other", Server = "http://s" }.Save(dirs.Project);
+        other.Dispose();
+
+        var report = await run.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        Assert.False(report.Ok);
+        Assert.Contains("not the project", report.Failure, StringComparison.Ordinal);
+        Assert.Single(AgentsFile.Load(dirs.Project));
+        Assert.DoesNotContain(host.Calls, c => c.StartsWith("team up", StringComparison.Ordinal));
+    }
+
     public void Dispose() => dirs.Dispose();
 
     sealed class FakeHost : IAddAgentHost
@@ -148,6 +187,18 @@ public sealed class AddAgentRunTests : IDisposable
             if (args[0] == "up")
             {
                 AgentsAtUp = File.ReadAllText(AgentsPath!);
+                // What `team up --approved` does: the agent it loads must hash to what was approved.
+                var approved = args.Select((a, i) => (a, i)).Where(x => x.a == "--approved").Select(x => args[x.i + 1]).ToList();
+                if (approved.Count > 0)
+                {
+                    var root = Path.GetDirectoryName(Path.GetDirectoryName(AgentsPath!))!;
+                    var agent = AgentsFile.Load(root).Single(a => a.Name == args[1]);
+                    var now = WiderPermissions.Fingerprint(agent, WiderPermissions.FirstStart(root, agent));
+                    if (!approved.Contains(now))
+                    {
+                        return Task.FromResult(new PaletteResult(0, "not started: agents.json changed since the permissions were approved"));
+                    }
+                }
                 return Task.FromResult(UpOk ? new PaletteResult(0, "started") : new PaletteResult(1, "cannot start"));
             }
             return Task.FromResult(SendOk ? new PaletteResult(0, "sent") : new PaletteResult(1, "server down"));
@@ -191,10 +242,12 @@ public sealed class AddAgentRunTests : IDisposable
         [
             "git rev-parse --verify --quiet refs/heads/agent/dev-2",
             $"git worktree add {NewFolder()} -b agent/dev-2 HEAD",
-            "team up dev-2 --accept-wider",
+            host.Calls[2], // team up dev-2 --approved <fingerprint>
             "wait dev-2 30",
             "team send --type info -- dev-2 Join the team.",
         ], host.Calls);
+        Assert.StartsWith("team up dev-2 --approved ", host.Calls[2], StringComparison.Ordinal);
+        Assert.DoesNotContain("--accept-wider", host.Calls[2], StringComparison.Ordinal);
         Assert.Contains("Added dev-2", report.Text("dev-2"), StringComparison.Ordinal);
     }
 
