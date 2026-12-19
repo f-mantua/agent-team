@@ -422,6 +422,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     async Task<TurnEnd> TurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
     {
         carried = [];
+        var sessionRetried = false;
         while (true)
         {
             if (!await RespectRateLimitAsync(ct))
@@ -462,7 +463,26 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 {
                     Log("batch_deferred", Ids(carried));
                 }
-                (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct);
+                sessionRetry = SessionRetry.None;
+                (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
+            }
+
+            if (sessionRetry == SessionRetry.Retry)
+            {
+                // The lock is free again: the retry is a turn like any other and re-enters through the rate limit, the
+                // attach check and the unacknowledged check at the top (one retry per batch; no failure is counted).
+                sessionRetry = SessionRetry.None;
+                sessionRetried = true;
+                Save(state with { TurnInProgress = false });
+                // The whole batch goes back, not only the fitted prefix: what was deferred is still ours to deliver (the next
+                // pass re-checks it under the lock and fits it again; if that inbox read fails it must not be lost).
+                messages = [.. messages, .. carried];
+                carried = [];
+                if (StopRequested())
+                {
+                    return TurnEnd.Stop;
+                }
+                continue;
             }
 
             switch (report.Outcome)
@@ -600,16 +620,16 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     string PromptFor(IReadOnlyList<MessageDto> messages, bool recovery)
     {
-        var create = !state.SessionCreated;
+        var create = !state.SessionCreated || introduceNext;
         return recovery ? Prompts.Recovery(agent, messages, create)
             : create ? Prompts.First(agent, messages) : Prompts.Later(agent, messages);
     }
 
-    /// <param name="retryPrompt">
-    /// T-21: set on the one immediate retry after the CLI said our session already exists / does not exist; no further retry.
+    /// <param name="allowSessionRetry">
+    /// T-21: false on the one retry after the CLI said our session already exists / does not exist; no further retry.
     /// </param>
     async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct,
-        string? retryPrompt = null)
+        bool allowSessionRetry = true)
     {
         var turn = ++turnNumber;
         deliveredToTurn.UnionWith(messages.Select(m => m.Id));
@@ -625,7 +645,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         await SetStatusAsync(AgentStatus.Busy, ct);
 
         var create = !state.SessionCreated;
-        var prompt = retryPrompt ?? PromptFor(messages, recovery);
+        var prompt = PromptFor(messages, recovery);
+        introduceNext = false;
         var request = new TurnRequest
         {
             Agent = agent,
@@ -757,21 +778,26 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         });
         // T-21: sessionCreated disagrees with the CLI (a create turn interrupted after the CLI made the session, or
         // marked created by a canceled turn before the CLI saved it): fix it and retry once at once, no failure counted.
-        if (retryPrompt is null && report.Outcome == TurnOutcome.Failed)
+        // Only a retry DECISION is made here (round 2): the session lock is released first and the caller goes back through
+        // the rate, attach and unacknowledged gates, so a paused runner holds no lock and a message acknowledged meanwhile
+        // is not delivered again. The CLI's own startup line is looked for on stderr only, anchored: the same words quoted
+        // inside a failed result (stdout) are just a failed turn.
+        if (allowSessionRetry && report.Outcome == TurnOutcome.Failed)
         {
-            var output = Snapshot(stdout).Concat(Snapshot(stderr)).ToList();
-            if (create && state.SessionId.Length > 0 && AdapterText.IsSessionInUse(output, state.SessionId))
+            var errors = Snapshot(stderr);
+            // (A CLI that chooses its own id has none before its first turn: nothing to be "in use".)
+            if (create && state.SessionId.Length > 0 && AdapterText.IsSessionInUse(errors, state.SessionId))
             {
                 Log("session_in_use", new JsonObject { ["turn"] = turn, ["sessionId"] = state.SessionId });
                 Save(state with { SessionCreated = true });
-                // The same prompt (with the introduction): the existing session may never have had it.
-                return await RunOneTurnAsync(messages, recovery, ct, prompt);
+                introduceNext = true; // the same prompt with the introduction: the existing session may never have had it
+                sessionRetry = SessionRetry.Retry;
             }
-            if (!create && AdapterText.IsSessionMissing(output, state.SessionId))
+            else if (!create && AdapterText.IsSessionMissing(errors, state.SessionId))
             {
                 Log("session_missing", new JsonObject { ["turn"] = turn, ["sessionId"] = state.SessionId });
                 Save(state with { SessionCreated = false });
-                return await RunOneTurnAsync(messages, recovery, ct, PromptFor(messages, recovery));
+                sessionRetry = SessionRetry.Retry;
             }
         }
         return (report, exitCode);
@@ -799,6 +825,18 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     readonly object sessionGate = new();
+
+    enum SessionRetry
+    {
+        None,
+        Retry,
+    }
+
+    /// <summary>Set by <see cref="RunOneTurnAsync"/>: the CLI's session state disagreed with ours, run the batch once more.</summary>
+    SessionRetry sessionRetry;
+
+    /// <summary>The next prompt is the one with the introduction although the session exists (after "already in use").</summary>
+    bool introduceNext;
 
     static List<string> Snapshot(List<string> lines)
     {
