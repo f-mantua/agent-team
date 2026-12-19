@@ -4,7 +4,7 @@
 
 ## Summary
 
-Ship a coordinated protocol v2 upgrade. Establish admission (US3) and bounded sessions (US4) before binding HTTPS (US1). Reuse 007 for the phone MVP. Add optional human writes (US2) last. Keep local operation independent of certificates and connectivity.
+Ship a coordinated protocol v2 upgrade. Migrate managed project resolution and both board API bases before retiring v1. Establish admission (US3) and bounded sessions (US4) before remote HTTPS exposure (US1). Reuse 007 for the phone MVP. Add optional human writes (US2) last. Keep local operation independent of certificates and connectivity.
 
 ## Technical Context
 
@@ -16,7 +16,7 @@ Before and after design against v1.4.0:
 
 - I–III pass. Commit v2 protocol, DTOs, schema and REST/MCP mappings first. Core owns authorization and transitions across adapters. Preserve CLI and MCP parity for agent operations.
 - IV pass by task order. Observe red for every behavior and endpoint/tool contract, then green and refactor. Require E2E and green build before merge.
-- V–VII pass. Preserve v1 loopback boundary, offline defaults and server-only storage. Keep append-only events, ack and idempotency. Record grant lifecycle by ID without secrets. Only the human delegates decisions. Direct access remains available.
+- V–VII pass. Preserve v1 loopback boundary, offline defaults (Compose generates local TLS material offline) and server-only storage. Keep append-only events, ack and idempotency. Record grant lifecycle by ID without secrets. Only the human delegates decisions. Direct access remains available.
 
 ## Project Structure
 

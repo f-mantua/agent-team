@@ -31,3 +31,4 @@
 
 ## Notes
 Reviewed against T-36, SECURITY.md and the 007 board. All four stories have independent acceptance checks.
+Review pass covers origin binding, coordinated client cutover, Compose provisioning, comment scope, reassignment conflicts and migration 0006.
