@@ -9,6 +9,9 @@ namespace AgentTeam.FakeCli;
 /// </summary>
 public sealed class FakeCliPath : IDisposable
 {
+    /// <summary>When set, a Unix shim exits 0 at once without starting the fake (T-32: proves the shim can be executed).</summary>
+    public const string ShimProbeVariable = "FAKE_CLI_SHIM_PROBE";
+
     private readonly string root;
 
     private FakeCliPath(string root, IReadOnlyList<string> clis)
@@ -117,9 +120,35 @@ public sealed class FakeCliPath : IDisposable
         else
         {
             var head = prefix is null ? Quote(program) : Quote(program) + " " + Quote(prefix);
-            File.WriteAllText(path, $"#!/bin/sh\nexec {head} --fake-as {cli} \"$@\"\n");
+            File.WriteAllText(path, $"#!/bin/sh\n[ -n \"${ShimProbeVariable}\" ] && exit 0\nexec {head} --fake-as {cli} \"$@\"\n");
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                 | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            WaitUntilExecutable(path);
+        }
+    }
+
+    /// <summary>
+    /// T-32: a thread that starts a process (fork) while the shim's write handle is open keeps that handle until its child
+    /// execs, and executing the shim then fails with ETXTBSY ('Text file busy'). Executing it once here, retrying while
+    /// that error lasts, guarantees no stray write handle is left: later starts of the shim cannot hit it.
+    /// </summary>
+    private static void WaitUntilExecutable(string path)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        for (;;)
+        {
+            try
+            {
+                var info = new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = false };
+                info.Environment[ShimProbeVariable] = "1";
+                using var probe = System.Diagnostics.Process.Start(info)!;
+                probe.WaitForExit();
+                return;
+            }
+            catch (System.ComponentModel.Win32Exception) when (DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(5);
+            }
         }
     }
 

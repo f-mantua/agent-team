@@ -803,6 +803,26 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         return (report, exitCode);
     }
 
+    enum SessionRetry
+    {
+        None,
+        Retry,
+    }
+
+    /// <summary>Set by <see cref="RunOneTurnAsync"/>: the CLI's session state disagreed with ours, run the batch once more.</summary>
+    SessionRetry sessionRetry;
+
+    /// <summary>The next prompt is the one with the introduction although the session exists (after "already in use").</summary>
+    bool introduceNext;
+
+    static List<string> Snapshot(List<string> lines)
+    {
+        lock (lines)
+        {
+            return [.. lines];
+        }
+    }
+
     /// <summary>
     /// 008 R1: the session id a CLI that chooses it reported while streaming. Stored at once (state.json), so a turn
     /// stopped afterwards still resumes it; another id than the stored one replaces it and is logged.

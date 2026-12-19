@@ -72,10 +72,16 @@ public class WaitUntilMessageScenarioTests
 
         var output = new StringWriter();
         var error = new StringWriter();
-        var env = h.Env(dir) with { MaxWaitPerCall = TimeSpan.FromSeconds(1), PollInterval = TimeSpan.FromMilliseconds(200), Out = output, Error = error };
+        using var probe = new RetryProbe();
+        var env = h.Env(dir) with
+        {
+            HttpHandler = probe, MaxWaitPerCall = TimeSpan.FromSeconds(1),
+            PollInterval = TimeSpan.FromMilliseconds(200), Out = output, Error = error,
+        };
         var wait = CliApp.RunAsync(["--as", "tester", "--project", "shop", "wait", "--until-message"], env);
 
-        await Task.Delay(3000);
+        // T-29: observe a real retry before restarting, regardless of how long the first connection took.
+        await Task.WhenAny(wait, probe.Retried.Task).WaitAsync(TimeSpan.FromSeconds(30));
         Assert.False(wait.IsCompleted, $"exited while authenticating against a server that was down: {error}");
         await h.StartServerAsync();
         var sent = (await h.TeamAsync(dir, "--as", "dev-1", "--json", "send", "tester", "auth later")).Json<MessageDto>();
@@ -104,5 +110,20 @@ public class WaitUntilMessageScenarioTests
         var exit = await wait.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal(20, exit);
         Assert.Contains("server_unreachable", error.ToString(), StringComparison.Ordinal);
+    }
+
+    private sealed class RetryProbe() : DelegatingHandler(new SocketsHttpHandler { UseProxy = false })
+    {
+        private int attempts;
+        public TaskCompletionSource Retried { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref attempts) == 2)
+            {
+                Retried.TrySetResult();
+            }
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 }
