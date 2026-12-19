@@ -12,9 +12,14 @@ export class ApiError extends Error {
   }
 }
 
-/** Calls under /api/v1/projects/{projectId}; paths are relative to it ('' is the project itself). */
-export function createApi(projectId, token) {
-  const base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
+/**
+ * Calls under /api/v1/projects/{projectId}; paths are relative to it ('' is the project itself).
+ * `use(projectId, token)` points the same api at another project (the project switcher, 006 US5): modules keep
+ * their reference and every later call goes to the new project with its own token.
+ */
+export function createApi(initialProjectId, initialToken) {
+  let token = initialToken;
+  let base = `/api/v1/projects/${encodeURIComponent(initialProjectId)}`;
 
   async function request(method, path, body) {
     const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
@@ -38,8 +43,16 @@ export function createApi(projectId, token) {
   }
 
   return {
-    base,
-    token,
+    get base() {
+      return base;
+    },
+    get token() {
+      return token;
+    },
+    use(projectId, newToken) {
+      base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
+      token = newToken;
+    },
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body ?? {}),
     del: (path) => request('DELETE', path),

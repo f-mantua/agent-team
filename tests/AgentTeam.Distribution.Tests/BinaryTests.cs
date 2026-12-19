@@ -33,6 +33,30 @@ public sealed class BinaryTests(BinaryTests.Published published) : IClassFixture
         Assert.True(runs.Min() < TimeSpan.FromSeconds(2), string.Join(", ", runs));
     }
 
+    /// <summary>
+    /// The size of team-linux-x64 on main 7d37c47 (before Terminal.Gui), measured with this same publish on
+    /// 2026-12-17: 54,862,033 bytes; with Terminal.Gui 2.6.0 it was 57,059,412 (+2.1 MiB). 006 plan constraint: the
+    /// console may add at most <see cref="MaxGrowth"/>.
+    /// </summary>
+    public const long BaselineLinuxX64Bytes = 54_862_033;
+
+    public const long MaxGrowth = 5L * 1024 * 1024;
+
+    [Fact]
+    public async Task The_linux_x64_single_file_grows_at_most_5_MB_and_still_runs()
+    {
+        // 006 T004: Terminal.Gui (team console) must not bloat the binary (research R1 measured +2.3 MB).
+        var exe = published.Require();
+        Assert.SkipUnless(published.Rid == "linux-x64", "the baseline is measured for linux-x64");
+        var size = new FileInfo(exe).Length;
+
+        var res = await RunAsync(exe, ["--version"]);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.True(size <= BaselineLinuxX64Bytes + MaxGrowth,
+            $"team-linux-x64 is {size} bytes, baseline {BaselineLinuxX64Bytes}, growth {size - BaselineLinuxX64Bytes} > {MaxGrowth}");
+    }
+
     [Fact]
     public async Task Serve_health_and_init_work_from_the_single_file()
     {
@@ -156,6 +180,9 @@ public sealed class BinaryTests(BinaryTests.Published published) : IClassFixture
         private string? exe;
         private string? skip;
 
+        /// <summary>The runtime identifier published (e.g. linux-x64).</summary>
+        public string? Rid { get; private set; }
+
         public string Require()
         {
             Gate.Check(Gate.BinaryVariable, () => skip);
@@ -170,6 +197,7 @@ public sealed class BinaryTests(BinaryTests.Published published) : IClassFixture
             }
             var rid = (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux") + "-" +
                       (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64");
+            Rid = rid;
             var dist = Directory.CreateTempSubdirectory("agent-team-dist-").FullName;
             var res = await Repo.RunAsync("bash", [Path.Combine(Repo.Root, "scripts", "publish-binaries.sh"), Version, rid],
                 env: new Dictionary<string, string?> { ["AGENT_TEAM_DIST_DIR"] = dist }, timeout: TimeSpan.FromMinutes(10));

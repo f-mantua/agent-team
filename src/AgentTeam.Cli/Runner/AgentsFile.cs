@@ -74,6 +74,13 @@ public static class AgentsFile
         return reader.Read(root);
     }
 
+    /// <summary>
+    /// 006: the agents of an already parsed document, validated like <see cref="Load"/> (the console checks a profile's
+    /// entry and the file it is about to write). <paramref name="label"/> names the file in error messages.
+    /// </summary>
+    public static IReadOnlyList<AgentSpec> Parse(JsonNode root, string projectRoot, string label) =>
+        new Reader(label, Path.GetFullPath(projectRoot)).Read(root);
+
     private sealed class Reader(string file, string projectRoot)
     {
         public IReadOnlyList<AgentSpec> Read(JsonNode? root)

@@ -101,6 +101,7 @@ public static class CliApp
             AttachCommand.Build(factory),
             DoctorCommand.Build(factory),
             .. RunnerCommands.Build(factory),
+            Console.ConsoleCommand.Build(factory),
         ];
         foreach (var command in commands)
         {
@@ -123,6 +124,8 @@ public static class CliApp
 public sealed class CommandFactory(CliEnvironment env, GlobalOptions globals)
 {
     public CliEnvironment Env => env;
+
+    public GlobalOptions Globals => globals;
 
     public Command Create(string name, string description, Func<CommandContext, CancellationToken, Task<int>> action)
     {

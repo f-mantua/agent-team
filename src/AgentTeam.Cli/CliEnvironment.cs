@@ -24,21 +24,25 @@ public sealed record CliEnvironment
 
     public IReadOnlyDictionary<string, string?> Variables { get; init; } = new Dictionary<string, string?>();
 
-    public TextWriter Out { get; init; } = Console.Out;
+    // System.Console spelled out: AgentTeam.Cli.Console (006, the team console) would hide it.
+    public TextWriter Out { get; init; } = System.Console.Out;
 
-    public TextWriter Error { get; init; } = Console.Error;
+    public TextWriter Error { get; init; } = System.Console.Error;
 
     /// <summary>Raw standard input (team permit: the Copilot hook request, the MCP stdio transport).</summary>
-    public Func<Stream> OpenStandardInput { get; init; } = Console.OpenStandardInput;
+    public Func<Stream> OpenStandardInput { get; init; } = System.Console.OpenStandardInput;
 
     /// <summary>Standard input as text (answers to confirmations such as up's wider-permissions question).</summary>
-    public TextReader In { get; init; } = Console.In;
+    public TextReader In { get; init; } = System.Console.In;
 
     /// <summary>True when standard input is a terminal: only then may a command ask the person a question.</summary>
-    public bool InputIsTerminal { get; init; } = !Console.IsInputRedirected;
+    public bool InputIsTerminal { get; init; } = !System.Console.IsInputRedirected;
+
+    /// <summary>True when standard output is a terminal (006: `team console` needs one).</summary>
+    public bool OutputIsTerminal { get; init; } = !System.Console.IsOutputRedirected;
 
     /// <summary>Raw standard output (team permit --mcp: the MCP stdio transport writes JSON-RPC here).</summary>
-    public Func<Stream> OpenStandardOutput { get; init; } = Console.OpenStandardOutput;
+    public Func<Stream> OpenStandardOutput { get; init; } = System.Console.OpenStandardOutput;
 
     /// <summary>Starts the agent CLIs (runner turns, attach, up); tests use a fake.</summary>
     public Runner.IProcessHost Processes { get; init; } = new Runner.ProcessHost();
@@ -71,6 +75,9 @@ public sealed record CliEnvironment
 
     /// <summary>Opens a url in the default browser; false if it could not (tests: a fake that never opens one).</summary>
     public Func<string, bool> OpenBrowser { get; init; } = BrowserOpener.Open;
+
+    /// <summary>Runs the team console UI (006); tests use a fake or a headless host.</summary>
+    public Func<Console.ConsoleStart, CancellationToken, Task<int>> RunConsole { get; init; } = Console.ConsoleHost.RunAsync;
 
     /// <summary>The instance's data folder: AGENT_TEAM_HOME or ~/.agent-team.</summary>
     public string DataDirectory => Variable(HomeVariable) is { Length: > 0 } home

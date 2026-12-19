@@ -1,82 +1,37 @@
-using System.Text.Json;
-
 namespace AgentTeam.Cli.Config;
 
 /// <summary>Agent tokens in `credentials.json` in the data folder: { projectId: { agent: token } } (R8).</summary>
 public sealed class CredentialStore(string dataDirectory)
 {
-    public string FilePath { get; } = Path.Combine(dataDirectory, "credentials.json");
+    private readonly AtomicJsonFile<Dictionary<string, Dictionary<string, string>>> file =
+        new(Path.Combine(dataDirectory, "credentials.json"), () => [])
+        {
+            // A broken credentials file is an error, never set aside (it holds the only copy of the tokens).
+            OnInvalid = (path, ex) => new CliException(Contracts.ErrorCodes.ValidationError, $"Invalid credentials file: {path} ({ex.Message})."),
+        };
+
+    public string FilePath => file.Path;
 
     /// <summary>
     /// Read-modify-write under an exclusive lock file shared by every CLI process (several agents join at the same
-    /// moment), through a unique temporary file created owner-only before the token is written, then an atomic rename.
+    /// moment), through a unique temporary file created owner-only before the token is written, then an atomic rename
+    /// (<see cref="AtomicJsonFile{T}"/>).
     /// </summary>
-    public void Save(string projectId, string agent, string token)
-    {
-        AgentTeam.Storage.Sqlite.FilePermissions.OwnerOnlyFolder(dataDirectory);
-        using var gate = AcquireLock();
-
-        var all = ReadAll();
-        if (!all.TryGetValue(projectId, out var agents))
+    public void Save(string projectId, string agent, string token) =>
+        file.Update(all =>
         {
-            all[projectId] = agents = [];
-        }
-        agents[agent] = token;
-
-        var temp = Path.Combine(dataDirectory, $".credentials.{Guid.NewGuid():N}.tmp");
-        try
-        {
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-            if (!OperatingSystem.IsWindows())
+            if (!all.TryGetValue(projectId, out var agents))
             {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                all[projectId] = agents = [];
             }
-            using (var stream = new FileStream(temp, options))
-            using (var writer = new StreamWriter(stream))
-            {
-                writer.Write(JsonSerializer.Serialize(all, JsonFiles.Options) + "\n");
-            }
-            File.Move(temp, FilePath, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temp);
-        }
-    }
-
-    private FileStream AcquireLock()
-    {
-        var path = FilePath + ".lock";
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (true)
-        {
-            try
-            {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException) when (DateTime.UtcNow < deadline)
-            {
-                Thread.Sleep(Random.Shared.Next(5, 25));
-            }
-        }
-    }
+            agents[agent] = token;
+            return all;
+        });
 
     public string? Get(string projectId, string agent) =>
-        ReadAll().TryGetValue(projectId, out var agents) && agents.TryGetValue(agent, out var token) ? token : null;
+        file.Read().TryGetValue(projectId, out var agents) && agents.TryGetValue(agent, out var token) ? token : null;
 
-    private Dictionary<string, Dictionary<string, string>> ReadAll()
-    {
-        if (!File.Exists(FilePath))
-        {
-            return [];
-        }
-        try
-        {
-            return JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(FilePath)) ?? [];
-        }
-        catch (JsonException ex)
-        {
-            throw new CliException(Contracts.ErrorCodes.ValidationError, $"Invalid credentials file: {FilePath} ({ex.Message}).");
-        }
-    }
+    /// <summary>The project ids holding a token for <paramref name="agent"/> (006: known projects need a human token).</summary>
+    public IReadOnlySet<string> ProjectsWith(string agent) =>
+        file.Read().Where(p => p.Value.ContainsKey(agent)).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
 }

@@ -80,13 +80,19 @@ public class WiderPermissionsTests
     [Fact]
     public void A_first_start_with_more_than_the_defaults_shows_all_of_it()
     {
-        var outside = Path.Combine(Path.GetTempPath(), "elsewhere");
+        // Both folders under this test's own root, each in a repository of its own (a .git folder): no repository of the
+        // machine (a stray /tmp/.git, a checkout holding the temp folder) can make them one project.
+        using var dirs = new TempDirs();
+        var project = Path.Combine(dirs.Root, "project");
+        var outside = Path.Combine(dirs.Root, "elsewhere");
+        Directory.CreateDirectory(Path.Combine(project, ".git"));
+        Directory.CreateDirectory(Path.Combine(outside, ".git"));
 
         Assert.Equal(
             ["first start: permissions trusted", "first start: acceptRisk true", $"first start: workdir {outside} (outside the project)",
              "first start: allow Bash(rm:*)", "first start: allow WebFetch"],
-            WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.Trusted, true, ["Bash(rm:*)", "WebFetch"], ["Bash(git push:*)"], workdir: outside)));
-        Assert.Equal(["first start: permissions edits"], WiderPermissions.ForStart(null, Work, Spec(PermissionProfile.Edits)));
+            WiderPermissions.ForStart(null, project, Spec(PermissionProfile.Trusted, true, ["Bash(rm:*)", "WebFetch"], ["Bash(git push:*)"], workdir: outside)));
+        Assert.Equal(["first start: permissions edits"], WiderPermissions.ForStart(null, project, Spec(PermissionProfile.Edits, workdir: project)));
     }
 
     static void Git(string cwd, params string[] args)

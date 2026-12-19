@@ -36,4 +36,31 @@ public sealed class CredentialStoreTests : IDisposable
 
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(store.FilePath));
     }
+
+    [Fact]
+    public void A_broken_file_stays_an_error_and_is_not_set_aside()
+    {
+        // 006 T010: AtomicJsonFile sets broken files aside by default; credentials.json keeps its 0.4 behaviour.
+        var store = new CredentialStore(dir);
+        File.WriteAllText(store.FilePath, "{ not json");
+
+        var ex = Assert.Throws<CliException>(() => store.Get("p1", "human"));
+
+        Assert.Contains("Invalid credentials file", ex.Message, StringComparison.Ordinal);
+        Assert.Throws<CliException>(() => store.Save("p1", "human", "t"));
+        Assert.Equal("{ not json", File.ReadAllText(store.FilePath));
+    }
+
+    [Fact]
+    public void ProjectsWith_lists_the_projects_holding_a_token_for_that_agent()
+    {
+        var store = new CredentialStore(dir);
+        store.Save("p1", "human", "h1");
+        store.Save("p1", "dev-1", "d1");
+        store.Save("p2", "dev-1", "d2");
+        store.Save("p3", "human", "h3");
+
+        Assert.Equal(["p1", "p3"], store.ProjectsWith("human").Order(StringComparer.Ordinal));
+        Assert.Empty(new CredentialStore(Path.Combine(dir, "none")).ProjectsWith("human"));
+    }
 }
