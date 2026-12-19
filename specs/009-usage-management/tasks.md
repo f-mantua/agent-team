@@ -25,10 +25,10 @@ Prove both views reconcile a mixed ten-turn sample including duplicate settlemen
 
 Prove only affected runners defer, survive restart and resume within 60 seconds.
 
-- [ ] T009 [P] [US2] Red time parsing, DST, quoted text and ordinary errors in Cli.Tests/ClaudeLimitTests.cs.
-- [ ] T010 [P] [US2] Red human-only DELETE, agent and board denial and MCP tool absence in Server.Tests/UsageContractTests.cs and lost start response → sibling hold → same-ID retry (zero launches, one after release), shared reset, stop and ack races in E2E.Tests/RunnerUsageTests.cs.
-- [ ] T011 [US2] Implement data-model.md Hold.release, notice, pre-launch hold recheck on every admission replay and human-only clearance in Core/Services/UsageService.cs, Storage.Sqlite/Repositories/SqliteUsageRepository.cs and Server/Rest/UsageEndpoints.cs.
-- [ ] T012 [US2] Classify provider failure in Cli/Runner/Adapters/ClaudeAdapter.cs, require fresh admission before spawn and defer/recover in Cli/Runner/RunnerLoop.cs and confirm manual clearance in Cli/Commands/RunnerCommands.cs.
+- [x] T009 [P] [US2] Red time parsing, DST, quoted text and ordinary errors in Cli.Tests/ClaudeLimitTests.cs.
+- [x] T010 [P] [US2] Red human-only DELETE, agent and board denial and MCP tool absence in Server.Tests/UsageContractTests.cs and lost start response → sibling hold → same-ID retry (zero launches, one after release), shared reset, stop and ack races in E2E.Tests/RunnerUsageTests.cs.
+- [x] T011 [US2] Implement data-model.md Hold.release, notice, pre-launch hold recheck on every admission replay and human-only clearance in Core/Services/UsageService.cs, Storage.Sqlite/Repositories/SqliteUsageRepository.cs and Server/Rest/UsageEndpoints.cs.
+- [x] T012 [US2] Classify provider failure in Cli/Runner/Adapters/ClaudeAdapter.cs, require fresh admission before spawn and defer/recover in Cli/Runner/RunnerLoop.cs and confirm manual clearance in Cli/Commands/RunnerCommands.cs.
 
 ## Phase 5: US3 Budgets (P2)
 
