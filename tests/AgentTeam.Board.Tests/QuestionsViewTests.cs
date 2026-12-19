@@ -256,8 +256,40 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
 
         await Expect(Row(page, "long")).ToBeVisibleAsync();
         await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("1", new() { Timeout = 1000 });
-        await page.WaitForTimeoutAsync(1500);
-        await Expect(Row(page, "short")).ToHaveCountAsync(0); // a refresh that still lists it does not bring it back
+        await NextOpenRefreshAsync(stub); // the server's list still holds the expired one: neither rows nor count may change
+        await Expect(Row(page, "short")).ToHaveCountAsync(0);
+        await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("1");
+        await Expect(page.GetByTestId("questions").Locator("[data-testid^='question-']")).ToHaveCountAsync(1);
+    }
+
+    /// <summary>pr-reviewer 007 round 2 (3): a stale list is filtered before it is stored and counted, so count and empty text agree with the rows.</summary>
+    [Fact]
+    public async Task A_stale_list_with_only_an_expired_permission_keeps_the_count_hidden_and_the_empty_text_shown()
+    {
+        var stub = new QuestionStub();
+        stub.Set(QuestionStub.Question("only", expiresAt: DateTimeOffset.UtcNow.AddSeconds(3)));
+        var (page, _) = await OpenAsync(stub);
+        await Expect(Row(page, "only")).ToBeVisibleAsync();
+
+        await Expect(Row(page, "only")).ToHaveCountAsync(0, new() { Timeout = 5000 });
+        await NextOpenRefreshAsync(stub);
+
+        await Expect(page.GetByTestId("nav-questions-count")).ToBeHiddenAsync();
+        await Expect(page.GetByTestId("questions-empty")).ToBeVisibleAsync();
+        await Expect(Row(page, "only")).ToHaveCountAsync(0);
+    }
+
+    /// <summary>Waits until the page has asked the server for the open questions once more (it polls every 5 s) and had time to show them.</summary>
+    private static async Task NextOpenRefreshAsync(QuestionStub stub)
+    {
+        var seen = stub.OpenCalls;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (stub.OpenCalls <= seen)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the page did not refresh the open questions");
+            await Task.Delay(50);
+        }
+        await Task.Delay(300);
     }
 
     /// <summary>pr-reviewer 007 (2): a fresh link is the capability it carries, not the old one of the tab.</summary>

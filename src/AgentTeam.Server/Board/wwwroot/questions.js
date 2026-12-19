@@ -15,6 +15,9 @@ export const READ_ONLY_TEXT =
 export const EXPIRED_LINK_TEXT =
   'Answers are off: answer link expired or revoked: run `team board --web --answer` to get a new one. The commands below still work.';
 
+/** A permission whose `expiresAt` has passed: it can no longer be answered and is not shown or counted. */
+export const timeIsUp = (item, now = Date.now()) => item.kind === 'permission' && Boolean(item.expiresAt) && Date.parse(item.expiresAt) <= now;
+
 /** Time left until `iso`: "45s", "1m 29s", "20m", "2h 5m"; "expired" when it has passed. */
 export function timeLeft(iso, now = Date.now()) {
   const seconds = Math.floor((Date.parse(iso) - now) / 1000);
@@ -193,8 +196,6 @@ export function createQuestionList(deps) {
     row.renderControls();
     return row;
   }
-
-  const timeIsUp = (item, now) => item.kind === 'permission' && item.expiresAt && Date.parse(item.expiresAt) <= now;
 
   setInterval(() => {
     const now = Date.now();

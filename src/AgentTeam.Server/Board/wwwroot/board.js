@@ -14,7 +14,7 @@ import { UnauthorizedError, createApi } from './api.js';
 import { createDetail } from './detail.js';
 import { createFeed } from './feed.js';
 import { createKanban } from './kanban.js';
-import { createQuestionsView } from './questions.js';
+import { createQuestionsView, timeIsUp } from './questions.js';
 import { createRouter, parsePath } from './router.js';
 import { openStream } from './sse.js';
 import { createTeam } from './team.js';
@@ -350,7 +350,11 @@ async function start() {
       }),
   });
 
-  function showQuestions(next) {
+  function showQuestions(all) {
+    // Filtered first: the stored list, the count, the empty text and the rows must all say the same (a stale server list
+    // still holding a permission whose time is up must not bring back a count the rows do not have).
+    const now = Date.now();
+    const next = all.filter((item) => !timeIsUp(item, now));
     openQuestions = next;
     questionsCount.textContent = String(next.length);
     questionsCount.hidden = next.length === 0;
