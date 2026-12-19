@@ -2,7 +2,7 @@
 // current task, unread count, open questions and the runner state when it is known. A click opens the agent view.
 // Re-rendered from the board view and the open questions. Text only via textContent (R8).
 
-import { el, replaceChildren } from './dom.js';
+import { el, escapeText, replaceChildren } from './dom.js';
 import { nameOf } from './feed.js';
 
 /** Number of open questions asked by each agent (by name) from the `GET /questions/open` entries. */
@@ -15,10 +15,43 @@ export function questionCounts(openQuestions) {
   return counts;
 }
 
+const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 8 });
+
+function utc(iso) {
+  return new Date(iso).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+}
+
+// The server accounts for overlapping categories and unpriced turns. Never recompute totals from the visible rows.
+function usageLine(summary, project = false) {
+  if (!summary) return el('span', { className: 'usage', text: 'Usage unavailable' });
+  const { tokens, coverage, turnsToday, turnsLastHour } = summary;
+  function metric(key, label, format = (n) => label + ' ' + n.toLocaleString('en-US')) {
+    const value = tokens[key] ?? summary[key];
+    if (value == null || coverage[key] === 'unknown') return label + ' unknown';
+    return format(value) + (coverage[key] === 'partial' ? ' (partial)' : '');
+  }
+
+  return el('div', { className: 'usage' },
+    el('strong', { text: metric('total', 'Tokens', (n) => n.toLocaleString('en-US') + ' tokens') }),
+    el('strong', { text: metric('estimatedUsd', 'Cost', (n) => dollars.format(n) + ' estimated') }),
+    el('span', { text: `${turnsToday} ${turnsToday === 1 ? 'turn' : 'turns'} today · ${turnsLastHour} last hour` }),
+    el('span', { text: metric('contextTokens', project ? 'Max context' : 'Context') }),
+    el('span', { className: 'usage-detail', text: [
+      metric('input', 'Input'), metric('cacheRead', 'Cache read'), metric('cacheWrite', 'Cache write'), metric('output', 'Output'),
+    ].join(' · ') }),
+    ...summary.holds.map(({ reason, retryAt }) => el('span', {
+      className: 'usage-hold', text: 'Paused · ' + escapeText(reason) + (retryAt ? ' until ' + utc(retryAt) : ''),
+    })),
+  );
+}
+
 export function createAgents(root, { onOpen }) {
   const list = el('ul', { className: 'agent-rows', testid: 'agent-rows' });
   const empty = el('p', { className: 'empty', testid: 'agents-empty', text: 'No agent has joined yet.' });
-  replaceChildren(root, el('h2', { text: 'Agents' }), list, empty);
+  const project = el('div', { className: 'project-usage', testid: 'project-usage' });
+  const usageRows = new Map();
+  let byAgent = new Map();
+  replaceChildren(root, el('h2', { text: 'Agents' }), project, list, empty);
 
   function row(agent, counts) {
     const open = () => onOpen(agent.name);
@@ -52,6 +85,9 @@ export function createAgents(root, { onOpen }) {
         ? el('span', { className: 'agent-runner', testid: 'agent-row-runner', text: `runner ${agent.runnerState}` })
         : null,
     );
+    const usage = el('div', { className: 'agent-usage' }, usageLine(byAgent.get(agent.name)));
+    usageRows.set(agent.name, usage);
+    item.append(usage);
     item.addEventListener('click', open);
     item.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') open();
@@ -60,7 +96,17 @@ export function createAgents(root, { onOpen }) {
   }
 
   return {
+    setUsage(next) {
+      byAgent = new Map(Object.entries(next?.agents ?? {}));
+      replaceChildren(project,
+        el('strong', { text: 'Project usage · Today (UTC)' }),
+        next ? el('span', { className: 'usage-time', text: 'As of ' + utc(next.asOf) }) : null,
+        usageLine(next?.project, true),
+      );
+      for (const [name, node] of usageRows) replaceChildren(node, usageLine(byAgent.get(name)));
+    },
     setView(view, openQuestions) {
+      usageRows.clear();
       const counts = questionCounts(openQuestions);
       const agents = [...view.agents].sort((a, b) => a.name.localeCompare(b.name));
       replaceChildren(list, agents.map((agent) => row(agent, counts)));

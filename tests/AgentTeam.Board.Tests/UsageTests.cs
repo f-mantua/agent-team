@@ -26,9 +26,12 @@ public sealed class UsageTests(BoardFixture board) : IClassFixture<BoardFixture>
         var total = new UsageSummary(new(14, 106, 5, 5, 130), 5, 90, 3, 2,
             new Dictionary<string, string>(coverage) { ["estimatedUsd"] = "partial", ["contextTokens"] = "partial", ["cacheWrite"] = "partial" }, []);
         var snapshot = new UsageSnapshot(asOf, new Dictionary<string, UsageSummary> { ["alice"] = alice, ["bob"] = bob }, total);
+        var body = JsonSerializer.Serialize(snapshot, JsonSerializerOptions.Web);
         var offline = false;
         await page.RouteAsync($"**/projects/{project.Id}/usage", route =>
-            Volatile.Read(ref offline) ? route.FulfillAsync(new() { Status = 503 }) : route.FulfillAsync(new() { ContentType = "application/json", Body = JsonSerializer.Serialize(snapshot, JsonSerializerOptions.Web) }));
+            Volatile.Read(ref offline)
+                ? route.FulfillAsync(new() { Status = 503 })
+                : route.FulfillAsync(new() { ContentType = "application/json", Body = body }));
 
         await page.GotoAsync(project.AccessUrl);
         await page.GetByTestId("nav-agents").ClickAsync();
