@@ -1,4 +1,5 @@
 using System.CommandLine;
+using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Output;
 using AgentTeam.Contracts;
 
@@ -79,21 +80,7 @@ public static class QuestionCommands
             var (api, project) = await ctx.AuthenticatedAsync(ct);
             using (api)
             {
-                var question = await api.GetMessageAsync(project.Id, ctx.Parse.GetValue(id)!, ct);
-                if (question.Type != MessageType.Question)
-                {
-                    throw new CliException(ErrorCodes.ValidationError,
-                        $"Message [{question.Id}] is of type {Printer.Lower(question.Type)}, not a question: use `team send --reply-to`.",
-                        new() { ["field"] = "questionId" });
-                }
-                var message = await api.SendAsync(project.Id, new SendMessageRequest
-                {
-                    To = [question.From],
-                    Type = MessageType.Answer,
-                    Body = ctx.Parse.GetValue(text)!,
-                    Thread = question.Thread,
-                    ReplyTo = question.Id,
-                }, ct);
+                var (question, message) = await SendAnswerAsync(api, project.Id, ctx.Parse.GetValue(id)!, ctx.Parse.GetValue(text)!, ct);
                 ctx.Printer.Result(message, () => ctx.Printer.Line($"Answer [{message.Id}] sent to {question.From}  thread={message.Thread}"));
             }
             return 0;
@@ -101,5 +88,30 @@ public static class QuestionCommands
         command.Add(id);
         command.Add(text);
         return command;
+    }
+
+    /// <summary>
+    /// `team answer`: answers question <paramref name="questionId"/> (type answer, to its sender, same thread, reply-to
+    /// it). Also the console's y/n (006 T023). <c>validation_error</c> if the message is not a question.
+    /// </summary>
+    public static async Task<(MessageDto Question, MessageDto Answer)> SendAnswerAsync(TeamApiClient api, string projectId,
+        string questionId, string text, CancellationToken ct)
+    {
+        var question = await api.GetMessageAsync(projectId, questionId, ct);
+        if (question.Type != MessageType.Question)
+        {
+            throw new CliException(ErrorCodes.ValidationError,
+                $"Message [{question.Id}] is of type {Printer.Lower(question.Type)}, not a question: use `team send --reply-to`.",
+                new() { ["field"] = "questionId" });
+        }
+        var message = await api.SendAsync(projectId, new SendMessageRequest
+        {
+            To = [question.From],
+            Type = MessageType.Answer,
+            Body = text,
+            Thread = question.Thread,
+            ReplyTo = question.Id,
+        }, ct);
+        return (question, message);
     }
 }

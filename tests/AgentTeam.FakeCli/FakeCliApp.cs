@@ -19,7 +19,8 @@ namespace AgentTeam.FakeCli;
 ///   `{{SESSION_ID}}` and `{{AGENT}}` are replaced too. Lines `{"fake":…}` are directives instead of output:
 ///   `sleep` (ms), `stderr` (text), `stdout` (text), `exit` (code), `exec` (argv, stdin?, wait? = true; `${VAR}`
 ///   expanded from the environment).
-/// - without `-p` (attach): records and exits.
+/// - without `-p` (attach): records and exits; with FAKE_CLI_ATTACH_INPUT=1 it first prints a prompt and reads one line
+///   from stdin (the terminal), recorded as an `input` event (Stdout = the line).
 /// Options: FAKE_CLI_EXIT (exit code at the end), FAKE_CLI_SLEEP_MS (pause after the first line),
 /// FAKE_CLI_AUTH_ERROR (1 or a message: prints an auth failure and exits 1 without a turn),
 /// FAKE_CLI_IGNORE_SIGINT (1: SIGINT / Ctrl+Break is recorded and ignored; otherwise it ends the turn, exit 130),
@@ -103,6 +104,12 @@ internal static partial class FakeCliApp
             if (!headless)
             {
                 Pause(sleep, interrupted.Token);
+                if (Env("FAKE_CLI_ATTACH_INPUT") is "1" or "true")
+                {
+                    Console.WriteLine($"fake-cli {cli}: attached, type a line");
+                    var line = Console.In.ReadLine();
+                    log.Write(new FakeCliRecord { Event = "input", Stdout = line });
+                }
                 return finalCode;
             }
 

@@ -103,6 +103,18 @@ public sealed class TeamApiClient : IDisposable
         return await ReadAsync<TeamDto>(await SendAsync(req, ct), ct);
     }
 
+    /// <summary>GET board/view: board, agents and teams in one read (006 console snapshot, human token).</summary>
+    public Task<BoardViewDto> GetBoardViewAsync(string projectId, CancellationToken ct) =>
+        GetAsync<BoardViewDto>(P(Routes.BoardView, projectId), ct);
+
+    /// <summary>GET messages: the human's feed of the project, the newest <paramref name="limit"/> (≤ 200), oldest first.</summary>
+    public async Task<List<MessageDto>> GetFeedAsync(string projectId, int limit, CancellationToken ct)
+    {
+        var page = await GetAsync<List<MessageDto>>(
+            P(Routes.Messages, projectId) + "?limit=" + limit.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
+        return [.. page.OrderBy(m => m.Id, StringComparer.Ordinal)];
+    }
+
     public Task<MessageDto> GetMessageAsync(string projectId, string messageId, CancellationToken ct) =>
         GetAsync<MessageDto>(Routes.Fill(Routes.Message, ("projectId", projectId), ("messageId", messageId)), ct);
 

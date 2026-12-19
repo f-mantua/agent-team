@@ -87,15 +87,11 @@ public static class AttachCommand
                 // The runner's own copy of the agent (agent.json) and session (state.json): same flags as its turns.
                 if (files.ReadAgent() is not { } runnerAgent || files.ReadState() is not { } state)
                 {
-                    throw new CliException(ErrorCodes.AgentNotFound,
-                        $"No runner for '{agentName}' in project '{project.Name}': start one with `team up {agentName}`.",
-                        new() { ["agent"] = agentName });
+                    throw new CliException(ErrorCodes.AgentNotFound, NoRunner(agentName, project.Name), new() { ["agent"] = agentName });
                 }
                 if (!state.SessionCreated)
                 {
-                    throw new CliException(ErrorCodes.ValidationError,
-                        $"'{agentName}' has no session yet: send {agentName} a message and let its first turn run, then attach.",
-                        new() { ["field"] = "name" });
+                    throw new CliException(ErrorCodes.ValidationError, NoSession(agentName), new() { ["field"] = "name" });
                 }
                 var adapter = Adapters.Find(runnerAgent.Agent.Cli)
                     ?? throw new CliException(ErrorCodes.ValidationError, $"Unknown CLI '{runnerAgent.Agent.Cli}'.", new() { ["field"] = "cli" });
@@ -125,4 +121,12 @@ public static class AttachCommand
         command.Add(now);
         return command;
     }
+
+    /// <summary>Why there is nothing to attach to: no runner files (also shown by the console, 006).</summary>
+    public static string NoRunner(string agent, string projectName) =>
+        $"No runner for '{agent}' in project '{projectName}': start one with `team up {agent}`.";
+
+    /// <summary>Why there is nothing to attach to yet: no session (also shown by the console, 006).</summary>
+    public static string NoSession(string agent) =>
+        $"'{agent}' has no session yet: send {agent} a message and let its first turn run, then attach.";
 }

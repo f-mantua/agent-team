@@ -66,6 +66,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .topbar h1 { margin: 0; font-size: 1.1rem; flex: 1; }
 
+/* Project switcher (006 US5): hidden while there is only one project. */
+.project-switcher {
+  max-width: 14rem;
+  padding: 0.2rem 0.4rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 .conn {
   font-size: 0.8rem;
   padding: 0.15rem 0.6rem;

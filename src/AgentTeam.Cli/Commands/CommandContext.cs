@@ -87,6 +87,25 @@ public sealed class CommandContext
     /// <summary>--server, otherwise AGENT_TEAM_SERVER, otherwise the server given in `.team/config.json`, otherwise 127.0.0.1:5199.</summary>
     public string ServerUrl => ServerOption ?? Located?.Config.Server ?? $"http://127.0.0.1:{ServerOptions.DefaultPort}";
 
+    /// <summary>
+    /// 006 T013: records the project in projects.json for `team console`. A failing write is a warning line on stderr
+    /// (stdout stays clean for --json), never a failed command.
+    /// </summary>
+    public void RememberProject(ProjectConfig config, string root)
+    {
+        var known = new KnownProjects(Env.DataDirectory, Env.Time, Warn);
+        try
+        {
+            known.Upsert(config, root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CliException or System.Text.Json.JsonException)
+        {
+            Warn($"could not record the project in {known.FilePath}: {ex.Message}");
+        }
+    }
+
+    private void Warn(string text) => Env.Error.WriteLine($"warning: {text}");
+
     private static string? NonBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     public TeamApiClient Anonymous() => TeamApiClient.Create(Env, ServerUrl);

@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "name": "dev",
+      "description": "Developer: edits code, builds and tests, commits locally",
+      "role": "dev",
+      "cli": "claude",
+      "permissions": "edits",
+      "allow": ["Bash(dotnet build:*)", "Bash(dotnet test:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git add:*)", "Bash(git commit:*)"],
+      "deny": [],
+      "acceptRisk": false,
+      "startingPrompt": "Join the team with your agent name and the role dev, then read TEAM.md in your working folder and follow it. Wait for a task from the lead: take only tasks assigned to you, commit on your own branch and never push."
+    },
+    {
+      "name": "tester",
+      "description": "Tester: verifies handoffs and reports bugs",
+      "role": "tester",
+      "cli": "claude",
+      "permissions": "edits",
+      "allow": ["Bash(./scripts/check.sh:*)", "Bash(dotnet test:*)", "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)"],
+      "deny": [],
+      "acceptRisk": false,
+      "startingPrompt": "Join the team with your agent name and the role tester, then read TEAM.md in your working folder and follow it. Verify each handoff you receive, report every bug as a message to the sender, and never push."
+    },
+    {
+      "name": "reviewer",
+      "description": "Reviewer: reads branches and comments, never edits",
+      "role": "reviewer",
+      "cli": "claude",
+      "permissions": "readonly",
+      "allow": ["Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)"],
+      "deny": [],
+      "acceptRisk": false,
+      "startingPrompt": "Join the team with your agent name and the role reviewer, then read TEAM.md in your working folder and follow it. Review the branches named in the messages you receive, answer with your findings, and never edit files."
+    },
+    {
+      "name": "lead",
+      "description": "Lead: plans with the human and splits the work",
+      "role": "lead",
+      "cli": "claude",
+      "permissions": "ask",
+      "allow": [],
+      "deny": [],
+      "acceptRisk": false,
+      "startingPrompt": "Join the team with your agent name and the role lead, then read TEAM.md in your working folder and follow it. Plan with the human, split the work into tasks for the agents, and never push."
+    }
+  ]
+}

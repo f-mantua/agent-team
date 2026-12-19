@@ -7,6 +7,8 @@
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageVersion Include="System.CommandLine" Version="3.0.0" />
+    <!-- 006 team console (research R1): pinned, referenced by AgentTeam.Cli only. -->
+    <PackageVersion Include="Terminal.Gui" Version="2.6.0" />
     <PackageVersion Include="Ulid" Version="1.4.1" />
     <PackageVersion Include="Microsoft.Extensions.FileSystemGlobbing" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.FileProviders.Embedded" Version="11.0.0" />

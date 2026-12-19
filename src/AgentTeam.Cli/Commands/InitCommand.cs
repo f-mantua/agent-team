@@ -29,6 +29,7 @@ public static partial class InitCommand
             if (File.Exists(ProjectConfig.PathIn(root)))
             {
                 var existing = ProjectConfig.Find(root)!.Value.Config;
+                ctx.RememberProject(existing, root);
                 ctx.Printer.Result(existing, () => ctx.Printer.Line(
                     $"Project already initialized in {root} ({existing.Name}, id {existing.ProjectId}): nothing to do. " +
                     "To start over, delete .team/config.json."));
@@ -58,6 +59,7 @@ public static partial class InitCommand
             var config = new ProjectConfig { ProjectId = project.Id, Name = project.Name, Server = api.ServerUrl, Board = new BoardConfigDto { Provider = project.Board.Provider } };
             config.Save(root);
             ctx.Credentials.Save(project.Id, Identity.Human, res.HumanToken);
+            ctx.RememberProject(config, root);
             MergeMcpJson(Path.Combine(root, McpFileName), $"{api.ServerUrl}{Routes.Fill(Routes.Mcp, ("projectId", project.Id))}");
             var teamMd = Path.Combine(root, TeamFileName);
             var wroteTeamMd = !File.Exists(teamMd);

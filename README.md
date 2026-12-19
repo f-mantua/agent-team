@@ -239,6 +239,36 @@ team stop --all                 # stop after the current turns (--now interrupts
 Details: [`specs/005-agent-autostart/`](specs/005-agent-autostart/) (contracts for `agents.json`,
 the runner, the adapters and `team permit`).
 
+## Team console
+
+```bash
+team console                    # in a project folder: that project; elsewhere: all your projects
+team console --add ~/work/shop  # register a project without opening the UI
+```
+
+A terminal UI for you (never for an agent: it is refused inside an agent session). The overview lists
+every project you used on this machine, its agents and their states, and on top the **permission
+questions** waiting for you, oldest first: `y` / `n` answers the selected one. Open a project with `1`-`9`
+or `p`: agents (last turn, estimated cost `≈$`, queued messages), the board columns and the live feed.
+
+| Key | Action |
+|---|---|
+| `y` / `n` | answer the selected permission question |
+| `↑` `↓` | select a question or an agent |
+| `Enter` | attach to the agent's CLI (asks before interrupting a turn); the console comes back when you leave |
+| `l` / `r` | the agent's log / raw JSON lines |
+| `s` `x` `X` `R` | start, stop, stop now (asks), restart the selected agent |
+| `m` `d` `t` | send a message, a directive, add a task (forms) |
+| `a` | add an agent from a profile: git worktree, `agents.json` entry, runner, starting prompt (you confirm what it gets; `edits` and `trusted` need an explicit grant) |
+| `P` | manage your own agent profiles (`dev`, `tester`, `reviewer`, `lead` are built in) |
+| `f` | forget a project whose folder is gone (credentials are kept) |
+| `:` | palette: any `team` command, as you, in the selected project |
+| `o` `p` `Esc` `?` `q` | overview, next project, back, help, quit |
+
+Every action runs the same code as the `team` command of the same name. Below 80×20 the panes stack in
+one column; below 40×10 the console only says the terminal is too small. Text from agents, logs and
+permission files is shown escaped. Details: [`specs/006-team-console/`](specs/006-team-console/).
+
 ## Web board
 
 ```bash

@@ -36,14 +36,12 @@ public static class LogsCommand
             {
                 throw new CliException(ErrorCodes.ValidationError, ex.Message, new() { ["field"] = "name" });
             }
-            var cli = files.ReadState()?.Cli ?? files.ReadAgent()?.Agent.Cli;
-            if (cli is null && files.LogFiles().Count == 0)
+            if (CliOf(files) is null && files.LogFiles().Count == 0)
             {
                 throw new CliException(ErrorCodes.AgentNotFound,
                     $"No runner for '{agent}' in project '{project.Name}': start one with `team up {agent}`.", new() { ["agent"] = agent });
             }
-            var adapter = cli is null ? null : Adapters.Find(cli);
-            Func<string, string?>? describeCli = adapter is null ? null : adapter.Describe;
+            var describeCli = DescribeCli(files);
             var showRaw = ctx.Parse.GetValue(raw);
             void Print(string line)
             {
@@ -88,4 +86,10 @@ public static class LogsCommand
         command.Add(turns);
         return command;
     }
+
+    /// <summary>The adapter's description of a CLI output line for this runner's CLI; null when the CLI is not known.</summary>
+    public static Func<string, string?>? DescribeCli(RunnerFiles files) =>
+        CliOf(files) is { } cli && Adapters.Find(cli) is { } adapter ? adapter.Describe : null;
+
+    private static string? CliOf(RunnerFiles files) => files.ReadState()?.Cli ?? files.ReadAgent()?.Agent.Cli;
 }

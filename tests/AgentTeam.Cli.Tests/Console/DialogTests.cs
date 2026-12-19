@@ -1,0 +1,150 @@
+using AgentTeam.Cli.Config;
+using AgentTeam.Cli.Console;
+using AgentTeam.Cli.Console.Model;
+using AgentTeam.Cli.Console.Views;
+using AgentTeam.Cli.Console.Views.Dialogs;
+using Microsoft.Extensions.Time.Testing;
+using Terminal.Gui.Input;
+
+namespace AgentTeam.Cli.Tests.Console;
+
+/// <summary>006 T039: the forms, the palette dialog and the help, headless.</summary>
+public sealed class DialogTests : IDisposable
+{
+    static readonly DateTimeOffset T0 = new(2026, 12, 17, 9, 0, 0, TimeSpan.Zero);
+
+    readonly ConsoleHarness h = ConsoleHarness.Create(100, 30);
+    readonly ConsoleModel model = new();
+
+    public void Dispose() => h.Dispose();
+
+    static readonly FormField[] Fields =
+    [
+        new("title", "Title", Required: true),
+        new("assignee", "Assign to", Initial: "fe-dev"),
+    ];
+
+    [Fact]
+    public void A_form_shows_its_labels_marks_required_fields_and_starts_with_the_initial_values()
+    {
+        using var form = new FormDialog("Add a task", Fields);
+        h.Begin(form);
+
+        var text = h.Render();
+
+        Assert.Contains("Add a task", text, StringComparison.Ordinal);
+        Assert.Contains("Title *:", text, StringComparison.Ordinal);
+        Assert.Contains("Assign to:", text, StringComparison.Ordinal);
+        Assert.Contains("fe-dev", text, StringComparison.Ordinal);
+        Assert.Contains("OK", text, StringComparison.Ordinal);
+        Assert.Contains("Cancel", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_blank_required_field_keeps_the_form_open_and_names_the_field()
+    {
+        using var form = new FormDialog("Add a task", Fields);
+        h.Begin(form);
+
+        Assert.False(form.Submit());
+
+        Assert.Null(form.Values);
+        Assert.Equal("Title is required.", form.Problem);
+        Assert.Contains("Title is required.", h.Render(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Whitespace_only_counts_as_blank_and_values_are_trimmed()
+    {
+        using var form = new FormDialog("Add a task", Fields);
+        h.Begin(form);
+        form.SetValue("title", "   ");
+        Assert.False(form.Submit());
+
+        form.SetValue("title", "  Login form ");
+        Assert.True(form.Submit());
+
+        Assert.Equal("Login form", form.Values!["title"]);
+        Assert.Equal("fe-dev", form.Values["assignee"]);
+    }
+
+    [Fact]
+    public void The_palette_reports_a_parse_error_and_keeps_a_history_navigated_with_the_arrows()
+    {
+        model.SetProjects([new KnownProject("p1", "shop", "/w/shop", "http://s", T0)]);
+        using var palette = new PaletteDialog(h.App, model, "p1", "shop", (_, _, _, _) => Task.FromResult(new PaletteResult(0, "")));
+        h.Begin(palette);
+
+        palette.Line = "send a \"one";
+        palette.Submit();
+        palette.Line = "send a \"two";
+        palette.Submit();
+
+        Assert.Equal(["send a \"one", "send a \"two"], model.PaletteHistory.Items);
+        Assert.Contains(model.PaletteOutput.Lines, l => l.StartsWith("Unbalanced quote", StringComparison.Ordinal));
+        var screen = h.Render();
+        Assert.Contains("> send a \"two", screen, StringComparison.Ordinal);
+        Assert.Contains("palette · shop", screen, StringComparison.Ordinal);
+        Assert.Equal("", palette.Line);
+    }
+
+    [Fact]
+    public void An_empty_line_in_the_palette_explains_what_to_type()
+    {
+        using var palette = new PaletteDialog(h.App, model, "p1", "shop", (_, _, _, _) => Task.FromResult(new PaletteResult(0, "")));
+        h.Begin(palette);
+
+        palette.Submit();
+
+        Assert.Contains(model.PaletteOutput.Lines, l => l.StartsWith("Type a team command", StringComparison.Ordinal));
+        Assert.Empty(model.PaletteHistory.Items);
+    }
+
+    [Fact]
+    public void The_help_lists_every_key_of_the_console_ui_contract_and_toggles_with_a_question_mark()
+    {
+        model.SetProjects([new KnownProject("p1", "shop", "/w/shop", "http://s", T0)]);
+        model.View = ConsoleView.Overview;
+        var actions = new ScreenActions { Navigate = v => model.View = v };
+        using var screen = ConsoleScreen.For(h.App, model, new FakeTimeProvider(T0), actions);
+        h.Begin(screen);
+
+        Assert.True(screen.HandleKey(new Key('?')));
+        var help = h.Render();
+
+        foreach (var key in new[] { "y / n", "Enter", "  l ", "  s ", "x / X", "  R ", "m / d", "  t ", "  a ", "  P ", "  f ", "  : ", "Esc", "  ? ", "  q " })
+        {
+            Assert.Contains(key, HelpView.Text, StringComparison.Ordinal);
+        }
+        Assert.Contains("command palette", help, StringComparison.Ordinal);
+        Assert.True(screen.HandleKey(new Key('?')));
+        Assert.DoesNotContain("command palette", h.Render(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Shortcuts_are_inactive_while_a_text_field_has_focus()
+    {
+        model.SetProjects([new KnownProject("p1", "shop", "/w/shop", "http://s", T0)]);
+        var ran = new List<string>();
+        var actions = new ScreenActions
+        {
+            Navigate = v => model.View = v,
+            Run = (_, args, _, _) =>
+            {
+                ran.Add(string.Join(' ', args));
+                return Task.FromResult(new PaletteResult(0, ""));
+            },
+        };
+        model.View = new ConsoleView.Project("p1", ProjectPane.Agents);
+        using var screen = ConsoleScreen.For(h.App, model, new FakeTimeProvider(T0), actions);
+        var field = new Terminal.Gui.Views.TextField { X = 0, Y = 5, Width = 20 };
+        screen.Add(field);
+        h.Begin(screen);
+        field.SetFocus();
+
+        Assert.False(screen.HandleKey(new Key('o')));
+        Assert.False(screen.HandleKey(new Key('t')));
+        Assert.Equal(new ConsoleView.Project("p1", ProjectPane.Agents), model.View);
+        Assert.Empty(ran);
+    }
+}
