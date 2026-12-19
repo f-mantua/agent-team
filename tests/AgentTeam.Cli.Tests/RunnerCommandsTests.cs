@@ -867,6 +867,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
 
         var res = await Run("runners");
         var json = await Run("--json", "runners");
+        Assert.Contains("usageAsOf", json.Out);
 
         Assert.True(res.ExitCode == 0, res.Error);
         var lines = Lines(res.Out);

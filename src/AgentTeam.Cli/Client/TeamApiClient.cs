@@ -162,6 +162,15 @@ public sealed class TeamApiClient : IDisposable
     // ---------- runner log (007) ----------
 
     /// <summary>The runner's batch of log lines and turns (the agent's own token). 202 on success.</summary>
+    public Task<UsageSnapshot> UsageAsync(string project, CancellationToken ct) =>
+        GetAsync<UsageSnapshot>(P(Routes.Usage, project), ct);
+
+    public Task<Admission> StartAttemptAsync(string project, string agent, string id, AttemptStart request, CancellationToken ct) =>
+        PostAsync<Admission>(C(Routes.Agents + "/{name}", project, agent) + $"/attempts/{id}/start", request, ct);
+
+    public Task<UsageSummary> FinishAttemptAsync(string project, string agent, string id, AttemptFinish request, CancellationToken ct) =>
+        PostAsync<UsageSummary>(C(Routes.Agents + "/{name}", project, agent) + $"/attempts/{id}/finish", request, ct);
+
     public Task<RunnerLogUploadResponse> UploadRunnerLogAsync(string projectId, string agent, RunnerLogUploadRequest request, CancellationToken ct) =>
         PostAsync<RunnerLogUploadResponse>(C(Routes.RunnerLog, projectId, agent), request, ct);
 

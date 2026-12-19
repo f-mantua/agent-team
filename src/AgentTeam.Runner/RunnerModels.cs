@@ -102,6 +102,7 @@ public sealed record LastTurn
 /// <summary>`state.json`: written by the runner only, read by `runners`, `attach`, `stop`, `logs`.</summary>
 public sealed record RunnerState
 {
+    public PendingUsage? Usage { get; init; }
     public required string Agent { get; init; }
     public required string ProjectId { get; init; }
     public required string Cli { get; init; }
@@ -161,3 +162,5 @@ public sealed class FileLock(FileStream stream) : IDisposable
 {
     public void Dispose() => stream.Dispose();
 }
+
+public sealed record PendingUsage(string Id, AgentTeam.Contracts.AttemptStart Start, AgentTeam.Contracts.AttemptFinish? Finish = null);

@@ -17,7 +17,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time)
     {
         Own(caller, agent, id);
         var p = caller.ProjectId;
-        if (request.Provider is not ("claude" or "codex" or "copilot"))
+        if (string.IsNullOrWhiteSpace(request.Provider) || request.Provider.Length > 40)
             throw TeamException.Validation("Unknown runner provider.");
         return store.WriteAsync(async s =>
         {

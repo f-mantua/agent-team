@@ -213,6 +213,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             // Kept until its cleanup is over: a runner killed meanwhile must leave the orphan's identity behind (PR #14).
             CliProcess = previous?.CliProcess,
             TurnInProgress = previous?.TurnInProgress ?? false,
+            Usage = previous?.Usage,
             LastTurn = previous?.LastTurn,
             TurnStarts = previous?.TurnStarts ?? [],
             GrantedPermissions = GrantedPermissions.From(agent),
@@ -237,6 +238,17 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             return Stop();
         }
         Log("joined");
+        if (state.Usage is { } pending)
+        {
+            if (pending.Finish is null)
+            {
+                var admission = await WithServerAsync(c => api!.StartAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, c), ct);
+                if (admission is null) return Stop();
+                Save(state with { Usage = admission.Admitted
+                    ? pending with { Finish = new AttemptFinish(time.GetUtcNow(), "incomplete", state.SessionId) } : null });
+            }
+            if (!await FlushUsageAsync(ct)) return Stop();
+        }
 
         if (state.TurnInProgress || state.PendingMessages.Count > 0)
         {
@@ -448,6 +460,15 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     // ---- turns --------------------------------------------------------------------------------------------------
 
+    async Task<bool> FlushUsageAsync(CancellationToken ct)
+    {
+        if (state.Usage is not { Finish: { } finish } pending) return true;
+        var result = await WithServerAsync(c => api!.FinishAttemptAsync(projectId, agent.Name, pending.Id, finish, c), ct);
+        if (result == null) return false;
+        Save(state with { Usage = null });
+        return true;
+    }
+
     async Task<TurnEnd> TurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
     {
         carried = [];
@@ -492,10 +513,20 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 {
                     Log("batch_deferred", Ids(carried));
                 }
+                var pending = new PendingUsage(Ulid.NewUlid().ToString(), new(agent.Cli, state.SessionId, !state.SessionCreated));
+                Save(state with { Usage = pending });
+                var admission = await WithServerAsync(c => api!.StartAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, c), ct);
+                if (admission is null) return TurnEnd.Stop;
+                if (!admission.Admitted)
+                {
+                    Save(state with { Usage = null });
+                    return TurnEnd.Stop;
+                }
                 sessionRetry = SessionRetry.None;
                 (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
             }
 
+            if (!await FlushUsageAsync(ct)) return TurnEnd.Stop;
             if (sessionRetry == SessionRetry.Retry)
             {
                 // The lock is free again: the retry is a turn like any other and re-enters through the rate limit, the
@@ -768,6 +799,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             await cancel.CancelAsync();
         }
+        var completedAt = time.GetUtcNow();
+        Save(state with { Usage = state.Usage! with { Finish = new AttemptFinish(completedAt,
+            report.Outcome == TurnOutcome.Ok ? "completed" : "failed", reportedSession ?? state.SessionId,
+            report.Tokens, report.ContextTokens, agent.Cli == "claude" ? report.CostUsd : null) } });
         await watcher;
         ct.ThrowIfCancellationRequested();
         // T-14 (review 11): a canceled turn's group is already killed; one that ended by itself may have left children.
