@@ -42,6 +42,9 @@ public sealed class TeamApiClient : IDisposable
         return new TeamApiClient(client, url);
     }
 
+    public Task<UsageSnapshot> UsageAsync(string projectId, CancellationToken ct) =>
+        GetAsync<UsageSnapshot>(P(Routes.Usage, projectId), ct);
+
     public Task<HealthDto> HealthAsync(CancellationToken ct) => GetAsync<HealthDto>(Routes.Health, ct);
 
     public Task<List<ProjectDto>> ListProjectsAsync(CancellationToken ct) => GetAsync<List<ProjectDto>>(Routes.Projects, ct);

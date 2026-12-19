@@ -832,6 +832,40 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Equal("stopped", (string?)rows.Single(r => (string?)r!["agent"] == "fe-dev")!["state"]);
     }
 
+    sealed class UsageHandler(UsageSnapshot snapshot) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.EndsWith("/usage", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+            Assert.NotNull(request.Headers.Authorization);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = System.Net.Http.Json.JsonContent.Create(snapshot, options: TeamJson.Options),
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Runners_shows_partial_cost_zero_and_missing_usage_without_changing_the_array()
+    {
+        var summary = new UsageSummary(new UsageTokens(0, null, null, 3, 3), 0.02m, null, 2, 1,
+            new Dictionary<string, string> { ["input"] = "complete", ["estimatedUsd"] = "partial" },
+            [new UsageHold("budget", null)]);
+        var snapshot = new UsageSnapshot(DateTimeOffset.UtcNow, new Dictionary<string, UsageSummary> { ["be-dev"] = summary }, summary);
+        using var handler = new UsageHandler(snapshot);
+        var env = Env() with { HttpHandler = handler };
+        var text = await Cli.RunAsync(env, ["runners"]);
+        Assert.Contains("Project: input=0 cacheRead=unknown", text.Out, StringComparison.Ordinal);
+        Assert.Contains("estimatedUsd=0.02 (partial)", text.Out, StringComparison.Ordinal);
+        Assert.Contains("paused: budget", text.Out, StringComparison.Ordinal);
+        Assert.Contains("fe-dev: usage unavailable", text.Out, StringComparison.Ordinal);
+        var result = await Cli.RunAsync(env, ["runners", "--json"]);
+        var rows = JsonNode.Parse(result.Out)!.AsArray();
+        Assert.Equal(0, (int)rows[0]!["usage"]!["tokens"]!["input"]!);
+        Assert.Null(rows[1]!["usage"]);
+        Assert.Equal(2, (int)rows[1]!["projectUsage"]!["turnsToday"]!);
+    }
+
     [Fact]
     public async Task Runners_lists_every_agent_with_derived_states()
     {
@@ -871,6 +905,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.True(res.ExitCode == 0, res.Error);
         var lines = Lines(res.Out);
         Assert.Equal(6, lines.Count);
+        Assert.Contains("usage unavailable", lines[0], StringComparison.Ordinal);
         Assert.StartsWith("AGENT", lines[0], StringComparison.Ordinal);
         string Row(string agent) => lines.Single(l => l.StartsWith(agent + " ", StringComparison.Ordinal));
         Assert.Contains("permission", Row("be-dev"), StringComparison.Ordinal);
