@@ -13,6 +13,34 @@ namespace AgentTeam.Cli.Tests.Runner;
 /// </summary>
 public class RunnerLoopTests
 {
+    [Fact]
+    public async Task Quiet_backlog_does_not_trigger_a_turn_or_hide_directives()
+    {
+        await using var f = await StartAsync();
+        using var sender = f.Api("human");
+        using var recipient = f.Api("be-dev");
+        var ct = TestContext.Current.CancellationToken;
+        await recipient.InboxAsync(f.ProjectId, true, 50, ct, managed:true);
+        for (var i = 0; i < 500; i++)
+            await sender.SendAsync(f.ProjectId, new SendMessageRequest
+            {
+                To = ["be-dev"], Type = MessageType.Info, Body = "quiet-item", NoWake = true
+            }, ct);
+        f.Files.WriteState(Previous(f, turnInProgress:true));
+        f.Start();
+        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
+        Assert.Empty(f.Host.Turns);
+        await sender.SendAsync(f.ProjectId, new SendMessageRequest
+        {
+            To = ["be-dev"], Type = MessageType.Directive, Body = "act now"
+        }, ct);
+        await Eventually(() => f.Host.Turns.Count > 0, "directive");
+        var turn = Assert.Single(f.Host.Turns);
+        Assert.Contains("act now", Arg(turn, 4));
+        Assert.DoesNotContain("quiet-item", Arg(turn, 4));
+        Assert.Equal(500, (await recipient.InboxAsync(f.ProjectId,true,500,ct)).Count);
+    }
+
     const string Server = "http://127.0.0.1:5199";
 
     static readonly RunnerTimings Fast = new()
