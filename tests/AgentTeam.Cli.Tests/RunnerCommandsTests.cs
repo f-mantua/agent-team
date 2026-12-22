@@ -391,9 +391,11 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     }
 
     /// <summary>Starts `team run-agent` in-process with the fake host and waits for its runner to be waiting.</summary>
-    async Task<(RunningCli Run, RunnerFiles Files)> RunAgentAsync(params string[] args)
+    Task<(RunningCli Run, RunnerFiles Files)> RunAgentAsync(params string[] args) => RunAgentAsync(Env(), args);
+
+    async Task<(RunningCli Run, RunnerFiles Files)> RunAgentAsync(CliEnvironment env, params string[] args)
     {
-        var run = Cli.Start(Env(), ["run-agent", .. args]);
+        var run = Cli.Start(env, ["run-agent", .. args]);
         var files = Files(args[0]);
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (files.ReadState()?.State != RunnerStatus.Waiting && !run.Completion.IsCompleted)
@@ -800,6 +802,67 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         var started = await RunWithInput("yes", "restart", "be-dev", "--new-session");
         Assert.True(started.ExitCode == 0, started.Error);
         Assert.True(Files("be-dev").ReadSpec()!.NewSession);
+    }
+
+    // ---- T-31 review items 1-2: only the human rotates sessions or writes the usage policy --------------------------
+
+    [Fact]
+    public async Task Restart_new_session_as_an_agent_is_refused_outside_a_managed_environment()
+    {
+        var res = await RunWithInput("yes", "--as", "be-dev", "restart", "be-dev", "--new-session");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.Forbidden), res.ExitCode);
+        Assert.Contains("human", res.Error, StringComparison.Ordinal);
+        Assert.Empty(host.Detached);
+        Assert.Null(Files("be-dev").ReadSpec());
+    }
+
+    [Fact]
+    public async Task Up_approved_as_an_agent_does_not_write_the_policy_with_the_human_token()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        var approved = WiderPermissions.Fingerprint(spec, WiderPermissions.ForStart(null, h.Dirs.Project, spec));
+
+        var res = await Run("--as", "be-dev", "up", "--approved", approved);
+
+        Assert.Empty(host.Detached);
+        Assert.Contains("human", res.Out + res.Error, StringComparison.Ordinal);
+        var asHuman = await Run("--as", "human", "--json", "up", "--approved", approved);
+        Assert.True(asHuman.ExitCode == 0, asHuman.Error);
+        Assert.Equal(1, Files("be-dev").ReadSpec()!.PolicyRevision);
+    }
+
+    [Fact]
+    public async Task Direct_run_agent_refuses_usage_limits_the_human_has_not_approved()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+
+        using var run = Cli.Start(Env() with { In = new StringReader("y\n"), InputIsTerminal = true }, ["run-agent", "be-dev"]);
+        if (await Task.WhenAny(run.Completion, Task.Delay(TimeSpan.FromSeconds(10))) != run.Completion)
+        {
+            await StopAsync(run, Files("be-dev"));
+            Assert.Fail("run-agent started with usage limits that were never approved on the server (revision 0, uncapped)");
+        }
+        var res = await run.Completion;
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("team up", res.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Direct_run_agent_runs_on_the_approved_policy_revision()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var granted = await RunWithInput("y", "up");
+        Assert.True(granted.ExitCode == 0, granted.Error);
+        Assert.Equal(1, Files("be-dev").ReadSpec()!.PolicyRevision);
+        Files("be-dev").ClearSpec();
+
+        var (run, files) = await RunAgentAsync(Env() with { In = new StringReader("y\n"), InputIsTerminal = true }, "be-dev");
+
+        Assert.Equal(1, files.ReadAgent()!.Agent.PolicyRevision);
+        await StopAsync(run, files);
     }
 
     // ---- restart ------------------------------------------------------------------------------------------------
