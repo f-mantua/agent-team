@@ -338,6 +338,131 @@ public class RunnerLoopTests
         await Eventually(() => f.Host.Turns.Count == 1 && f.State.State == RunnerStatus.Waiting, "next turn");
     }
 
+    // ---- T-31 review items 3-6 ---------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Restart_settles_a_launched_attempt_as_incomplete_even_under_a_hold()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var runner = f.Api("be-dev");
+        using var human = f.Api("human");
+        var done = Ulid.NewUlid().ToString();
+        await runner.StartAttemptAsync(f.ProjectId, "be-dev", done, new("codex", "s", false), ct);
+        await runner.FinishAttemptAsync(f.ProjectId, "be-dev", done,
+            new AttemptFinish(DateTimeOffset.UtcNow, "completed", "s", new(1, 0, 0, 9, 10)), ct);
+        var id = Ulid.NewUlid().ToString();
+        var start = new AttemptStart("codex", "s", false);
+        Assert.True((await runner.StartAttemptAsync(f.ProjectId, "be-dev", id, start, ct)).Admitted);
+        // The human caps the agent below what it already used: a hold arrives while the launched attempt is open.
+        var approved = await human.SetPolicyAsync(f.ProjectId, "be-dev", new(0, new UsageLimits(TokensPerHour: 5)), ct);
+        Assert.NotEmpty((await human.UsageAsync(f.ProjectId, ct)).Agents["be-dev"].Holds);
+        f.Agent = f.Agent with { PolicyRevision = approved.Revision, UsageLimits = approved.Limits };
+        f.Files.WriteState(Previous(f, turnInProgress: true) with { SessionId = "s", Usage = new(id, start, Launched: true) });
+
+        f.Start();
+
+        await Eventually(() => f.State.Usage is null, "launched attempt settled");
+        // The work the crashed turn did is counted (incomplete), not retired as deferred.
+        Assert.Equal(2, (await runner.UsageAsync(f.ProjectId, ct)).Agents["be-dev"].TurnsLastHour);
+        Assert.Empty(f.Host.Turns);
+    }
+
+    [Fact]
+    public async Task A_graceful_stop_during_a_turn_settles_its_usage_before_exiting()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var started = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        f.Host.Turn = async (_, c) =>
+        {
+            started.TrySetResult();
+            await release.Task.WaitAsync(c);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        f.Files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow));
+        release.SetResult();
+
+        Assert.Equal(RunnerExit.Stopped, await f.Run!.WaitAsync(TimeSpan.FromSeconds(10), ct));
+        Assert.Null(f.State.Usage);
+        using var runner = f.Api("be-dev");
+        Assert.Equal(1, (await runner.UsageAsync(f.ProjectId, ct)).Agents["be-dev"].TurnsLastHour);
+    }
+
+    /// <summary>Attempt starts fail as unreachable while <see cref="Down"/>; everything else reaches the server.</summary>
+    sealed class StartOutage(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public volatile bool Down = true;
+        int refused;
+
+        public int Refused => Volatile.Read(ref refused);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (Down && request.RequestUri!.AbsolutePath.EndsWith("/start", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref refused);
+                throw new HttpRequestException("connection refused");
+            }
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public async Task Admission_backoff_frees_the_session_and_rechecks_the_batch_before_launch()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var gate = new StartOutage(f.H.Handler);
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => gate.Refused >= 1, "admission hits the outage");
+
+        // Backing off must not keep someone who attaches out of the session.
+        FileLock? attach = null;
+        await Eventually(() => (attach = f.Files.TryLockSession()) is not null, "session lock free during admission backoff");
+        using (attach)
+        {
+            using var agent = f.Api("be-dev");
+            var inbox = await agent.InboxAsync(f.ProjectId, true, 50, ct);
+            await agent.AckAsync(f.ProjectId, [inbox.Single(m => m.Body == "work").Id], ct);
+            gate.Down = false;
+            await Task.Delay(200, ct);
+            Assert.Empty(f.Host.Turns);
+        }
+
+        await Eventually(() => f.Events().Contains("batch_already_handled"), "batch rechecked under the lock");
+        Assert.Empty(f.Host.Turns);
+    }
+
+    [Fact]
+    public async Task A_rotation_retires_the_old_context_on_the_server_at_once()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var runner = f.Api("be-dev");
+        var id = Ulid.NewUlid().ToString();
+        await runner.StartAttemptAsync(f.ProjectId, "be-dev", id, new("fake", "s", false), ct);
+        await runner.FinishAttemptAsync(f.ProjectId, "be-dev", id,
+            new AttemptFinish(DateTimeOffset.UtcNow, "completed", "s", ContextTokens: 1000), ct);
+        Assert.Equal(1000, (await runner.UsageAsync(f.ProjectId, ct)).Agents["be-dev"].ContextTokens);
+        f.Files.WriteState(Previous(f, turnInProgress: false) with { SessionId = "s", SessionCreated = true, ContextTokens = 1000 });
+        f.Agent = f.Agent with { NewSession = true };
+
+        f.Start();
+
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, ContextTokens: null } && f.State.SessionId != "s", "rotated");
+        await EventuallyAsync(async () => (await runner.UsageAsync(f.ProjectId, ct)).Agents["be-dev"].ContextTokens is null,
+            "server shows no context for the retired session");
+    }
+
     [Fact]
     public async Task A_message_runs_one_turn_creating_the_session_and_the_next_resumes_it()
     {

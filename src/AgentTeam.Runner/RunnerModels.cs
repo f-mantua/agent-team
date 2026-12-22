@@ -170,4 +170,9 @@ public sealed class FileLock(FileStream stream) : IDisposable
     public void Dispose() => stream.Dispose();
 }
 
-public sealed record PendingUsage(string Id, AgentTeam.Contracts.AttemptStart Start, AgentTeam.Contracts.AttemptFinish? Finish = null);
+/// <summary>
+/// The usage attempt of the current turn. <c>Launched</c>: admitted and the CLI started, so it did work that must be
+/// settled (as incomplete after a crash) whatever admission would say now (T-31 review 3).
+/// </summary>
+public sealed record PendingUsage(string Id, AgentTeam.Contracts.AttemptStart Start, AgentTeam.Contracts.AttemptFinish? Finish = null,
+    bool Launched = false);
