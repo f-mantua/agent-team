@@ -114,7 +114,10 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
             ValidateLimits(policy.Limits, request.Provider);
             var existing = await s.Usage.FindAsync(p, id);
             var attempt = new UsageAttempt(agent, id, request);
-            if (existing != null && existing != attempt)
+            // The revision authorizes this admission. Preserve the original start for accounting,
+            // but accept a replay of the same open attempt under the current grant.
+            if (existing != null && (existing.Agent != agent || existing.Finish != null ||
+                existing.Start with { PolicyRevision = policy.Revision } != request))
                 throw TeamException.Validation("Attempt already used.");
             var holds = (await s.Usage.HoldsAsync(p))
                 .Where(h => (h.Scope == agent || h.Scope == Shared && request.Provider == "claude") &&
@@ -122,7 +125,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
             if (holds.Count > 0)
             {
                 // A lost response can leave a reservation behind. Retire without a completion timestamp.
-                if (existing != null) await s.Usage.SaveAsync(p, attempt with { Finish = new(default, "deferred") });
+                if (existing != null) await s.Usage.SaveAsync(p, existing with { Finish = new(default, "deferred") });
                 return new Admission(false, holds);
             }
             if (existing == null)

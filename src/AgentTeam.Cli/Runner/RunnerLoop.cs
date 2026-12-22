@@ -243,7 +243,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             if (pending.Finish is null)
             {
-                var admission = await WithServerAsync(c => api!.StartAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, c), ct);
+                // The human may have approved a new policy while this runner was down.
+                var replay = pending.Start with { PolicyRevision = agent.PolicyRevision };
+                var admission = await WithServerAsync(c => api!.StartAttemptAsync(projectId, agent.Name, pending.Id, replay, c), ct);
                 if (admission is null) return Stop();
                 Save(state with { Usage = admission.Admitted
                     ? pending with { Finish = new AttemptFinish(time.GetUtcNow(), "incomplete", state.SessionId) } : null });
