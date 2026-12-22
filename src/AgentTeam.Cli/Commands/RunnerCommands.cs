@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AgentTeam.Cli.Client;
+using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 using AgentTeam.Contracts;
@@ -89,6 +90,9 @@ public static class RunnerCommands
                     var (loaded, loadedRoot, agents) = await LoadAsync(ctx, ct);
                     project = loaded;
                     agent = Select(agents, [wanted]).Single();
+                    var (synced, policyRefused) = await SyncPolicyAsync(ctx, project, Files(ctx, project, agent.Name), agent, write: false, ct);
+                    agent = synced ?? throw new CliException(ErrorCodes.ValidationError, $"{agent.Name}: {policyRefused}.",
+                        new() { ["field"] = "usageLimits" });
                     var accept = ctx.Parse.GetValue(acceptWider);
                     admit = state => (refused = ConfirmWider(ctx, loadedRoot, agent, state, accept)) is null;
                 }
@@ -278,6 +282,8 @@ public static class RunnerCommands
             var team = TeamExecutable.Require(ctx.Env);
             var (project, root, agents) = await LoadAsync(ctx, ct);
             var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single() with { NewSession = ctx.Parse.GetValue(fresh) };
+            if (agent.NewSession && ctx.Agent != Identity.Human)
+                throw new CliException(ErrorCodes.Forbidden, "Only the human starts a fresh session: run it as human.");
             if (agent.NewSession && ctx.Parse.GetValue(now))
                 throw new CliException(ErrorCodes.ValidationError, "A fresh session must wait for active work. Omit --now.");
             ctx.RememberProject(ctx.Located!.Value.Config, root);
@@ -600,23 +606,13 @@ public static class RunnerCommands
         {
             files.ClearStop();
         }
-        // The agent as confirmed here: the runner must not read an agents.json edited after the check (PR #14).
-        if (ctx.Credentials.Get(project.Id, "human") is { } token)
+        var (synced, refused) = await SyncPolicyAsync(ctx, project, files, agent, write: true, ct);
+        if (refused is not null)
         {
-            using var api = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
-            var current = await api.PolicyAsync(project.Id, agent.Name, ct);
-            if (current.Limits != agent.UsageLimits || current.RotateAbove != agent.RotateAbove)
-            {
-                var old = files.ReadState()?.GrantedPermissions;
-                if (old?.UsageLimits != current.Limits || old?.RotateAbove != current.RotateAbove)
-                    return "not started: stored usage policy changed. Restore the approved settings before editing them.";
-                current = await api.SetPolicyAsync(project.Id, agent.Name, current with { Limits = agent.UsageLimits, RotateAbove = agent.RotateAbove }, ct);
-            }
-            agent = agent with { PolicyRevision = current.Revision };
+            return refused;
         }
-        else if (agent.UsageLimits != null || agent.RotateAbove != null)
-            return "not started: a human session is required for usage limits";
-        files.WriteSpec(agent);
+        // The agent as confirmed here: the runner must not read an agents.json edited after the check (PR #14).
+        files.WriteSpec(synced!);
         ctx.Env.Processes.StartDetached(new CliInvocation(team, ["run-agent", agent.Name, "--spec-file", files.SpecPath], root,
             new Dictionary<string, string>
             {
@@ -624,5 +620,36 @@ public static class RunnerCommands
                 [CliEnvironment.ServerVariable] = ctx.ServerUrl,
             }));
         return "started";
+    }
+
+    /// <summary>
+    /// The agent bound to the server's approved usage policy revision, or why it cannot run. Only the human writes the
+    /// policy (T-31 review 1: the stored human token is not lent to `--as &lt;agent&gt;`), and only when
+    /// <paramref name="write"/> (up/restart, after confirmation); a direct run-agent runs on the policy as approved or
+    /// not at all (review 2: revision 0 would run uncapped, or fail against a prior grant).
+    /// </summary>
+    private static async Task<(AgentSpec? Agent, string? Refused)> SyncPolicyAsync(CommandContext ctx, ProjectRef project,
+        RunnerFiles files, AgentSpec agent, bool write, CancellationToken ct)
+    {
+        if (ctx.Credentials.Get(project.Id, Identity.Human) is not { } token)
+        {
+            return agent.UsageLimits != null || agent.RotateAbove != null
+                ? (null, "not started: a human session is required for usage limits")
+                : (agent, null);
+        }
+        using var api = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
+        var current = await api.PolicyAsync(project.Id, agent.Name, ct);
+        if (current.Limits != agent.UsageLimits || current.RotateAbove != agent.RotateAbove)
+        {
+            if (!write)
+                return (null, "not started: usage limits in agents.json are not the approved ones; start it with `team up` to approve them");
+            if (ctx.Agent != Identity.Human)
+                return (null, "not started: only the human changes usage limits; run it as human");
+            var old = files.ReadState()?.GrantedPermissions;
+            if (old?.UsageLimits != current.Limits || old?.RotateAbove != current.RotateAbove)
+                return (null, "not started: stored usage policy changed. Restore the approved settings before editing them.");
+            current = await api.SetPolicyAsync(project.Id, agent.Name, current with { Limits = agent.UsageLimits, RotateAbove = agent.RotateAbove }, ct);
+        }
+        return (agent with { PolicyRevision = current.Revision }, null);
     }
 }
