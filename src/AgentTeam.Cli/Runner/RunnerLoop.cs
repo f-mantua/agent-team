@@ -858,13 +858,21 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             }
             return null;
         }
-        // The rate limit and the last turn count CLI processes that exist (T-31 round 4): recorded with Launched.
-        void Spawned() => Save(state with
+        // The rate limit and the last turn count CLI processes that exist (T-31 rounds 4-5): ONE save when the process
+        // exists, timed then, so no state.json has the process without its launched attempt (a crash there must not
+        // make recovery kill a real CLI and cancel its real attempt).
+        void Spawned(CliProcess? process)
         {
-            Usage = state.Usage! with { Launched = true },
-            TurnStarts = [.. RecentStarts(), started],
-            LastTurn = new LastTurn { StartedAt = started },
-        });
+            started = time.GetUtcNow();
+            var starts = RecentStarts();
+            Save(state with
+            {
+                CliProcess = process ?? state.CliProcess,
+                Usage = state.Usage! with { Launched = true },
+                TurnStarts = [.. starts, started],
+                LastTurn = new LastTurn { StartedAt = started },
+            });
+        }
         var turn = ++turnNumber;
         deliveredToTurn.UnionWith(messages.Select(m => m.Id));
 
@@ -938,17 +946,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             {
                 // Launched only once the CLI process exists: before that, the attempt is cancelled, not settled.
                 result = await groups.RunAsync(invocation,
-                    process =>
-                    {
-                        Save(state with { CliProcess = turnProcess = process });
-                        Spawned();
-                    },
+                    process => Spawned(turnProcess = process),
                     onStdout, onStderr, cancel.Token);
             }
             else
             {
                 // A host that does not report the start: launched from here on.
-                Spawned();
+                Spawned(null);
                 result = await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
             }
             exitCode = result.ExitCode;
