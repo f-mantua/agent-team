@@ -508,6 +508,25 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         return true;
     }
 
+    /// <summary>
+    /// A stopping runner retires the attempt it admitted but never launched (T-31 round 3): one bounded try; offline,
+    /// the unlaunched receipt stays in state.json and the next start cancels it.
+    /// </summary>
+    async Task CancelUnlaunchedAsync(CancellationToken ct)
+    {
+        if (state.Usage is not { Finish: null, Launched: false } unlaunched) return;
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(timings.WaitPerCall);
+        try
+        {
+            await api!.CancelAttemptAsync(projectId, agent.Name, unlaunched.Id, unlaunched.Start, bounded.Token);
+            Save(state with { Usage = null });
+        }
+        catch (Exception ex) when (ex is CliException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+        }
+    }
+
     async Task<bool> FlushUsageAsync(CancellationToken ct)
     {
         if (state.Usage is not { Finish: { } finish } pending) return true;
@@ -629,9 +648,16 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     if (!await DelayAsync(TimeSpan.FromSeconds(delay), ct)) return TurnEnd.Stop;
                     continue;
                 }
-                Save(state with { Usage = pending with { Launched = true } });
                 sessionRetry = SessionRetry.None;
-                (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
+                // T-31 round 3: a stop asked while admission was answering, or right before the spawn, launches
+                // nothing; Launched is set only once the CLI process exists (RunOneTurnAsync).
+                var ran = StopRequested() ? null : await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
+                if (ran is not { } done)
+                {
+                    await CancelUnlaunchedAsync(ct);
+                    return TurnEnd.Stop;
+                }
+                (report, exitCode) = done;
             }
 
             if (!await FlushUsageAsync(ct)) return TurnEnd.Stop;
@@ -803,11 +829,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     /// <param name="allowSessionRetry">
     /// T-21: false on the one retry after the CLI said our session already exists / does not exist; no further retry.
     /// </param>
-    async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct,
+    /// <returns>Null when a stop asked meanwhile left the turn unlaunched (no CLI process, nothing to settle).</returns>
+    async Task<(TurnReport Report, int ExitCode)?> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct,
         bool allowSessionRetry = true)
     {
-        var turn = ++turnNumber;
-        deliveredToTurn.UnionWith(messages.Select(m => m.Id));
+        var before = state;
         var started = time.GetUtcNow();
         Save(state with
         {
@@ -818,6 +844,15 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             LastTurn = new LastTurn { StartedAt = started },
         });
         await SetStatusAsync(AgentStatus.Busy, ct);
+        if (StopRequested())
+        {
+            // Right before the spawn: this turn never ran.
+            Save(state with { State = before.State, Since = before.Since, TurnInProgress = before.TurnInProgress,
+                TurnStarts = before.TurnStarts, LastTurn = before.LastTurn });
+            return null;
+        }
+        var turn = ++turnNumber;
+        deliveredToTurn.UnionWith(messages.Select(m => m.Id));
 
         var create = !state.SessionCreated;
         var prompt = PromptFor(messages, recovery);
@@ -884,9 +919,20 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 }
             };
             Action<string> onStderr = line => { lock (stderr) { stderr.Add(line); } files.LogCli(turn, line, stderr: true); };
-            var result = options.Host is IProcessGroupHost groups
-                ? await groups.RunAsync(invocation, process => Save(state with { CliProcess = turnProcess = process }), onStdout, onStderr, cancel.Token)
-                : await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
+            ProcessResult result;
+            if (options.Host is IProcessGroupHost groups)
+            {
+                // Launched only once the CLI process exists: before that, the attempt is cancelled, not settled.
+                result = await groups.RunAsync(invocation,
+                    process => Save(state with { CliProcess = turnProcess = process, Usage = state.Usage! with { Launched = true } }),
+                    onStdout, onStderr, cancel.Token);
+            }
+            else
+            {
+                // A host that does not report the start: launched from here on.
+                Save(state with { Usage = state.Usage! with { Launched = true } });
+                result = await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
+            }
             exitCode = result.ExitCode;
             endedByItself = !result.Canceled;
             // T-21: whatever the outcome (canceled, failed, timeout), output that already named our session (claude
@@ -915,10 +961,15 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             await cancel.CancelAsync();
         }
         var completedAt = time.GetUtcNow();
-        Save(state with { Usage = state.Usage! with { Finish = new AttemptFinish(completedAt,
-            report.Outcome == TurnOutcome.Ok ? "completed" : "failed", reportedSession ?? state.SessionId,
-            report.Tokens, report.ContextTokens, agent.Cli == "claude" ? report.CostUsd : null,
-            report.LimitReset != null, report.LimitReset is string reset ? ClaudeAdapter.ResetAt(reset, completedAt) : null) } });
+        // A CLI that never started (cannot run, shutdown before the spawn) did no work: its receipt stays unlaunched and
+        // is cancelled before the next admission or on restart, never settled.
+        if (state.Usage is { Launched: true } launched)
+        {
+            Save(state with { Usage = launched with { Finish = new AttemptFinish(completedAt,
+                report.Outcome == TurnOutcome.Ok ? "completed" : "failed", reportedSession ?? state.SessionId,
+                report.Tokens, report.ContextTokens, agent.Cli == "claude" ? report.CostUsd : null,
+                report.LimitReset != null, report.LimitReset is string reset ? ClaudeAdapter.ResetAt(reset, completedAt) : null) } });
+        }
         await watcher;
         ct.ThrowIfCancellationRequested();
         // T-14 (review 11): a canceled turn's group is already killed; one that ended by itself may have left children.
