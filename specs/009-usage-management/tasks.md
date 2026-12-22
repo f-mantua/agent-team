@@ -50,13 +50,13 @@ Prove ten idle rotations preserve pending IDs, permissions and usage.
 
 Prove 500 quiet deliveries stay readable and never delay a directive.
 
-- [ ] T019 [P] [US5] Red send, wait and inbox contract tests for REST/MCP, invalid types and old peers in Server.Tests/QuietMessageTests.cs.
-- [ ] T020 [P] [US5] Red restart, backlog, manual wait and directive scenario in E2E.Tests/RunnerUsageTests.cs.
-- [ ] T021 [US5] Implement data-model.md Delivery.noWake in Core/Services/MessagingService.cs and Storage.Sqlite/Repositories with pre-page filtering. Wire Server/Rest, Server/Mcp/MessagingTools.cs, Cli/Commands and Cli/Runner/RunnerLoop.cs.
+- [x] T019 [P] [US5] Red send, wait and inbox contract tests for REST/MCP, invalid types and old peers in Server.Tests/QuietMessageTests.cs.
+- [x] T020 [P] [US5] Red restart, backlog, manual wait and directive scenario in E2E.Tests/RunnerUsageTests.cs.
+- [x] T021 [US5] Implement data-model.md Delivery.noWake in Core/Services/MessagingService.cs and Storage.Sqlite/Repositories with pre-page filtering. Wire Server/Rest, Server/Mcp/MessagingTools.cs, Cli/Commands and Cli/Runner/RunnerLoop.cs.
 
 ## Phase 8: Polish
 
-- [ ] T022 Update README.md and managed runner instructions in Cli with limits, estimates, pause recovery and opt-in behavior.
+- [x] T022 Update README.md and managed runner instructions in Cli with limits, estimates, pause recovery and opt-in behavior.
 - [ ] T023 Run [quickstart.md](quickstart.md), verify SC-001–004 and require green AgentTeam.slnx build and tests before merge.
 
 ## Dependencies & Execution Order

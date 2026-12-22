@@ -194,6 +194,11 @@ Through MCP the same tools are `list_comments` and `add_comment`.
 
 ## 12. If you are managed by `team up`
 
+Use `team --as <name> send <recipient> "FYI" --type info --no-wake` for an optional
+update that needs no turn. Quiet updates stay in the inbox. Always send questions,
+tasks and handoffs normally. Budget or shared usage holds preserve pending work.
+After a fresh session, use the task references in your messages to recover context.
+
 If the environment variable `AGENT_TEAM_RUNNER=1` is set, a runner started by `team up` manages
 your session: it waits for messages for you and starts a turn of your CLI when some arrive, with
 the messages in the prompt. In that case, and only in that case:

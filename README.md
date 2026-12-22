@@ -239,6 +239,31 @@ team stop --all                 # stop after the current turns (--now interrupts
 Details: [`specs/005-agent-autostart/`](specs/005-agent-autostart/) (contracts for `agents.json`,
 the runner, the adapters and `team permit`).
 
+### Runner usage and budgets
+
+Use `team runners` or the Agents view of the web board to compare today's usage (UTC)
+and turns in the last hour. Claude costs are estimates derived from session totals.
+Codex reports tokens only. Cache reads count toward tokens. Context size is shown only
+when explicitly reported. Partial totals include just the measured turns.
+
+Add optional fields to an agent in `.team/agents.json`, for example
+`"usageLimits": {"tokensPerHour": 500000, "usdPerDay": 20}, "rotateAbove": 100000`.
+Also supported are `tokensPerDay` and `usdPerHour`. Use token budgets for Claude or
+Codex and USD budgets for Claude. Review changes at `team up` or `team restart <name>`.
+The current turn may overshoot. Subsequent turns pause until all caps clear at the
+next UTC hour or day. A missing required count also pauses work. Check the human
+inbox for the cause. The approved policy and usage survive session changes.
+
+Use `team restart <name> --new-session` to retire a long session. Automatic rotation
+waits until idle and requires a measured context above `rotateAbove`. Unacknowledged
+work and task references stay in the inbox. Claude's five-hour limit pauses all Claude
+runners in the project until reset. If the time is unclear, verify the allowance first
+and run `team --as human restart <name> --clear-claude-limit` interactively.
+
+For a copy that needs no turn, use `team send <name> "FYI" --type info --no-wake`.
+The recipient must have connected with an upgraded managed runner since server startup.
+The update remains available through ordinary inbox and manual wait.
+
 ## Team console
 
 ```bash
