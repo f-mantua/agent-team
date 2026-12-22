@@ -308,6 +308,37 @@ public class RunnerLoopTests
     }
 
     [Fact]
+    public async Task Restart_recovers_a_pending_attempt_after_the_human_changes_policy()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var runner = f.Api("be-dev");
+        using var human = f.Api("human");
+        var id = Ulid.NewUlid().ToString();
+        var old = Previous(f, turnInProgress: true);
+        var start = new AttemptStart("fake", old.SessionId, false, 0);
+        Assert.True((await runner.StartAttemptAsync(f.ProjectId, "be-dev", id, start, ct)).Admitted);
+        f.Files.WriteState(old with { Usage = new(id, start) });
+        var approved = await human.SetPolicyAsync(f.ProjectId, "be-dev", new(0, null, RotateAbove: 100), ct);
+        f.Agent = f.Agent with { PolicyRevision = approved.Revision, RotateAbove = approved.RotateAbove };
+
+        // Changing policy must not make an old revision or another session valid for this ID.
+        await Assert.ThrowsAsync<CliException>(() => runner.StartAttemptAsync(f.ProjectId, "be-dev", id, start, ct));
+        await Assert.ThrowsAsync<CliException>(() => runner.StartAttemptAsync(f.ProjectId, "be-dev", id,
+            start with { PolicyRevision = approved.Revision, Session = "different" }, ct));
+
+        f.Start();
+
+        await Eventually(() => f.State.State is RunnerStatus.Waiting or RunnerStatus.Failed, "recovery settles");
+        Assert.Equal(RunnerStatus.Waiting, f.State.State);
+        Assert.Null(f.State.Usage);
+        Assert.Empty(f.Host.Turns);
+        Assert.Equal(1, (await runner.UsageAsync(f.ProjectId, ct)).Agents["be-dev"].TurnsLastHour);
+        await f.SendAsync("resume work");
+        await Eventually(() => f.Host.Turns.Count == 1 && f.State.State == RunnerStatus.Waiting, "next turn");
+    }
+
+    [Fact]
     public async Task A_message_runs_one_turn_creating_the_session_and_the_next_resumes_it()
     {
         await using var f = await StartAsync();
