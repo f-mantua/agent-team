@@ -1062,8 +1062,8 @@ public class RunnerLoopTests
 
     [Theory]
     [InlineData(true, null, true)]
-    [InlineData(false, 101, true)]
-    [InlineData(false, 100, false)]
+    [InlineData(false, 101L, true)]
+    [InlineData(false, 100L, false)]
     [InlineData(false, null, false)]
     public async Task Rotation_waits_for_attach_and_preserves_turn_window(bool manual, long? context, bool rotate)
     {

@@ -42,9 +42,9 @@ Prove an overshoot pauses once and overlapping windows release independently.
 
 Prove ten idle rotations preserve pending IDs, permissions and usage.
 
-- [ ] T016 [P] [US4] Red busy, attach lock, unknown context, unapproved rotation edits/removal, stale fingerprints and agent refusal in Cli.Tests/SessionRotationTests.cs.
-- [ ] T017 [P] [US4] Red manual and threshold identity changes including Codex first turn in E2E.Tests/RunnerUsageTests.cs.
-- [ ] T018 [US4] Validate data-model.md Policy.rotateAbove in Core/Services/UsageService.cs and extend 006 approval checks in Cli/Runner/WiderPermissions.cs and Cli/Console/Palette.cs. Wire Cli/Runner/AgentsFile.cs, Cli/Commands/RunnerCommands.cs, Cli/Runner/RunnerLoop.cs and Cli/Runner/Prompts.cs for safe rotation and task references.
+- [x] T016 [P] [US4] Red busy, attach lock, unknown context, unapproved rotation edits/removal, stale fingerprints and agent refusal in Cli.Tests/SessionRotationTests.cs.
+- [x] T017 [P] [US4] Red manual and threshold identity changes including Codex first turn in E2E.Tests/RunnerUsageTests.cs.
+- [x] T018 [US4] Validate data-model.md Policy.rotateAbove in Core/Services/UsageService.cs and extend 006 approval checks in Cli/Runner/WiderPermissions.cs and Cli/Console/Palette.cs. Wire Cli/Runner/AgentsFile.cs, Cli/Commands/RunnerCommands.cs, Cli/Runner/RunnerLoop.cs and Cli/Runner/Prompts.cs for safe rotation and task references.
 
 ## Phase 7: US5 Quiet updates (P3)
 
