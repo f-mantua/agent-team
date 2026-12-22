@@ -840,17 +840,31 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             State = RunnerStatus.Running,
             Since = started,
             TurnInProgress = true,
-            TurnStarts = [.. RecentStarts(), started],
-            LastTurn = new LastTurn { StartedAt = started },
         });
         await SetStatusAsync(AgentStatus.Busy, ct);
         if (StopRequested())
         {
-            // Right before the spawn: this turn never ran.
-            Save(state with { State = before.State, Since = before.Since, TurnInProgress = before.TurnInProgress,
-                TurnStarts = before.TurnStarts, LastTurn = before.LastTurn });
+            // Right before the spawn: this turn never ran. The busy status already reached the server: clear it (bounded,
+            // T-31 round 4) before the runner exits.
+            Save(state with { State = before.State, Since = before.Since, TurnInProgress = before.TurnInProgress });
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            bounded.CancelAfter(timings.WaitPerCall);
+            try
+            {
+                await SetStatusAsync(AgentStatus.Idle, bounded.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+            }
             return null;
         }
+        // The rate limit and the last turn count CLI processes that exist (T-31 round 4): recorded with Launched.
+        void Spawned() => Save(state with
+        {
+            Usage = state.Usage! with { Launched = true },
+            TurnStarts = [.. RecentStarts(), started],
+            LastTurn = new LastTurn { StartedAt = started },
+        });
         var turn = ++turnNumber;
         deliveredToTurn.UnionWith(messages.Select(m => m.Id));
 
@@ -924,13 +938,17 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             {
                 // Launched only once the CLI process exists: before that, the attempt is cancelled, not settled.
                 result = await groups.RunAsync(invocation,
-                    process => Save(state with { CliProcess = turnProcess = process, Usage = state.Usage! with { Launched = true } }),
+                    process =>
+                    {
+                        Save(state with { CliProcess = turnProcess = process });
+                        Spawned();
+                    },
                     onStdout, onStderr, cancel.Token);
             }
             else
             {
                 // A host that does not report the start: launched from here on.
-                Save(state with { Usage = state.Usage! with { Launched = true } });
+                Spawned();
                 result = await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
             }
             exitCode = result.ExitCode;
