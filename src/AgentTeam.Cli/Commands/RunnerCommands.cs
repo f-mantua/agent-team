@@ -631,6 +631,14 @@ public static class RunnerCommands
     private static async Task<(AgentSpec? Agent, string? Refused)> SyncPolicyAsync(CommandContext ctx, ProjectRef project,
         RunnerFiles files, AgentSpec agent, bool write, CancellationToken ct)
     {
+        // T-31 round 2 review 4: identity before credentials. `--as <agent>` never loads the human token, not even to
+        // read the policy; such a start carries no usage policy and is refused when agents.json sets one.
+        if (ctx.Agent != Identity.Human)
+        {
+            return agent.UsageLimits != null || agent.RotateAbove != null
+                ? (null, "not started: only the human starts agents with usage limits; run it as human")
+                : (agent, null);
+        }
         if (ctx.Credentials.Get(project.Id, Identity.Human) is not { } token)
         {
             return agent.UsageLimits != null || agent.RotateAbove != null
@@ -643,8 +651,6 @@ public static class RunnerCommands
         {
             if (!write)
                 return (null, "not started: usage limits in agents.json are not the approved ones; start it with `team up` to approve them");
-            if (ctx.Agent != Identity.Human)
-                return (null, "not started: only the human changes usage limits; run it as human");
             var old = files.ReadState()?.GrantedPermissions;
             if (old?.UsageLimits != current.Limits || old?.RotateAbove != current.RotateAbove)
                 return (null, "not started: stored usage policy changed. Restore the approved settings before editing them.");

@@ -215,6 +215,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             TurnInProgress = previous?.TurnInProgress ?? false,
             Usage = previous?.Usage,
             ContextTokens = cliChanged ? null : previous?.ContextTokens,
+            ContextRetirePending = previous?.ContextRetirePending ?? false,
             LastTurn = previous?.LastTurn,
             TurnStarts = previous?.TurnStarts ?? [],
             GrantedPermissions = GrantedPermissions.From(agent),
@@ -248,28 +249,20 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             }
             else if (pending.Finish is null)
             {
-                // Never launched: replay the start to settle or retire a reservation whose response was lost.
-                // The human may have approved a new policy while this runner was down.
-                var replay = pending.Start with { PolicyRevision = agent.PolicyRevision };
-                // An id the server already retired (its held reply was lost) is simply dropped: the messages stay unacked
-                // and the next turn admits a new id.
-                var admission = await WithServerAsync(async c =>
-                {
-                    try
+                // Never launched (T-31 round 2): retired without charging, whatever the server saw (nothing, an open
+                // reservation, or one it already retired behind a lost reply). The messages stay unacked; the next turn
+                // admits a new id under the current policy.
+                if (await WithServerAsync<object>(async c =>
                     {
-                        return await api!.StartAttemptAsync(projectId, agent.Name, pending.Id, replay, c);
-                    }
-                    catch (CliException ex) when (IsUsedAttempt(ex))
-                    {
-                        return new Admission(false, []);
-                    }
-                }, ct);
-                if (admission is null) return Stop();
-                Save(state with { Usage = admission.Admitted
-                    ? pending with { Finish = new AttemptFinish(time.GetUtcNow(), "incomplete", state.SessionId) } : null });
+                        await api!.CancelAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, c);
+                        return true;
+                    }, ct) is null) return Stop();
+                Save(state with { Usage = null });
             }
             if (!await FlushUsageAsync(ct)) return Stop();
         }
+        // A rotation whose retirement a stop or an outage cut off (T-31 round 2, review 3).
+        if (state.ContextRetirePending && !await RetireContextAsync(ct)) return Stop();
 
         if (agent.NewSession && !await RotateAsync(ct)) return Stop();
         if (state.TurnInProgress || state.PendingMessages.Count > 0)
@@ -493,21 +486,27 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
                 SessionCreated = false,
                 ContextTokens = null,
+                ContextRetirePending = true,
             });
             Log("session_reset", new JsonObject { ["reason"] = agent.NewSession ? "manual" : "context" });
         }
-        // T-31 review 6: the server's views must not keep showing the retired session's context (outside the lock:
-        // an outage backs off without keeping an attach out).
-        return await WithServerAsync<object>(async c =>
-        {
-            await api!.RetireContextAsync(projectId, agent.Name, c);
-            return true;
-        }, ct) is not null;
+        return await RetireContextAsync(ct);
     }
 
-    /// <summary>The server already finished or retired this attempt id (details.attempt = "used").</summary>
-    static bool IsUsedAttempt(CliException ex) =>
-        ex.Code == ErrorCodes.ValidationError && (string?)ex.Details?["attempt"] == "used";
+    /// <summary>
+    /// T-31 review 6: the server's views must not keep showing the retired session's context. Outside the lock (an
+    /// outage backs off without keeping an attach out); persisted until it succeeds, replayed on the next start.
+    /// </summary>
+    async Task<bool> RetireContextAsync(CancellationToken ct)
+    {
+        if (await WithServerAsync<object>(async c =>
+            {
+                await api!.RetireContextAsync(projectId, agent.Name, c);
+                return true;
+            }, ct) is null) return false;
+        Save(state with { ContextRetirePending = false });
+        return true;
+    }
 
     async Task<bool> FlushUsageAsync(CancellationToken ct)
     {
@@ -533,7 +532,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             result = await WithServerAsync(c => api!.FinishAttemptAsync(projectId, agent.Name, pending.Id, finish, c), ct);
         }
         if (result == null) return false;
-        Save(state with { Usage = null, ContextTokens = finish.ContextTokens });
+        // A finish makes its session the latest on the server: nothing older is left to retire.
+        Save(state with { Usage = null, ContextTokens = finish.ContextTokens, ContextRetirePending = false });
         return true;
     }
 
@@ -583,14 +583,19 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 }
                 if (StopRequested()) return TurnEnd.Stop;
                 var start = new AttemptStart(agent.Cli, state.SessionId, !state.SessionCreated, agent.PolicyRevision);
-                // An attempt whose admission was cut off by an outage is replayed under the same id: the server may hold it.
-                var pending = state.Usage is { Finish: null, Launched: false } unlaunched && unlaunched.Start == start
-                    ? unlaunched
-                    : new PendingUsage(Ulid.NewUlid().ToString(), start);
-                Save(state with { Usage = pending });
                 Admission admission;
+                PendingUsage pending;
                 try
                 {
+                    // An attempt whose admission an outage cut off was never launched: retired without charging (the
+                    // server may hold it, or not), then this turn asks with a new id.
+                    if (state.Usage is { Finish: null, Launched: false } unlaunched)
+                    {
+                        await api!.CancelAttemptAsync(projectId, agent.Name, unlaunched.Id, unlaunched.Start, ct);
+                        Save(state with { Usage = null });
+                    }
+                    pending = new PendingUsage(Ulid.NewUlid().ToString(), start);
+                    Save(state with { Usage = pending });
                     admission = await api!.StartAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, ct);
                     ServerBack();
                     reconnected = false;
@@ -601,12 +606,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     sessionLock.Dispose();
                     messages = [.. messages, .. carried];
                     carried = [];
-                    if (IsUsedAttempt(ex))
-                    {
-                        // The replayed id was retired meanwhile: drop it; the next pass admits a new one.
-                        Save(state with { Usage = null });
-                    }
-                    else if (ex.Code == ErrorCodes.ServerUnreachable)
+                    if (ex.Code == ErrorCodes.ServerUnreachable)
                     {
                         if (!await ServerDownAsync(ex, ct)) return TurnEnd.Stop;
                     }

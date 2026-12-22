@@ -119,6 +119,9 @@ public sealed record RunnerState
 
     /// <summary>Chosen by the runner before the first turn, never changes.</summary>
     public long? ContextTokens { get; init; }
+
+    /// <summary>A rotation the server has not been told about yet (retire its context): replayed on the next start.</summary>
+    public bool ContextRetirePending { get; init; }
     public required string SessionId { get; init; }
 
     /// <summary>True after the first turn that exits 0; until then each turn creates the session again.</summary>

@@ -139,6 +139,27 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
         }, ct);
     }
 
+    /// <summary>
+    /// The runner never launched this attempt (T-31 round 2): retire it without charging. Idempotent, whatever the
+    /// server saw: an unknown id is recorded as retired (a late replay of it is refused), an open reservation is
+    /// retired, an id already retired or finished stays as it is.
+    /// </summary>
+    public Task CancelAsync(Agent caller, string agent, string id, AttemptStart request, CancellationToken ct)
+    {
+        Own(caller, agent, id);
+        var p = caller.ProjectId;
+        return store.WriteAsync(async s =>
+        {
+            var existing = await s.Usage.FindAsync(p, id);
+            if (existing != null && existing.Agent != agent) throw TeamException.Validation("Unknown attempt.");
+            if (existing == null)
+                await s.Usage.SaveAsync(p, new UsageAttempt(agent, id, request, new(default, "deferred")));
+            else if (existing.Finish == null)
+                await s.Usage.SaveAsync(p, existing with { Finish = new(default, "deferred") });
+            return true;
+        }, ct);
+    }
+
     public async Task<UsageSummary> FinishAsync(Agent caller, string agent, string id, AttemptFinish finish, CancellationToken ct)
     {
         Own(caller, agent, id);
