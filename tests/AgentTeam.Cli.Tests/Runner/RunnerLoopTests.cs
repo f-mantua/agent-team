@@ -1060,6 +1060,29 @@ public class RunnerLoopTests
         Assert.DoesNotContain("handled before the crash", Arg(turn, 4), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(false, 101, true)]
+    [InlineData(false, 100, false)]
+    [InlineData(false, null, false)]
+    public async Task Rotation_waits_for_attach_and_preserves_turn_window(bool manual, long? context, bool rotate)
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { NewSession = manual, RotateAbove = 100 };
+        var old = Previous(f) with { ContextTokens = context, TurnStarts = [DateTimeOffset.UtcNow] };
+        f.Files.WriteState(old);
+        using var attach = f.Files.TryLockSession()!;
+        f.Start();
+        await Eventually(() => f.State.Pid != old.Pid, "runner started");
+        Assert.Equal(old.SessionId, f.State.SessionId);
+        attach.Dispose();
+        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
+        Assert.Equal(rotate, old.SessionId != f.State.SessionId);
+        Assert.Equal(!rotate, f.State.SessionCreated);
+        Assert.Single(f.State.TurnStarts);
+        Assert.Empty(f.Host.Turns);
+    }
+
     RunnerState Previous(Fixture f, string cli = "fake", bool turnInProgress = false, IReadOnlyList<string>? pending = null) => new()
     {
         Agent = "be-dev", ProjectId = f.ProjectId, Cli = cli, Pid = 1, State = RunnerStatus.Stopped,

@@ -790,6 +790,18 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.False(files.ReadStop()!.Now);
     }
 
+    [Fact]
+    public async Task Fresh_restart_is_explicit_and_threshold_is_bound_to_approval()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","rotateAbove":12000}]}""");
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        Assert.NotEqual(WiderPermissions.Fingerprint(spec, []), WiderPermissions.Fingerprint(spec with { RotateAbove = null }, []));
+        Assert.Contains("confirmation", (await RunWithInput(null, "up", "--accept-wider")).Out);
+        var started = await RunWithInput("yes", "restart", "be-dev", "--new-session");
+        Assert.True(started.ExitCode == 0, started.Error);
+        Assert.True(Files("be-dev").ReadSpec()!.NewSession);
+    }
+
     // ---- restart ------------------------------------------------------------------------------------------------
 
     [Fact]
