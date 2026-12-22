@@ -338,6 +338,39 @@ public class RunnerLoopTests
         await Eventually(() => f.Host.Turns.Count == 1 && f.State.State == RunnerStatus.Waiting, "next turn");
     }
 
+    [Fact]
+    public async Task A_lost_held_reply_leaves_a_retired_attempt_that_restart_drops_before_admitting_a_new_one()
+    {
+        await using var f = await StartAsync();
+        await f.H.JoinAsync("fe-dev");
+        var ct = TestContext.Current.CancellationToken;
+        using var runner = f.Api("be-dev");
+        using var sibling = f.Api("fe-dev");
+        using var human = f.Api("human");
+        f.Agent = f.Agent with { Cli = "claude" };
+        var old = Previous(f, cli: "claude");
+        var id = Ulid.NewUlid().ToString();
+        var start = new AttemptStart("claude", old.SessionId, false);
+        Assert.True((await runner.StartAttemptAsync(f.ProjectId, "be-dev", id, start, ct)).Admitted);
+        // A sibling hits the Claude limit: the replay of be-dev's reservation is held, and the server retires it.
+        var other = Ulid.NewUlid().ToString();
+        await sibling.StartAttemptAsync(f.ProjectId, "fe-dev", other, new("claude", "other", true), ct);
+        await sibling.FinishAttemptAsync(f.ProjectId, "fe-dev", other, new AttemptFinish(DateTimeOffset.UtcNow, "failed", ClaudeLimit: true), ct);
+        Assert.False((await runner.StartAttemptAsync(f.ProjectId, "be-dev", id, start, ct)).Admitted);
+        // That held reply never reached the runner: its state still has the unlaunched reservation.
+        f.Files.WriteState(old with { Usage = new(id, start) });
+        await human.ClearClaudeLimitAsync(f.ProjectId, ct);
+        await f.SendAsync("queued work");
+
+        f.Start();
+
+        await Eventually(() => f.State.State == RunnerStatus.Failed || f.State.State == RunnerStatus.Waiting && f.Host.Turns.Count == 1,
+            "queued work runs on a new attempt");
+        Assert.Equal(RunnerStatus.Waiting, f.State.State);
+        Assert.Contains("queued work", Arg(Assert.Single(f.Host.Turns), 4), StringComparison.Ordinal);
+        Assert.Null(f.State.Usage);
+    }
+
     // ---- T-31 review items 3-6 ---------------------------------------------------------------------------------
 
     [Fact]
