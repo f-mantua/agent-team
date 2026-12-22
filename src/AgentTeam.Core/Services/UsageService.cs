@@ -118,7 +118,8 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
             // but accept a replay of the same open attempt under the current grant.
             if (existing != null && (existing.Agent != agent || existing.Finish != null ||
                 existing.Start with { PolicyRevision = policy.Revision } != request))
-                throw TeamException.Validation("Attempt already used.");
+                // details.attempt = "used": the runner drops this id (e.g. retired behind a lost held reply) and admits a new one.
+                throw TeamException.Validation("Attempt already used.", ("attempt", "used"));
             var holds = (await s.Usage.HoldsAsync(p))
                 .Where(h => (h.Scope == agent || h.Scope == Shared && request.Provider == "claude") &&
                     (h.Hold.RetryAt == null || h.Hold.RetryAt > time.GetUtcNow())).Select(h => h.Hold).ToList();

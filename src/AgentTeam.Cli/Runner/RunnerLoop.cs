@@ -251,7 +251,19 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 // Never launched: replay the start to settle or retire a reservation whose response was lost.
                 // The human may have approved a new policy while this runner was down.
                 var replay = pending.Start with { PolicyRevision = agent.PolicyRevision };
-                var admission = await WithServerAsync(c => api!.StartAttemptAsync(projectId, agent.Name, pending.Id, replay, c), ct);
+                // An id the server already retired (its held reply was lost) is simply dropped: the messages stay unacked
+                // and the next turn admits a new id.
+                var admission = await WithServerAsync(async c =>
+                {
+                    try
+                    {
+                        return await api!.StartAttemptAsync(projectId, agent.Name, pending.Id, replay, c);
+                    }
+                    catch (CliException ex) when (IsUsedAttempt(ex))
+                    {
+                        return new Admission(false, []);
+                    }
+                }, ct);
                 if (admission is null) return Stop();
                 Save(state with { Usage = admission.Admitted
                     ? pending with { Finish = new AttemptFinish(time.GetUtcNow(), "incomplete", state.SessionId) } : null });
@@ -493,6 +505,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }, ct) is not null;
     }
 
+    /// <summary>The server already finished or retired this attempt id (details.attempt = "used").</summary>
+    static bool IsUsedAttempt(CliException ex) =>
+        ex.Code == ErrorCodes.ValidationError && (string?)ex.Details?["attempt"] == "used";
+
     async Task<bool> FlushUsageAsync(CancellationToken ct)
     {
         if (state.Usage is not { Finish: { } finish } pending) return true;
@@ -585,7 +601,12 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     sessionLock.Dispose();
                     messages = [.. messages, .. carried];
                     carried = [];
-                    if (ex.Code == ErrorCodes.ServerUnreachable)
+                    if (IsUsedAttempt(ex))
+                    {
+                        // The replayed id was retired meanwhile: drop it; the next pass admits a new one.
+                        Save(state with { Usage = null });
+                    }
+                    else if (ex.Code == ErrorCodes.ServerUnreachable)
                     {
                         if (!await ServerDownAsync(ex, ct)) return TurnEnd.Stop;
                     }
