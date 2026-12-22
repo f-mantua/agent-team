@@ -670,6 +670,117 @@ public class RunnerLoopTests
         Assert.NotEqual(AgentStatus.Busy, (await human.ListAgentsAsync(f.ProjectId, null, ct)).Single(a => a.Name == "be-dev").Status);
     }
 
+    // ---- T-31 round 5: one save at the spawn, timed there -----------------------------------------------------------
+
+    /// <summary>Remembers any state.json read at a clock tick that has the CLI process but an unlaunched attempt.</summary>
+    sealed class LaunchObservation(RunnerFiles files) : TimeProvider
+    {
+        public RunnerState? Mixed;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (files.ReadState() is { CliProcess: not null, Usage.Launched: false } mixed)
+            {
+                Mixed = mixed;
+            }
+            return DateTimeOffset.UtcNow;
+        }
+    }
+
+    static RunnerLoop WithClock(Fixture f, TimeProvider clock) => new(new RunnerLoopOptions
+    {
+        Files = f.Files,
+        Agent = new RunnerAgent(f.ProjectId, Server, f.Agent),
+        Adapter = new FakeAdapter(),
+        Host = f.Host,
+        Connect = f.Connect ?? (_ => Task.FromResult(f.Api("be-dev"))),
+        TeamExecutable = "/opt/team/team",
+        CliExecutable = "/usr/bin/fake",
+        Timings = f.Timings,
+        Time = clock,
+    });
+
+    [Fact]
+    public async Task The_cli_process_is_never_saved_without_its_launched_attempt()
+    {
+        await using var f = await StartAsync();
+        var clock = new LaunchObservation(f.Files);
+        var ct = TestContext.Current.CancellationToken;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(15));
+        f.Host.Turn = (_, _) =>
+        {
+            f.Files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow));
+            return Task.FromResult(0);
+        };
+        await f.SendAsync("work");
+
+        Assert.Equal(RunnerExit.Stopped, await WithClock(f, clock).RunAsync(cts.Token));
+
+        Assert.Single(f.Host.Turns);
+        Assert.True(clock.Mixed is null,
+            $"on disk: pid={clock.Mixed?.CliProcess?.Id}, launched={clock.Mixed?.Usage?.Launched}, starts={clock.Mixed?.TurnStarts.Count}");
+    }
+
+    sealed class WindowClock : TimeProvider
+    {
+        public long OffsetSeconds;
+
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddSeconds(Interlocked.Read(ref OffsetSeconds));
+    }
+
+    /// <summary>The first busy status PUT takes 45 s (on the runner's clock).</summary>
+    sealed class SlowBusy(HttpMessageHandler inner, WindowClock clock) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var response = await base.SendAsync(request, ct);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/me/status", StringComparison.Ordinal))
+            {
+                Interlocked.CompareExchange(ref clock.OffsetSeconds, 45, 0);
+            }
+            return response;
+        }
+    }
+
+    [Fact]
+    public async Task The_hourly_window_starts_at_the_spawn_not_before_the_busy_status()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        f.Agent = f.Agent with { MaxTurnsPerHour = 1 };
+        f.Timings = f.Timings with { RateWindow = TimeSpan.FromHours(1) };
+        var clock = new WindowClock();
+        using var gate = new SlowBusy(f.H.Handler, clock);
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        var launches = new ConcurrentQueue<DateTimeOffset>();
+        f.Host.Turn = (_, _) =>
+        {
+            launches.Enqueue(clock.GetUtcNow());
+            return Task.FromResult(0);
+        };
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(20));
+        var run = WithClock(f, clock).RunAsync(cts.Token);
+        try
+        {
+            await f.SendAsync("one");
+            await Eventually(() => launches.Count == 1 && f.State.State == RunnerStatus.Waiting, "first turn done");
+            // 59m30s after the first spawn (whose busy PUT took 45 s).
+            Interlocked.Add(ref clock.OffsetSeconds, 3570);
+            await f.SendAsync("two");
+            await Eventually(() => launches.Count == 2 || f.State.State == RunnerStatus.Paused, "second turn launched or paused");
+
+            Assert.True(launches.Count == 1, $"two spawns {launches.Last() - launches.First()} apart with maxTurnsPerHour=1");
+        }
+        finally
+        {
+            f.Files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow));
+            await run.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        }
+    }
+
     // ---- T-31 review items 3-6 ---------------------------------------------------------------------------------
 
     [Fact]
