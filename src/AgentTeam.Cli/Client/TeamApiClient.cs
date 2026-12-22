@@ -73,15 +73,15 @@ public sealed class TeamApiClient : IDisposable
         PostAsync<TeamDto>(P(Routes.Teams, projectId), request, ct);
 
     public Task<MessageDto> SendAsync(string projectId, SendMessageRequest request, CancellationToken ct) =>
-        PostAsync<MessageDto>(P(Routes.Messages, projectId), request, ct);
+        PostAsync<MessageDto>(P(Routes.Messages, projectId) + (request.NoWake == true ? "/quiet" : ""), request, ct);
 
-    public Task<List<MessageDto>> InboxAsync(string projectId, bool unackedOnly, int limit, CancellationToken ct, bool ack = false) =>
-        GetAsync<List<MessageDto>>(P(Routes.Inbox, projectId) + $"?unackedOnly={(unackedOnly ? "true" : "false")}&limit={limit}" + (ack ? "&ack=true" : ""), ct);
+    public Task<List<MessageDto>> InboxAsync(string projectId, bool unackedOnly, int limit, CancellationToken ct, bool ack = false, bool managed = false) =>
+        GetAsync<List<MessageDto>>(P(Routes.Inbox, projectId) + $"?unackedOnly={(unackedOnly ? "true" : "false")}&limit={limit}" + (ack ? "&ack=true" : "") + (managed ? "&managed=true" : ""), ct);
 
     /// <summary>One long-poll: the unacknowledged messages, or null on timeout (204).</summary>
-    public async Task<List<MessageDto>?> WaitAsync(string projectId, int timeoutSeconds, CancellationToken ct)
+    public async Task<List<MessageDto>?> WaitAsync(string projectId, int timeoutSeconds, CancellationToken ct, bool managed = false)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, P(Routes.InboxWait, projectId) + $"?timeoutSeconds={timeoutSeconds}");
+        using var req = new HttpRequestMessage(HttpMethod.Get, P(Routes.InboxWait, projectId) + $"?timeoutSeconds={timeoutSeconds}" + (managed ? "&managed=true" : ""));
         using var res = await SendAsync(req, ct);
         return res.StatusCode == HttpStatusCode.NoContent ? null : await ReadAsync<List<MessageDto>>(res, ct);
     }

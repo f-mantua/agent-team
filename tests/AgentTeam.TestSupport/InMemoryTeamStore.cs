@@ -258,7 +258,7 @@ public sealed class InMemoryTeamStore : ITeamStore
             s.Messages.Add((message.ProjectId, message.Id), message);
             foreach (var r in message.Recipients)
             {
-                s.Receipts[(message.ProjectId, message.Id, r)] = new Receipt(message.ProjectId, message.Id, r, null, null);
+                s.Receipts[(message.ProjectId, message.Id, r)] = new Receipt(message.ProjectId, message.Id, r, null, null, message.NoWake);
             }
             return Done;
         }

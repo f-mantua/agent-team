@@ -261,7 +261,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             var first = true;
             while (true)
             {
-                var unacked = await WithServerAsync(c => api.InboxAsync(projectId, true, RecoveryPage, c), ct);
+                var unacked = await WithServerAsync(c => api.InboxAsync(projectId, true, RecoveryPage, c, managed: true), ct);
                 if (unacked is null)
                 {
                     return Stop();
@@ -405,7 +405,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             var watcher = WatchAsync(poll, () => Task.FromResult(StopRequested() ? CancelReason.StopNow : CancelReason.None), _ => { });
             try
             {
-                var messages = await api!.WaitAsync(projectId, seconds, poll.Token);
+                var messages = await api!.WaitAsync(projectId, seconds, poll.Token, managed: true);
                 ServerBack();
                 reconnected = false;
                 if (messages is { Count: > 0 })
@@ -625,7 +625,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         List<MessageDto> unacked;
         try
         {
-            unacked = await api!.InboxAsync(projectId, true, RecoveryPage, ct);
+            unacked = await api!.InboxAsync(projectId, true, RecoveryPage, ct, managed: true);
         }
         catch (CliException)
         {
@@ -658,7 +658,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     {
         try
         {
-            var unacked = await api!.InboxAsync(projectId, true, 100, ct);
+            var unacked = await api!.InboxAsync(projectId, true, 100, ct, managed: true);
             var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !deliveredToTurn.Contains(m.Id))], ct);
             if (added.Count > 0)
             {

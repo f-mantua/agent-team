@@ -31,6 +31,7 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
         [Description("Priority: low, normal (default), high, urgent.")] Priority? priority = null,
         [Description("References: [{kind: file|branch|commit|pr|url|task|contract, value, pushed?, note?}].")] RefDto[]? refs = null,
         [Description("Key that makes resending the same message idempotent.")] string? idempotencyKey = null,
+        [Description("For info only, deliver without waking managed recipients.")] bool? noWake = null,
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
         {
@@ -44,6 +45,7 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
                 ReplyTo = replyTo,
                 Priority = priority,
                 Refs = refs,
+                NoWake = noWake,
                 IdempotencyKey = idempotencyKey,
             };
             return (await core.Messaging.SendAsync(caller, request, cancellationToken)).Message;

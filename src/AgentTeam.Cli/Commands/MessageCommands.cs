@@ -26,6 +26,7 @@ public static class MessageCommands
         var replyTo = new Option<string?>("--reply-to") { Description = "Id of the message you are replying to" };
         var priority = new Option<string?>("--priority") { Description = "low, normal, high, urgent (default normal)" };
         var refs = new Option<string[]>("--ref") { Description = "Reference kind:value[:pushed], repeatable", AllowMultipleArgumentsPerToken = false };
+        var quiet = new Option<bool>("--no-wake") { Description = "Deliver info without starting managed turns" };
         var key = new Option<string?>("--key") { Description = "Idempotency key" };
         var command = f.Create("send", "Send a message", async (ctx, ct) =>
         {
@@ -39,6 +40,7 @@ public static class MessageCommands
                 ReplyTo = p.GetValue(replyTo),
                 Priority = p.GetValue(priority) is { } prio ? Parsing.Enum<Priority>(prio, "--priority") : null,
                 Refs = p.GetValue(refs) is { Length: > 0 } r ? [.. r.Select(Parsing.Ref)] : null,
+                NoWake = p.GetValue(quiet) ? true : null,
                 IdempotencyKey = p.GetValue(key),
             };
             var (api, project) = await ctx.AuthenticatedAsync(ct);
@@ -57,6 +59,7 @@ public static class MessageCommands
         command.Add(replyTo);
         command.Add(priority);
         command.Add(refs);
+        command.Add(quiet);
         command.Add(key);
         return command;
     }

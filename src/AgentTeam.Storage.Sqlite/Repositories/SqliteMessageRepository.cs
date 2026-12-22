@@ -13,7 +13,7 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
         "m.project_id, m.id, m.from_agent, m.to_raw, m.recipients, m.type, m.thread, m.reply_to, m.priority, " +
         "m.body, m.refs, m.idempotency_key, m.created_at, m.protocol_version, m.expires_at";
 
-    private const string ReceiptColumns = "r.project_id, r.message_id, r.agent, r.delivered_at, r.acked_at";
+    private const string ReceiptColumns = "r.project_id, r.message_id, r.agent, r.delivered_at, r.acked_at, r.no_wake";
 
     public async Task InsertAsync(Message message)
     {
@@ -31,8 +31,8 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
         foreach (var agent in message.Recipients.Distinct(StringComparer.Ordinal))
         {
             await db.ExecuteAsync(
-                "INSERT INTO receipts (project_id, message_id, agent) VALUES ($p, $id, $agent)",
-                ("$p", message.ProjectId), ("$id", message.Id), ("$agent", agent));
+                "INSERT INTO receipts (project_id, message_id, agent, no_wake) VALUES ($p, $id, $agent, $quiet)",
+                ("$p", message.ProjectId), ("$id", message.Id), ("$agent", agent), ("$quiet", message.NoWake));
         }
     }
 
@@ -191,5 +191,5 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
     };
 
     private static Receipt MapReceipt(SqliteDataReader r) => new(
-        r.Str("project_id"), r.Str("message_id"), r.Str("agent"), r.DateOrNull("delivered_at"), r.DateOrNull("acked_at"));
+        r.Str("project_id"), r.Str("message_id"), r.Str("agent"), r.DateOrNull("delivered_at"), r.DateOrNull("acked_at"), r.Int("no_wake") != 0);
 }

@@ -25,11 +25,16 @@ public static class MessagesEndpoints
                 : TypedResults.Ok(res.Message);
         });
 
-        project.MapGet("/inbox", (bool? unackedOnly, int? limit, bool? ack, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Messaging.InboxAsync(http.Caller(), unackedOnly ?? true, limit ?? 50, ack ?? false, ct));
+        project.MapPost("/messages/quiet", async (SendMessageRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+        {
+            if (request.NoWake != true) throw TeamException.Validation("Quiet delivery requires noWake.");
+            return (await core.Messaging.SendAsync(http.Caller(), request, ct)).Message;
+        });
+        project.MapGet("/inbox", (bool? managed, bool? unackedOnly, int? limit, bool? ack, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Messaging.InboxAsync(http.Caller(), unackedOnly ?? true, limit ?? 50, ack ?? false, ct, managed ?? false));
 
         project.MapGet("/inbox/wait", async Task<Results<Ok<IReadOnlyList<MessageDto>>, NoContent>> (
-            int? timeoutSeconds, HttpContext http, TeamCore core, IHostApplicationLifetime lifetime, CancellationToken ct) =>
+            int? timeoutSeconds, bool? managed, HttpContext http, TeamCore core, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {
             var seconds = timeoutSeconds ?? 60;
             if (seconds is < 1 or > MaxWaitSeconds)
@@ -37,7 +42,7 @@ public static class MessagesEndpoints
                 throw TeamException.Validation($"timeoutSeconds must be between 1 and {MaxWaitSeconds}.", ("field", "timeoutSeconds"));
             }
             var messages = await Shutdown.GuardAsync(lifetime, ct,
-                token => core.Messaging.WaitAsync(http.Caller(), TimeSpan.FromSeconds(seconds), token));
+                token => core.Messaging.WaitAsync(http.Caller(), TimeSpan.FromSeconds(seconds), token, managed ?? false));
             return messages.Count == 0 ? TypedResults.NoContent() : TypedResults.Ok(messages);
         });
 
