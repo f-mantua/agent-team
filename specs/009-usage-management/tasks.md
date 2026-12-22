@@ -57,7 +57,7 @@ Prove 500 quiet deliveries stay readable and never delay a directive.
 ## Phase 8: Polish
 
 - [x] T022 Update README.md and managed runner instructions in Cli with limits, estimates, pause recovery and opt-in behavior.
-- [ ] T023 Run [quickstart.md](quickstart.md), verify SC-001–004 and require green AgentTeam.slnx build and tests before merge.
+- [x] T023 Run [quickstart.md](quickstart.md), verify SC-001–004 and require green AgentTeam.slnx build and tests before merge.
 
 ## Dependencies & Execution Order
 
@@ -70,3 +70,7 @@ Run red pairs on separate files after contracts land. US1 T004/T005, US2 T009/T0
 ## Implementation Strategy
 
 Ship US1 as the measurement MVP. Validate each subsequent story independently in priority order. Keep new policies off until configured.
+
+## Validation
+
+On 2026-12-22, `./scripts/check.sh` on 77baa26 passed 2,278 tests with 105 skips (browser and optional distribution checks). The session-lock and threshold theory also passed ten consecutive runs. The quickstart scenarios are covered across the Core, server, CLI and E2E fixtures. No live provider credentials were used.
