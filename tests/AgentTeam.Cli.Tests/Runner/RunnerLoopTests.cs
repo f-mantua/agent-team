@@ -515,6 +515,98 @@ public class RunnerLoopTests
             "retirement replayed");
     }
 
+    // ---- T-31 round 3: the window between admission and spawn ---------------------------------------------------
+
+    /// <summary>Asks for a graceful stop as soon as an admission reply comes back.</summary>
+    sealed class StopOnAdmission(HttpMessageHandler inner, RunnerFiles files) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var response = await base.SendAsync(request, ct);
+            if (response.IsSuccessStatusCode && request.RequestUri!.AbsolutePath.EndsWith("/start", StringComparison.Ordinal))
+            {
+                files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow));
+            }
+            return response;
+        }
+    }
+
+    [Fact]
+    public async Task A_stop_asked_during_admission_launches_nothing_and_charges_nothing()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var (_, human) = await DailyCapAsync(f);
+        using var __ = human;
+        using var gate = new StopOnAdmission(f.H.Handler, f.Files);
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        f.Start();
+        await f.SendAsync("queued work");
+
+        Assert.Equal(RunnerExit.Stopped, await f.Run!.WaitAsync(TimeSpan.FromSeconds(10), ct));
+        Assert.Empty(f.Host.Turns);
+        Assert.Single(f.State.PendingMessages);
+        Assert.Null(f.State.Usage);
+        var summary = (await human.UsageAsync(f.ProjectId, ct)).Agents["be-dev"];
+        Assert.Equal(0, summary.TurnsToday);
+        Assert.Empty(summary.Holds);
+    }
+
+    /// <summary>Shuts the runner down (its token) while it reports itself busy, i.e. after admission, before the spawn.</summary>
+    sealed class ShutdownOnBusy(HttpMessageHandler inner, CancellationTokenSource shutdown) : DelegatingHandler(inner)
+    {
+        public volatile bool Interrupted;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/me/status", StringComparison.Ordinal))
+            {
+                Interrupted = true;
+                shutdown.Cancel();
+                ct.ThrowIfCancellationRequested();
+            }
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public async Task A_shutdown_between_admission_and_spawn_charges_nothing_after_restart()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var runner = f.Api("be-dev");
+        var (_, human) = await DailyCapAsync(f);
+        using var __ = human;
+        using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var gate = new ShutdownOnBusy(f.H.Handler, shutdown);
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        await f.SendAsync("work");
+        try
+        {
+            await f.Loop().RunAsync(shutdown.Token).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+        {
+        }
+        Assert.True(gate.Interrupted);
+        Assert.Empty(f.Host.Turns);
+        Assert.False(f.State.Usage?.Launched ?? false);
+        var work = Assert.Single(await runner.InboxAsync(f.ProjectId, true, 50, ct));
+        await runner.AckAsync(f.ProjectId, [work.Id], ct);
+        f.Connect = null;
+
+        f.Start();
+
+        await Eventually(() => f.State.State is RunnerStatus.Waiting or RunnerStatus.Failed, "settled");
+        Assert.Equal(RunnerStatus.Waiting, f.State.State);
+        Assert.Empty(f.Host.Turns);
+        var summary = (await human.UsageAsync(f.ProjectId, ct)).Agents["be-dev"];
+        Assert.Equal(0, summary.TurnsToday);
+        Assert.Empty(summary.Holds);
+    }
+
     // ---- T-31 review items 3-6 ---------------------------------------------------------------------------------
 
     [Fact]
