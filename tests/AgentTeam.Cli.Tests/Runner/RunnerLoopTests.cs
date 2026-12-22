@@ -781,6 +781,61 @@ public class RunnerLoopTests
         }
     }
 
+    // ---- T-31 round 6: admission is the last server call before the spawn ------------------------------------------
+
+    /// <summary>Holds the first status reply until <see cref="Release"/>.</summary>
+    sealed class HoldBusyReply(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public readonly TaskCompletionSource Busy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var response = await base.SendAsync(request, ct);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/me/status", StringComparison.Ordinal) && Busy.TrySetResult())
+            {
+                await Release.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            }
+            return response;
+        }
+    }
+
+    [Fact]
+    public async Task A_claude_hold_confirmed_while_reporting_busy_keeps_the_turn_from_spawning()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await f.H.JoinAsync("fe-dev");
+        using var sibling = f.Api("fe-dev");
+        using var human = f.Api("human");
+        f.Agent = f.Agent with { Cli = "claude" };
+        var id = Ulid.NewUlid().ToString();
+        Assert.True((await sibling.StartAttemptAsync(f.ProjectId, "fe-dev", id, new("claude", "s", false), ct)).Admitted);
+        using var gate = new HoldBusyReply(f.H.Handler);
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        await f.SendAsync("queued work");
+        f.Start();
+        try
+        {
+            await gate.Busy.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            await sibling.FinishAttemptAsync(f.ProjectId, "fe-dev", id, new AttemptFinish(DateTimeOffset.UtcNow, "failed", ClaudeLimit: true), ct);
+            Assert.Single((await human.UsageAsync(f.ProjectId, ct)).Project!.Holds);
+            Assert.Empty(f.Host.Turns);
+        }
+        finally
+        {
+            gate.Release.TrySetResult();
+        }
+
+        await Eventually(() => f.State.State is RunnerStatus.Paused or RunnerStatus.Failed || !f.Host.Turns.IsEmpty, "paused or started");
+        Assert.True(f.Host.Turns.IsEmpty, $"launched {f.Host.Turns.Count} CLI after the confirmed hold");
+        Assert.Equal(RunnerStatus.Paused, f.State.State);
+        Assert.Single(f.State.PendingMessages);
+        await EventuallyAsync(async () => (await human.ListAgentsAsync(f.ProjectId, null, ct)).Single(a => a.Name == "be-dev").Status != AgentStatus.Busy,
+            "a held turn leaves the agent not busy");
+    }
+
     // ---- T-31 review items 3-6 ---------------------------------------------------------------------------------
 
     [Fact]
