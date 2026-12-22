@@ -214,6 +214,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             CliProcess = previous?.CliProcess,
             TurnInProgress = previous?.TurnInProgress ?? false,
             Usage = previous?.Usage,
+            ContextTokens = cliChanged ? null : previous?.ContextTokens,
             LastTurn = previous?.LastTurn,
             TurnStarts = previous?.TurnStarts ?? [],
             GrantedPermissions = GrantedPermissions.From(agent),
@@ -250,6 +251,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             if (!await FlushUsageAsync(ct)) return Stop();
         }
 
+        if (agent.NewSession && !await RotateAsync(ct)) return Stop();
         if (state.TurnInProgress || state.PendingMessages.Count > 0)
         {
             // The previous runner crashed during a turn (FR-013), or left a delivered batch unfinished (retries used up,
@@ -303,6 +305,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             }
             else
             {
+                if (agent.RotateAbove is long limit && state.ContextTokens > limit && !await RotateAsync(ct)) return Stop();
                 Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
                 Log("waiting");
                 messages = await WaitForMessagesAsync(ct);
@@ -460,12 +463,26 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     // ---- turns --------------------------------------------------------------------------------------------------
 
+    async Task<bool> RotateAsync(CancellationToken ct)
+    {
+        using var session = await WaitSessionLockAsync(ct);
+        if (session == null || StopRequested()) return false;
+        Save(state with
+        {
+            SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
+            SessionCreated = false,
+            ContextTokens = null,
+        });
+        Log("session_reset", new JsonObject { ["reason"] = agent.NewSession ? "manual" : "context" });
+        return true;
+    }
+
     async Task<bool> FlushUsageAsync(CancellationToken ct)
     {
         if (state.Usage is not { Finish: { } finish } pending) return true;
         var result = await WithServerAsync(c => api!.FinishAttemptAsync(projectId, agent.Name, pending.Id, finish, c), ct);
         if (result == null) return false;
-        Save(state with { Usage = null });
+        Save(state with { Usage = null, ContextTokens = finish.ContextTokens });
         return true;
     }
 

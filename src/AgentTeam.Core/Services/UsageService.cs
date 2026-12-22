@@ -41,6 +41,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
     {
         if (!caller.IsHuman) throw TeamException.Of(ErrorCodes.Forbidden, "Only the human can change usage policy.");
         ValidateLimits(policy.Limits);
+        if (policy.RotateAbove <= 0) throw TeamException.Validation("rotateAbove must be positive.");
         var p = caller.ProjectId;
         MessagingService.Sent? notice = null;
         var saved = await store.WriteAsync(async s =>

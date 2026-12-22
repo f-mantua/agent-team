@@ -267,6 +267,7 @@ public static class RunnerCommands
     private static Command Restart(CommandFactory f)
     {
         var name = new Argument<string>("name") { Description = "Agent to restart" };
+        var fresh = new Option<bool>("--new-session") { Description = "Start fresh after any active turn finishes" };
         var clear = new Option<bool>("--clear-claude-limit") { Description = "Confirm clearing the project's manual Claude hold" };
         var now = new Option<bool>("--now") { Description = "Interrupt the turn in progress instead of waiting for it" };
         var acceptWider = AcceptWiderOption();
@@ -276,7 +277,9 @@ public static class RunnerCommands
             RefuseInsideAgentSession(ctx, "restart");
             var team = TeamExecutable.Require(ctx.Env);
             var (project, root, agents) = await LoadAsync(ctx, ct);
-            var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single();
+            var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single() with { NewSession = ctx.Parse.GetValue(fresh) };
+            if (agent.NewSession && ctx.Parse.GetValue(now))
+                throw new CliException(ErrorCodes.ValidationError, "A fresh session must wait for active work. Omit --now.");
             ctx.RememberProject(ctx.Located!.Value.Config, root);
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
@@ -311,6 +314,7 @@ public static class RunnerCommands
             ctx.Printer.Line($"{agent.Name}: {await StartAsync(ctx, project, root, agent, team, ct)}");
             return 0;
         });
+        command.Add(fresh);
         command.Add(clear);
         command.Add(name);
         command.Add(now);
@@ -601,16 +605,16 @@ public static class RunnerCommands
         {
             using var api = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
             var current = await api.PolicyAsync(project.Id, agent.Name, ct);
-            if (current.Limits != agent.UsageLimits)
+            if (current.Limits != agent.UsageLimits || current.RotateAbove != agent.RotateAbove)
             {
                 var old = files.ReadState()?.GrantedPermissions;
-                if (old?.UsageLimits != current.Limits)
+                if (old?.UsageLimits != current.Limits || old?.RotateAbove != current.RotateAbove)
                     return "not started: stored usage policy changed. Restore the approved settings before editing them.";
-                current = await api.SetPolicyAsync(project.Id, agent.Name, current with { Limits = agent.UsageLimits }, ct);
+                current = await api.SetPolicyAsync(project.Id, agent.Name, current with { Limits = agent.UsageLimits, RotateAbove = agent.RotateAbove }, ct);
             }
             agent = agent with { PolicyRevision = current.Revision };
         }
-        else if (agent.UsageLimits != null)
+        else if (agent.UsageLimits != null || agent.RotateAbove != null)
             return "not started: a human session is required for usage limits";
         files.WriteSpec(agent);
         ctx.Env.Processes.StartDetached(new CliInvocation(team, ["run-agent", agent.Name, "--spec-file", files.SpecPath], root,

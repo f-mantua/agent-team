@@ -36,6 +36,8 @@ public sealed record AgentSpec
     public IReadOnlyList<string> Deny { get; init; } = [];
     public bool AcceptRisk { get; init; }
     public AgentTeam.Contracts.UsageLimits? UsageLimits { get; init; }
+    public bool NewSession { get; init; }
+    public long? RotateAbove { get; init; }
     public long PolicyRevision { get; init; }
     public int MaxTurnsPerHour { get; init; } = 20;
     public int PermissionTimeoutMinutes { get; init; } = 15;
@@ -61,6 +63,7 @@ public sealed record CliProcess(int Id, DateTimeOffset StartedAt);
 /// <summary>The permissions a runner was started with (state.json `grantedPermissions`), compared at the next up/restart.</summary>
 public sealed record GrantedPermissions
 {
+    public long? RotateAbove { get; init; }
     public AgentTeam.Contracts.UsageLimits? UsageLimits { get; init; }
     public PermissionProfile Permissions { get; init; } = PermissionProfile.Ask;
     public bool AcceptRisk { get; init; }
@@ -115,6 +118,7 @@ public sealed record RunnerState
     public required DateTimeOffset Since { get; init; }
 
     /// <summary>Chosen by the runner before the first turn, never changes.</summary>
+    public long? ContextTokens { get; init; }
     public required string SessionId { get; init; }
 
     /// <summary>True after the first turn that exits 0; until then each turn creates the session again.</summary>
