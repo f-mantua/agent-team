@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
+using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 using AgentTeam.Contracts;
@@ -831,6 +832,36 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         var asHuman = await Run("--as", "human", "--json", "up", "--approved", approved);
         Assert.True(asHuman.ExitCode == 0, asHuman.Error);
         Assert.Equal(1, Files("be-dev").ReadSpec()!.PolicyRevision);
+    }
+
+    /// <summary>Records the bearer token of every request.</summary>
+    sealed class TokenRecorder(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public ConcurrentQueue<string> Tokens { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Headers.Authorization?.Parameter is { } token) Tokens.Enqueue(token);
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Up_as_an_agent_never_sends_the_human_token(bool limits)
+    {
+        Agents(limits
+            ? """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}"""
+            : """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        var approved = WiderPermissions.Fingerprint(spec, WiderPermissions.ForStart(null, h.Dirs.Project, spec));
+        var humanToken = new CredentialStore(h.Dirs.DataDir).Get(projectId, "human")!;
+        using var recorder = new TokenRecorder(h.Handler);
+
+        await Cli.RunAsync(Env() with { HttpHandler = recorder }, ["--as", "be-dev", "up", "--approved", approved]);
+
+        Assert.DoesNotContain(humanToken, recorder.Tokens);
     }
 
     [Fact]
