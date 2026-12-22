@@ -607,6 +607,69 @@ public class RunnerLoopTests
         Assert.Empty(summary.Holds);
     }
 
+    [Fact]
+    public async Task A_shutdown_before_spawn_does_not_use_up_the_hourly_turn()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        f.Agent = f.Agent with { MaxTurnsPerHour = 1 };
+        f.Timings = f.Timings with { RateWindow = TimeSpan.FromHours(1) };
+        using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var gate = new ShutdownOnBusy(f.H.Handler, shutdown);
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        await f.SendAsync("queued work");
+        try
+        {
+            await f.Loop().RunAsync(shutdown.Token).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+        {
+        }
+        Assert.True(gate.Interrupted);
+        Assert.Empty(f.Host.Turns);
+        Assert.Empty(f.State.TurnStarts);
+        f.Connect = null;
+
+        f.Start();
+
+        await Eventually(() => f.State.State is RunnerStatus.Paused or RunnerStatus.Failed || f.Host.Turns.Count > 0, "recovery");
+        Assert.Single(f.Host.Turns);
+    }
+
+    /// <summary>Asks for a graceful stop once the busy status has reached the server.</summary>
+    sealed class StopAfterBusy(HttpMessageHandler inner, RunnerFiles files) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var response = await base.SendAsync(request, ct);
+            if (response.IsSuccessStatusCode && request.RequestUri!.AbsolutePath.EndsWith("/me/status", StringComparison.Ordinal))
+            {
+                files.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow));
+            }
+            return response;
+        }
+    }
+
+    [Fact]
+    public async Task A_stop_after_the_busy_status_leaves_the_agent_not_busy()
+    {
+        await using var f = await StartAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var human = f.Api("human");
+        using var gate = new StopAfterBusy(f.H.Handler, f.Files);
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        await f.SendAsync("queued work");
+        f.Start();
+
+        Assert.Equal(RunnerExit.Stopped, await f.Run!.WaitAsync(TimeSpan.FromSeconds(10), ct));
+        Assert.Empty(f.Host.Turns);
+        Assert.Empty(f.State.TurnStarts);
+        Assert.Null(f.State.Usage);
+        Assert.NotEqual(AgentStatus.Busy, (await human.ListAgentsAsync(f.ProjectId, null, ct)).Single(a => a.Name == "be-dev").Status);
+    }
+
     // ---- T-31 review items 3-6 ---------------------------------------------------------------------------------
 
     [Fact]
