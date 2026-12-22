@@ -215,12 +215,27 @@ public sealed class RunnerCodexSessionTests : IAsyncLifetime
     private static string Completed() =>
         """{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":5,"output_tokens":2,"reasoning_output_tokens":0}}""";
 
-    private void Start(RunnerTimings? timings = null)
+    [Fact]
+    public async Task Fresh_restart_discards_old_thread_before_first_turn()
+    {
+        files.WriteState(new RunnerState
+        {
+            Agent = Spec.Name, ProjectId = projectId, Cli = "codex", Pid = 1, State = RunnerStatus.Stopped,
+            Since = DateTimeOffset.UtcNow, SessionId = Thread, SessionCreated = true,
+        });
+        Start(fresh: true);
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        Assert.Empty(files.ReadState()!.SessionId);
+        Assert.False(files.ReadState()!.SessionCreated);
+        Assert.Empty(host.Turns);
+    }
+
+    private void Start(RunnerTimings? timings = null, bool fresh = false)
     {
         var loop = new RunnerLoop(new RunnerLoopOptions
         {
             Files = files,
-            Agent = new RunnerAgent(projectId, Server, Spec),
+            Agent = new RunnerAgent(projectId, Server, Spec with { NewSession = fresh }),
             Adapter = new CodexAdapter(),
             Host = host,
             Connect = _ => Task.FromResult(TeamApiClient.Create(h.Environment(), Server, new CredentialStore(h.Dirs.DataDir).Get(projectId, "be-dev"))),

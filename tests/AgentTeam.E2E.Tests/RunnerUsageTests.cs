@@ -6,6 +6,24 @@ namespace AgentTeam.E2E.Tests;
 public sealed class RunnerUsageTests
 {
     [Fact]
+    public async Task Quiet_receipt_survives_database_reopen_and_remains_readable()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await E2EHarness.StartAsync();
+        var dir = h.NewProjectDir("quiet");
+        var project = await h.InitProjectAsync(dir, "quiet", ("dev", "dev"));
+        using var dev = TeamApiClient.Create(h.Env(dir), h.ServerUrl, h.Token(project, "dev"));
+        await dev.InboxAsync(project, true, 50, ct, managed: true);
+        var sent = await h.TeamAsync(dir, "--as", "human", "send", "dev", "FYI", "--type", "info", "--no-wake");
+        Assert.True(sent.ExitCode == 0, sent.Error);
+        await h.StopServerAsync();
+        await h.StartServerAsync();
+        Assert.Empty(await dev.InboxAsync(project, true, 50, ct, managed: true));
+        Assert.Equal("FYI", Assert.Single(await dev.InboxAsync(project, true, 50, ct, ack:true)).Body);
+        Assert.Empty(await dev.InboxAsync(project, true, 50, ct));
+    }
+
+    [Fact]
     public async Task Budget_survives_restart_and_notifies_once_until_both_caps_are_released()
     {
         var ct = TestContext.Current.CancellationToken;
