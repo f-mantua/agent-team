@@ -189,6 +189,10 @@ public sealed class TeamApiClient : IDisposable
     public Task<UsageSummary> FinishAttemptAsync(string project, string agent, string id, AttemptFinish request, CancellationToken ct) =>
         PostAsync<UsageSummary>(C(Routes.Agents + "/{name}", project, agent) + $"/attempts/{id}/finish", request, ct);
 
+    /// <summary>The runner rotated its session: the server drops the retired session's context from every view.</summary>
+    public Task RetireContextAsync(string project, string agent, CancellationToken ct) =>
+        PostAsync(C(Routes.Agents + "/{name}", project, agent) + "/usage-context/retire", null, ct);
+
     public Task<RunnerLogUploadResponse> UploadRunnerLogAsync(string projectId, string agent, RunnerLogUploadRequest request, CancellationToken ct) =>
         PostAsync<RunnerLogUploadResponse>(C(Routes.RunnerLog, projectId, agent), request, ct);
 

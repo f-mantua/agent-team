@@ -21,6 +21,11 @@ public static class UsageEndpoints
             core.Usage.StartAsync(http.Caller(), name, id, request, ct));
         project.MapPost(prefix + "/finish", (string name, string id, AttemptFinish request, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Usage.FinishAsync(http.Caller(), name, id, request, ct));
+        project.MapPost("/agents/{name}/usage-context/retire", async (string name, HttpContext http, TeamCore core, CancellationToken ct) =>
+        {
+            await core.Usage.RetireContextAsync(http.Caller(), name, ct);
+            return Results.NoContent();
+        });
         project.MapDelete("/usage/claude-limit", async (HttpContext http, TeamCore core, CancellationToken ct) =>
         {
             await core.Usage.ClearLimitAsync(http.Caller(), ct);

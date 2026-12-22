@@ -65,4 +65,8 @@ internal sealed class SqliteUsageRepository(SqliteDb db) : IUsageRepository
             ON CONFLICT(project_id,agent,provider,session) DO UPDATE SET high_water=$h,context_tokens=$c,latest=1
             """, ("$p", project), ("$a", s.Agent), ("$v", s.Provider), ("$s", s.Session), ("$h", s.HighWater), ("$c", s.Context));
     }
+
+    public Task RetireLatestAsync(string project, string agent) =>
+        db.ExecuteAsync("UPDATE usage_sessions SET latest=0 WHERE project_id=$p AND agent=$a AND latest=1",
+            ("$p", project), ("$a", agent));
 }

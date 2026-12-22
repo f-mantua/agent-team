@@ -190,6 +190,21 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
         return result;
     }
 
+    /// <summary>
+    /// The runner rotated its session (T-31 review 6): the retired session's context is no longer the agent's, so
+    /// every view shows it as unknown until the new session's first finish.
+    /// </summary>
+    public Task RetireContextAsync(Agent caller, string agent, CancellationToken ct)
+    {
+        if (caller.IsHuman || agent != caller.Name)
+            throw TeamException.Of(ErrorCodes.Forbidden, "Only the runner may report its own session rotation.");
+        return store.WriteAsync(async s =>
+        {
+            await s.Usage.RetireLatestAsync(caller.ProjectId, agent);
+            return true;
+        }, ct);
+    }
+
     public Task<UsageSnapshot> GetAsync(Agent caller, CancellationToken ct) => store.ReadAsync(s => Snapshot(s, caller), ct);
 
     private async Task<UsageSnapshot> Snapshot(IStoreSession s, Agent caller)

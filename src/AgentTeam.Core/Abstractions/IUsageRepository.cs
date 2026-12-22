@@ -19,4 +19,6 @@ public interface IUsageRepository
     Task<UsageSession?> SessionAsync(string project, string agent, string provider, string session);
     Task<List<UsageSession>> LatestAsync(string project);
     Task SaveSessionAsync(string project, UsageSession session);
+    /// <summary>The agent has no latest session any more (it rotated): its context is unknown until the next finish.</summary>
+    Task RetireLatestAsync(string project, string agent);
 }

@@ -122,6 +122,11 @@ public sealed class InMemoryTeamStore : ITeamStore
             s.Latest[(project, session.Agent)] = s.Sessions[(project, session.Agent, session.Provider, session.Session)] = session;
             return Task.CompletedTask;
         }
+        public Task RetireLatestAsync(string project, string agent)
+        {
+            s.Latest.Remove((project, agent));
+            return Task.CompletedTask;
+        }
 
         public IRunnerLogRepository RunnerLog => this;
         Task<IReadOnlyList<RunnerLogLineDto>> IRunnerLogRepository.AppendLinesAsync(string projectId, string agent,

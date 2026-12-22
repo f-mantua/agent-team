@@ -241,8 +241,14 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         Log("joined");
         if (state.Usage is { } pending)
         {
-            if (pending.Finish is null)
+            if (pending is { Finish: null, Launched: true })
             {
+                // The CLI ran: its work is settled as incomplete, whatever admission (holds, a new policy) would say now.
+                Save(state with { Usage = pending with { Finish = new AttemptFinish(time.GetUtcNow(), "incomplete", state.SessionId) } });
+            }
+            else if (pending.Finish is null)
+            {
+                // Never launched: replay the start to settle or retire a reservation whose response was lost.
                 // The human may have approved a new policy while this runner was down.
                 var replay = pending.Start with { PolicyRevision = agent.PolicyRevision };
                 var admission = await WithServerAsync(c => api!.StartAttemptAsync(projectId, agent.Name, pending.Id, replay, c), ct);
@@ -467,22 +473,49 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     async Task<bool> RotateAsync(CancellationToken ct)
     {
-        using var session = await WaitSessionLockAsync(ct);
-        if (session == null || StopRequested()) return false;
-        Save(state with
+        using (var session = await WaitSessionLockAsync(ct))
         {
-            SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
-            SessionCreated = false,
-            ContextTokens = null,
-        });
-        Log("session_reset", new JsonObject { ["reason"] = agent.NewSession ? "manual" : "context" });
-        return true;
+            if (session == null || StopRequested()) return false;
+            Save(state with
+            {
+                SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
+                SessionCreated = false,
+                ContextTokens = null,
+            });
+            Log("session_reset", new JsonObject { ["reason"] = agent.NewSession ? "manual" : "context" });
+        }
+        // T-31 review 6: the server's views must not keep showing the retired session's context (outside the lock:
+        // an outage backs off without keeping an attach out).
+        return await WithServerAsync<object>(async c =>
+        {
+            await api!.RetireContextAsync(projectId, agent.Name, c);
+            return true;
+        }, ct) is not null;
     }
 
     async Task<bool> FlushUsageAsync(CancellationToken ct)
     {
         if (state.Usage is not { Finish: { } finish } pending) return true;
-        var result = await WithServerAsync(c => api!.FinishAttemptAsync(projectId, agent.Name, pending.Id, finish, c), ct);
+        UsageSummary? result;
+        if (StopRequested())
+        {
+            // T-31 review 4: a stopping runner still reports what its turn used (and a Claude limit, which pauses the
+            // other runners): one bounded try; offline, the receipt stays in state.json for the next start.
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            bounded.CancelAfter(timings.WaitPerCall);
+            try
+            {
+                result = await api!.FinishAttemptAsync(projectId, agent.Name, pending.Id, finish, bounded.Token);
+            }
+            catch (Exception ex) when (ex is CliException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            result = await WithServerAsync(c => api!.FinishAttemptAsync(projectId, agent.Name, pending.Id, finish, c), ct);
+        }
         if (result == null) return false;
         Save(state with { Usage = null, ContextTokens = finish.ContextTokens });
         return true;
@@ -532,10 +565,37 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 {
                     Log("batch_deferred", Ids(carried));
                 }
-                var pending = new PendingUsage(Ulid.NewUlid().ToString(), new(agent.Cli, state.SessionId, !state.SessionCreated, agent.PolicyRevision));
+                if (StopRequested()) return TurnEnd.Stop;
+                var start = new AttemptStart(agent.Cli, state.SessionId, !state.SessionCreated, agent.PolicyRevision);
+                // An attempt whose admission was cut off by an outage is replayed under the same id: the server may hold it.
+                var pending = state.Usage is { Finish: null, Launched: false } unlaunched && unlaunched.Start == start
+                    ? unlaunched
+                    : new PendingUsage(Ulid.NewUlid().ToString(), start);
                 Save(state with { Usage = pending });
-                var admission = await WithServerAsync(c => api!.StartAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, c), ct);
-                if (admission is null) return TurnEnd.Stop;
+                Admission admission;
+                try
+                {
+                    admission = await api!.StartAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, ct);
+                    ServerBack();
+                    reconnected = false;
+                }
+                catch (CliException ex)
+                {
+                    // T-31 review 5: no backoff under session.lock; the next pass takes it again and rechecks the batch.
+                    sessionLock.Dispose();
+                    messages = [.. messages, .. carried];
+                    carried = [];
+                    if (ex.Code == ErrorCodes.ServerUnreachable)
+                    {
+                        if (!await ServerDownAsync(ex, ct)) return TurnEnd.Stop;
+                    }
+                    else
+                    {
+                        await ReconnectOnceAsync(ex, ct);
+                    }
+                    if (StopRequested()) return TurnEnd.Stop;
+                    continue;
+                }
                 if (!admission.Admitted)
                 {
                     sessionLock.Dispose();
@@ -548,6 +608,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     if (!await DelayAsync(TimeSpan.FromSeconds(delay), ct)) return TurnEnd.Stop;
                     continue;
                 }
+                Save(state with { Usage = pending with { Launched = true } });
                 sessionRetry = SessionRetry.None;
                 (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
             }
