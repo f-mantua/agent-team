@@ -509,6 +509,23 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     /// <summary>
+    /// The busy status reached the server but no CLI runs (stop, hold, outage before the spawn): clear it, bounded
+    /// (T-31 rounds 4 and 6).
+    /// </summary>
+    async Task BoundedIdleAsync(CancellationToken ct)
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(timings.WaitPerCall);
+        try
+        {
+            await SetStatusAsync(AgentStatus.Idle, bounded.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    /// <summary>
     /// A stopping runner retires the attempt it admitted but never launched (T-31 round 3): one bounded try; offline,
     /// the unlaunched receipt stays in state.json and the next start cancels it.
     /// </summary>
@@ -601,6 +618,14 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     Log("batch_deferred", Ids(carried));
                 }
                 if (StopRequested()) return TurnEnd.Stop;
+                // T-31 round 6: busy first, so admission is the LAST server call before the spawn (a hold confirmed
+                // while the status PUT was slow is seen). Every path that does not spawn sets Idle again.
+                await SetStatusAsync(AgentStatus.Busy, ct);
+                if (StopRequested())
+                {
+                    await BoundedIdleAsync(ct);
+                    return TurnEnd.Stop;
+                }
                 var start = new AttemptStart(agent.Cli, state.SessionId, !state.SessionCreated, agent.PolicyRevision);
                 Admission admission;
                 PendingUsage pending;
@@ -625,6 +650,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     sessionLock.Dispose();
                     messages = [.. messages, .. carried];
                     carried = [];
+                    await BoundedIdleAsync(ct);
                     if (ex.Code == ErrorCodes.ServerUnreachable)
                     {
                         if (!await ServerDownAsync(ex, ct)) return TurnEnd.Stop;
@@ -643,21 +669,22 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                     Save(state with { Usage = null, State = RunnerStatus.Paused, LastError = reason, Since = time.GetUtcNow() });
                     messages = [.. messages, .. carried];
                     carried = [];
+                    await BoundedIdleAsync(ct);
                     var until = admission.Holds.Min(h => h.RetryAt) ?? time.GetUtcNow().AddSeconds(30);
                     var delay = Math.Clamp((until - time.GetUtcNow()).TotalSeconds, 1, 30);
                     if (!await DelayAsync(TimeSpan.FromSeconds(delay), ct)) return TurnEnd.Stop;
                     continue;
                 }
                 sessionRetry = SessionRetry.None;
-                // T-31 round 3: a stop asked while admission was answering, or right before the spawn, launches
-                // nothing; Launched is set only once the CLI process exists (RunOneTurnAsync).
-                var ran = StopRequested() ? null : await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
-                if (ran is not { } done)
+                // T-31 round 3: a stop asked while admission was answering launches nothing (no server call is left
+                // before the spawn); Launched is set only once the CLI process exists (RunOneTurnAsync).
+                if (StopRequested())
                 {
                     await CancelUnlaunchedAsync(ct);
+                    await BoundedIdleAsync(ct);
                     return TurnEnd.Stop;
                 }
-                (report, exitCode) = done;
+                (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
             }
 
             if (!await FlushUsageAsync(ct)) return TurnEnd.Stop;
@@ -829,11 +856,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     /// <param name="allowSessionRetry">
     /// T-21: false on the one retry after the CLI said our session already exists / does not exist; no further retry.
     /// </param>
-    /// <returns>Null when a stop asked meanwhile left the turn unlaunched (no CLI process, nothing to settle).</returns>
-    async Task<(TurnReport Report, int ExitCode)?> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct,
+    /// <summary>Runs the admitted turn: the caller already reported busy and was admitted, with no server call left.</summary>
+    async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct,
         bool allowSessionRetry = true)
     {
-        var before = state;
         var started = time.GetUtcNow();
         Save(state with
         {
@@ -841,23 +867,6 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             Since = started,
             TurnInProgress = true,
         });
-        await SetStatusAsync(AgentStatus.Busy, ct);
-        if (StopRequested())
-        {
-            // Right before the spawn: this turn never ran. The busy status already reached the server: clear it (bounded,
-            // T-31 round 4) before the runner exits.
-            Save(state with { State = before.State, Since = before.Since, TurnInProgress = before.TurnInProgress });
-            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            bounded.CancelAfter(timings.WaitPerCall);
-            try
-            {
-                await SetStatusAsync(AgentStatus.Idle, bounded.Token);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-            }
-            return null;
-        }
         // The rate limit and the last turn count CLI processes that exist (T-31 rounds 4-5): ONE save when the process
         // exists, timed then, so no state.json has the process without its launched attempt (a crash there must not
         // make recovery kill a real CLI and cancel its real attempt).
