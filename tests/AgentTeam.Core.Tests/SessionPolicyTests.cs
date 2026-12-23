@@ -17,6 +17,13 @@ public sealed class SessionPolicyTests
             new CreateTaskRequest { Title = "over quota", Assignee = "bob" }));
         Assert.Equal(ErrorCodes.RateLimited, rejected.Code);
         Assert.Empty(await t.Core.Tasks.ListAsync(t["alice"]));
+        var task = await t.Core.Tasks.CreateAsync(t["alice"], new CreateTaskRequest { Title = "unassigned" });
+        var blocked = await Assert.ThrowsAsync<TeamException>(() => t.Core.Tasks.UpdateStatusAsync(t["alice"], task.Id,
+            new UpdateTaskStatusRequest { Status = TaskState.Blocked, Reason = "waiting", ExpectedVersion = task.Version }));
+        Assert.Equal(ErrorCodes.RateLimited, blocked.Code);
+        var unchanged = await t.Core.Tasks.GetAsync(t["alice"], task.Id);
+        Assert.Equal(task.Version, unchanged.Version);
+        Assert.Equal(TaskState.Todo, unchanged.Status);
         await Send("bob");
         t.H.Time.Advance(TimeSpan.FromMinutes(1));
         await Send("alice");
