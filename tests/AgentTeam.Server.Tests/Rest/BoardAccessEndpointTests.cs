@@ -79,6 +79,6 @@ public class BoardAccessEndpointTests
 
         var res = await app.ClientWithToken(access.Token).GetAsync(Api.P(Routes.Me, blog.Project.Id));
 
-        await HttpAssert.ErrorAsync(res, 403, ErrorCodes.ForbiddenProject);
+        await HttpAssert.ErrorAsync(res, 401, ErrorCodes.Unauthorized);
     }
 }

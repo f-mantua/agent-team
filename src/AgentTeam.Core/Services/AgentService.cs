@@ -78,7 +78,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
 
     /// <summary>
     /// Identifies the agent from the token in the project's context and updates its last activity.
-    /// Token of another project → forbidden_project; missing or unknown token → unauthorized.
+    /// Unknown and wrong-project credentials both return unauthorized.
     /// </summary>
     public async Task<Agent> ResolveAsync(string projectId, string? token, CancellationToken ct = default) =>
         (await ResolveCallerAsync(projectId, token, ct)).Agent;
@@ -100,10 +100,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             var found = await s.Agents.FindByTokenHashAsync(projectId, hash);
             if (found is null)
             {
-                var other = await s.Agents.FindProjectOfTokenAsync(hash);
-                throw other is not null
-                    ? TeamException.Of(ErrorCodes.ForbiddenProject, "This token belongs to another project.")
-                    : TeamException.Of(ErrorCodes.Unauthorized, "Invalid token: run 'team join' again.");
+                throw TeamException.Of(ErrorCodes.Unauthorized, "Invalid token: run 'team join' again.");
             }
             return found;
         }, ct);
