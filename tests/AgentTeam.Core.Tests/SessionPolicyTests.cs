@@ -1,0 +1,29 @@
+using AgentTeam.Contracts;
+using AgentTeam.Core.Domain;
+
+namespace AgentTeam.Core.Tests;
+
+public sealed class SessionPolicyTests
+{
+    [Fact]
+    public async Task Quotas_are_per_actor_and_reset_at_one_minute()
+    {
+        var t = await Team1.CreateAsync(("alice","dev","default"), ("bob","dev","default"));
+        Task Send(string name) => t.Core.Messaging.SendAsync(t[name],
+            new SendMessageRequest { Type = MessageType.Info, To = ["human"], Body = "update" });
+        for (var i = 0; i < 60; i++) await Send("alice");
+        Assert.Equal("rate_limited", (await Assert.ThrowsAsync<TeamException>(() => Send("alice"))).Code);
+        await Send("bob");
+        t.H.Time.Advance(TimeSpan.FromMinutes(1));
+        await Send("alice");
+    }
+
+    [Fact]
+    public async Task Full_credential_expires_at_thirty_days()
+    {
+        var h = new CoreHarness();
+        var p = await h.InitProjectAsync();
+        h.Time.Advance(TimeSpan.FromDays(30));
+        await Assert.ThrowsAsync<TeamException>(() => h.Core.Agents.ResolveAsync(p.Project.Id,p.HumanToken));
+    }
+}
