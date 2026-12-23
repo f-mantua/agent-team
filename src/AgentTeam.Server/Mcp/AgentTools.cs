@@ -24,6 +24,11 @@ public sealed class AgentTools(TeamCore core, McpSessions sessions)
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(() => sessions.For(core, server).JoinAsync(new JoinRequest { Name = name, Role = role, CliKind = cliKind, Team = team, Invitation = invitation }, cancellationToken));
 
+    [McpServerTool(Name = McpToolNames.RenewSession)]
+    [Description("Rotate your current agent session before expiry and invalidate the previous token.")]
+    public Task<CallToolResult> Renew(McpServer server, CancellationToken cancellationToken = default) =>
+        McpErrors.RunAsync(() => sessions.For(core, server).RenewAsync(cancellationToken));
+
     [McpServerTool(Name = McpToolNames.WhoAmI, ReadOnly = true)]
     [Description("Who you are: name, address, team, role and status of the agent bound to this session.")]
     public Task<CallToolResult> WhoAmI(McpServer server, CancellationToken cancellationToken = default) =>

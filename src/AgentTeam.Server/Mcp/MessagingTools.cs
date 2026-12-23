@@ -94,7 +94,8 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
             {
                 throw TeamException.Validation($"timeoutSeconds must be between 1 and {MaxWaitSeconds}.", ("field", "timeoutSeconds"));
             }
-            return await core.Messaging.WaitAsync(caller, TimeSpan.FromSeconds(timeoutSeconds), cancellationToken);
+            return await core.Sessions.DuringAsync(caller.ProjectId, sessions.Get(server).Token!, false, cancellationToken,
+                active => core.Messaging.WaitAsync(caller, TimeSpan.FromSeconds(timeoutSeconds), active));
         });
 
     [McpServerTool(Name = McpToolNames.GetThread, ReadOnly = true)]

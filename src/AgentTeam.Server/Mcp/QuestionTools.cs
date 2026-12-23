@@ -32,8 +32,9 @@ public sealed class QuestionTools(TeamCore core, McpSessions sessions)
             {
                 throw TeamException.Validation($"timeoutSeconds must be between 1 and {MaxAskSeconds}.", ("field", "timeoutSeconds"));
             }
-            return await core.Questions.AskAsync(caller,
-                new AskRequest { To = to, Body = body, Thread = thread, TimeoutSeconds = timeoutSeconds }, cancellationToken);
+            return await core.Sessions.DuringAsync(caller.ProjectId, sessions.Get(server).Token!, false, cancellationToken,
+                active => core.Questions.AskAsync(caller,
+                new AskRequest { To = to, Body = body, Thread = thread, TimeoutSeconds = timeoutSeconds }, active));
         });
 
     [McpServerTool(Name = McpToolNames.Answer)]

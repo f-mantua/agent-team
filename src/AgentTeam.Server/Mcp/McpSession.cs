@@ -68,6 +68,13 @@ public sealed class McpCall(TeamCore core, McpSessionState state, string? bearer
 {
     public TeamCore Core { get; } = core;
 
+    public async Task<RenewalDto> RenewAsync(CancellationToken ct)
+    {
+        var result = await Core.Sessions.RenewAsync(ProjectId, state.Token, ct);
+        state.Bind(result.Token);
+        return result;
+    }
+
     public string ProjectId => state.ProjectId;
 
     public async Task<JoinResponse> JoinAsync(JoinRequest request, CancellationToken ct)

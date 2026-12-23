@@ -18,6 +18,15 @@ public static class AgentsEndpoints
 
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
+        project.MapGet("/sessions", (HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Sessions.ListAsync(http.Caller(), ct));
+        project.MapPost("/sessions/renew", (string projectId, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Sessions.RenewAsync(projectId, http.Bearer(), ct));
+        project.MapDelete("/sessions/{sessionId}", async (string sessionId, HttpContext http, TeamCore core, CancellationToken ct) =>
+        {
+            await core.Sessions.RevokeAsync(http.Caller(), sessionId, ct);
+            return TypedResults.NoContent();
+        });
         project.MapPost("/invitations", async (InvitationRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
             TypedResults.Created((string?)null, await core.Admission.InviteAsync(http.Caller(), request, ct)));
         project.MapGet("/agents", (string projectId, string? team, TeamCore core, CancellationToken ct) =>

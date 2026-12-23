@@ -12,6 +12,8 @@ public static class ProjectsEndpoints
     /// <summary>Instance administrator endpoints.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
+        app.MapPost(NetworkRoutes.AdminRenew, (HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Sessions.RenewAsync(null, http.Bearer(), ct));
         app.MapPost(Routes.Projects, async (HttpContext http, InitProjectRequest request, TeamCore core, CancellationToken ct) =>
         {
             await core.Admission.RequireAdminAsync(http.Bearer(), ct);

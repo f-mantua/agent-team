@@ -49,6 +49,19 @@ public sealed class TeamApiClient : IDisposable
     public Task<InitProjectResponse> InitProjectAsync(InitProjectRequest request, CancellationToken ct) =>
         PostAsync<InitProjectResponse>(Routes.Projects, request, ct);
 
+    public Task<SessionDto[]> SessionsAsync(string project, CancellationToken ct) =>
+        GetAsync<SessionDto[]>(P(NetworkRoutes.Sessions, project), ct);
+
+    public Task<RenewalDto> RenewAsync(string? project, CancellationToken ct) =>
+        PostAsync<RenewalDto>(project == null ? NetworkRoutes.AdminRenew : P(NetworkRoutes.Renew, project), new { }, ct);
+
+    public async Task RevokeAsync(string project, string id, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete,
+            Routes.Fill(NetworkRoutes.Session, ("projectId",project), ("sessionId",id)));
+        (await SendAsync(request, ct)).Dispose();
+    }
+
     public Task<InvitationDto> InviteAsync(string projectId, InvitationRequest request, CancellationToken ct) =>
         PostAsync<InvitationDto>(P(NetworkRoutes.Invitations, projectId), request, ct);
 

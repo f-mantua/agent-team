@@ -10,6 +10,7 @@ public class ToolCatalogTests
     {
         { McpToolNames.GetUsage, [], [] },
         { McpToolNames.Join, ["name", "role", "cliKind", "team", "invitation"], ["name", "role"] },
+        { McpToolNames.RenewSession, [], [] },
         { McpToolNames.WhoAmI, [], [] },
         { McpToolNames.ListMembers, ["team"], [] },
         { McpToolNames.SetStatus, ["status"], ["status"] },

@@ -106,7 +106,7 @@ public static class McpToolNames
 
     public static IReadOnlyList<string> All { get; } =
     [
-        Join, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
+        Join, RenewSession, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
         GetThread, Ask, Answer, ListTasks, GetTask, CreateTask, ClaimTask, AssignTask, UpdateTaskStatus,
         PublishContract, GetContract, ListContracts, SubscribeContract, ReserveFiles, ReleaseFiles,
         ListReservations, AddComment, ListComments, GetUsage,

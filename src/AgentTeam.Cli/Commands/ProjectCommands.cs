@@ -12,6 +12,57 @@ public static class ProjectCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)
     {
+        yield return f.Create("sessions", "List project sessions", async (ctx, ct) =>
+        {
+            ctx.RefuseInsideAgentSession("sessions","only the human manages sessions");
+            var (api, project) = await ctx.AuthenticatedAsync(ct);
+            using (api)
+            {
+                var entries = await api.SessionsAsync(project.Id, ct);
+                ctx.Printer.Result(entries, () =>
+                {
+                    foreach (var e in entries) ctx.Printer.Line($"{e.Id}  {e.Agent}  {e.Scope}  {e.ExpiresAt:u}");
+                });
+            }
+            return 0;
+        });
+        var id = new Argument<string>("id");
+        var revoke = f.Create("revoke", "Revoke a device session", async (ctx, ct) =>
+        {
+            ctx.RefuseInsideAgentSession("revoke","only the human manages sessions");
+            var (api, project) = await ctx.AuthenticatedAsync(ct);
+            using (api) await api.RevokeAsync(project.Id,ctx.Parse.GetValue(id)!,ct);
+            ctx.Printer.Result(new { revoked = true }, () => ctx.Printer.Line("Session revoked."));
+            return 0;
+        });
+        revoke.Add(id);
+        yield return revoke;
+        var admin = new Option<bool>("--admin");
+        var renew = f.Create("renew", "Rotate your current credential", async (ctx, ct) =>
+        {
+            RenewalDto result;
+            if (ctx.Parse.GetValue(admin))
+            {
+                using var owner = ctx.Administrator();
+                result = await owner.RenewAsync(null,ct);
+                var path = Path.Combine(ctx.Env.DataDirectory, "admin.token");
+                var temp = path + "." + Guid.NewGuid().ToString("N");
+                var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+                if (!OperatingSystem.IsWindows()) settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                using (var output = new StreamWriter(temp,settings)) output.Write(result.Token);
+                File.Move(temp,path,true);
+            }
+            else
+            {
+                var (api, project) = await ctx.AuthenticatedAsync(ct);
+                using (api) result = await api.RenewAsync(project.Id,ct);
+                ctx.Credentials.Save(project.Id,ctx.Agent,result.Token,ctx.ServerUrl);
+            }
+            ctx.Printer.Result(new { result.ExpiresAt }, () => ctx.Printer.Line($"Valid until {result.ExpiresAt:u}"));
+            return 0;
+        });
+        renew.Add(admin);
+        yield return renew;
         yield return Projects(f);
         yield return Status(f);
     }

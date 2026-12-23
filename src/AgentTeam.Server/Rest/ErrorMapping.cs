@@ -46,6 +46,7 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
         var status = ErrorCatalog.HttpStatus(code);
         context.Response.Clear();
         context.Response.StatusCode = status;
+        if (status == 429) context.Response.Headers.RetryAfter = details?["retryAfter"]?.ToString() ?? "1";
         context.Response.ContentType = "application/problem+json";
         var body = new JsonObject
         {
