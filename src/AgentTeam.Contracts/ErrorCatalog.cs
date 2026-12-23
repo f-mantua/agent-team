@@ -8,6 +8,7 @@ public static class ErrorCatalog
         [ErrorCodes.ValidationError] = (400, 2),
         [ErrorCodes.ReservedName] = (400, 2),
         [ErrorCodes.MessageTooLarge] = (413, 2),
+        [ErrorCodes.RateLimited] = (429, 1),
         [ErrorCodes.Unauthorized] = (401, 3),
         [ErrorCodes.NotJoined] = (401, 3),
         [ErrorCodes.ForbiddenProject] = (403, 3),

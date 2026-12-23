@@ -25,7 +25,8 @@ public sealed class TeamCore
         Boards = new TaskBoardResolver(store);
         Agents = new AgentService(store, Time, Tokens, Notifier, Events);
         Teams = new TeamService(store, Time, Agents);
-        Messaging = new MessagingService(store, Time, Ids, Notifier, Events);
+        Sessions = new SessionPolicy(store, Tokens, Time);
+        Messaging = new MessagingService(store, Time, Ids, Notifier, Events, Sessions);
         Questions = new QuestionService(store, Time, Notifier, Messaging, Events);
         Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
         Contracts = new ContractService(store, Time, Messaging, Events);
@@ -36,6 +37,7 @@ public sealed class TeamCore
         Comments = new CommentService(store, Time, Ids, Boards, Messaging, Events);
     }
 
+    public SessionPolicy Sessions { get; }
     public AdmissionService Admission { get; }
     public ITeamStore Store { get; }
     public TimeProvider Time { get; }

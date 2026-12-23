@@ -32,7 +32,7 @@ public sealed class SessionsTests
         await using var mcp = await app.ConnectMcpAsync(pid);
         await mcp.JoinMcpAsync("bob");
         (await mcp.CallAsync("renew_session")).Ok<RenewalDto>();
-        (await mcp.CallAsync("who_am_i")).Ok<AgentDto>();
+        (await mcp.CallAsync(McpToolNames.WhoAmI)).Ok<AgentDto>();
     }
 
     [Fact]

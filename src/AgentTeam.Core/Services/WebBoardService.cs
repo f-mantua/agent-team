@@ -33,15 +33,16 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         }
         var now = time.GetUtcNow();
         var token = tokens.NewToken();
+        var device = Guid.NewGuid().ToString("N");
         var answer = request is { Answer: true } ? tokens.NewToken() : null;
         var answerExpires = now.AddHours(hours);
         await store.WriteAsync(async s =>
         {
             await s.Agents.RemoveExpiredTokensAsync(now);
-            await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(token), now, TokenKind.Board);
+            await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(token), now, TokenKind.Board, now + LinkLifetime, device);
             if (answer is not null)
             {
-                await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(answer), now, TokenKind.Answer, answerExpires);
+                await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(answer), now, TokenKind.Answer, answerExpires, device);
             }
             return 0;
         }, ct);
@@ -49,6 +50,7 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         var fragment = answer is null ? $"token={token}" : $"token={token}&answer={answer}";
         return new BoardAccessDto(token, $"{serverUrl.TrimEnd('/')}{page}#{fragment}")
         {
+            SessionId = device,
             AnswerToken = answer,
             AnswerExpiresAt = answer is null ? null : answerExpires,
         };

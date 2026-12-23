@@ -10,7 +10,7 @@ public sealed record SendResult(MessageDto Message, bool Created);
 /// Messages: sending, inbox, ack, wait, threads (docs/protocol/v1.md §3–§6, data-model.md Message and Receipt).
 /// Envelope rules are in <see cref="MessageRules"/>, address resolution in <see cref="AddressResolver"/>.
 /// </summary>
-public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGenerator ids, IInboxNotifier notifier, EventService events)
+public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGenerator ids, IInboxNotifier notifier, EventService events, SessionPolicy sessions)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Project, string Name), bool> quietReaders = new();
 
@@ -86,6 +86,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
             NoWake = request.NoWake == true,
             ExpiresAt = request.ExpiresAt,
         };
+        sessions.CountMessage(caller);
         await s.Messages.InsertAsync(message);
         var dto = ToDto(message, agents);
         var e = await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageSent, id, dto);
