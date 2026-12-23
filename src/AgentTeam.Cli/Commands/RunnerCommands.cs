@@ -639,7 +639,7 @@ public static class RunnerCommands
                 ? (null, "not started: only the human starts agents with usage limits; run it as human")
                 : (agent, null);
         }
-        if (ctx.Credentials.Get(project.Id, Identity.Human) is not { } token)
+        if (ctx.Credentials.Get(project.Id, Identity.Human, ctx.ServerUrl) is not { } token)
         {
             return agent.UsageLimits != null || agent.RotateAbove != null
                 ? (null, "not started: a human session is required for usage limits")

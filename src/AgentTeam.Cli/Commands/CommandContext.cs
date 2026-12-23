@@ -110,24 +110,23 @@ public sealed class CommandContext
 
     public TeamApiClient Anonymous() => TeamApiClient.Create(Env, ServerUrl);
 
-    /// <summary>Project from --project or AGENT_TEAM_PROJECT (id or name, resolved with GET /projects) or from `.team/config.json`.</summary>
-    public async Task<ProjectRef> ResolveProjectAsync(CancellationToken ct)
+    public Task<ProjectRef> ResolveProjectAsync(CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(ProjectOption))
+        ct.ThrowIfCancellationRequested();
+        if (ProjectOption is { } option)
         {
-            using var api = Anonymous();
-            var wanted = ProjectOption.Trim();
-            var projects = await api.ListProjectsAsync(ct);
-            var match = projects.FirstOrDefault(p => p.Id == wanted)
-                ?? projects.FirstOrDefault(p => string.Equals(p.Name, wanted, StringComparison.OrdinalIgnoreCase));
-            return match is null
-                ? throw new CliException(ErrorCodes.ProjectNotFound,
-                    $"Project '{wanted}' not found on {api.ServerUrl}. List projects with `team projects`.")
-                : new ProjectRef(match.Id, match.Name);
+            var wanted = option.Trim();
+            if (Credentials.Trusted(wanted, ServerUrl))
+                return Task.FromResult(new ProjectRef(wanted, wanted));
+            var matches = new KnownProjects(Env.DataDirectory).List()
+                .Where(p => p.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase) &&
+                    Credentials.Trusted(p.ProjectId, ServerUrl)).ToArray();
+            if (matches.Length == 1) return Task.FromResult(new ProjectRef(matches[0].ProjectId, matches[0].Name));
+            throw new CliException(ErrorCodes.ProjectNotFound, "Unknown or ambiguous local project. Use its trusted project ID.");
         }
         if (Located is { } found)
         {
-            return new ProjectRef(found.Config.ProjectId, found.Config.Name);
+            return Task.FromResult(new ProjectRef(found.Config.ProjectId, found.Config.Name));
         }
         throw new CliException(ErrorCodes.ProjectNotFound,
             $"No project found: .team/config.json is missing in {Env.CurrentDirectory} and its parent folders. " +
@@ -138,35 +137,21 @@ public sealed class CommandContext
     public async Task<(TeamApiClient Api, ProjectRef Project)> AuthenticatedAsync(CancellationToken ct, bool streaming = false)
     {
         var project = await ResolveProjectAsync(ct);
-        var token = Credentials.Get(project.Id, Agent)
-            ?? await ResumeExistingAgentAsync(project, ct)
+        var token = Credentials.Get(project.Id, Agent, ServerUrl)
             ?? throw new CliException(ErrorCodes.Unauthorized,
                 $"No token for agent '{Agent}' in project '{project.Name}'. " +
                 $"Run `team join {Agent} --role <role>` or use --as <agent>.");
         return (TeamApiClient.Create(Env, ServerUrl, token, streaming), project);
     }
 
-    /// <summary>
-    /// The agent is already in the project (e.g. joined through the MCP `join` tool) but the CLI has no token for it:
-    /// it reads role and team with human's token and resumes (re-join with the same data, which
-    /// opens one more session without touching the inbox or the other sessions). Null if not possible.
-    /// </summary>
-    private async Task<string?> ResumeExistingAgentAsync(ProjectRef project, CancellationToken ct)
+    public TeamApiClient Administrator()
     {
-        // HOTFIX-005: never human's token inside an agent session (it would re-join any agent for the session).
-        if (Agent == Identity.Human || Identity.InAgentSession(Env) || Credentials.Get(project.Id, Identity.Human) is not { } humanToken)
-        {
-            return null;
-        }
-        using var api = TeamApiClient.Create(Env, ServerUrl, humanToken);
-        var agent = (await api.ListAgentsAsync(project.Id, null, ct)).FirstOrDefault(a => a.Name == Agent);
-        if (agent is null)
-        {
-            return null;
-        }
-        var res = await api.JoinAsync(project.Id,
-            new JoinRequest { Name = agent.Name, Role = agent.Role, Team = agent.Team, CliKind = agent.CliKind }, ct);
-        Credentials.Save(project.Id, res.Agent.Name, res.Token);
-        return res.Token;
+        RefuseInsideAgentSession("admin", "only the owner manages projects");
+        var origin = Path.Combine(Env.DataDirectory, "admin.origin");
+        var secret = Path.Combine(Env.DataDirectory, "admin.token");
+        if (Agent != Identity.Human || !File.Exists(origin) || !File.Exists(secret) ||
+            CredentialStore.Origin(File.ReadAllText(origin).Trim()) != CredentialStore.Origin(ServerUrl))
+            throw new CliException(ErrorCodes.Unauthorized, "Admin access requires the owner file for this server origin.");
+        return TeamApiClient.Create(Env, ServerUrl, File.ReadAllText(secret).Trim());
     }
 }

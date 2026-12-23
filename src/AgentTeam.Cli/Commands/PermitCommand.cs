@@ -67,7 +67,7 @@ public static class PermitCommand
         IPermitJournal journal = files is null ? NoJournal.Instance : new RunnerJournal(files);
         if (files?.ReadAgent() is { } runner)
         {
-            var token = ctx.Credentials.Get(runner.ProjectId, runner.Agent.Name)
+            var token = ctx.Credentials.Get(runner.ProjectId, runner.Agent.Name, runner.ServerUrl)
                 ?? throw new CliException(ErrorCodes.Unauthorized, $"No token for agent '{runner.Agent.Name}' in project {runner.ProjectId}.");
             var api = TeamApiClient.Create(env, runner.ServerUrl, token);
             return PermitSession.Create(api, runner.ProjectId, runner.Agent, journal, env.Time, env.PollInterval);

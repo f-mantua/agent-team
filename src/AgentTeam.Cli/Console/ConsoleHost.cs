@@ -31,7 +31,7 @@ public sealed record ConsoleServices(RunnerWatcher Watcher, QuestionRequests Req
         var credentials = new CredentialStore(env.DataDirectory);
         return new(new RunnerWatcher(env.DataDirectory, env.Time), new QuestionRequests(env), new ConsoleActions(env), env.Time)
         {
-            FeedSource = project => credentials.Get(project.ProjectId, Identity.Human) is { } token
+            FeedSource = project => credentials.Get(project.ProjectId, Identity.Human, project.Server) is { } token
                 ? new ProjectFeed.ServerSource(env, project, token)
                 : null,
             OpenLog = (projectId, agent) => new AgentLog(RunnerFiles.For(env.DataDirectory, projectId, agent, env.Time)),

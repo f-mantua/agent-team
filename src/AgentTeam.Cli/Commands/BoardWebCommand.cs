@@ -125,7 +125,7 @@ public static class BoardWebCommand
                 elsewhere++;
                 continue;
             }
-            if (ctx.Credentials.Get(other.ProjectId, Identity.Human) is not { } token)
+            if (ctx.Credentials.Get(other.ProjectId, Identity.Human, ctx.ServerUrl) is not { } token)
             {
                 continue;
             }

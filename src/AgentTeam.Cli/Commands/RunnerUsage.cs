@@ -13,7 +13,7 @@ internal static class RunnerUsage
         timeout.CancelAfter(TimeSpan.FromSeconds(3));
         try
         {
-            if (ctx.Agent != Identity.Human || ctx.Credentials.Get(id, ctx.Agent) is not { } token)
+            if (ctx.Agent != Identity.Human || ctx.Credentials.Get(id, ctx.Agent, ctx.ServerUrl) is not { } token)
             {
                 return null;
             }

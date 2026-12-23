@@ -30,7 +30,7 @@ public sealed class TeamApiClient : IDisposable
         }
         HttpClient client = env.HttpHandler is { } handler
             ? new HttpClient(handler, disposeHandler: false)
-            : new HttpClient(new SocketsHttpHandler { ConnectTimeout = env.ConnectTimeout }, disposeHandler: true);
+            : new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = env.ConnectTimeout }, disposeHandler: true);
         client.BaseAddress = baseAddress;
         // A long-poll lasts at most MaxWaitPerCall: margin for the response.
         client.Timeout = streaming ? Timeout.InfiniteTimeSpan

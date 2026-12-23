@@ -59,7 +59,7 @@ public sealed class ConsoleActions(CliEnvironment env)
         {
             return new(false, $"Question of {question.Agent} ({question.Tool}) is no longer pending.");
         }
-        if (credentials.Get(project.ProjectId, Identity.Human) is not { } token)
+        if (credentials.Get(project.ProjectId, Identity.Human, project.Server) is not { } token)
         {
             return new(false, $"Not answered: no human token for project '{project.Name}'.");
         }
