@@ -7,6 +7,22 @@ namespace AgentTeam.Cli.Tests;
 /// <summary>`team health` (specs/003 contracts/cli.md): no token, no project needed.</summary>
 public class HealthCommandTests
 {
+    private sealed class OldServer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+    }
+
+    [Fact]
+    public async Task Review004_missing_v2_health_reports_older_server()
+    {
+        using var dirs = new TempDirs();
+        using var old = new OldServer();
+        var result = await Cli.RunAsync(Cli.Offline(dirs) with { HttpHandler = old }, ["health"]);
+        Assert.Equal(20,result.ExitCode);
+        Assert.Contains("older",result.Error);
+    }
+
     [Fact]
     public async Task Health_reports_the_server_with_its_version_and_url()
     {

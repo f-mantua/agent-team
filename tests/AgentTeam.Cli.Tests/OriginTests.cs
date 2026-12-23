@@ -5,6 +5,17 @@ namespace AgentTeam.Cli.Tests;
 
 public sealed class OriginTests
 {
+    [Fact]
+    public void Review004_same_identity_keeps_both_origins()
+    {
+        using var dirs = new TempDirs();
+        var store = new CredentialStore(dirs.DataDir);
+        store.Save("p","alice","one","https://one.invalid");
+        store.Save("p","alice","two","https://two.invalid");
+        Assert.Equal("one",store.Get("p","alice","https://one.invalid"));
+        Assert.Equal("two",store.Get("p","alice","https://two.invalid"));
+    }
+
     private sealed class Capture : HttpMessageHandler
     {
         public int Requests;

@@ -5,6 +5,19 @@ namespace AgentTeam.E2E.Tests;
 
 public sealed class EnrollmentTests
 {
+    [Theory]
+    [InlineData("admin.token")]
+    [InlineData("admin.origin")]
+    public async Task Review004_repair_interrupted_bootstrap(string file)
+    {
+        await using var h = await E2EHarness.StartAsync();
+        await h.StopServerAsync();
+        File.Delete(Path.Combine(h.DataDir,file));
+        await h.StartServerAsync();
+        Assert.True(File.Exists(Path.Combine(h.DataDir,file)));
+        Assert.Equal(0,(await h.TeamAsync(h.Root,"--server",h.ServerUrl,"projects")).ExitCode);
+    }
+
     [Fact]
     public async Task Owner_bootstraps_privately_and_agent_can_resume_from_another_worktree()
     {

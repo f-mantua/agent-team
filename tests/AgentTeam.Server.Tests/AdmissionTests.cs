@@ -8,6 +8,28 @@ namespace AgentTeam.Server.Tests;
 public sealed class AdmissionTests
 {
     [Fact]
+    public async Task Review004_sibling_invitation_cannot_recover_after_leave()
+    {
+        await using var app = await TestApp.StartAsync();
+        var pid = (await app.InitProjectAsync()).Project.Id;
+        var sibling = await app.InviteAsync(pid,"alice","dev",null);
+        var (agent,_) = await app.JoinAsync(pid,"alice");
+        using (agent) (await agent.PostAsync(Api.P(Routes.MeLeave,pid), null)).EnsureSuccessStatusCode();
+        var res = await app.Client.PostJsonAsync(Api.P(Routes.Join,pid), new { name="alice",role="dev",invitation=sibling });
+        Assert.Equal(HttpStatusCode.Unauthorized,res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Review004_cross_project_bearer_is_unauthorized()
+    {
+        await using var app = await TestApp.StartAsync();
+        var first = await app.InitProjectAsync("alpha");
+        var second = await app.InitProjectAsync("beta");
+        using var member = app.ClientWithToken(first.HumanToken);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await member.GetAsync(Api.P(Routes.Me,second.Project.Id))).StatusCode);
+    }
+
+    [Fact]
     public async Task Admin_required_and_v1_retired()
     {
         await using var app = await TestApp.StartAsync();
