@@ -26,7 +26,13 @@ public class WriterRaceTests(BoardFixture board):IClassFixture<BoardFixture>
         {
             await picker.SelectOptionAsync(new SelectOptionValue {Label=a.Name});
             await blocked.Task.WaitAsync(TimeSpan.FromSeconds(4));
-            if(!await page.GetByTestId("preview").IsEnabledAsync() || !await page.GetByTestId("preview").IsVisibleAsync()) return;
+            // Alpha is selected but not loaded (the header still says Beta): nothing can be written yet.
+            await Expect(page.GetByTestId("project-name")).ToHaveTextAsync(b.Name);
+            await Expect(page.GetByTestId("preview")).ToBeHiddenAsync();
+            await Expect(page.GetByTestId("send")).ToBeHiddenAsync();
+            release.TrySetResult();
+            await Expect(page.GetByTestId("project-name")).ToHaveTextAsync(a.Name);
+            await Expect(page.GetByTestId("preview")).ToBeVisibleAsync();
             await page.GetByTestId("directive-to").FillAsync("alice");
             await page.GetByTestId("directive-body").FillAsync("fixture");
             await page.GetByTestId("preview").ClickAsync();
@@ -40,6 +46,8 @@ public class WriterRaceTests(BoardFixture board):IClassFixture<BoardFixture>
             var destination=await observed.Task.WaitAsync(TimeSpan.FromSeconds(4));
             Assert.Contains("/"+a.Id+"/messages",destination);
             Assert.Contains(a.Name,shown);
+            Assert.Contains(a.Id,shown);
+            Assert.DoesNotContain(b.Name,shown);
         }
         finally { release.TrySetResult(); }
     }

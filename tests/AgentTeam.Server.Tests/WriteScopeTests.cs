@@ -64,8 +64,8 @@ public class WriteScopeTests
             (await owner.PostJsonAsync(Api.P(Routes.Messages,p),new SendMessageRequest { Type=MessageType.Info, To=["alice"], Body="update" })).EnsureSuccessStatusCode();
         var update=await w.PostJsonAsync(path+"/assign",new { assignee="alice",expectedVersion=task.Version });
         var current=await (await owner.GetAsync(path)).ReadAsync<TaskDto>();
-        if (update.StatusCode==HttpStatusCode.TooManyRequests)
-            Assert.True(current.Version==task.Version && current.Assignee==null, $"429 but version moved from {task.Version} to {current.Version} with assignee {current.Assignee}");
-        else update.EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.TooManyRequests,update.StatusCode);
+        Assert.NotNull(update.Headers.RetryAfter);
+        Assert.True(current.Version==task.Version && current.Assignee==null, $"429 but version moved from {task.Version} to {current.Version} with assignee {current.Assignee}");
     }
 }
