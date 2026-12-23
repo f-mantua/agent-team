@@ -133,7 +133,9 @@ it, once per project. Nothing guesses the server for you, and agents cannot do t
 5. If `AGENT_TEAM_SERVER` is set in your shell profile, change it to the new address. Check with
    `team status`, then run `team up` and reopen the agents that use MCP.
 
-Old credentials now expire 30 days after the upgrade: run `team renew` before then. More in the
+Old credentials now expire 30 days after the upgrade: run `team renew` before then (`team status`
+warns you in the last week). After that, only the
+[offline reset](SECURITY.md#admission-and-recovery) brings the human back. More in the
 [upgrade and recovery checks](specs/004-network-and-phone/quickstart.md) and [security model](SECURITY.md).
 
 ### From source (contributors)

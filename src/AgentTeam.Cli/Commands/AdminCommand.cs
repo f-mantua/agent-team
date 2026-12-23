@@ -64,11 +64,89 @@ public static class AdminCommand
             var dir = ctx.Env.DataDirectory;
             FilePermissions.OwnerOnlyFolder(dir);
             new ComposeOwner(origin.GetLeftPart(UriPartial.Authority), pem, secret).Save(dir);
+            // Left by `team admin reset-human` in the container. Taken once: later the host's own copy is the current one.
+            const string left = "/data/credentials.json";
+            var recovered = await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["sh", "-c", "cat \"$1\" 2>/dev/null", "sh", left], ct);
+            if (!string.IsNullOrWhiteSpace(recovered))
+            {
+                var humans = CredentialStore.HumanCredentials(recovered, ctx.ExplicitServer);
+                foreach (var (project, token) in humans)
+                {
+                    ctx.Credentials.Save(project, Identity.Human, token, ctx.ExplicitServer);
+                    ctx.Printer.Line($"Imported the reset human credential of project {project}.");
+                }
+                if (humans.Count > 0 && await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["rm", left], ct) == null)
+                    throw new CliException(ErrorCodes.InternalError, $"Imported, but {left} could not be removed from the container: delete it before the next import.");
+            }
             ctx.Printer.Line("Imported local owner access. Trust the public certificate exported from /data/server.crt in your browser before opening the board.");
             return 0;
         }));
         admin.Add(BindCredentials(factory));
+        admin.Add(ResetHuman(factory));
         return admin;
+    }
+
+    /// <summary>
+    /// T-36 #21: the way back for a project human whose credential expired, was revoked or leaked. It needs the data folder
+    /// itself and a stopped server; no network endpoint does this.
+    /// </summary>
+    private static Command ResetHuman(CommandFactory factory)
+    {
+        var dataDir = new Option<string?>("--data-dir") { Description = "The stopped server's data folder (default AGENT_TEAM_HOME or ~/.agent-team)" };
+        var command = factory.Create("reset-human",
+            "With the server stopped: replace the project human's credential and board links (--server names its origin)", async (ctx, ct) =>
+        {
+            ctx.RefuseInsideAgentSession("admin reset-human", "only the owner recovers the human credential");
+            if (ctx.Agent != Identity.Human)
+                throw new CliException(ErrorCodes.HumanOnly, "Only the human recovers the human credential.");
+            if (ctx.ExplicitServer is not { } server)
+                throw new CliException(ErrorCodes.ValidationError, "Name the server the new credential is for with --server <origin>.",
+                    new() { ["field"] = "server" });
+            var origin = CredentialStore.Origin(server);
+            var wanted = ctx.ProjectOption?.Trim() ?? ctx.Located?.Config.ProjectId
+                ?? throw new CliException(ErrorCodes.ProjectNotFound, "Run this in the project folder or use --project <id|name>.");
+            var dir = Path.GetFullPath(ctx.Parse.GetValue(dataDir) ?? ctx.Env.DataDirectory, ctx.Env.CurrentDirectory);
+            if (!File.Exists(Path.Combine(dir, SqliteTeamStore.DatabaseFileName)))
+                throw new CliException(ErrorCodes.ValidationError, $"No Agent Team database in {dir}. Name the server's data folder with --data-dir.",
+                    new() { ["field"] = "data-dir" });
+            using var alone = Alone(dir);
+            using var store = new SqliteTeamStore(dir);
+            var core = new AgentTeam.Core.TeamCore(store, ctx.Env.Time);
+            (string Project, DateTimeOffset ExpiresAt) reset;
+            try
+            {
+                reset = await core.Admission.ResetHumanAsync(wanted,
+                    (project, secret) => ctx.Credentials.Save(project, Identity.Human, secret, origin), ct);
+            }
+            catch (AgentTeam.Core.Domain.TeamException ex)
+            {
+                throw new CliException(ex.Code, ex.Message);
+            }
+            ctx.Printer.Result(new { project = reset.Project, server = origin, reset.ExpiresAt }, () =>
+            {
+                ctx.Printer.Line($"New human credential for project {reset.Project}, valid until {reset.ExpiresAt:u}, saved to {ctx.Credentials.FilePath}.");
+                ctx.Printer.Line("The previous human credentials and board links no longer work. Start the server again.");
+            });
+            return 0;
+        });
+        command.Add(dataDir);
+        return command;
+    }
+
+    private static IDisposable Alone(string dir)
+    {
+        try
+        {
+            return InstanceLock.Recover(dir);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new CliException(ErrorCodes.ValidationError, $"Cannot write to {dir}: run this as the owner of the data folder.");
+        }
+        catch (IOException)
+        {
+            throw new CliException(ErrorCodes.ValidationError, $"Stop the server first: {dir} is in use.");
+        }
     }
 
     /// <summary>
@@ -87,7 +165,8 @@ public static class AdminCommand
             var origin = CredentialStore.Origin(server);
             var (project, located) = LocalProject(ctx);
             var legacy = ctx.Credentials.Legacy(project);
-            var human = legacy.GetValueOrDefault(Identity.Human) ?? ctx.Credentials.Get(project, Identity.Human, origin)
+            // One already bound here (a reset) replaced the old one.
+            var human = ctx.Credentials.Get(project, Identity.Human, origin) ?? legacy.GetValueOrDefault(Identity.Human)
                 ?? throw new CliException(ErrorCodes.Unauthorized,
                     "No saved human credential for this project. For lost access see `team admin reset-human --help`.");
             // A wrong origin would strand the credentials: the named server must know this project's human first.

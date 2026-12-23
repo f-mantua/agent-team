@@ -133,8 +133,33 @@ Invitations expire after ten minutes and bind the project, name, role and team. 
 also invalidates sibling invitations. Resume with a valid credential from the same origin.
 For a lost device revoke its session and issue a new invitation if enrollment is needed.
 Full credentials last 30 days. Use `team renew` or `team renew --admin` before expiry.
-For lost owner access stop the server, secure a private backup, move the missing or compromised
+For lost owner (admin) access stop the server, secure a private backup, move the missing or compromised
 owner file out of the data directory and restart under the owner account. Reimport Compose access.
+
+A project human whose credential expired, was revoked or leaked is recovered offline. Nothing on the
+network can do it: you need the data folder and a stopped server, and agent sessions are refused.
+Back up the data folder first. The reset replaces every human credential and board link of that
+project; agents keep theirs.
+
+- **`team serve`**: stop it, then in the project folder run
+  `team admin reset-human --server http://127.0.0.1:5199` (add `--data-dir` if the server uses
+  another folder) and start the server again.
+- **Docker**: from the trusted deployment folder, with the project id from `.team/config.json`:
+
+  ```bash
+  docker compose stop server
+  docker compose run --rm server admin reset-human --project <id> --server https://127.0.0.1:5199
+  docker compose up -d
+  team admin import-compose --server https://127.0.0.1:5199
+  ```
+
+  The new credential waits in the private volume. The import moves it to your own
+  `credentials.json` and deletes it from the volume.
+
+Credentials saved before protocol v2 are not sent anywhere until the human names their server with
+`team admin bind-credentials --server <origin>` (see the upgrade steps in the [README](README.md)).
+Both commands are refused inside an agent session. As with every such check, an agent sharing your
+OS account can work around it: use a separate OS user for a real boundary.
 
 The service limits messages per actor and simultaneous waits and streams per credential.
 Respect Retry-After. A copied QR or board link can be used until expiry or revocation.

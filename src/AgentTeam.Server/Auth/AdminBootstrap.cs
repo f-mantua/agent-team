@@ -4,13 +4,16 @@ using Microsoft.Extensions.Hosting;
 namespace AgentTeam.Server.Auth;
 
 /// <summary>Verify the private owner files before Kestrel accepts requests.</summary>
-internal sealed class AdminBootstrap(TeamCore core, ServerOptions options) : IHostedService
+internal sealed class AdminBootstrap(TeamCore core, ServerOptions options) : IHostedService, IDisposable
 {
     private const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private IDisposable? running;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(options.DataDir);
+        // Until the host is disposed: offline recovery refuses to run beside a server.
+        running = AgentTeam.Storage.Sqlite.InstanceLock.Serve(options.DataDir);
         var token = Path.Combine(options.DataDir, "admin.token");
         var origin = Path.Combine(options.DataDir, "admin.origin");
         string? Read()
@@ -58,4 +61,6 @@ internal sealed class AdminBootstrap(TeamCore core, ServerOptions options) : IHo
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public void Dispose() => running?.Dispose();
 }

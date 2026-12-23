@@ -37,6 +37,25 @@ public sealed class AdmissionService(ITeamStore store, ITokenService tokens, Tim
             throw TeamException.Of(ErrorCodes.Unauthorized, "Instance administration requires a valid admin token.");
     }
 
+    /// <summary>
+    /// Offline owner recovery (contracts/network.md): replaces every credential of the project's human, board links
+    /// included, with a new one. Only for a caller with the data folder and the server stopped, never a network adapter.
+    /// <paramref name="persist"/> stores the new secret before the commit: if it fails, nothing changes.
+    /// </summary>
+    public Task<(string Project, DateTimeOffset ExpiresAt)> ResetHumanAsync(string project, Action<string, string> persist, CancellationToken ct) =>
+        store.WriteAsync(async s =>
+        {
+            var found = await s.Projects.GetAsync(project) ?? await s.Projects.FindByNameAsync(project)
+                ?? throw TeamException.NotFound(ErrorCodes.ProjectNotFound, $"Project '{project}' is not in this data folder.");
+            var now = time.GetUtcNow();
+            var expires = now.AddDays(30);
+            var secret = tokens.NewToken();
+            await s.Agents.RevokeTokensAsync(found.Id, Names.HumanAgent);
+            await s.Agents.AddTokenAsync(found.Id, Names.HumanAgent, tokens.Hash(secret), now, TokenKind.Session, expires);
+            persist(found.Id, secret);
+            return (found.Id, expires);
+        }, ct);
+
     public async Task<InvitationDto> InviteAsync(Agent human, InvitationRequest request, CancellationToken ct)
     {
         if (!human.IsHuman) throw TeamException.Of(ErrorCodes.HumanOnly, "Only the human may invite agents.");

@@ -97,6 +97,24 @@ public sealed class CredentialStore(string dataDirectory)
         return bound;
     }
 
+    /// <summary>
+    /// The human credentials bound to <paramref name="server"/> in the content of another credentials.json (the one an
+    /// offline reset leaves in the Compose volume).
+    /// </summary>
+    public static IReadOnlyList<(string Project, string Token)> HumanCredentials(string content, string server)
+    {
+        var key = Key(Identity.Human, Origin(server));
+        try
+        {
+            var all = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(content) ?? [];
+            return [.. all.Where(p => p.Value.ContainsKey(key)).Select(p => (p.Key, p.Value[key]))];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            throw new CliException(Contracts.ErrorCodes.ValidationError, "Invalid credentials file in the Compose volume.");
+        }
+    }
+
     // Local inspection only. Never guess which credential to use when multiple origins exist.
     public string? Get(string projectId, string agent)
     {
