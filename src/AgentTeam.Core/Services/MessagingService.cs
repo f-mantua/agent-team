@@ -14,7 +14,16 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Project, string Name), bool> quietReaders = new();
 
-    public async Task<SendResult> SendAsync(Agent caller, SendMessageRequest request, CancellationToken ct = default)
+    public Task<SendResult> SendAsync(Agent caller, SendMessageRequest request, CancellationToken ct = default) =>
+        SendCoreAsync(caller, request, false, ct);
+
+    // Task changes commit separately from their notifications. Reserve capacity before the change.
+    internal void ReserveNotification(Agent caller) => sessions.CountMessage(caller);
+
+    internal Task<SendResult> NotifyAsync(Agent caller, SendMessageRequest request) =>
+        SendCoreAsync(caller, request, true, default);
+
+    private async Task<SendResult> SendCoreAsync(Agent caller, SendMessageRequest request, bool reserved, CancellationToken ct)
     {
         MessageRules.Validate(request);
         if (request.NoWake == true && request.Type != MessageType.Info)
@@ -28,7 +37,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
             {
                 return (Dto: ToDto(existing, await AgentsByNameAsync(s, caller.ProjectId)), Sent: (Sent?)null);
             }
-            var sent = await InsertAsync(s, caller, request);
+            var sent = await InsertAsync(s, caller, request, reserved);
             return (sent.Dto, Sent: (Sent?)sent);
         }, ct);
 
@@ -46,7 +55,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     /// The send path inside the caller's write (resolution, replyTo rules, insert, message.sent event): other services
     /// use it to send a message atomically with their own changes. The request must already be validated.
     /// </summary>
-    internal async Task<Sent> InsertAsync(IStoreSession s, Agent caller, SendMessageRequest request)
+    internal async Task<Sent> InsertAsync(IStoreSession s, Agent caller, SendMessageRequest request, bool reserved = false)
     {
         MessageRules.CheckSender(caller, request.Type);
         var thread = string.IsNullOrWhiteSpace(request.Thread) ? null : request.Thread.Trim();
@@ -86,7 +95,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
             NoWake = request.NoWake == true,
             ExpiresAt = request.ExpiresAt,
         };
-        sessions.CountMessage(caller);
+        if (!reserved) sessions.CountMessage(caller);
         await s.Messages.InsertAsync(message);
         var dto = ToDto(message, agents);
         var e = await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageSent, id, dto);

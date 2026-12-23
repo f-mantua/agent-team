@@ -65,6 +65,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         var draft = new BoardTask(ids.NewId(), caller.ProjectId, 0, title, request.Description ?? "", TaskState.Todo, null,
             assignee, team, caller.Name, dependsOn, [.. (request.Refs ?? []).Select(r => r.ToDomain())],
             request.ExternalId, request.ExternalUrl, 1, now, now);
+        if (assignee != null && assignee != caller.Name) messaging.ReserveNotification(caller);
         var task = await board.CreateAsync(draft,
             new TaskHistoryEntry(caller.ProjectId, draft.Id, now, caller.Name, null, TaskState.Todo, assignee, null), ct);
 
@@ -129,6 +130,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         var board = await boards.ForProjectAsync(caller.ProjectId, ct);
         var task = await board.GetAsync(caller.ProjectId, idOrNumber, ct) ?? throw NotFound(idOrNumber);
         CheckVersion(task, expectedVersion);
+        if (name != caller.Name) messaging.ReserveNotification(caller);
         var next = task with { Assignee = name, Version = task.Version + 1, UpdatedAt = time.GetUtcNow() };
         if (!await board.UpdateAsync(next, task.Version, History(caller, task, next, null), ct))
         {
@@ -170,15 +172,26 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
             Version = task.Version + 1,
             UpdatedAt = time.GetUtcNow(),
         };
+        string? recipient = null;
+        if (to is TaskState.Blocked or TaskState.Review)
+        {
+            var lead = task.Team is null ? null : (await store.ReadAsync(s => s.Teams.GetAsync(caller.ProjectId, task.Team), ct))?.Lead;
+            var target = lead ?? Names.HumanAgent;
+            if (target != caller.Name && !(target == Names.HumanAgent && caller.IsHuman))
+            {
+                messaging.ReserveNotification(caller);
+                recipient = target;
+            }
+        }
         var entry = History(caller, task, next, reason);
         if (!await board.UpdateAsync(next, task.Version, entry, ct))
         {
             throw VersionConflict(task);
         }
         await RecordAsync(caller, EventKinds.TaskUpdated, next);
-        if (to is TaskState.Blocked or TaskState.Review)
+        if (recipient != null)
         {
-            await NotifyLeadAsync(caller, next, reason);
+            await NotifyLeadAsync(caller, next, reason, recipient);
         }
         return ToDto(next, entry);
     }
@@ -211,7 +224,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         {
             return;
         }
-        await messaging.SendAsync(caller, new SendMessageRequest
+        await messaging.NotifyAsync(caller, new SendMessageRequest
         {
             To = [task.Assignee],
             Type = MessageType.Task,
@@ -221,16 +234,10 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         });
     }
 
-    private async Task NotifyLeadAsync(Agent caller, BoardTask task, string? reason)
+    private async Task NotifyLeadAsync(Agent caller, BoardTask task, string? reason, string to)
     {
-        var lead = task.Team is null ? null : (await store.ReadAsync(s => s.Teams.GetAsync(caller.ProjectId, task.Team)))?.Lead;
-        var to = lead ?? Names.HumanAgent;
-        if (to == caller.Name || (to == Names.HumanAgent && caller.IsHuman))
-        {
-            return;
-        }
         var what = task.Status == TaskState.Blocked ? $"is blocked: {reason}" : "is ready for review";
-        await messaging.SendAsync(caller, new SendMessageRequest
+        await messaging.NotifyAsync(caller, new SendMessageRequest
         {
             To = [to],
             Type = MessageType.Status,
