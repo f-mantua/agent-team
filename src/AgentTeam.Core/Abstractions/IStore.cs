@@ -15,6 +15,7 @@ public interface ITeamStore
 
 public interface IStoreSession
 {
+    IAdmissionRepository Admission { get; }
     IProjectRepository Projects { get; }
     ITeamRepository Teams { get; }
     IAgentRepository Agents { get; }

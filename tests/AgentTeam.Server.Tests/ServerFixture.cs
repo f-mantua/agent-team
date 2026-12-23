@@ -10,8 +10,11 @@ namespace AgentTeam.Server.Tests;
 /// <summary>In-process server (TestServer) with an in-memory store: one instance per test.</summary>
 public sealed class TestApp : IAsyncDisposable
 {
-    private TestApp(WebApplication app)
+    private readonly string directory;
+
+    private TestApp(WebApplication app, string dataDir)
     {
+        directory = dataDir;
         App = app;
         Client = app.GetTestClient();
     }
@@ -22,8 +25,10 @@ public sealed class TestApp : IAsyncDisposable
     public static async Task<TestApp> StartAsync(Action<WebApplication>? configure = null, string host = ServerOptions.DefaultHost,
         TimeProvider? time = null)
     {
+        var dataDir = Directory.CreateTempSubdirectory("admission-").FullName;
         var app = ServerHost.Build(new ServerOptions
         {
+            DataDir = dataDir,
             ConfigureWebHost = w => w.UseTestServer(),
             Store = () => new AgentTeam.TestSupport.InMemoryTeamStore(),
             Host = host,
@@ -31,7 +36,7 @@ public sealed class TestApp : IAsyncDisposable
         });
         configure?.Invoke(app);
         await app.StartAsync();
-        return new TestApp(app);
+        return new TestApp(app, dataDir);
     }
 
     public async Task<InitProjectResponse> InitProjectAsync(string name = "shop")
@@ -53,6 +58,7 @@ public sealed class TestApp : IAsyncDisposable
         Client.Dispose();
         await App.StopAsync();
         await App.DisposeAsync();
+        Directory.Delete(directory, recursive: true);
     }
 }
 

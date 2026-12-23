@@ -44,14 +44,15 @@ public sealed class CliHarness : IAsyncDisposable
 {
     private readonly WebApplication app;
 
-    private CliHarness(WebApplication app, AgentTeam.TestSupport.InMemoryTeamStore store)
+    private CliHarness(WebApplication app, AgentTeam.TestSupport.InMemoryTeamStore store, TempDirs dirs)
     {
+        Dirs = dirs;
         this.app = app;
         Store = store;
         Handler = app.GetTestServer().CreateHandler();
     }
 
-    public TempDirs Dirs { get; } = new();
+    public TempDirs Dirs { get; }
 
     /// <summary>The server's store, to set up data the API no longer accepts (e.g. written by an older version).</summary>
     public AgentTeam.TestSupport.InMemoryTeamStore Store { get; }
@@ -68,9 +69,10 @@ public sealed class CliHarness : IAsyncDisposable
     public static async Task<CliHarness> StartAsync()
     {
         var store = new AgentTeam.TestSupport.InMemoryTeamStore();
-        var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), Store = () => store });
+        var dirs = new TempDirs();
+        var app = ServerHost.Build(new ServerOptions { DataDir = dirs.DataDir, ConfigureWebHost = w => w.UseTestServer(), Store = () => store });
         await app.StartAsync();
-        return new CliHarness(app, store);
+        return new CliHarness(app, store, dirs);
     }
 
     public CliEnvironment Environment(string? cwd = null) => new()

@@ -38,6 +38,7 @@ public static class ServerHost
         builder.Services.AddSingleton(_ => CreateStore(options));
         builder.Services.AddSingleton(sp => new TeamCore(sp.GetRequiredService<ITeamStore>(), options.Time));
         builder.Services.AddTeamMcp();
+        builder.Services.AddHostedService<AdminBootstrap>();
         builder.Services.AddHostedService<QuestionExpirySweep>();
 
         var app = builder.Build();

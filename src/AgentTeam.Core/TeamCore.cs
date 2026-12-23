@@ -17,6 +17,7 @@ public sealed class TeamCore
         Time = time ?? TimeProvider.System;
         Ids = new UlidGenerator(Time);
         Tokens = new TokenService();
+        Admission = new AdmissionService(store, Tokens, Time);
         Notifier = new InboxNotifier();
         EventStream = new EventStream();
         Events = new EventService(store, Time, Ids, EventStream);
@@ -35,6 +36,7 @@ public sealed class TeamCore
         Comments = new CommentService(store, Time, Ids, Boards, Messaging, Events);
     }
 
+    public AdmissionService Admission { get; }
     public ITeamStore Store { get; }
     public TimeProvider Time { get; }
     public IIdGenerator Ids { get; }

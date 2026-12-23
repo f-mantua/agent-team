@@ -261,6 +261,7 @@ public class CommentServiceTests
 
         private sealed class Session(IStoreSession s, FailingStore owner) : IStoreSession, IEventRepository
         {
+            public IAdmissionRepository Admission => s.Admission;
             public IProjectRepository Projects => s.Projects;
             public ITeamRepository Teams => s.Teams;
             public IAgentRepository Agents => s.Agents;

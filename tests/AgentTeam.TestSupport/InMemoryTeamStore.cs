@@ -1,4 +1,5 @@
 using AgentTeam.Contracts;
+using AgentTeam.Core;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Domain;
 
@@ -58,8 +59,11 @@ public sealed class InMemoryTeamStore : ITeamStore
 
         public Dictionary<(string, string, string), UsageHold> Holds { get; init; } = [];
         public Dictionary<(string, string), UsagePolicy> Policies { get; init; } = [];
+        public Dictionary<string,(string Project, InvitationRequest Binding, DateTimeOffset Expires)> Invitations { get; init; } = [];
+        public (string Hash, DateTimeOffset Expires)? Admin { get; set; }
         public State Clone() => new()
         {
+            Admin = Admin, Invitations = new(Invitations),
             Policies = new(Policies), Holds = new(Holds), Attempts = new(Attempts), Sessions = new(Sessions), Latest = new(Latest),
             RunnerLines = RunnerLines.ToDictionary(p => p.Key, p => new List<RunnerLogLineDto>(p.Value)),
             RunnerTurns = new(RunnerTurns),
@@ -80,7 +84,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         };
     }
 
-    private sealed class Session(State s) : IStoreSession, IProjectRepository, ITeamRepository, IAgentRepository,
+    private sealed class Session(State s) : IStoreSession, IAdmissionRepository, IProjectRepository, ITeamRepository, IAgentRepository,
         IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository,
         IRunnerLogRepository, IUsageRepository
     {
@@ -188,6 +192,26 @@ public sealed class InMemoryTeamStore : ITeamStore
 
         public IProjectRepository Projects => this;
         public ITeamRepository Teams => this;
+        public IAdmissionRepository Admission => this;
+        public Task<bool> CreateAdminAsync(string hash, DateTimeOffset expires)
+        {
+            if (s.Admin != null) return R(false);
+            s.Admin = (hash, expires);
+            return R(true);
+        }
+        public Task<bool> IsAdminAsync(string hash, DateTimeOffset now) =>
+            R(s.Admin is { } admin && admin.Hash == hash && admin.Expires > now);
+        public Task AddInviteAsync(string project, string hash, InvitationRequest binding, DateTimeOffset expires)
+        {
+            s.Invitations.Add(hash,(project,binding,expires));
+            return Done;
+        }
+        public Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now) =>
+            R(s.Invitations.TryGetValue(hash,out var i) && i.Project == project && i.Binding == binding &&
+                i.Expires > now && s.Invitations.Remove(hash));
+        public Task<bool> HasSessionAsync(string project, string name, DateTimeOffset now) =>
+            R(s.Tokens.Values.Any(t => t.ProjectId == project && t.Agent == name && t.Kind == TokenKind.Session &&
+                (t.ExpiresAt == null || t.ExpiresAt > now)));
         public IAgentRepository Agents => this;
         public IMessageRepository Messages => this;
         public ITaskRepository Tasks => this;

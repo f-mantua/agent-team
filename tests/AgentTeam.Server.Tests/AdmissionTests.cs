@@ -35,7 +35,7 @@ public sealed class AdmissionTests
         foreach (var bad in new[] { request with { Name = "bob" }, request with { Role = "lead" }, request with { Invitation = null } })
             Assert.False((await anonymous.PostJsonAsync(url, bad)).IsSuccessStatusCode);
         var responses = await Task.WhenAll(Enumerable.Range(0,20).Select(_ => anonymous.PostJsonAsync(url, request)));
-        var joined = await Assert.Single(responses.Where(r => r.IsSuccessStatusCode)).ReadAsync<JoinResponse>();
+        var joined = await Assert.Single(responses, r => r.IsSuccessStatusCode).ReadAsync<JoinResponse>();
         using var agent = app.ClientWithToken(joined.Token);
         var resume = request with { Invitation = null };
         Assert.False((await anonymous.PostJsonAsync(url, resume)).IsSuccessStatusCode);

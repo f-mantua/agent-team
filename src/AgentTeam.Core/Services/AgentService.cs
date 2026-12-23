@@ -12,7 +12,14 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
 
     private static readonly TimeSpan TouchThrottle = TimeSpan.FromSeconds(5);
 
-    public async Task<JoinResponse> JoinAsync(string projectId, JoinRequest request, CancellationToken ct = default)
+    // Internal provisioning for trusted in-process callers. Network adapters always use EnrollAsync.
+    public Task<JoinResponse> JoinAsync(string projectId, JoinRequest request, CancellationToken ct = default) =>
+        JoinCoreAsync(projectId, request, null, false, ct);
+
+    public Task<JoinResponse> EnrollAsync(string projectId, JoinRequest request, string? bearer, CancellationToken ct) =>
+        JoinCoreAsync(projectId, request, bearer, true, ct);
+
+    private async Task<JoinResponse> JoinCoreAsync(string projectId, JoinRequest request, string? bearer, bool authenticate, CancellationToken ct)
     {
         var name = (request.Name ?? "").Trim().ToLowerInvariant();
         var role = (request.Role ?? "").Trim().ToLowerInvariant();
@@ -25,6 +32,10 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
         var (agent, resumed, recorded) = await store.WriteAsync(async s =>
         {
             await s.RequireProjectAsync(projectId);
+            if (authenticate)
+                await AdmissionService.CheckJoinAsync(s, projectId, new(name, role, teamName),
+                    request.Invitation is null ? null : tokens.Hash(request.Invitation),
+                    bearer is null ? null : tokens.Hash(bearer), time.GetUtcNow());
             if (await s.Teams.GetAsync(projectId, teamName) is null)
             {
                 throw TeamException.NotFound(ErrorCodes.TeamNotFound,
