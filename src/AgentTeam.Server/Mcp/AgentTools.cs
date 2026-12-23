@@ -20,8 +20,9 @@ public sealed class AgentTools(TeamCore core, McpSessions sessions)
         [Description("Role: 'lead', 'dev', 'tester', 'reviewer' or a custom role.")] string role,
         [Description("The CLI you work from: copilot, claude, codex, other.")] CliKind cliKind = CliKind.Other,
         [Description("Team you belong to (default 'default').")] string? team = null,
+        [Description("Single-use invitation for first enrollment. Resume with your current bearer.")] string? invitation = null,
         CancellationToken cancellationToken = default) =>
-        McpErrors.RunAsync(() => sessions.For(core, server).JoinAsync(new JoinRequest { Name = name, Role = role, CliKind = cliKind, Team = team }, cancellationToken));
+        McpErrors.RunAsync(() => sessions.For(core, server).JoinAsync(new JoinRequest { Name = name, Role = role, CliKind = cliKind, Team = team, Invitation = invitation }, cancellationToken));
 
     [McpServerTool(Name = McpToolNames.WhoAmI, ReadOnly = true)]
     [Description("Who you are: name, address, team, role and status of the agent bound to this session.")]

@@ -1,9 +1,9 @@
 namespace AgentTeam.Contracts;
 
-/// <summary>REST v1 paths (contracts/rest-api.md). Base: <see cref="Base"/>.</summary>
+/// <summary>REST v2 paths (contracts/rest-api.md). Base: <see cref="Base"/>.</summary>
 public static class Routes
 {
-    public const string Base = "/api/v1";
+    public const string Base = NetworkRoutes.Base;
     public const string Health = Base + "/health";
     public const string Projects = Base + "/projects";
     public const string Project = Projects + "/{projectId}";

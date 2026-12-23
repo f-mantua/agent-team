@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using AgentTeam.Contracts;
+using AgentTeam.Server.Auth;
 using AgentTeam.Core;
 using AgentTeam.Core.Domain;
 using Microsoft.AspNetCore.Http;
@@ -53,7 +54,7 @@ public sealed class McpSessions(IHttpContextAccessor http)
             throw TeamException.Of(ErrorCodes.ForbiddenProject,
                 "This MCP session belongs to another project: open a new session on the /mcp/{projectId} URL of the right project.");
         }
-        return new McpCall(core, state);
+        return new McpCall(core, state, http.HttpContext?.Bearer());
     }
 
     public McpSessionState Get(McpServer server) =>
@@ -63,7 +64,7 @@ public sealed class McpSessions(IHttpContextAccessor http)
 }
 
 /// <summary>Context of a tool call: the session's project and the bound agent.</summary>
-public sealed class McpCall(TeamCore core, McpSessionState state)
+public sealed class McpCall(TeamCore core, McpSessionState state, string? bearer = null)
 {
     public TeamCore Core { get; } = core;
 
@@ -71,7 +72,7 @@ public sealed class McpCall(TeamCore core, McpSessionState state)
 
     public async Task<JoinResponse> JoinAsync(JoinRequest request, CancellationToken ct)
     {
-        var joined = await Core.Agents.JoinAsync(ProjectId, request, ct);
+        var joined = await Core.Agents.EnrollAsync(ProjectId, request, state.Token ?? bearer, ct);
         state.Bind(joined.Token);
         return joined;
     }

@@ -87,10 +87,10 @@ public class BoardContractsTests
     [Fact]
     public void Routes_tool_names_and_event_kind_of_002()
     {
-        Assert.Equal("/api/v1/projects/{projectId}/tasks/{taskId}/comments", Routes.TaskComments);
-        Assert.Equal("/api/v1/projects/{projectId}/board/access", Routes.BoardAccess);
-        Assert.Equal("/api/v1/projects/{projectId}/board/view", Routes.BoardView);
-        Assert.Equal("/api/v1/projects/{projectId}/messages", Routes.MessagesFeed);
+        Assert.Equal("/api/v2/projects/{projectId}/tasks/{taskId}/comments", Routes.TaskComments);
+        Assert.Equal("/api/v2/projects/{projectId}/board/access", Routes.BoardAccess);
+        Assert.Equal("/api/v2/projects/{projectId}/board/view", Routes.BoardView);
+        Assert.Equal("/api/v2/projects/{projectId}/messages", Routes.MessagesFeed);
         Assert.Equal("/board/{projectId}", Routes.BoardPage);
         Assert.Equal("/board/assets/{file}", Routes.BoardAssets);
         Assert.Equal("add_comment", McpToolNames.AddComment);

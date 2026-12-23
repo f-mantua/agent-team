@@ -1370,7 +1370,7 @@ public class RunnerLoopTests
         await Eventually(() => f.Events().Contains("permission_answer"), "answer acked");
 
         Assert.DoesNotContain(recorder.Paths, p => p.Contains("/threads/", StringComparison.Ordinal));
-        Assert.Contains(recorder.Paths, p => p == $"GET /api/v1/projects/{f.ProjectId}/messages/{question.Id}");
+        Assert.Contains(recorder.Paths, p => p == $"GET /api/v2/projects/{f.ProjectId}/messages/{question.Id}");
     }
 
     [Fact]

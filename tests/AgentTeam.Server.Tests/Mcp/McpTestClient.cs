@@ -9,6 +9,9 @@ namespace AgentTeam.Server.Tests.Mcp;
 /// <summary>The SDK's MCP client connected to the TestServer over Streamable HTTP.</summary>
 public static class McpTestClient
 {
+    private sealed record Link(TestApp App, string Project, HttpClient Http);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<McpClient, Link> Links = new();
+
     public static async Task<McpClient> ConnectMcpAsync(this TestApp app, string projectId)
     {
         var http = app.App.GetTestClient();
@@ -16,7 +19,9 @@ public static class McpTestClient
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions { Endpoint = endpoint, TransportMode = HttpTransportMode.StreamableHttp },
             http, loggerFactory: null, ownsHttpClient: true);
-        return await McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
+        var client = await McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
+        Links.Add(client, new(app,projectId,http));
+        return client;
     }
 
     public static Task<CallToolResult> CallAsync(this McpClient client, string tool, object? args = null)
@@ -30,8 +35,15 @@ public static class McpTestClient
     /// <summary>Calls `join` and checks that it succeeds.</summary>
     public static async Task<JoinResponse> JoinMcpAsync(this McpClient client, string name, string role = "dev", string? team = null)
     {
-        var res = await client.CallAsync(McpToolNames.Join, new { name, role, cliKind = "claude", team });
-        return res.Ok<JoinResponse>();
+        var link = Links.GetValue(client, _ => throw new InvalidOperationException());
+        var key = (link.Project, name.ToLowerInvariant());
+        var old = link.App.Tokens.GetValueOrDefault(key);
+        var invitation = old == null ? await link.App.InviteAsync(link.Project,name,role,team) : null;
+        if (old != null) link.Http.DefaultRequestHeaders.Authorization = new("Bearer",old);
+        var res = await client.CallAsync(McpToolNames.Join, new { name, role, cliKind = "claude", team, invitation });
+        var joined = res.Ok<JoinResponse>();
+        link.App.Tokens[key] = joined.Token;
+        return joined;
     }
 
     /// <summary>Project with two MCP sessions already bound: dev-1 (dev) and tester (tester).</summary>

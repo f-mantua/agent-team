@@ -13,6 +13,7 @@ public class TeamCommandsTests
 
         var created = (await h.RunAsync("team", "create", "frontend", "--lead", "fe-lead", "--json")).Json<TeamDto>();
         var human = await h.RunAsync("team", "create", "backend");
+        await h.JoinAsync("fe-1", team: "frontend");
         var join = (await h.RunAsync("join", "fe-1", "--role", "dev", "--team", "frontend", "--json")).Json<JoinResponse>();
         var members = (await h.RunAsync("members", "--team", "frontend", "--json")).Json<List<AgentDto>>();
 

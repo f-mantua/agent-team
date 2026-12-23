@@ -9,15 +9,17 @@ namespace AgentTeam.Server.Rest;
 
 public static class AgentsEndpoints
 {
-    /// <summary>join requires no token (contracts/rest-api.md).</summary>
+    /// <summary>Invitation or an existing agent credential.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        app.MapPost(Routes.Join, (string projectId, JoinRequest request, TeamCore core, CancellationToken ct) =>
-            core.Agents.JoinAsync(projectId, request, ct));
+        app.MapPost(Routes.Join, (string projectId, JoinRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Agents.EnrollAsync(projectId, request, http.Bearer(), ct));
     }
 
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
+        project.MapPost("/invitations", async (InvitationRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            TypedResults.Created((string?)null, await core.Admission.InviteAsync(http.Caller(), request, ct)));
         project.MapGet("/agents", (string projectId, string? team, TeamCore core, CancellationToken ct) =>
             core.Agents.ListAsync(projectId, team, ct));
         project.MapGet("/agents/me", (HttpContext http, TeamCore core, CancellationToken ct) =>

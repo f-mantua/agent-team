@@ -3,23 +3,20 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Tests;
 
-/// <summary>
-/// An agent that joined only through the MCP `join` tool (no CLI token saved) must be able to use
-/// `team --as <name> wait` in the background right away: the CLI resumes the session by itself.
-/// Found in a real trial with Copilot CLI (background wait failed with unauthorized).
-/// </summary>
+/// <summary>V2 never borrows a human token to recover an MCP identity.</summary>
 public class McpJoinedAgentCliTests
 {
-    private static async Task JoinWithoutCliAsync(CliHarness h, string projectId, string name, string role)
+    private static async Task<string> JoinWithoutCliAsync(CliHarness h, string projectId, string name, string role)
     {
         using var http = new HttpClient(h.Handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
         var res = await http.PostAsJsonAsync(Routes.Join.Replace("{projectId}", projectId, StringComparison.Ordinal),
-            new JoinRequest { Name = name, Role = role, CliKind = CliKind.Copilot }, TeamJson.Options);
+            new JoinRequest { Invitation = (await h.RunAsync("invite",name,"--role",role)).Out.Trim(), Name = name, Role = role, CliKind = CliKind.Copilot }, TeamJson.Options);
         res.EnsureSuccessStatusCode();
+        return (await res.Content.ReadFromJsonAsync<JoinResponse>(TeamJson.Options))!.Token;
     }
 
     [Fact]
-    public async Task Agent_joined_only_via_mcp_can_wait_from_cli()
+    public async Task Agent_joined_only_via_mcp_needs_its_own_token_to_wait()
     {
         await using var h = await CliHarness.StartAsync();
         var projectId = await h.SetupProjectAsync();
@@ -28,8 +25,8 @@ public class McpJoinedAgentCliTests
 
         var res = await h.RunAsync("--as", "dev-be", "wait", "--timeout", "5");
 
-        Assert.True(res.ExitCode == 0, res.Error);
-        Assert.Contains("take T-9", res.Out);
+        Assert.Equal(3, res.ExitCode);
+        Assert.DoesNotContain("take T-9", res.Out);
     }
 
     [Fact]
@@ -37,7 +34,8 @@ public class McpJoinedAgentCliTests
     {
         await using var h = await CliHarness.StartAsync();
         var projectId = await h.SetupProjectAsync();
-        await JoinWithoutCliAsync(h, projectId, "dev-be", "dev");
+        var token = await JoinWithoutCliAsync(h, projectId, "dev-be", "dev");
+        new Config.CredentialStore(h.Dirs.DataDir).Save(projectId, "dev-be", token, "http://127.0.0.1:5199");
 
         await h.RunAsync("--as", "dev-be", "inbox");
         var members = (await h.RunAsync("--as", "dev-be", "members", "--json")).Json<List<AgentDto>>();

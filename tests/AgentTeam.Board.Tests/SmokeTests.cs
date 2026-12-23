@@ -36,7 +36,7 @@ public sealed class SmokeTests(BoardFixture board) : IClassFixture<BoardFixture>
     {
         var project = await board.SeedProjectAsync("revoked-shop");
         using var human = board.Http(project.HumanToken);
-        (await human.DeleteAsync($"/api/v1/projects/{project.Id}/board/access")).EnsureSuccessStatusCode();
+        (await human.DeleteAsync($"/api/v2/projects/{project.Id}/board/access")).EnsureSuccessStatusCode();
 
         var page = await board.OpenBoardAsync(project);
 

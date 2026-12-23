@@ -31,9 +31,13 @@ public sealed class ProjectSeed(BoardFixture board, BoardProject project)
     /// <summary>Joins an agent and returns its token.</summary>
     public async Task<string> JoinAsync(string name, string role = Roles.Dev, string? team = null, CliKind cliKind = CliKind.Claude)
     {
+        using var human = board.Http(Human);
+        var issued = await human.PostAsJsonAsync(P(NetworkRoutes.Invitations), new InvitationRequest(name, role, team ?? "default"));
+        await EnsureAsync(issued);
+        var invitation = (await issued.Content.ReadFromJsonAsync<InvitationDto>())!.Invitation;
         using var http = board.Http();
         var res = await http.PostAsJsonAsync(P(Routes.Join),
-            new JoinRequest { Name = name, Role = role, Team = team, CliKind = cliKind }, TeamJson.Options);
+            new JoinRequest { Name = name, Invitation = invitation, Role = role, Team = team, CliKind = cliKind }, TeamJson.Options);
         await EnsureAsync(res);
         return (await res.Content.ReadFromJsonAsync<JoinResponse>(TeamJson.Options))!.Token;
     }

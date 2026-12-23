@@ -111,19 +111,22 @@ public sealed class CliHarness : IAsyncDisposable
     public async Task<string> SetupProjectAsync(string name = "shop", string? root = null)
     {
         using var http = new HttpClient(Handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
+        http.DefaultRequestHeaders.Authorization = new("Bearer", File.ReadAllText(Path.Combine(Dirs.DataDir,"admin.token")));
         var res = await http.PostAsJsonAsync(Routes.Projects, new InitProjectRequest { Name = name }, TeamJson.Options);
         res.EnsureSuccessStatusCode();
         var init = (await res.Content.ReadFromJsonAsync<InitProjectResponse>(TeamJson.Options))!;
         new ProjectConfig { ProjectId = init.Project.Id, Name = init.Project.Name, Server = "http://127.0.0.1:5199" }
             .Save(root ?? Dirs.Project);
-        new CredentialStore(Dirs.DataDir).Save(init.Project.Id, "human", init.HumanToken);
+        new CredentialStore(Dirs.DataDir).Save(init.Project.Id, "human", init.HumanToken, "http://127.0.0.1:5199");
         return init.Project.Id;
     }
 
     public async Task JoinAsync(string name, string role = "dev", string? team = null)
     {
         string[] args = team is null ? ["join", name, "--role", role] : ["join", name, "--role", role, "--team", team];
-        var res = await RunAsync(args);
+        var result = await RunAsync("invite", name, "--role", role, "--team", team ?? "default");
+        Assert.Equal(0, result.ExitCode);
+        var res = await Cli.RunAsync(Environment() with { In = new StringReader(result.Out) }, [..args,"--invite-stdin"]);
         Assert.True(res.ExitCode == 0, res.Error);
     }
 

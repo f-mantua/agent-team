@@ -11,7 +11,7 @@ public class ServeCommandTests
     {
         using var dirs = new TempDirs();
         var port = WaitCommandTests.ClosedPort();
-        var dataDir = Path.Combine(dirs.Root, "data");
+        var dataDir = dirs.DataDir;
         using var cts = new CancellationTokenSource();
 
         var serve = Cli.RunAsync(Cli.Offline(dirs), ["serve", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--data-dir", dataDir], cts.Token);
@@ -37,11 +37,13 @@ public class ServeCommandTests
         using var dirs = new TempDirs();
         var port = WaitCommandTests.ClosedPort();
         using var cts = new CancellationTokenSource();
-        var serve = Cli.RunAsync(Cli.Offline(dirs), ["serve", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--data-dir", Path.Combine(dirs.Root, "data")], cts.Token);
+        var serve = Cli.RunAsync(Cli.Offline(dirs), ["serve", "--port", port.ToString(System.Globalization.CultureInfo.InvariantCulture), "--data-dir", dirs.DataDir], cts.Token);
         var server = $"http://127.0.0.1:{port}";
         await PollHealthAsync(server, serve);
         await Cli.RunAsync(Cli.Offline(dirs), ["--server", server, "init", "--name", "shop"]);
-        Assert.Equal(0, (await Cli.RunAsync(Cli.Offline(dirs), ["join", "tester", "--role", "tester"])).ExitCode);
+        var invitation = await Cli.RunAsync(Cli.Offline(dirs), ["invite", "tester", "--role", "tester"]);
+        Assert.Equal(0, (await Cli.RunAsync(Cli.Offline(dirs) with { In = new StringReader(invitation.Out) },
+            ["join", "tester", "--role", "tester", "--invite-stdin"])).ExitCode);
         var wait = Cli.RunAsync(Cli.Offline(dirs), ["--as", "tester", "wait", "--timeout", "600"]);
         await Task.Delay(500);
 

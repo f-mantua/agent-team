@@ -66,7 +66,7 @@ public class WaitCommandTests
         using var dirs = new TempDirs();
         var port = ClosedPort();
         new ProjectConfig { ProjectId = "01PID", Name = "shop", Server = $"http://127.0.0.1:{port}" }.Save(dirs.Project);
-        new CredentialStore(dirs.DataDir).Save("01PID", "tester", "tok");
+        new CredentialStore(dirs.DataDir).Save("01PID", "tester", "tok", $"http://127.0.0.1:{port}");
 
         var watch = Stopwatch.StartNew();
         var res = await Cli.RunAsync(Cli.Offline(dirs), ["--as", "tester", "wait", "--timeout", "600"]);
@@ -124,7 +124,7 @@ public class WaitCommandTests
         using var dirs = new TempDirs();
         var port = ClosedPort();
         new ProjectConfig { ProjectId = "01PID", Name = "shop", Server = $"http://127.0.0.1:{port}" }.Save(dirs.Project);
-        new CredentialStore(dirs.DataDir).Save("01PID", "tester", "tok");
+        new CredentialStore(dirs.DataDir).Save("01PID", "tester", "tok", $"http://127.0.0.1:{port}");
         var env = Cli.Offline(dirs) with { ServerGoneLimit = TimeSpan.FromSeconds(1), PollInterval = TimeSpan.FromMilliseconds(100) };
 
         var watch = Stopwatch.StartNew();

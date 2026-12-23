@@ -9,7 +9,7 @@ public class ToolCatalogTests
     public static TheoryData<string, string[], string[]> AllTools => new()
     {
         { McpToolNames.GetUsage, [], [] },
-        { McpToolNames.Join, ["name", "role", "cliKind", "team"], ["name", "role"] },
+        { McpToolNames.Join, ["name", "role", "cliKind", "team", "invitation"], ["name", "role"] },
         { McpToolNames.WhoAmI, [], [] },
         { McpToolNames.ListMembers, ["team"], [] },
         { McpToolNames.SetStatus, ["status"], ["status"] },

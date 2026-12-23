@@ -28,7 +28,7 @@ public class AgentsEndpointsTests
         await app.JoinAsync(pid, "dev-1");
 
         var conflict = await app.Client.PostJsonAsync(Api.P(Routes.Join, pid), new JoinRequest { Name = "dev-1", Role = "tester" });
-        await HttpAssert.ErrorAsync(conflict, 409, ErrorCodes.AgentNameConflict);
+        await HttpAssert.ErrorAsync(conflict, 401, ErrorCodes.Unauthorized);
         var reserved = await app.Client.PostJsonAsync(Api.P(Routes.Join, pid), new JoinRequest { Name = "all", Role = "dev" });
         await HttpAssert.ErrorAsync(reserved, 400, ErrorCodes.ReservedName);
     }

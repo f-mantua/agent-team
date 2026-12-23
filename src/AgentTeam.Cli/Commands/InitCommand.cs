@@ -73,7 +73,7 @@ public static partial class InitCommand
                 ctx.Printer.Line($"Project {project.Name} created (id {project.Id}, board {Printer.Lower(project.Board.Provider)}).");
                 ctx.Printer.Line($"  written: .team/config.json, {McpFileName} ({McpServerName} entry)" + (wroteTeamMd ? $", {TeamFileName}" : $"; {TeamFileName} already exists, left unchanged"));
                 ctx.Printer.Line($"  human's token saved to {ctx.Credentials.FilePath}");
-                ctx.Printer.Line("Next steps: have the agents read TEAM.md; each one runs `team join <name> --role <role> --cli <cli>`.");
+                ctx.Printer.Line("For manual enrollment use `team invite <name> --role <role>` and deliver the invitation privately.");
             });
             return 0;
         });

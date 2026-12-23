@@ -14,16 +14,14 @@ apply to any CLI: read them in full before you start.
 
 ## 1. Who you are and how to join
 
-The human tells you your name and role (e.g. "You are dev-1, role dev"). Join the project **once**:
+The human gives you your name and role. Managed runners enroll privately. For a first
+manual enrollment the owner supplies a single-use invitation through private standard input
+to `team join <name> --role <role> --cli <copilot|claude|codex|other> --invite-stdin`.
+Never paste an invitation into a message, prompt or command argument.
 
-```sh
-team join <name> --role <role> --cli <copilot|claude|codex|other>
-```
-
-or, if your CLI sees the `agent-team` MCP server (from `.mcp.json`), call the MCP tool `join`.
-Running `join` again with the same name resumes the session: the inbox stays intact. If you joined
-through MCP you can still use the `team --as <name> …` commands right away (you need them for
-`wait` in the background): the CLI resumes your session by itself.
+To resume, use `team join <name> --role <role>` with your own saved credential.
+The MCP tool `join` likewise requires private enrollment or your bearer. An MCP session
+alone cannot authorize the CLI. Ask the owner for help if your credential is missing.
 
 **Always** use `--as <name>` in every `team` command (several agents share the same folder:
 the folder identifies the project, not the agent). Alternatively, set `TEAM_AGENT=<name>`.

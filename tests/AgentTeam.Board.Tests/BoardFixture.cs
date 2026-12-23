@@ -132,8 +132,8 @@ public sealed class BoardFixture : IAsyncLifetime
     /// <summary>team init over REST + a board link for the human (POST board/access).</summary>
     public async Task<BoardProject> SeedProjectAsync(string name = "shop")
     {
-        using var anonymous = Http();
-        var initRes = await anonymous.PostAsJsonAsync(Routes.Projects, new InitProjectRequest { Name = name }, TeamJson.Options);
+        using var admin = Http(File.ReadAllText(Path.Combine(Root, "data", "admin.token")));
+        var initRes = await admin.PostAsJsonAsync(Routes.Projects, new InitProjectRequest { Name = name }, TeamJson.Options);
         initRes.EnsureSuccessStatusCode();
         var init = (await initRes.Content.ReadFromJsonAsync<InitProjectResponse>(TeamJson.Options))!;
 

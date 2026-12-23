@@ -17,7 +17,7 @@ public class BoardTokenScopeTests
         Assert.Equal(200, (int)(await board.GetAsync(Api.P(Routes.Task, pid, ("taskId", taskId)))).StatusCode);
         Assert.Equal(200, (int)(await board.GetAsync(Api.P(Routes.TaskComments, pid, ("taskId", taskId)))).StatusCode);
         var comment = await board.PostAsJsonAsync(Api.P(Routes.TaskComments, pid, ("taskId", taskId)), new { body = "looks good" }, TeamJson.Options);
-        Assert.Equal(201, (int)comment.StatusCode);
+        Assert.Equal(401, (int)comment.StatusCode);
     }
 
     [Fact]

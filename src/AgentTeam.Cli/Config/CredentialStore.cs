@@ -46,7 +46,7 @@ public sealed class CredentialStore(string dataDirectory)
         var entries = file.Read().GetValueOrDefault(projectId);
         if (entries == null || !entries.TryGetValue(agent, out var token)) return null;
         if (entries.GetValueOrDefault(OriginKey(agent)) != Origin(server))
-            throw new CliException(Contracts.ErrorCodes.Unauthorized, "Credential has no binding to this server. Confirm the trusted origin with the owner.");
+            return null;
         return token;
     }
 

@@ -75,6 +75,11 @@ public sealed class E2EHarness : IAsyncDisposable
             await app.DisposeAsync();
             throw;
         }
+        var ownerDir = Path.Combine(Home, ".agent-team");
+        Directory.CreateDirectory(ownerDir);
+        foreach (var file in new[] { "admin.token", "admin.origin" })
+            if (File.Exists(Path.Combine(DataDir, file)))
+                File.Copy(Path.Combine(DataDir, file), Path.Combine(ownerDir, file), true);
         _app = app;
     }
 
@@ -113,8 +118,10 @@ public sealed class E2EHarness : IAsyncDisposable
         Assert.True(init.ExitCode == 0, init.Error + init.Out);
         foreach (var (agent, role) in agents)
         {
-            var join = await TeamAsync(dir, "join", agent, "--role", role, "--cli", "copilot");
-            Assert.True(join.ExitCode == 0, join.Error);
+            var invite = await TeamAsync(dir, "invite", agent, "--role", role);
+            Assert.True(invite.ExitCode == 0, invite.Error);
+            var env = Env(dir) with { In = new StringReader(invite.Out) };
+            Assert.Equal(0, await CliApp.RunAsync(["join", agent, "--role", role, "--cli", "copilot", "--invite-stdin"], env));
         }
         var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dir, ".team", "config.json")));
         return config.RootElement.GetProperty("projectId").GetString()!;

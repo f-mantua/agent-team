@@ -68,7 +68,7 @@ public partial class StaticFilesTests
 
         var asset = await app.Client.GetAsync("/board/assets/board.js");
         var missing = await app.Client.GetAsync("/board/assets/nope.js");
-        var api = await app.Client.GetAsync("/api/v1/projects/p/board/view");
+        var api = await app.Client.GetAsync("/api/v2/projects/p/board/view");
 
         Assert.Equal("text/javascript", asset.Content.Headers.ContentType?.MediaType);
         Assert.Equal(404, (int)missing.StatusCode);

@@ -18,8 +18,7 @@ public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
     {
         var http = context.HttpContext;
         var projectId = http.Request.RouteValues["projectId"] as string ?? "";
-        var header = http.Request.Headers.Authorization.ToString();
-        var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
+        var token = http.Bearer();
 
         var caller = await core.Agents.ResolveCallerAsync(projectId, token, http.RequestAborted);
         if (caller.Kind == TokenKind.Board && http.GetEndpoint()?.Metadata.GetMetadata<BoardLinkAllowed>() is null)
@@ -91,6 +90,12 @@ public static class BoardLinkExtensions
 
 public static class HttpContextExtensions
 {
+    public static string? Bearer(this HttpContext http)
+    {
+        var header = http.Request.Headers.Authorization.ToString();
+        return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
+    }
+
     /// <summary>The kind of token the request used (session, board link or answer link).</summary>
     public static TokenKind CallerTokenKind(this HttpContext http) =>
         http.Items[AgentAuthFilter.KindKey] is TokenKind kind ? kind : TokenKind.Session;

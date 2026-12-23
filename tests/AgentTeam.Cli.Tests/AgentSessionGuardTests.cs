@@ -127,7 +127,7 @@ public class AgentSessionGuardTests
         using (var http = new HttpClient(h.Handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") })
         {
             var join = await http.PostAsJsonAsync(Routes.Join.Replace("{projectId}", projectId, StringComparison.Ordinal),
-                new JoinRequest { Name = "dev-be", Role = "dev", CliKind = CliKind.Claude }, TeamJson.Options);
+                new JoinRequest { Invitation = (await h.RunAsync("invite","dev-be","--role","dev")).Out.Trim(), Name = "dev-be", Role = "dev", CliKind = CliKind.Claude }, TeamJson.Options);
             join.EnsureSuccessStatusCode();
         }
         h.Variables["TEAM_AGENT"] = "dev-be";
@@ -276,7 +276,7 @@ public class AgentSessionGuardTests
         File.WriteAllText(Path.Combine(other, "y.md"), "# y");
 
         var noProject = await h.RunInAsync(nowhere, "--project", pid, "contract", "publish", "x", "x.md");
-        var otherProject = await h.RunInAsync(other, "--project", pid, "contract", "publish", "y", "y.md");
+        var otherProject = await h.RunInAsync(other, "--server", "http://127.0.0.1:5199", "--project", pid, "contract", "publish", "y", "y.md");
 
         Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), noProject.ExitCode);
         Assert.Contains("no project folder (.team/config.json) above", noProject.Error, StringComparison.Ordinal);
