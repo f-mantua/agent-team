@@ -29,15 +29,12 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     {
         await h.JoinAsync("be-dev");
         var (run, files) = await RunAgentAsync("be-dev", "--accept-wider");
-        using (run)
+        try
         {
-            try
-            {
-                var members = (await h.RunAsync("members","--json")).Json<List<AgentDto>>();
-                Assert.Equal(CliKind.Claude, Assert.Single(members,a => a.Name == "be-dev").CliKind);
-            }
-            finally { await StopAsync(run, files); }
+            var members = (await h.RunAsync("members", "--json")).Json<List<AgentDto>>();
+            Assert.Equal(CliKind.Claude, Assert.Single(members, a => a.Name == "be-dev").CliKind);
         }
+        finally { await StopAsync(run, files); }
     }
 
     const string Team = "/opt/team/team";
