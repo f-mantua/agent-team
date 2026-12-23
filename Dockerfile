@@ -29,4 +29,4 @@ EXPOSE 5199
 HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --start-interval=1s --retries=3 \
     CMD ["team", "health", "--server", "http://127.0.0.1:5199"]
 ENTRYPOINT ["team"]
-CMD ["serve", "--host", "0.0.0.0", "--data-dir", "/data"]
+CMD ["serve", "--data-dir", "/data"]

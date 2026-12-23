@@ -84,6 +84,7 @@ public static class CliApp
         Command[] commands =
         [
             ServeCommand.Build(factory),
+            AdminCommand.Build(factory),
             HealthCommand.Build(factory),
             InitCommand.Build(factory),
             .. ProjectCommands.Build(factory),

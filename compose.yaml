@@ -5,6 +5,9 @@ services:
   server:
     image: ghcr.io/f-mantua/agent-team:${AGENT_TEAM_VERSION:-latest}
     build: .
+    command: ["serve", "--network", "--local-compose", "--host", "0.0.0.0", "--origin", "https://127.0.0.1:${AGENT_TEAM_PORT:-5199}", "--data-dir", "/data"]
+    healthcheck:
+      test: ["CMD", "team", "health", "--server", "https://127.0.0.1:5199"]
     ports:
       - "127.0.0.1:${AGENT_TEAM_PORT:-5199}:5199"
     volumes:

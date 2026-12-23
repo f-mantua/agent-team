@@ -14,6 +14,7 @@ public static class ServeCommand
 
     public static Command Build(CommandFactory f)
     {
+        var local = new Option<bool>("--local-compose") { Description = "Generate and pin local Compose TLS material" };
         var network = new Option<bool>("--network") { Description = "Require HTTPS and the advertised origin" };
         var origin = new Option<string?>("--origin") { Description = "Advertised HTTPS origin" };
         var cert = new Option<string?>("--cert") { Description = "Server certificate PEM" };
@@ -42,18 +43,20 @@ public static class ServeCommand
             var dir = Path.GetFullPath(ctx.Parse.GetValue(dataDir) ?? ctx.Env.DataDirectory, ctx.Env.CurrentDirectory);
             EnsureWritable(dir);
 
+            var compose = ctx.Parse.GetValue(local);
             var enabled = ctx.Parse.GetValue(network);
-            if (!enabled && (!IsLoopback(hostValue, out _) || ctx.Parse.GetValue(origin) != null ||
+            if (!enabled && (compose || !IsLoopback(hostValue, out _) || ctx.Parse.GetValue(origin) != null ||
                 ctx.Parse.GetValue(cert) != null || ctx.Parse.GetValue(key) != null))
                 throw new CliException(ErrorCodes.ValidationError, "External listening requires --network, --origin and TLS.");
             if (enabled && (!Uri.TryCreate(ctx.Parse.GetValue(origin), UriKind.Absolute, out _) ||
-                (ctx.Parse.GetValue(cert) == null || ctx.Parse.GetValue(key) == null)))
+                (!compose && (ctx.Parse.GetValue(cert) == null || ctx.Parse.GetValue(key) == null))))
                 throw new CliException(ErrorCodes.ValidationError, "Supply --origin https://host:port, --cert and --key.");
             X509Certificate2? LoadCertificate()
             {
                 if (!enabled) return null;
                 try
                 {
+                    if (compose) return AdminCommand.ComposeCertificate(dir);
                     return X509Certificate2.CreateFromPemFile(ctx.Parse.GetValue(cert)!,ctx.Parse.GetValue(key)!);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
@@ -62,7 +65,7 @@ public static class ServeCommand
                 }
             }
             using var certificate = LoadCertificate();
-            var options = new ServerOptions { Port = portValue, Host = hostValue, DataDir = dir, Network = enabled,
+            var options = new ServerOptions { Port = portValue, Host = hostValue, DataDir = dir, Network = enabled, LocalCompose = compose,
                 Origin = enabled ? new Uri(ctx.Parse.GetValue(origin)!) : null, Certificate = certificate };
             Microsoft.AspNetCore.Builder.WebApplication app;
             try { app = ServerHost.Build(options); }
@@ -91,6 +94,7 @@ public static class ServeCommand
             ctx.Printer.Line("Server stopped.");
             return 0;
         });
+        command.Add(local);
         command.Add(network);
         command.Add(origin);
         command.Add(cert);

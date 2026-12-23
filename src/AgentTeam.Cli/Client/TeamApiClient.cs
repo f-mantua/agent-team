@@ -30,7 +30,7 @@ public sealed class TeamApiClient : IDisposable
         }
         HttpClient client = env.HttpHandler is { } handler
             ? new HttpClient(handler, disposeHandler: false)
-            : new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = env.ConnectTimeout }, disposeHandler: true);
+            : new HttpClient(Transport(env, baseAddress), disposeHandler: true);
         client.BaseAddress = baseAddress;
         // A long-poll lasts at most MaxWaitPerCall: margin for the response.
         client.Timeout = streaming ? Timeout.InfiniteTimeSpan
@@ -40,6 +40,23 @@ public sealed class TeamApiClient : IDisposable
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
         return new TeamApiClient(client, url);
+    }
+
+    private static SocketsHttpHandler Transport(CliEnvironment env, Uri origin)
+    {
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = env.ConnectTimeout };
+        var certPath = Path.Combine(env.DataDirectory, "server.crt");
+        if (origin.Scheme == "https" && origin.Host == "127.0.0.1" && File.Exists(certPath))
+        {
+            using var pin = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(File.ReadAllText(certPath));
+            var expected = pin.RawData;
+            handler.SslOptions.RemoteCertificateValidationCallback = (_,certificate,_,errors) =>
+                certificate is System.Security.Cryptography.X509Certificates.X509Certificate2 peer &&
+                (errors & ~System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors) == 0 &&
+                peer.NotBefore.ToUniversalTime() <= DateTime.UtcNow && peer.NotAfter.ToUniversalTime() > DateTime.UtcNow &&
+                peer.RawData.AsSpan().SequenceEqual(expected);
+        }
+        return handler;
     }
 
     public Task<HealthDto> HealthAsync(CancellationToken ct) => GetAsync<HealthDto>(Routes.Health, ct);
