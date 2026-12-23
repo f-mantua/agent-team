@@ -491,8 +491,12 @@ public static class RunnerCommands
     // ---- shared -------------------------------------------------------------------------------------------------
 
     /// <summary>FR-015: an agent's CLI must not start runners (no agents starting agents).</summary>
-    private static void RefuseInsideAgentSession(CommandContext ctx, string command) =>
+    private static void RefuseInsideAgentSession(CommandContext ctx, string command)
+    {
         ctx.RefuseInsideAgentSession(command, "only the human starts runners");
+        if (ctx.Agent != Identity.Human && command != "stop")
+            throw new CliException(ErrorCodes.Unauthorized, "Only the human can start runners.");
+    }
 
     private static async Task<(ProjectRef Project, string Root, IReadOnlyList<AgentSpec> Agents)> LoadAsync(CommandContext ctx,
         CancellationToken ct, bool validate = true)
