@@ -40,6 +40,7 @@ public sealed class CommandContext
         AsOption = parse.GetValue(globals.As);
         Agent = Identity.Resolve(AsOption, env);
         ProjectOption = NonBlank(parse.GetValue(globals.Project)) ?? NonBlank(env.Variable(CliEnvironment.ProjectVariable));
+        ExplicitServer = NonBlank(parse.GetValue(globals.Server));
         ServerOption = NonBlank(parse.GetValue(globals.Server)) ?? NonBlank(env.Variable(CliEnvironment.ServerVariable));
         Credentials = new CredentialStore(env.DataDirectory);
         located = new(() => ProjectConfig.Find(env.CurrentDirectory));
@@ -78,6 +79,7 @@ public sealed class CommandContext
     public string? ProjectOption { get; }
 
     /// <summary>--server, otherwise AGENT_TEAM_SERVER.</summary>
+    public string? ExplicitServer { get; }
     public string? ServerOption { get; }
     public CredentialStore Credentials { get; }
 
@@ -147,6 +149,8 @@ public sealed class CommandContext
     public TeamApiClient Administrator()
     {
         RefuseInsideAgentSession("admin", "only the owner manages projects");
+        if (Agent == Identity.Human && ComposeOwner.Read(Env.DataDirectory, new Uri(ServerUrl)) is { } imported)
+            return TeamApiClient.Create(Env, ServerUrl, imported.Secret, pinnedPem: imported.Certificate);
         var origin = Path.Combine(Env.DataDirectory, "admin.origin");
         var secret = Path.Combine(Env.DataDirectory, "admin.token");
         if (Agent != Identity.Human || !File.Exists(origin) || !File.Exists(secret) ||

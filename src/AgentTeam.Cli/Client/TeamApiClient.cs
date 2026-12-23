@@ -1,3 +1,4 @@
+using AgentTeam.Cli.Config;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -21,7 +22,7 @@ public sealed class TeamApiClient : IDisposable
     public string ServerUrl { get; }
 
     /// <summary>Client for <paramref name="serverUrl"/>; with <paramref name="token"/> it adds the Bearer header.</summary>
-    public static TeamApiClient Create(CliEnvironment env, string serverUrl, string? token = null, bool streaming = false)
+    public static TeamApiClient Create(CliEnvironment env, string serverUrl, string? token = null, bool streaming = false, string? pinnedPem = null)
     {
         var url = serverUrl.TrimEnd('/');
         if (!Uri.TryCreate(url + "/", UriKind.Absolute, out var baseAddress) || baseAddress.Scheme is not ("http" or "https"))
@@ -30,7 +31,7 @@ public sealed class TeamApiClient : IDisposable
         }
         HttpClient client = env.HttpHandler is { } handler
             ? new HttpClient(handler, disposeHandler: false)
-            : new HttpClient(Transport(env, baseAddress), disposeHandler: true);
+            : new HttpClient(Transport(env, baseAddress, pinnedPem), disposeHandler: true);
         client.BaseAddress = baseAddress;
         // A long-poll lasts at most MaxWaitPerCall: margin for the response.
         client.Timeout = streaming ? Timeout.InfiniteTimeSpan
@@ -42,15 +43,18 @@ public sealed class TeamApiClient : IDisposable
         return new TeamApiClient(client, url);
     }
 
-    private static SocketsHttpHandler Transport(CliEnvironment env, Uri origin)
+    private static SocketsHttpHandler Transport(CliEnvironment env, Uri origin, string? pinnedPem)
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = env.ConnectTimeout };
+        pinnedPem ??= ComposeOwner.Read(env.DataDirectory, origin)?.Certificate;
         var certPath = Path.Combine(env.DataDirectory, "server.crt");
         var binding = Path.Combine(env.DataDirectory, "admin.origin");
         if (origin.Scheme == "https" && origin.Host == "127.0.0.1" && File.Exists(certPath) &&
             File.Exists(binding) && File.ReadAllText(binding).Trim() == origin.GetLeftPart(UriPartial.Authority))
+            pinnedPem ??= File.ReadAllText(certPath);
+        if (pinnedPem != null)
         {
-            using var pin = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(File.ReadAllText(certPath));
+            using var pin = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(pinnedPem);
             var expected = pin.RawData;
             handler.SslOptions.RemoteCertificateValidationCallback = (_,certificate,_,errors) =>
                 certificate is System.Security.Cryptography.X509Certificates.X509Certificate2 peer &&

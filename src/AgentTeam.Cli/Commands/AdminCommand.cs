@@ -31,7 +31,7 @@ public static class AdminCommand
         return X509Certificate2.CreateFromPemFile(cert,key);
     }
 
-    private static void WritePrivate(string path, string value)
+    internal static void WritePrivate(string path, string value)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N");
         var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
@@ -46,8 +46,8 @@ public static class AdminCommand
         admin.Add(factory.Create("import-compose","Import this local Compose deployment's owner credential",async (ctx,ct) =>
         {
             ctx.RefuseInsideAgentSession("admin","only the owner can import credentials");
-            if (ctx.Agent != Identity.Human || ctx.ServerOption == null ||
-                new Uri(CredentialStore.Origin(ctx.ServerOption)) is not { Scheme: "https", Host: "127.0.0.1" } origin)
+            if (ctx.Agent != Identity.Human || ctx.ExplicitServer == null ||
+                new Uri(CredentialStore.Origin(ctx.ExplicitServer)) is not { Scheme: "https", Host: "127.0.0.1" } origin)
                 throw new CliException(ErrorCodes.ValidationError,"Specify --server https://127.0.0.1:<published-port>.");
             async Task<string> ReadAsync(string file)
             {
@@ -70,10 +70,8 @@ public static class AdminCommand
             var secret = await ReadAsync("admin.token");
             var dir = ctx.Env.DataDirectory;
             FilePermissions.OwnerOnlyFolder(dir);
-            WritePrivate(Path.Combine(dir,"server.crt"),pem);
-            WritePrivate(Path.Combine(dir,"admin.token"),secret);
-            WritePrivate(Path.Combine(dir,"admin.origin"),origin.GetLeftPart(UriPartial.Authority));
-            ctx.Printer.Line("Imported local owner access. Trust the public server.crt in your browser before opening the board.");
+            new ComposeOwner(origin.GetLeftPart(UriPartial.Authority), pem, secret).Save(dir);
+            ctx.Printer.Line("Imported local owner access. Trust the public certificate exported from /data/server.crt in your browser before opening the board.");
             return 0;
         }));
         return admin;

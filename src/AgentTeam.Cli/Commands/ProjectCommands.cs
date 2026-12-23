@@ -43,14 +43,19 @@ public static class ProjectCommands
             RenewalDto result;
             if (ctx.Parse.GetValue(admin))
             {
+                var imported = AgentTeam.Cli.Config.ComposeOwner.Read(ctx.Env.DataDirectory, new Uri(ctx.ServerUrl));
                 using var owner = ctx.Administrator();
                 result = await owner.RenewAsync(null,ct);
-                var path = Path.Combine(ctx.Env.DataDirectory, "admin.token");
-                var temp = path + "." + Guid.NewGuid().ToString("N");
-                var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-                if (!OperatingSystem.IsWindows()) settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-                using (var output = new StreamWriter(temp,settings)) output.Write(result.Token);
-                File.Move(temp,path,true);
+                if (imported != null) (imported with { Secret = result.Token }).Save(ctx.Env.DataDirectory);
+                else
+                {
+                    var path = Path.Combine(ctx.Env.DataDirectory, "admin.token");
+                    var temp = path + "." + Guid.NewGuid().ToString("N");
+                    var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+                    if (!OperatingSystem.IsWindows()) settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                    using (var output = new StreamWriter(temp,settings)) output.Write(result.Token);
+                    File.Move(temp,path,true);
+                }
             }
             else
             {
