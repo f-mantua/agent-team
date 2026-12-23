@@ -27,6 +27,8 @@ cp -a "$AGENT_TEAM_HOME" "$AGENT_TEAM_HOME.backup"
 team serve --data-dir "$AGENT_TEAM_HOME"
 ```
 
+In the fixture's project folder run `team admin bind-credentials --server "$AGENT_TEAM_SERVER"`: before it every command must refuse the old credentials, after it `team status` and `team renew` work. Then stop the server, run `team admin reset-human --server "$AGENT_TEAM_SERVER"`, start it again and check that `team status` works with the new credential.
+
 In another owner terminal with the same environment, run `team projects`, then `team init --name local-check` in a fresh folder. Check the managed worktree with its project ID and no config. For recovery stop all clients and the server, restore the matching backup into a new private directory and point the old binaries there. Do not mix database versions or reuse credentials from the failed upgrade. Keep restored systems offline until credentials issued since the snapshot have been reconciled.
 
 For Compose use a fresh project name (`export COMPOSE_PROJECT_NAME=networkfixture`) and `export AGENT_TEAM_PORT=55199`. Follow the Compose gate above with `https://127.0.0.1:55199` as both AGENT_TEAM_SERVER and import origin. Verify `docker compose ps` shows only loopback publication. Stop the fixture with `docker compose stop`.
