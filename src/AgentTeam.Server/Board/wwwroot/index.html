@@ -22,6 +22,25 @@
     <a href="#" data-testid="nav-agents" data-view="agents">Agents</a>
     <a href="#" data-testid="nav-feed" data-view="feed">Feed</a>
   </nav>
+  <section id="writer" class="panel" hidden>
+    <form id="create"><fieldset>
+      <legend>New task</legend>
+      <input required name="title" placeholder="Task title" aria-label="Task title" data-testid="new-title">
+      <button class="button" data-testid="new-submit">Create</button>
+    </fieldset></form>
+    <form id="directive"><fieldset>
+      <legend>Human directive</legend>
+      <input required name="to" placeholder="Recipients, comma separated" aria-label="Recipients" data-testid="directive-to">
+      <textarea required name="body" placeholder="Directive" aria-label="Directive" data-testid="directive-body"></textarea>
+      <button class="button" data-testid="preview">Preview</button>
+      <div id="confirm" data-testid="confirm" hidden>
+        <p></p>
+        <button type="button" class="button" id="cancel" data-testid="cancel">Cancel</button>
+        <button type="button" class="button primary" id="send" data-testid="send">Send urgent directive</button>
+      </div>
+    </fieldset></form>
+    <output aria-live="polite"></output>
+  </section>
   <p class="banner" data-testid="conn-message" hidden></p>
   <main class="board" data-testid="board" data-view="overview">
     <section class="panel questions-view" data-testid="questions" aria-label="Questions" hidden></section>

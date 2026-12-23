@@ -1,3 +1,4 @@
+import { createWriter } from "./writer.js";
 // Entry point of the web board (specs/002-web-board/contracts/board-ui.md, specs/006-team-console/contracts/board-switcher.md).
 // Startup: tokens from the url fragment (#token=<current>&p=<pid>.<token>,…) → sessionStorage (fragment removed from the
 // address bar), load the board view, then follow the event stream from view.lastEventId. Every event is re-dispatched
@@ -115,6 +116,7 @@ function remember(projectId, token) {
   saveOrder();
 }
 
+const WRITE_KEY = (id) => `agent-team.write-token.${id}`;
 const ANSWER_KEY = (projectId) => `agent-team.answer-token.${projectId}`;
 
 /** The answer token of a project, if the link had one (null otherwise); read from the tab's storage. */
@@ -133,6 +135,7 @@ function forgetAnswer(projectId) {
 
 function forget(projectId) {
   forgetAnswer(projectId);
+  storageRemove(WRITE_KEY(projectId));
   registry.tokens.delete(projectId);
   registry.names.delete(projectId);
   registry.order = registry.order.filter((id) => id !== projectId);
@@ -149,6 +152,7 @@ function clearStoredRegistry() {
         if (typeof id !== 'string' || !SAFE_VALUE.test(id)) continue;
         storageRemove(TOKEN_KEY(id));
         storageRemove(ANSWER_KEY(id)); // 007: the answer token of an earlier link goes with its board token
+        storageRemove(WRITE_KEY(id));
       }
     }
   } catch {
@@ -181,19 +185,22 @@ function loadRegistry() {
 function takeFragment(projectId) {
   const params = new URLSearchParams(location.hash.slice(1));
   const token = params.get('token');
+  const write = params.get("write");
   const answer = params.get('answer');
   const others = (params.get('p') ?? '').split(',').filter(Boolean);
-  if (token || others.length > 0 || answer) {
+  if (token || others.length > 0 || answer || write) {
     // A fresh link replaces what this tab knew: the projects of an older link and the answer tokens kept for them must not
     // survive in it. The registry is restored from the tab only on a reload or a visit without a fragment.
     clearStoredRegistry();
     forgetAnswer(projectId);
+    storageRemove(WRITE_KEY(projectId));
     history.replaceState(history.state, '', location.pathname + location.search);
   } else {
     loadRegistry();
   }
   if (token) remember(projectId, token);
   // 007: the answer token (research.md R2) is kept apart from the board token and only for the project of the link.
+  if (token && write && SAFE_VALUE.test(write)) storageSet(WRITE_KEY(projectId), write);
   if (token && answer && SAFE_VALUE.test(answer)) rememberAnswer(projectId, answer);
   for (const entry of others) {
     const dot = entry.indexOf('.');
@@ -217,7 +224,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 function hasLinkFragment() {
   const params = new URLSearchParams(location.hash.slice(1));
-  return Boolean(params.get('token')) || Boolean(params.get('p')) || Boolean(params.get('answer'));
+  return Boolean(params.get("write")) || Boolean(params.get("token")) || Boolean(params.get('p')) || Boolean(params.get('answer'));
 }
 
 // A link opened in a tab that already shows the same board path changes only the hash: the page is not loaded again, so
@@ -237,6 +244,7 @@ async function start() {
     return;
   }
   const api = createApi(currentId, token, answerTokenOf(currentId));
+  const resetWriter = createWriter(api);
 
   // `run` identifies the loaded project: whatever a previous project still has in flight is ignored when it answers.
   let run = 0;
@@ -460,7 +468,8 @@ async function start() {
     stopProject = () => {};
     const mine = ++run;
     const projectId = currentId;
-    api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId));
+    api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId), storageGet(WRITE_KEY(projectId)));
+    resetWriter();
     answerRefused = false;
     detail.close();
     feed.reset();
