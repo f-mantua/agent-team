@@ -13,6 +13,10 @@ public sealed class SessionPolicyTests
             new SendMessageRequest { Type = MessageType.Info, To = ["human"], Body = "update" });
         for (var i = 0; i < 60; i++) await Send("alice");
         Assert.Equal("rate_limited", (await Assert.ThrowsAsync<TeamException>(() => Send("alice"))).Code);
+        var rejected = await Assert.ThrowsAsync<TeamException>(() => t.Core.Tasks.CreateAsync(t["alice"],
+            new CreateTaskRequest { Title = "over quota", Assignee = "bob" }));
+        Assert.Equal(ErrorCodes.RateLimited, rejected.Code);
+        Assert.Empty(await t.Core.Tasks.ListAsync(t["alice"]));
         await Send("bob");
         t.H.Time.Advance(TimeSpan.FromMinutes(1));
         await Send("alice");
