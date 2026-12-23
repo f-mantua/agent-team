@@ -399,6 +399,11 @@ public sealed class TeamApiClient : IDisposable
             throw Unreachable("timeout");
         }
 
+        if (res.StatusCode == HttpStatusCode.NotFound && req.RequestUri?.AbsolutePath == Routes.Health)
+        {
+            res.Dispose();
+            throw new CliException(ErrorCodes.ServerUnreachable, $"No protocol v2 health endpoint at {ServerUrl}. This may be an older server.");
+        }
         if (res.IsSuccessStatusCode)
         {
             return res;

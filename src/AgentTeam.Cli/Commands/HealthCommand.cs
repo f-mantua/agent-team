@@ -21,7 +21,7 @@ public static class HealthCommand
                 catch (CliException ex) when (ex.Code == ErrorCodes.ServerUnreachable)
                 {
                     throw new CliException(ErrorCodes.ServerUnreachable,
-                        $"No Agent Team server answers at {url}. {TeamApiClient.StartHint}", new() { ["server"] = url });
+                        $"No Agent Team server answers at {url}. {ex.Message} {TeamApiClient.StartHint}", new() { ["server"] = url });
                 }
             }
             ctx.Printer.Result(health, () =>
