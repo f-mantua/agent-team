@@ -93,20 +93,25 @@ public static class BoardWebCommand
                 // contracts/board-switcher.md: #token=<current>&p=<pid>.<token>,… (ids and tokens are url-safe).
                 access = access with { Url = $"{access.Url}&p={string.Join(',', others.Select(o => $"{o.ProjectId}.{o.Token}"))}" };
             }
-            var opened = !noOpen && IsSafeToOpen(access.Url, ctx.ServerUrl, project.Id) && TryOpen(ctx.Env, access.Url);
             ctx.Printer.Result(access, () =>
             {
-                ctx.Printer.Line($"Board of project {project.Name}: {access.Url}");
-                if (qr)
-                {
-                    using var code = QRCoder.QRCodeGenerator.GenerateQrCode(access.Url, QRCoder.QRCodeGenerator.ECCLevel.M);
-                    foreach (var row in code.ModuleMatrix)
-                        ctx.Printer.Line(string.Concat(row.Cast<bool>().Select(bit => bit ? "██" : "  ")));
-                }
                 if (access.WriteExpiresAt is { } writeExpiry)
                     ctx.Printer.Line($"Write access valid until {writeExpiry.ToLocalTime():yyyy-MM-dd HH:mm}.");
                 if (access.ReadExpiresAt is { } expiry)
                     ctx.Printer.Line($"Read access valid until {expiry.ToLocalTime():yyyy-MM-dd HH:mm}.");
+                if (access.AnswerExpiresAt is { } until)
+                {
+                    ctx.Printer.Line($"Answer link valid until {until.ToLocalTime():yyyy-MM-dd HH:mm} (revoke: team board --web --revoke).");
+                }
+                var opened = !noOpen && IsSafeToOpen(access.Url, ctx.ServerUrl, project.Id) && TryOpen(ctx.Env, access.Url);
+                ctx.Printer.Line($"Board of project {project.Name}: {access.Url}");
+                if (qr)
+                {
+                    using var code = QRCoder.QRCodeGenerator.GenerateQrCode(access.Url, QRCoder.QRCodeGenerator.ECCLevel.M);
+                    ctx.Printer.Line($"QR requires {code.ModuleMatrix.Count * 2} columns. Widen your terminal before scanning to avoid wrapping.");
+                    foreach (var row in code.ModuleMatrix)
+                        ctx.Printer.Line(string.Concat(row.Cast<bool>().Select(bit => bit ? "██" : "  ")));
+                }
                 if (elsewhere > 0)
                 {
                     ctx.Printer.Line($"Switcher: {others.Count} projects ({elsewhere} on other servers not included).");
@@ -114,10 +119,6 @@ public static class BoardWebCommand
                 ctx.Printer.Line(opened ? "Opened in your browser. " + RevokeHint
                     : noOpen ? RevokeHint
                     : "Could not open the browser: open the link above manually. " + RevokeHint);
-                if (access.AnswerExpiresAt is { } until)
-                {
-                    ctx.Printer.Line($"Answer link valid until {until.ToLocalTime():yyyy-MM-dd HH:mm} (revoke: team board --web --revoke).");
-                }
             });
             return 0;
         }
