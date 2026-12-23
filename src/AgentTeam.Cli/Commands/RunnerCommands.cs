@@ -196,6 +196,8 @@ public static class RunnerCommands
         string? invitation = null;
         if (token == null)
         {
+            if (ctx.Credentials.Legacy(projectId).Count > 0)
+                throw new CliException(ErrorCodes.Unauthorized, CommandContext.UnboundHint);
             if (ctx.Agent != Identity.Human || ctx.Credentials.Get(projectId, Identity.Human, ctx.ServerUrl) is not { } human)
                 throw new CliException(ErrorCodes.Unauthorized, "Only the human can enroll a new runner.");
             using var owner = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, human);

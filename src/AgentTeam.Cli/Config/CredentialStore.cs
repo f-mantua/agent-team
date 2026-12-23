@@ -64,6 +64,39 @@ public sealed class CredentialStore(string dataDirectory)
             (pair.Key.StartsWith("@bound:", StringComparison.Ordinal) && pair.Key.EndsWith("|" + origin, StringComparison.Ordinal))) == true;
     }
 
+    /// <summary>
+    /// The project's credentials saved before protocol v2 ({ agent: token }, no origin). Unusable until the human binds
+    /// them (<see cref="BindLegacy"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Legacy(string projectId) =>
+        file.Read().TryGetValue(projectId, out var entries) ? Legacy(entries) : new Dictionary<string, string>();
+
+    private static Dictionary<string, string> Legacy(Dictionary<string, string> entries) =>
+        entries.Where(p => !p.Key.StartsWith('@') && !entries.ContainsKey(OriginKey(p.Key))).ToDictionary(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Binds the project's legacy credentials to <paramref name="server"/>, which the human named: never call it with a
+    /// server taken from repository configuration. A credential already bound to that origin is newer and is kept.
+    /// </summary>
+    public IReadOnlyList<string> BindLegacy(string projectId, string server)
+    {
+        var origin = Origin(server);
+        var bound = new List<string>();
+        file.Update(all =>
+        {
+            if (all.TryGetValue(projectId, out var entries))
+            {
+                foreach (var (agent, token) in Legacy(entries))
+                {
+                    if (entries.TryAdd(Key(agent, origin), token)) bound.Add(agent);
+                    entries.Remove(agent);
+                }
+            }
+            return all;
+        });
+        return bound;
+    }
+
     // Local inspection only. Never guess which credential to use when multiple origins exist.
     public string? Get(string projectId, string agent)
     {

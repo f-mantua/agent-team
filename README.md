@@ -108,8 +108,32 @@ Read lasts 24 hours. Add `--answer` to answer questions or `--write` to create, 
 move and comment on tasks and send confirmed directives. Each defaults to eight hours.
 Use `team sessions` and `team revoke ID` to disconnect one device.
 
-For upgrades stop the server, back up the private data directory and CLI credentials together,
-then upgrade server, CLI and MCP clients together. Protocol v2 retires v1. Follow the
+### Upgrading existing projects to protocol v2
+
+Protocol v2 retires v1, so upgrade the server, the CLI and the agents' sessions together. Credentials
+saved by an older version do not say which server they belong to: they stay unusable until you confirm
+it, once per project. Nothing guesses the server for you, and agents cannot do this step.
+
+1. Stop the runners (`team stop --all` in each project) and the server. Back up `~/.agent-team` and,
+   with Docker, the `agent-team-data` volume. Keep the backup private.
+2. Upgrade the `team` command and the server, then start the server again. With Docker also fetch the
+   new `compose.yaml`: the server moves from `http://127.0.0.1:5199` to `https://127.0.0.1:5199`.
+3. With Docker, import the owner access from the deployment folder:
+   `team admin import-compose --server https://127.0.0.1:5199`.
+4. In each project folder, in your own terminal, name the server:
+
+   ```bash
+   team admin bind-credentials --server https://127.0.0.1:5199   # Docker
+   team admin bind-credentials --server http://127.0.0.1:5199    # `team serve`
+   ```
+
+   It checks that this server accepts your saved credential, binds the project's credentials to it and
+   updates `.team/config.json` and `.mcp.json`. Commit those two files if you share them. If `TEAM.md`
+   shows the old address, update it too.
+5. If `AGENT_TEAM_SERVER` is set in your shell profile, change it to the new address. Check with
+   `team status`, then run `team up` and reopen the agents that use MCP.
+
+Old credentials now expire 30 days after the upgrade: run `team renew` before then. More in the
 [upgrade and recovery checks](specs/004-network-and-phone/quickstart.md) and [security model](SECURITY.md).
 
 ### From source (contributors)

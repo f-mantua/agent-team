@@ -124,6 +124,7 @@ public sealed class CommandContext
                 .Where(p => p.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase) &&
                     Credentials.Trusted(p.ProjectId, ServerUrl)).ToArray();
             if (matches.Length == 1) return Task.FromResult(new ProjectRef(matches[0].ProjectId, matches[0].Name));
+            if (Credentials.Legacy(wanted).Count > 0) throw new CliException(ErrorCodes.Unauthorized, UnboundHint);
             throw new CliException(ErrorCodes.ProjectNotFound, "Unknown or ambiguous local project. Use its trusted project ID.");
         }
         if (Located is { } found)
@@ -140,11 +141,16 @@ public sealed class CommandContext
     {
         var project = await ResolveProjectAsync(ct);
         var token = Credentials.Get(project.Id, Agent, ServerUrl)
-            ?? throw new CliException(ErrorCodes.Unauthorized,
+            ?? throw new CliException(ErrorCodes.Unauthorized, Credentials.Legacy(project.Id).ContainsKey(Agent) ? UnboundHint :
                 $"No token for agent '{Agent}' in project '{project.Name}'. " +
                 $"Run `team join {Agent} --role <role>` or use --as <agent>.");
         return (TeamApiClient.Create(Env, ServerUrl, token, streaming), project);
     }
+
+    /// <summary>What to do with credentials.json entries from before protocol v2; it never suggests which server.</summary>
+    public const string UnboundHint =
+        "The saved credentials predate protocol v2 and are not bound to a server. The human must confirm it, outside agent sessions, " +
+        "in the project folder: `team admin bind-credentials --server <origin>`.";
 
     public TeamApiClient Administrator()
     {

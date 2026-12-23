@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
 using AgentTeam.Storage.Sqlite;
@@ -74,6 +75,67 @@ public static class AdminCommand
             ctx.Printer.Line("Imported local owner access. Trust the public certificate exported from /data/server.crt in your browser before opening the board.");
             return 0;
         }));
+        admin.Add(BindCredentials(factory));
         return admin;
+    }
+
+    /// <summary>
+    /// T-36 #20: the owner confirms which server the credentials saved before protocol v2 belong to. The origin comes only
+    /// from --server, never from AGENT_TEAM_SERVER or the repository's configuration.
+    /// </summary>
+    private static Command BindCredentials(CommandFactory factory) =>
+        factory.Create("bind-credentials", "After an upgrade: bind this project's saved credentials to the server you name (--server)", async (ctx, ct) =>
+        {
+            ctx.RefuseInsideAgentSession("admin bind-credentials", "only the human confirms the server of saved credentials");
+            if (ctx.Agent != Identity.Human)
+                throw new CliException(ErrorCodes.HumanOnly, "Only the human confirms the server of saved credentials.");
+            if (ctx.ExplicitServer is not { } server)
+                throw new CliException(ErrorCodes.ValidationError, "Name the server with --server <origin>: it is never guessed.",
+                    new() { ["field"] = "server" });
+            var origin = CredentialStore.Origin(server);
+            var (project, located) = LocalProject(ctx);
+            var legacy = ctx.Credentials.Legacy(project);
+            var human = legacy.GetValueOrDefault(Identity.Human) ?? ctx.Credentials.Get(project, Identity.Human, origin)
+                ?? throw new CliException(ErrorCodes.Unauthorized,
+                    "No saved human credential for this project. For lost access see `team admin reset-human --help`.");
+            // A wrong origin would strand the credentials: the named server must know this project's human first.
+            using (var api = TeamApiClient.Create(ctx.Env, origin, human))
+            {
+                await api.HealthAsync(ct);
+                await api.SessionsAsync(project, ct);
+            }
+            var bound = ctx.Credentials.BindLegacy(project, origin);
+            if (located is { } found)
+            {
+                var config = found.Config with { Server = origin, ProtocolVersion = Protocol.Version };
+                config.Save(found.Root);
+                InitCommand.MergeMcpJson(Path.Combine(found.Root, InitCommand.McpFileName),
+                    $"{origin}{Routes.Fill(Routes.Mcp, ("projectId", project))}");
+                located = (config, found.Root);
+            }
+            new KnownProjects(ctx.Env.DataDirectory, ctx.Env.Time).Rebind(project, origin, located);
+            ctx.Printer.Result(new { project, server = origin, bound }, () =>
+            {
+                ctx.Printer.Line(bound.Count == 0 ? $"Nothing left to bind for project {project}."
+                    : $"Bound to {origin}: {string.Join(", ", bound)}.");
+                if (located != null)
+                    ctx.Printer.Line($"Updated .team/config.json and {InitCommand.McpFileName}. Restart the agents that use MCP.");
+            });
+            return 0;
+        });
+
+    /// <summary>--project (an id, or a name recorded on this computer), otherwise the project of the current folder. No server is asked.</summary>
+    private static (string Id, (ProjectConfig Config, string Root)? Located) LocalProject(CommandContext ctx)
+    {
+        var located = ctx.Located;
+        if (ctx.ProjectOption?.Trim() is not { } wanted)
+        {
+            return located is { } here ? (here.Config.ProjectId, here)
+                : throw new CliException(ErrorCodes.ProjectNotFound, "Run this in the project folder or use --project <id>.");
+        }
+        var named = new KnownProjects(ctx.Env.DataDirectory).List()
+            .Where(p => p.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        var id = named.Length == 1 ? named[0].ProjectId : wanted;
+        return (id, located?.Config.ProjectId == id ? located : null);
     }
 }
