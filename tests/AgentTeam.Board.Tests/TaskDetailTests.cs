@@ -63,7 +63,7 @@ public sealed class TaskDetailTests(BoardFixture board) : IClassFixture<BoardFix
     [Fact]
     public async Task A_comment_from_the_page_is_listed_and_delivered_to_the_assignee()
     {
-        var project = await board.SeedProjectAsync("detail-comment");
+        var project = await board.SeedProjectAsync("detail-comment", write: true);
         var seed = new ProjectSeed(board, project);
         var dev = await seed.JoinAsync("dev-1");
         var task = await seed.CreateTaskAsync("Login page");
@@ -87,7 +87,7 @@ public sealed class TaskDetailTests(BoardFixture board) : IClassFixture<BoardFix
     [Fact]
     public async Task A_server_error_is_shown_inline_and_the_text_is_kept()
     {
-        var project = await board.SeedProjectAsync("detail-error");
+        var project = await board.SeedProjectAsync("detail-error", write: true);
         var seed = new ProjectSeed(board, project);
         var task = await seed.CreateTaskAsync("Login page");
         var page = await board.OpenBoardAsync(project);
