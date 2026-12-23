@@ -17,6 +17,7 @@ public sealed record BoardAccessRequest
 /// </summary>
 public sealed record BoardAccessDto(string Token, string Url)
 {
+    public DateTimeOffset? ReadExpiresAt { get; init; }
     public string? SessionId { get; init; }
     public string? WriteToken { get; init; }
     public DateTimeOffset? WriteExpiresAt { get; init; }

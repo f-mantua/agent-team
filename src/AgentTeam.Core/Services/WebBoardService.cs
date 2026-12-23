@@ -51,6 +51,7 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         return new BoardAccessDto(token, $"{serverUrl.TrimEnd('/')}{page}#{fragment}")
         {
             SessionId = device,
+            ReadExpiresAt = now + LinkLifetime,
             AnswerToken = answer,
             AnswerExpiresAt = answer is null ? null : answerExpires,
         };
