@@ -31,7 +31,7 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "process groups and sh shims: Unix only");
-        h = await E2EHarness.StartAsync();
+        h = await E2EHarness.StartAsync(messagesPerMinute: 2000);
         fake = FakeCliPath.Create();
         dir = h.NewProjectDir("shop");
         projectId = await h.InitProjectAsync(dir, "shop", ("dev-1", "dev"), ("tester", "tester"));

@@ -18,8 +18,8 @@ public sealed class DockerTests(DockerTests.Image image) : IClassFixture<DockerT
         await using var c = await image.RunAsync();
 
         var healthy = await c.WaitHealthyAsync(TimeSpan.FromSeconds(10));
-        using var http = new HttpClient();
-        var health = await http.GetFromJsonAsync<HealthDto>($"{c.Url}/api/v1/health", TeamJson.Options);
+        using var http = await c.ClientAsync();
+        var health = await http.GetFromJsonAsync<HealthDto>($"{c.Url}/api/v2/health", TeamJson.Options);
 
         Assert.True(healthy, await c.LogsAsync());
         Assert.Equal(Image.Version, health!.Version);
@@ -32,7 +32,7 @@ public sealed class DockerTests(DockerTests.Image image) : IClassFixture<DockerT
         await c.WaitHealthyAsync(TimeSpan.FromSeconds(10));
 
         var uid = await Docker("exec", c.Name, "id", "-u");
-        var health = await Docker("exec", c.Name, "team", "health");
+        var health = await Docker("exec", c.Name, "env", "AGENT_TEAM_HOME=/data/probe", "team", "health", "--server", "https://127.0.0.1:5199");
         var version = await Docker("exec", c.Name, "team", "--version");
 
         Assert.NotEqual("0", uid.Out.Trim());
@@ -51,17 +51,17 @@ public sealed class DockerTests(DockerTests.Image image) : IClassFixture<DockerT
             await using (var first = await image.RunAsync(volume))
             {
                 await first.WaitHealthyAsync(TimeSpan.FromSeconds(10));
-                using var http = new HttpClient();
-                var created = await http.PostAsJsonAsync($"{first.Url}/api/v1/projects", new { name = "persisted" }, TeamJson.Options);
+                using var http = await first.ClientAsync();
+                var created = await http.PostAsJsonAsync($"{first.Url}/api/v2/projects", new { name = "persisted" }, TeamJson.Options);
                 Assert.True(created.IsSuccessStatusCode, await created.Content.ReadAsStringAsync());
                 projectId = (await created.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(TeamJson.Options))
                     .GetProperty("project").GetProperty("id").GetString()!;
             }
             await using var second = await image.RunAsync(volume);
             await second.WaitHealthyAsync(TimeSpan.FromSeconds(10));
-            using var http2 = new HttpClient();
+            using var http2 = await second.ClientAsync();
 
-            var projects = await http2.GetStringAsync($"{second.Url}/api/v1/projects");
+            var projects = await http2.GetStringAsync($"{second.Url}/api/v2/projects");
 
             Assert.Contains(projectId, projects);
             Assert.Contains("persisted", projects);
@@ -103,7 +103,7 @@ public sealed class DockerTests(DockerTests.Image image) : IClassFixture<DockerT
     public sealed class Image : IAsyncLifetime
     {
         public const string Version = "0.0.0-dockertest.1";
-        public const string Tag = "agent-team:dockertest";
+        public static readonly string Tag = "agent-team:dockertest-" + Guid.NewGuid().ToString("N");
         private string? skip;
 
         public void Require() => Gate.Check(Gate.DockerVariable, () => skip);
@@ -139,7 +139,9 @@ public sealed class DockerTests(DockerTests.Image image) : IClassFixture<DockerT
             var port = FreePort();
             var name = "agent-team-test-" + Guid.NewGuid().ToString("N")[..8];
             var run = await Docker("run", "-d", "--name", name, "-p", $"127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}:5199",
-                "-v", (volume ?? name) + ":/data", Tag);
+                "--health-cmd", "AGENT_TEAM_HOME=/data/probe team health --server https://127.0.0.1:5199",
+                "-v", (volume ?? name) + ":/data", Tag, "serve", "--network", "--local-compose",
+                "--host", "0.0.0.0", "--origin", $"https://127.0.0.1:{port}", "--data-dir", "/data");
             Assert.True(run.ExitCode == 0, run.Error);
             return new Container(name, port, ownsVolume: volume is null);
         }
@@ -157,7 +159,22 @@ public sealed class DockerTests(DockerTests.Image image) : IClassFixture<DockerT
     public sealed class Container(string name, int port, bool ownsVolume) : IAsyncDisposable
     {
         public string Name { get; } = name;
-        public string Url { get; } = $"http://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}";
+        public string Url { get; } = $"https://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}";
+
+        public async Task<HttpClient> ClientAsync()
+        {
+            var pem = await Docker("exec", Name, "cat", "/data/server.crt");
+            using var pin = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(pem.Out);
+            var expected = pin.RawData;
+            var client = new HttpClient(new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = (_, peer, _, _) =>
+                    peer != null && peer.RawData.AsSpan().SequenceEqual(expected)
+            });
+            var admin = await Docker("exec", Name, "cat", "/data/admin.token");
+            client.DefaultRequestHeaders.Authorization = new("Bearer", admin.Out.Trim());
+            return client;
+        }
 
         public async Task<bool> WaitHealthyAsync(TimeSpan within)
         {

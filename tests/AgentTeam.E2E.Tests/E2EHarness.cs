@@ -25,6 +25,7 @@ public sealed record Run(int ExitCode, string Out, string Error)
 /// </summary>
 public sealed class E2EHarness : IAsyncDisposable
 {
+    private int MessageLimit { get; init; }
     private WebApplication? _app;
 
     private E2EHarness()
@@ -44,9 +45,9 @@ public sealed class E2EHarness : IAsyncDisposable
     /// <summary>The running server's services (e.g. the store, for bulk seeding in load tests).</summary>
     public IServiceProvider Services => _app?.Services ?? throw new InvalidOperationException("The server is not running.");
 
-    public static async Task<E2EHarness> StartAsync()
+    public static async Task<E2EHarness> StartAsync(int messagesPerMinute = 60)
     {
-        var h = new E2EHarness();
+        var h = new E2EHarness { MessageLimit = messagesPerMinute };
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -65,7 +66,7 @@ public sealed class E2EHarness : IAsyncDisposable
 
     public async Task StartServerAsync()
     {
-        var app = ServerHost.Build(new ServerOptions { Port = Port, DataDir = DataDir });
+        var app = ServerHost.Build(new ServerOptions { MessagesPerMinute = MessageLimit, Port = Port, DataDir = DataDir });
         try
         {
             await app.StartAsync();

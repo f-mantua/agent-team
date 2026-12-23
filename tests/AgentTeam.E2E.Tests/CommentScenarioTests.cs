@@ -69,6 +69,7 @@ public class CommentScenarioTests
         McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
         {
             Endpoint = new Uri($"{h.ServerUrl}{Routes.Fill(Routes.Mcp, ("projectId", pid))}"),
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + h.Token(pid, "dev-1") },
             TransportMode = HttpTransportMode.StreamableHttp,
         }));
 

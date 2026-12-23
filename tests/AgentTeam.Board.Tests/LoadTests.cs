@@ -63,7 +63,9 @@ public sealed class LoadTests(BoardFixture board, ITestOutputHelper output) : IC
         }
         await Expect(page.Locator("[data-testid^='agent-agent-']")).ToHaveCountAsync(20, new() { Timeout = Wait });
         await Expect(page.GetByTestId("feed").Locator("[data-testid^='msg-']")).ToHaveCountAsync(50, new() { Timeout = Wait });
-        return Stopwatch.GetElapsedTime(start);
+        var elapsed = Stopwatch.GetElapsedTime(start);
+        await page.Context.CloseAsync(); // Release the stream before the next independent measurement.
+        return elapsed;
     }
 
     /// <summary>Tasks over REST, assigned round-robin and spread evenly over the five statuses (moved by the assignee).</summary>

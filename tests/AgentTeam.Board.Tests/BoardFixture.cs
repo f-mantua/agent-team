@@ -58,6 +58,7 @@ public sealed class BoardFixture : IAsyncLifetime
     {
         _app = ServerHost.Build(new ServerOptions
         {
+            MessagesPerMinute = 2000, // load fixture seeds 500 tasks with notifications
             Port = Port,
             DataDir = Directory.CreateDirectory(Path.Combine(Root, "data")).FullName,
             Time = Time,

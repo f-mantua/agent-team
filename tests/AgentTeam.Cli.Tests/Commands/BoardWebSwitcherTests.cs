@@ -99,8 +99,8 @@ public sealed class BoardWebSwitcherTests : IAsyncLifetime
 
         var (token, others) = ParseFragment((await h.RunAsync("board", "--web", "--no-open", "--json")).Json<BoardAccessDto>().Url);
 
-        // The server answers 403 to a valid board token of another project.
-        Assert.Equal(HttpStatusCode.Forbidden, await BoardViewStatusAsync(other, token));
+        // The server answers 401 to a valid board token of another project.
+        Assert.Equal(HttpStatusCode.Unauthorized, await BoardViewStatusAsync(other, token));
         Assert.Equal(HttpStatusCode.OK, await BoardViewStatusAsync(other, Assert.Single(others).Token));
     }
 
