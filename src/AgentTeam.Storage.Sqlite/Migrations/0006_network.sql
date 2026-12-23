@@ -32,6 +32,9 @@ SELECT l.id,t.project_id,t.agent,
 FROM agent_tokens t JOIN legacy_sessions l USING(token_hash);
 UPDATE agent_tokens SET session_id = (SELECT id FROM legacy_sessions l WHERE l.token_hash = agent_tokens.token_hash);
 DROP TABLE legacy_sessions;
+-- Keep all seven fractional digits of the UTC timestamp on legacy links.
+UPDATE agent_tokens SET expires_at = date(substr(created_at,1,10),'+1 day') || substr(created_at,11)
+WHERE kind = 'board' AND expires_at IS NULL;
 UPDATE agent_tokens SET expires_at = strftime('%Y-%m-%dT%H:%M:%f0000Z','now','+30 days')
 WHERE kind = 'session' AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%f0000Z','now','+30 days'));
 
