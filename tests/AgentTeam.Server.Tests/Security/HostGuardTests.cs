@@ -39,15 +39,10 @@ public class HostGuardTests
     }
 
     [Fact]
-    public async Task The_configured_address_is_accepted_and_any_address_accepts_only_loopback()
+    public async Task External_hosts_require_explicit_network_mode()
     {
-        await using var lan = await TestApp.StartAsync(host: "192.168.1.10");
-        await using var any = await TestApp.StartAsync(host: "0.0.0.0");
-
-        Assert.Equal(200, (int)(await SendAsync(lan, host: "192.168.1.10:5199")).StatusCode);
-        Assert.Equal(200, (int)(await SendAsync(any, host: "127.0.0.1:5199")).StatusCode);
-        Assert.Equal(403, (int)(await SendAsync(any, host: "0.0.0.0:5199")).StatusCode);
-        Assert.Equal(403, (int)(await SendAsync(any, host: "attacker.example:5199")).StatusCode);
+        await Assert.ThrowsAsync<ArgumentException>(() => TestApp.StartAsync(host: "192.168.1.10"));
+        await Assert.ThrowsAsync<ArgumentException>(() => TestApp.StartAsync(host: "0.0.0.0"));
     }
 
     [Theory]
