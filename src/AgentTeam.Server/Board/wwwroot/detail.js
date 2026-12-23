@@ -28,6 +28,7 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   const send = el('button', { className: 'button primary', testid: 'comment-send', text: 'Comment', attrs: { type: 'submit' } });
   const error = el('p', { className: 'error', testid: 'comment-error', hidden: true, attrs: { role: 'alert' } });
   const form = el('form', { className: 'comment-form' }, input, el('div', { className: 'form-row' }, error, send));
+  form.hidden = true;
 
   const backdrop = el('div', { className: 'backdrop', hidden: true });
   root.before(backdrop);

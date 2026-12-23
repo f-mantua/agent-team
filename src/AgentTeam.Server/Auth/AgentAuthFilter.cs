@@ -25,7 +25,7 @@ public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
         if (caller.Kind == TokenKind.Board && http.GetEndpoint()?.Metadata.GetMetadata<BoardLinkAllowed>() is null)
         {
             throw TeamException.Of(Contracts.ErrorCodes.Unauthorized,
-                "A board link works only for the web board (reading the board and commenting): use the human's session token.");
+                "A board link works only for the web board (reading the board): use the human's session token.");
         }
         if (caller.Kind == TokenKind.Answer && http.GetEndpoint()?.Metadata.GetMetadata<AnswerTokenAllowed>() is null)
         {

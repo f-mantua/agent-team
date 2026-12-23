@@ -17,14 +17,14 @@ export class ApiError extends Error {
 export class AnswerUnauthorizedError extends Error {}
 
 /**
- * Calls under /api/v1/projects/{projectId}; paths are relative to it ('' is the project itself).
+ * Calls under /api/v2/projects/{projectId}; paths are relative to it ('' is the project itself).
  * `use(projectId, token)` points the same api at another project (the project switcher, 006 US5): modules keep
  * their reference and every later call goes to the new project with its own token.
  */
 export function createApi(initialProjectId, initialToken, initialAnswerToken = null) {
   let token = initialToken;
   let answerToken = initialAnswerToken;
-  let base = `/api/v1/projects/${encodeURIComponent(initialProjectId)}`;
+  let base = `/api/v2/projects/${encodeURIComponent(initialProjectId)}`;
 
   async function request(method, path, body) {
     const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
@@ -78,7 +78,7 @@ export function createApi(initialProjectId, initialToken, initialAnswerToken = n
       return answerToken;
     },
     use(projectId, newToken, newAnswerToken = null) {
-      base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
+      base = `/api/v2/projects/${encodeURIComponent(projectId)}`;
       token = newToken;
       answerToken = newAnswerToken;
     },
