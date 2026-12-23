@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -52,15 +51,8 @@ public static class AdminCommand
                 throw new CliException(ErrorCodes.ValidationError,"Specify --server https://127.0.0.1:<published-port>.");
             async Task<string> ReadAsync(string file)
             {
-                var info = new ProcessStartInfo("docker")
-                {
-                    UseShellExecute = false, RedirectStandardOutput = true, WorkingDirectory = ctx.Env.CurrentDirectory,
-                    ArgumentList = { "compose", "exec", "-T", "server", "cat", "/data/" + file }
-                };
-                using var process = Process.Start(info) ?? throw new IOException("Docker Compose unavailable.");
-                var result = await process.StandardOutput.ReadToEndAsync(ct);
-                await process.WaitForExitAsync(ct);
-                if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(result))
+                var result = await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["cat", "/data/" + file], ct);
+                if (string.IsNullOrWhiteSpace(result))
                     throw new CliException(ErrorCodes.ValidationError,"Cannot import local Compose data.");
                 return result.Trim();
             }

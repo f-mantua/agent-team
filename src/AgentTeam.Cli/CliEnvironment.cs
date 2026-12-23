@@ -79,6 +79,30 @@ public sealed record CliEnvironment
     /// <summary>Runs the team console UI (006); tests use a fake or a headless host.</summary>
     public Func<Console.ConsoleStart, CancellationToken, Task<int>> RunConsole { get; init; } = Console.ConsoleHost.RunAsync;
 
+    /// <summary>
+    /// Runs a command in the Compose deployment of a folder (`docker compose exec -T server …`): its stdout, or null when it
+    /// failed. Tests use a fake.
+    /// </summary>
+    public Func<string, IReadOnlyList<string>, CancellationToken, Task<string?>> ComposeExec { get; init; } = RunComposeExecAsync;
+
+    private static async Task<string?> RunComposeExecAsync(string folder, IReadOnlyList<string> command, CancellationToken ct)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("docker")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            WorkingDirectory = folder,
+        };
+        foreach (var argument in (string[])["compose", "exec", "-T", "server", .. command])
+        {
+            info.ArgumentList.Add(argument);
+        }
+        using var process = System.Diagnostics.Process.Start(info) ?? throw new IOException("Docker Compose unavailable.");
+        var output = await process.StandardOutput.ReadToEndAsync(ct);
+        await process.WaitForExitAsync(ct);
+        return process.ExitCode == 0 ? output : null;
+    }
+
     /// <summary>The instance's data folder: AGENT_TEAM_HOME or ~/.agent-team.</summary>
     public string DataDirectory => Variable(HomeVariable) is { Length: > 0 } home
         ? home
