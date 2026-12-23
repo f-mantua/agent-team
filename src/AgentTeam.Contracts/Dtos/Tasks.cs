@@ -50,7 +50,7 @@ public record TaskDto
 
 public sealed record ClaimTaskRequest(int? ExpectedVersion = null);
 
-public sealed record AssignTaskRequest(string Assignee);
+public sealed record AssignTaskRequest(string Assignee, int? ExpectedVersion = null);
 
 public sealed record UpdateTaskStatusRequest
 {

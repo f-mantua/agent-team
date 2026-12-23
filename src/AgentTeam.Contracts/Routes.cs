@@ -74,6 +74,7 @@ public static class Routes
 /// <summary>MCP tool names (contracts/mcp-tools.md).</summary>
 public static class McpToolNames
 {
+    public const string RenewSession = "renew_session";
     public const string Join = "join";
     public const string WhoAmI = "whoami";
     public const string ListMembers = "list_members";

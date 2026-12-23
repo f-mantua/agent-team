@@ -16,6 +16,7 @@ public sealed record TeamDto
 
 public sealed record JoinRequest
 {
+    public string? Invitation { get; init; }
     public required string Name { get; init; }
     public required string Role { get; init; }
     public CliKind CliKind { get; init; } = CliKind.Other;

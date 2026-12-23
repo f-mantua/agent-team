@@ -6,6 +6,7 @@ namespace AgentTeam.Contracts;
 /// <summary>Optional body of POST board/access (007): also create an answer token, valid `AnswerHours` (1-168, default 8).</summary>
 public sealed record BoardAccessRequest
 {
+    public bool Write { get; init; }
     public bool Answer { get; init; }
     public int? AnswerHours { get; init; }
 }
@@ -16,6 +17,9 @@ public sealed record BoardAccessRequest
 /// </summary>
 public sealed record BoardAccessDto(string Token, string Url)
 {
+    public string? SessionId { get; init; }
+    public string? WriteToken { get; init; }
+    public DateTimeOffset? WriteExpiresAt { get; init; }
     public string? AnswerToken { get; init; }
     public DateTimeOffset? AnswerExpiresAt { get; init; }
 }
