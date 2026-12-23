@@ -468,7 +468,7 @@ async function start() {
     stopProject = () => {};
     const mine = ++run;
     const projectId = currentId;
-    api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId), storageGet(WRITE_KEY(projectId)));
+    api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId));
     resetWriter();
     answerRefused = false;
     detail.close();
@@ -485,6 +485,9 @@ async function start() {
       try {
         const next = await api.get('/board/view');
         if (mine !== run) return;
+        if (next.project.id !== projectId) throw new Error("Unexpected board project");
+        api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId), storageGet(WRITE_KEY(projectId)));
+        resetWriter(next.project);
         showView(next);
       } catch (error) {
         if (mine !== run) return;

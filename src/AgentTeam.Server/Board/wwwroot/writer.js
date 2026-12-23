@@ -7,12 +7,13 @@ export function createWriter(api) {
   const confirm = panel.querySelector('#confirm');
   const info = panel.querySelector('output');
   let draft;
+  let project = null;
   let generation = 0;
 
   async function submit(form, path, body) {
     const current = generation;
     const fields = form.querySelector('fieldset');
-    if (fields.disabled || !api.canWrite) return;
+    if (fields.disabled || !api.canWrite || project?.id !== api.projectId) return;
     fields.disabled = true;
     info.textContent = 'Sending…';
     try {
@@ -37,11 +38,12 @@ export function createWriter(api) {
   };
   directive.onsubmit = (event) => {
     event.preventDefault();
+    if (!api.canWrite || project?.id !== api.projectId) return;
     const to = directive.elements.to.value.split(',').map(s => s.trim()).filter(Boolean);
     const body = directive.elements.body.value;
-    draft = { to, body, type: 'directive', priority: 'urgent', idempotencyKey: crypto.randomUUID() };
+    draft = { projectId: project.id, message: { to, body, type: 'directive', priority: 'urgent', idempotencyKey: crypto.randomUUID() } };
     confirm.querySelector('p').textContent =
-      document.querySelector('h1').textContent + ' → ' + to.join(', ') + '\n' + body;
+      project.name + " (" + project.id + ")" + ' → ' + to.join(', ') + '\n' + body;
     confirm.hidden = false;
   };
   function cancel() {
@@ -51,11 +53,12 @@ export function createWriter(api) {
   directive.oninput = cancel;
   confirm.querySelector('#cancel').onclick = cancel;
   confirm.querySelector('#send').onclick = () => {
-    if (draft) submit(directive, '/messages', draft);
+    if (draft?.projectId === api.projectId) submit(directive, "/messages", draft.message);
   };
-  return () => {
+  return (loaded = null) => {
+    project = loaded;
     generation++;
-    panel.hidden = !api.canWrite;
+    panel.hidden = !api.canWrite || project?.id !== api.projectId;
     info.textContent = '';
     cancel();
     for (const form of [create, directive]) {

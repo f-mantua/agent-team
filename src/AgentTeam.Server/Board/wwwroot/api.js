@@ -23,6 +23,7 @@ export class AnswerUnauthorizedError extends Error {}
  */
 export function createApi(initialProjectId, initialToken, initialAnswerToken = null) {
   let token = initialToken;
+  let activeProject = initialProjectId;
   let answerToken = initialAnswerToken;
   let writeToken = null;
   let base = `/api/v2/projects/${encodeURIComponent(initialProjectId)}`;
@@ -78,9 +79,11 @@ export function createApi(initialProjectId, initialToken, initialAnswerToken = n
     get answerToken() {
       return answerToken;
     },
+    get projectId() { return activeProject; },
     get canWrite() { return Boolean(writeToken); },
     use(projectId, newToken, newAnswerToken = null, grant = null) {
       writeToken = grant;
+      activeProject = projectId;
       base = `/api/v2/projects/${encodeURIComponent(projectId)}`;
       token = newToken;
       answerToken = newAnswerToken;
