@@ -30,3 +30,27 @@ team serve --data-dir "$AGENT_TEAM_HOME"
 In another owner terminal with the same environment, run `team projects`, then `team init --name local-check` in a fresh folder. Check the managed worktree with its project ID and no config. For recovery stop all clients and the server, restore the matching backup into a new private directory and point the old binaries there. Do not mix database versions or reuse credentials from the failed upgrade. Keep restored systems offline until credentials issued since the snapshot have been reconciled.
 
 For Compose use a fresh project name (`export COMPOSE_PROJECT_NAME=networkfixture`) and `export AGENT_TEAM_PORT=55199`. Follow the Compose gate above with `https://127.0.0.1:55199` as both AGENT_TEAM_SERVER and import origin. Verify `docker compose ps` shows only loopback publication. Stop the fixture with `docker compose stop`.
+
+## Verification record, 2026-12-23
+
+The .NET 11 solution built with zero warnings and errors. The test executables passed in
+successive runs across the review fixes. Counts were 354 Core, 61 SQLite, 239 Server,
+1,573 CLI, 98 E2E and 104 Chromium board tests. The distribution suite passed 27 tests
+including Linux single-file publish, startup, init and embedded board. Five Docker tests
+could not start because Buildx could not write its activity file in the sandbox.
+Compose configuration resolved port 55199 to host 127.0.0.1 with the matching HTTPS origin.
+Live container startup, import, persistence and certificate replacement still need verification.
+
+- SC-001 passed six-view portrait checks at 360 and 390 CSS pixels, question tests,
+  loopback TLS and independent QR decoding. Physical phone timing and tailnet connectivity remain unmeasured.
+- SC-002 passed two-viewer delivery within two seconds for ten paired create taps, assignment
+  and move controls, stale assignment refresh, directive preview, cancellation and delivery.
+- SC-003 passed twenty concurrent redemptions, authenticated resume and scope checks.
+- SC-004 passed quota, rotation, expiry, grouped revocation, open wait and stream checks.
+  Task notifications reserve capacity before mutation. A concurrent losing update can consume
+  a reserved slot until the rolling minute ends.
+
+Constitution review covered I–III through the v2 contract, shared Core services and CLI/MCP
+adapters, IV through failing regression tests before fixes, V–VI through loopback defaults,
+SQLite upgrade and restart tests, and VII through human-only provisioning and explicit grants.
+Keep the physical phone and live Docker checks open before release.
