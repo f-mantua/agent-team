@@ -56,7 +56,7 @@ public static class ServerHost
         builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(_ => CreateStore(options));
-        builder.Services.AddSingleton(sp => new TeamCore(sp.GetRequiredService<ITeamStore>(), options.Time));
+        builder.Services.AddSingleton(sp => new TeamCore(sp.GetRequiredService<ITeamStore>(), options.Time, options.MessagesPerMinute));
         builder.Services.AddTeamMcp();
         builder.Services.AddHostedService<AdminBootstrap>();
         builder.Services.AddHostedService<QuestionExpirySweep>();

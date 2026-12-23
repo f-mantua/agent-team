@@ -10,6 +10,8 @@ public sealed record ServerOptions
 
     public const int DefaultPort = 5199;
 
+    public int MessagesPerMinute { get; init; } = 60;
+
     public int Port { get; init; } = DefaultPort;
 
     /// <summary>Address to listen on (specs/003 R1): an IP address or "localhost". Loopback by default.</summary>

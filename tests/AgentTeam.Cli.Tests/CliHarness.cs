@@ -66,11 +66,11 @@ public sealed class CliHarness : IAsyncDisposable
     /// <summary>What the fake browser opener reports (false: opening failed).</summary>
     public bool BrowserOpens { get; set; } = true;
 
-    public static async Task<CliHarness> StartAsync()
+    public static async Task<CliHarness> StartAsync(int messagesPerMinute = 60)
     {
         var store = new AgentTeam.TestSupport.InMemoryTeamStore();
         var dirs = new TempDirs();
-        var app = ServerHost.Build(new ServerOptions { DataDir = dirs.DataDir, ConfigureWebHost = w => w.UseTestServer(), Store = () => store });
+        var app = ServerHost.Build(new ServerOptions { MessagesPerMinute = messagesPerMinute, DataDir = dirs.DataDir, ConfigureWebHost = w => w.UseTestServer(), Store = () => store });
         await app.StartAsync();
         return new CliHarness(app, store, dirs);
     }

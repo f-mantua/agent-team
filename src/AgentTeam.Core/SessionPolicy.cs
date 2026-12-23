@@ -11,7 +11,7 @@ public interface ISessionRepository
     Task<bool> RotateAsync(string? project, string oldHash, string newHash, DateTimeOffset now, DateTimeOffset expires);
 }
 
-public sealed class SessionPolicy(ITeamStore store, ITokenService tokens, TimeProvider time)
+public sealed class SessionPolicy(ITeamStore store, ITokenService tokens, TimeProvider time, int messagesPerMinute = 60)
 {
     private readonly Dictionary<(string Project,string Actor),Queue<DateTimeOffset>> messages = [];
     private readonly Dictionary<(string Hash,bool Stream),int> slots = [];
@@ -24,7 +24,7 @@ public sealed class SessionPolicy(ITeamStore store, ITokenService tokens, TimePr
             if (!messages.TryGetValue(key,out var window)) messages[key] = window = new();
             var now = time.GetUtcNow();
             while (window.TryPeek(out var oldest) && oldest <= now.AddMinutes(-1)) window.Dequeue();
-            if (window.Count >= 60) throw Limited((int)Math.Ceiling((window.Peek().AddMinutes(1)-now).TotalSeconds));
+            if (window.Count >= messagesPerMinute) throw Limited((int)Math.Ceiling((window.Peek().AddMinutes(1)-now).TotalSeconds));
             window.Enqueue(now);
         }
     }

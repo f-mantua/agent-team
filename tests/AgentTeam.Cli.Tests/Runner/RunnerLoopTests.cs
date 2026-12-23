@@ -16,7 +16,7 @@ public class RunnerLoopTests
     [Fact]
     public async Task Quiet_backlog_does_not_trigger_a_turn_or_hide_directives()
     {
-        await using var f = await StartAsync();
+        await using var f = await StartAsync(1000);
         using var sender = f.Api("human");
         using var recipient = f.Api("be-dev");
         var ct = TestContext.Current.CancellationToken;
@@ -238,9 +238,9 @@ public class RunnerLoopTests
         }
     }
 
-    static async Task<Fixture> StartAsync()
+    static async Task<Fixture> StartAsync(int messagesPerMinute = 60)
     {
-        var h = await CliHarness.StartAsync();
+        var h = await CliHarness.StartAsync(messagesPerMinute);
         var pid = await h.SetupProjectAsync();
         await h.JoinAsync("be-dev");
         var files = RunnerFiles.For(h.Dirs.DataDir, pid, "be-dev");
@@ -1867,7 +1867,7 @@ public class RunnerLoopTests
     public async Task Recovery_hands_over_every_unacknowledged_message_not_only_the_first_hundred()
     {
         // PR #14 item 14.
-        await using var f = await StartAsync();
+        await using var f = await StartAsync(1000);
         for (var i = 0; i < 130; i++)
         {
             await f.SendAsync($"message-{i:D3}");

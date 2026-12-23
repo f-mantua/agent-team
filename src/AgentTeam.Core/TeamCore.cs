@@ -11,7 +11,7 @@ namespace AgentTeam.Core;
 /// </summary>
 public sealed class TeamCore
 {
-    public TeamCore(ITeamStore store, TimeProvider? time = null)
+    public TeamCore(ITeamStore store, TimeProvider? time = null, int messagesPerMinute = 60)
     {
         Store = store;
         Time = time ?? TimeProvider.System;
@@ -25,7 +25,8 @@ public sealed class TeamCore
         Boards = new TaskBoardResolver(store);
         Agents = new AgentService(store, Time, Tokens, Notifier, Events);
         Teams = new TeamService(store, Time, Agents);
-        Sessions = new SessionPolicy(store, Tokens, Time);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(messagesPerMinute);
+        Sessions = new SessionPolicy(store, Tokens, Time, messagesPerMinute);
         Messaging = new MessagingService(store, Time, Ids, Notifier, Events, Sessions);
         Questions = new QuestionService(store, Time, Notifier, Messaging, Events);
         Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
