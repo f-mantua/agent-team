@@ -111,6 +111,26 @@ public sealed class LegacyCredentialTests
         Assert.Equal(before, File.ReadAllText(CredentialsPath(h)));
     }
 
+    private sealed class LaterClock(TimeSpan ahead) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + ahead;
+    }
+
+    [Theory] // T-36 #21: an expired human credential needs an offline reset, so status warns before that.
+    [InlineData(20, false)]
+    [InlineData(25, true)]
+    public async Task Status_warns_the_human_in_the_last_week_of_the_credential(int days, bool warns)
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+
+        var res = await Cli.RunAsync(h.Environment() with { Time = new LaterClock(TimeSpan.FromDays(days)) }, ["status", "--json"]);
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Equal(warns, res.Error.Contains("team renew", StringComparison.Ordinal));
+        Assert.DoesNotContain("team renew", res.Out, StringComparison.Ordinal);
+    }
+
     private sealed class OtherServer : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
