@@ -61,12 +61,17 @@ less install.sh && sh install.sh
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/f-mantua/agent-team/main/compose.yaml
 docker compose up -d          # image ghcr.io/f-mantua/agent-team, port 5199 on this computer only
-team health                   # ok · server 0.2.0 · protocol 1.1 · http://127.0.0.1:5199
+export AGENT_TEAM_SERVER=https://127.0.0.1:5199
+team admin import-compose --server "$AGENT_TEAM_SERVER"
+team health
 ```
 
 Data lives in the Docker volume `agent-team-data` and survives upgrades
 (`docker compose pull && docker compose up -d`). The port is published on `127.0.0.1` only: keep it
-that way, some endpoints need no token and traffic is plain HTTP.
+that way. Run the import only from your trusted deployment directory. It pins the generated
+certificate for the selected HTTPS port. For browser access, export the public certificate with
+`docker compose cp server:/data/server.crt ./server.crt` and trust it on that computer.
+Repeat the import after replacing the certificate. Keep the key and owner token private.
 
 **Without Docker**: run `team serve` in a terminal of its own and leave it open (data in
 `~/.agent-team`). Use one of the two, not both: they would compete for port 5199.
@@ -83,14 +88,29 @@ that way, some endpoints need no token and traffic is plain HTTP.
 | `~/.agent-team/credentials.json` | your computer | **never**: your human token and the agents' CLI tokens (readable by you only) |
 | `team.db` | `~/.agent-team` or the Docker volume | **never**: messages, tasks, comments |
 
-The project id in `.team/config.json` is not a secret, and it does not need to be **as long as the
-server is reachable from your computer only** (the default, also with the compose file): `join`
-needs no token, so anyone who can reach the server and knows the id can join the project or resume
-an agent. The server also refuses requests addressed to other host names and requests from other
-web sites (DNS rebinding protection), and board links work only for the board and expire after 24
-hours. Do not expose the server to your network yet (`--host`, `-p 5199:5199`): a later version
-adds what that needs. What Agent Team protects, and what it does not (agents run with your account),
-is in [SECURITY.md](SECURITY.md).
+### Private phone access
+
+The default server listens on loopback. For a phone on your private network, choose an interface
+address reachable by that phone, such as the server's Tailscale IP. Use a DNS name the phone can
+resolve and a trusted PEM certificate for that name. Restrict access to your devices.
+
+```bash
+team serve --network --host "$ADDRESS" --port 5199 --origin "https://$HOST:5199" --cert "$CERT" --key "$KEY"
+# In another owner terminal with the same private data directory
+export AGENT_TEAM_SERVER="https://$HOST:5199"
+team init --name phone
+team board --web --qr --answer --no-open
+```
+
+Check the powers and expiry before scanning. Widen the terminal to the printed column count.
+Treat links and QR codes as passwords. Anyone with a copy inherits the granted actions.
+Read lasts 24 hours. Add `--answer` to answer questions or `--write` to create, assign,
+move and comment on tasks and send confirmed directives. Each defaults to eight hours.
+Use `team sessions` and `team revoke ID` to disconnect one device.
+
+For upgrades stop the server, back up the private data directory and CLI credentials together,
+then upgrade server, CLI and MCP clients together. Protocol v2 retires v1. Follow the
+[upgrade and recovery checks](specs/004-network-and-phone/quickstart.md) and [security model](SECURITY.md).
 
 ### From source (contributors)
 
@@ -148,7 +168,7 @@ Without MCP, agents can still use the `team` CLI alone (every operation exists i
 ### Main commands
 
 ```bash
-team join dev-1 --role dev --cli copilot             # the agent joins the team
+team invite dev-1 --role dev | team join dev-1 --role dev --cli copilot --invite-stdin
 team --as dev-1 send tester "Login ready" --type handoff --ref branch:feat/login --ref commit:<sha>
 team --as tester wait --until-message               # in the background: exits only when new messages arrive
 team --as tester inbox --ack                         # read and acknowledge
@@ -317,8 +337,7 @@ board token in the URL fragment and works only on this machine (`127.0.0.1`). Th
 - **Task detail**: click a card for description, history, related messages and comments, and add a
   comment as the human.
 
-Opening the board never marks messages as read for the agents. Write actions other than comments
-(creating, assigning or moving tasks, directives) stay in the CLI for now.
+Opening the board never marks messages as read for the agents. Comments and other writes require an explicit `--write` link.
 
 ## Protocol rules in brief
 

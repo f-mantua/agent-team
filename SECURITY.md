@@ -14,9 +14,9 @@ public issue. Only the latest release receives fixes.
 
 | | Protected | Not protected |
 |---|---|---|
-| **Other computers** | The server listens on `127.0.0.1` only (also with the compose file). | Exposing it (`--host`, `-p 5199:5199`) is not supported yet: `join` needs no credential and traffic is plain HTTP. |
+| **Other computers** | Loopback by default. External listeners require explicit network mode and TLS. Compose publishes only on host loopback. | Operators provide certificate trust, private connectivity and firewall rules. |
 | **Web sites in your browser** | Requests addressed to another host name or coming from another site are refused (DNS rebinding and cross-site protection). | — |
-| **Other users of the same computer** | The data folder is `700`, the database and `credentials.json` `600` (Unix). | They can still reach the port: `join` needs no credential (planned: invitations). |
+| **Other users of the same computer** | The data folder is `700`, the database and `credentials.json` `600` (Unix). | Other local users can still reach the port. Protect the owner files and Docker access. |
 | **Agents among themselves** | Each agent has its own token; a token works in its own project only; only the human can send a `directive`; `@all` and other teams only for the human and leads; board links only reach the board and expire after 24 hours. | An agent runs with your account and can read `~/.agent-team/credentials.json`, which also holds **your human token**: an agent can act as the human if it decides to. |
 | **Message content** | Messages, comments, tasks and contracts are shown as text (no HTML is rendered on the board). | Prompt injection: an agent that read something malicious can write misleading messages to the others. |
 
@@ -102,10 +102,10 @@ What follows from it:
 | What | Where | Notes |
 |---|---|---|
 | Messages, tasks, comments, contracts, events | `team.db` in `~/.agent-team` or the Docker volume | Plain text, kept while the project exists |
-| Token hashes | `team.db` | SHA-256 of 32-byte random tokens; tokens themselves are not stored by the server |
+| Token hashes | `team.db` | SHA-256 of 32-byte random tokens; the instance owner token also lives in a separate private file |
 | Your human token and the agents' CLI tokens | `~/.agent-team/credentials.json` | Owner-only file, never commit it |
 | Runner state, session ids and logs of `team up` | `~/.agent-team/runners/` | Owner-only; logs hold the turns' prompts and the CLIs' output |
-| Board links | your browser | The token is in the `#fragment` (not sent to the server's logs), scoped to the board, 24 hours |
+| Board links | your browser | The token is in the `#fragment` (not sent to the server's logs), 24 hours for read, 8 hours for writes and 1–168 hours for answers |
 
 ## Releases
 
@@ -121,8 +121,21 @@ gh attestation verify oci://ghcr.io/f-mantua/agent-team:<version> --repo f-mantu
 
 The executables are not code-signed (Authenticode, Apple notarization) yet.
 
-## Planned
+## Admission and recovery
 
-See [ROADMAP.md](ROADMAP.md): invitations for `join` and authenticated resume, an
-administration token for the project list, TLS and rate limits before any network mode, agents
-under a separate OS account or container so they cannot read the human token.
+The first startup creates private `admin.token` and `admin.origin` files. Administration grants
+project creation and listing. The project human controls invitations, device revocation and
+directives. A shared OS account can read the owner's credentials. Only run trusted agents.
+Compose imports store the origin, certificate and credential together in private
+`compose-PORT.json`. Never commit these files, send invitations in chat or log board URLs.
+
+Invitations expire after ten minutes and bind the project, name, role and team. Redemption
+also invalidates sibling invitations. Resume with a valid credential from the same origin.
+For a lost device revoke its session and issue a new invitation if enrollment is needed.
+Full credentials last 30 days. Use `team renew` or `team renew --admin` before expiry.
+For lost owner access stop the server, secure a private backup, move the missing or compromised
+owner file out of the data directory and restart under the owner account. Reimport Compose access.
+
+The service limits messages per actor and simultaneous waits and streams per credential.
+Respect Retry-After. A copied QR or board link can be used until expiry or revocation.
+Use `team board --web --revoke` to invalidate all project board grants. Avoid public hosting.
