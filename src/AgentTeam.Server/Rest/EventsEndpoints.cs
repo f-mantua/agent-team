@@ -33,7 +33,8 @@ public static class EventsEndpoints
             var cursor = string.IsNullOrEmpty(lastEventId) ? after : lastEventId;
             var filter = new EventFilter(projectId, team, agent, thread, type, includeRunner);
 
-            await core.Sessions.DuringAsync(projectId, http.Bearer()!, true, http.RequestAborted, async active =>
+            var bearer = http.Bearer()!;
+            await core.Sessions.DuringAsync(projectId, bearer, true, http.RequestAborted, async active =>
             {
                 http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
                 http.Response.ContentType = "text/event-stream";
@@ -48,6 +49,7 @@ public static class EventsEndpoints
                         var json = JsonSerializer.Serialize(e, TeamJson.Options);
                         // A transient event has no place in the log: no id, so it never becomes a resume point.
                         var id = EventService.IsTransient(e.Kind) ? "" : $"id: {e.Id}\n";
+                        await core.Sessions.RequireActiveAsync(projectId, bearer, linked.Token);
                         await http.Response.WriteAsync($"{id}event: {e.Kind}\ndata: {json}\n\n", active);
                         await http.Response.Body.FlushAsync(active);
                     }

@@ -68,6 +68,16 @@ public sealed class SessionPolicy(ITeamStore store, ITokenService tokens, TimePr
 
     private static TeamException Invalid() => TeamException.Of(ErrorCodes.Unauthorized,"The session expired or was revoked.");
 
+    public Task RequireActiveAsync(string project, string bearer, CancellationToken ct) =>
+        CheckAsync(project, tokens.Hash(bearer), ct);
+
+    private async Task CheckAsync(string project, string hash, CancellationToken ct)
+    {
+        var match = await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(project, hash), ct);
+        if (match == null || match.ExpiresAt <= time.GetUtcNow() || match.Agent.LeftAt != null)
+            throw Invalid();
+    }
+
     // Revalidate active requests against the same source as new calls, including bulk revocations and leave.
     public async Task<T> DuringAsync<T>(string project, string bearer, bool stream, CancellationToken ct,
         Func<CancellationToken,Task<T>> work)
@@ -84,6 +94,7 @@ public sealed class SessionPolicy(ITeamStore store, ITokenService tokens, TimePr
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(750),time);
+            await CheckAsync(project, hash, ct);
             var active = work(linked.Token);
             try
             {
@@ -91,11 +102,12 @@ public sealed class SessionPolicy(ITeamStore store, ITokenService tokens, TimePr
                 {
                     var tick = timer.WaitForNextTickAsync(ct).AsTask();
                     if (await Task.WhenAny(active,tick) == active || !await tick) break;
-                    var match = await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(project,hash),ct);
-                    if (match == null || match.ExpiresAt <= time.GetUtcNow() || match.Agent.LeftAt != null)
-                        throw Invalid();
+                    await CheckAsync(project, hash, ct);
                 }
-                return await active;
+                var result = await active;
+                // A notification can beat the next timer tick after revocation.
+                await CheckAsync(project, hash, ct);
+                return result;
             }
             finally
             {
