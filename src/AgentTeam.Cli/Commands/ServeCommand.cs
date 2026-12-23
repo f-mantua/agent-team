@@ -65,6 +65,12 @@ public static class ServeCommand
                 }
             }
             using var certificate = LoadCertificate();
+            if (compose && certificate != null)
+            {
+                var probe = Directory.CreateDirectory(Path.Combine(dir, "probe")).FullName;
+                File.WriteAllText(Path.Combine(probe, "server.crt"), certificate.ExportCertificatePem());
+                File.WriteAllText(Path.Combine(probe, "admin.origin"), $"https://127.0.0.1:{portValue}");
+            }
             var options = new ServerOptions { Port = portValue, Host = hostValue, DataDir = dir, Network = enabled, LocalCompose = compose,
                 Origin = enabled ? new Uri(ctx.Parse.GetValue(origin)!) : null, Certificate = certificate };
             Microsoft.AspNetCore.Builder.WebApplication app;

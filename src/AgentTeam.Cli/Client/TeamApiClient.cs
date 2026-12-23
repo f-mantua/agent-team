@@ -46,7 +46,9 @@ public sealed class TeamApiClient : IDisposable
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = env.ConnectTimeout };
         var certPath = Path.Combine(env.DataDirectory, "server.crt");
-        if (origin.Scheme == "https" && origin.Host == "127.0.0.1" && File.Exists(certPath))
+        var binding = Path.Combine(env.DataDirectory, "admin.origin");
+        if (origin.Scheme == "https" && origin.Host == "127.0.0.1" && File.Exists(certPath) &&
+            File.Exists(binding) && File.ReadAllText(binding).Trim() == origin.GetLeftPart(UriPartial.Authority))
         {
             using var pin = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(File.ReadAllText(certPath));
             var expected = pin.RawData;
