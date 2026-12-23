@@ -5,6 +5,7 @@
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="ZXing.Net" />
   </ItemGroup>
   <ItemGroup>
     <!-- T-17: the runner files moved to AgentTeam.Runner. -->
