@@ -139,8 +139,7 @@ public sealed class E2EHarness : IAsyncDisposable
 
     public string Token(string projectId, string agent)
     {
-        var creds = JsonDocument.Parse(File.ReadAllText(Path.Combine(Home, ".agent-team", "credentials.json")));
-        return creds.RootElement.GetProperty(projectId).GetProperty(agent).GetString()!;
+        return new AgentTeam.Cli.Config.CredentialStore(Path.Combine(Home, ".agent-team")).Get(projectId, agent, ServerUrl)!;
     }
 
     public static async Task<T> ReadAsync<T>(HttpResponseMessage res) => (await res.Content.ReadFromJsonAsync<T>(TeamJson.Options))!;

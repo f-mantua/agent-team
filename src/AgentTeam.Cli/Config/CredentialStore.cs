@@ -24,13 +24,19 @@ public sealed class CredentialStore(string dataDirectory)
             {
                 all[projectId] = agents = [];
             }
-            if (server != null) agents[OriginKey(agent)] = Origin(server);
-            else agents.Remove(OriginKey(agent));
-            agents[agent] = token;
+            if (server == null) agents[agent] = token;
+            else
+            {
+                // Migrate the first v2 format without discarding the previous origin.
+                if (agents.Remove(OriginKey(agent), out var prior) && agents.Remove(agent, out var saved))
+                    agents[Key(agent, prior)] = saved;
+                agents[Key(agent, Origin(server))] = token;
+            }
             return all;
         });
 
     private static string OriginKey(string agent) => "@origin:" + agent;
+    private static string Key(string agent, string origin) => "@bound:" + agent + "|" + origin;
 
     public static string Origin(string server)
     {
@@ -44,20 +50,30 @@ public sealed class CredentialStore(string dataDirectory)
     public string? Get(string projectId, string agent, string server)
     {
         var entries = file.Read().GetValueOrDefault(projectId);
-        if (entries == null || !entries.TryGetValue(agent, out var token)) return null;
-        if (entries.GetValueOrDefault(OriginKey(agent)) != Origin(server))
-            return null;
-        return token;
+        if (entries == null) return null;
+        var origin = Origin(server);
+        if (entries.TryGetValue(Key(agent, origin), out var scoped)) return scoped;
+        return entries.GetValueOrDefault(OriginKey(agent)) == origin ? entries.GetValueOrDefault(agent) : null;
     }
 
-    public bool Trusted(string projectId, string server) =>
-        file.Read().GetValueOrDefault(projectId)?.Any(pair => pair.Key.StartsWith("@origin:", StringComparison.Ordinal)
-            && pair.Value == Origin(server)) == true;
+    public bool Trusted(string projectId, string server)
+    {
+        var origin = Origin(server);
+        return file.Read().GetValueOrDefault(projectId)?.Any(pair =>
+            (pair.Key.StartsWith("@origin:", StringComparison.Ordinal) && pair.Value == origin) ||
+            (pair.Key.StartsWith("@bound:", StringComparison.Ordinal) && pair.Key.EndsWith("|" + origin, StringComparison.Ordinal))) == true;
+    }
 
-    public string? Get(string projectId, string agent) =>
-        file.Read().TryGetValue(projectId, out var agents) && agents.TryGetValue(agent, out var token) ? token : null;
+    // Local inspection only. Never guess which credential to use when multiple origins exist.
+    public string? Get(string projectId, string agent)
+    {
+        if (!file.Read().TryGetValue(projectId, out var entries)) return null;
+        var matches = entries.Where(pair => pair.Key == agent ||
+            pair.Key.StartsWith(Key(agent, ""), StringComparison.Ordinal)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0].Value : null;
+    }
 
-    /// <summary>The project ids holding a token for <paramref name="agent"/> (006: known projects need a human token).</summary>
     public IReadOnlySet<string> ProjectsWith(string agent) =>
-        file.Read().Where(p => p.Value.ContainsKey(agent)).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        file.Read().Where(p => p.Value.Keys.Any(k => k == agent || k.StartsWith(Key(agent, ""), StringComparison.Ordinal)))
+            .Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
 }
