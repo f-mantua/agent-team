@@ -50,7 +50,7 @@ public sealed class AdmissionService(ITeamStore store, ITokenService tokens, Tim
             var now = time.GetUtcNow();
             var expires = now.AddDays(30);
             var secret = tokens.NewToken();
-            await s.Agents.RevokeTokensAsync(found.Id, Names.HumanAgent);
+            await s.Agents.RevokeTokensAsync(found.Id, Names.HumanAgent, now);
             await s.Agents.AddTokenAsync(found.Id, Names.HumanAgent, tokens.Hash(secret), now, TokenKind.Session, expires);
             persist(found.Id, secret);
             return (found.Id, expires);

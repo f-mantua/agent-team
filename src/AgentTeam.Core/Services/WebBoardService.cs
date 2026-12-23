@@ -73,9 +73,9 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         RequireHuman(caller);
         await store.WriteAsync(async s =>
         {
-            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, TokenKind.Board);
-            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, TokenKind.Answer);
-            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, TokenKind.Write);
+            var now = time.GetUtcNow();
+            foreach (var kind in new[] { TokenKind.Board, TokenKind.Answer, TokenKind.Write })
+                await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, now, kind);
             return 0;
         }, ct);
     }

@@ -182,7 +182,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             var current = await s.Agents.GetAsync(caller.ProjectId, caller.Name)
                 ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agent '{caller.Name}' not found.");
             await s.Agents.UpdateAsync(current with { LeftAt = time.GetUtcNow() });
-            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name);
+            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, time.GetUtcNow());
             return await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.AgentLeft, caller.Name);
         }, ct);
         events.Publish([recorded]);

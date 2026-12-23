@@ -39,11 +39,15 @@ internal sealed class SqliteAgentRepository(SqliteDb db) : IAgentRepository
     public Task RemoveExpiredTokensAsync(DateTimeOffset now) =>
         db.ExecuteAsync("DELETE FROM agent_tokens WHERE expires_at IS NOT NULL AND expires_at <= $now", ("$now", Date(now)));
 
-    public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null) =>
+    public Task RevokeTokensAsync(string projectId, string agent, DateTimeOffset at, TokenKind? kind = null) =>
         db.ExecuteAsync("""
+            UPDATE access_sessions SET revoked_at = $at
+            WHERE project_id = $p AND agent = $agent AND revoked_at IS NULL
+              AND EXISTS (SELECT 1 FROM agent_tokens t WHERE t.session_id = access_sessions.id AND ($kind IS NULL OR t.kind = $kind))
+              AND NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.session_id = access_sessions.id AND $kind IS NOT NULL AND t.kind <> $kind);
             DELETE FROM agent_tokens
-            WHERE project_id = $p AND agent = $agent AND ($kind IS NULL OR kind = $kind)
-            """, ("$p", projectId), ("$agent", agent), ("$kind", EnumOrNull(kind)));
+            WHERE project_id = $p AND agent = $agent AND ($kind IS NULL OR kind = $kind);
+            """, ("$p", projectId), ("$agent", agent), ("$at", Date(at)), ("$kind", EnumOrNull(kind)));
 
     public Task UpdateAsync(Agent agent) =>
         db.ExecuteAsync("""

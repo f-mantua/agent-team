@@ -61,8 +61,11 @@ public interface IAgentRepository
         DateTimeOffset? expiresAt = null, string? sessionId = null);
     /// <summary>Deletes the tokens whose expiry is at or before <paramref name="now"/>.</summary>
     Task RemoveExpiredTokensAsync(DateTimeOffset now);
-    /// <summary>Revokes the agent's tokens of the given kind (all of them if null).</summary>
-    Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null);
+    /// <summary>
+    /// Revokes the agent's tokens of the given kind (all of them if null). A session left without tokens is listed as
+    /// revoked <paramref name="at"/>.
+    /// </summary>
+    Task RevokeTokensAsync(string projectId, string agent, DateTimeOffset at, TokenKind? kind = null);
     /// <summary>The agent that owns any one of its session tokens.</summary>
     Task<TokenMatch?> FindByTokenHashAsync(string projectId, string tokenHash);
     /// <summary>

@@ -21,7 +21,8 @@ public static class ProjectCommands
                 var entries = await api.SessionsAsync(project.Id, ct);
                 ctx.Printer.Result(entries, () =>
                 {
-                    foreach (var e in entries) ctx.Printer.Line($"{e.Id}  {e.Agent}  {e.Scope}  {e.ExpiresAt:u}");
+                    foreach (var e in entries) ctx.Printer.Line($"{e.Id}  {e.Agent}  {e.Scope}  " +
+                        (e.RevokedAt is { } at ? $"revoked {at:u}" : $"{e.ExpiresAt:u}"));
                 });
             }
             return 0;
