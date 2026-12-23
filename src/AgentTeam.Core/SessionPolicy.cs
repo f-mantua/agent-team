@@ -53,7 +53,7 @@ public sealed class SessionPolicy(ITeamStore store, ITokenService tokens, TimePr
         if (!caller.IsHuman) throw TeamException.Of(ErrorCodes.HumanOnly, "Only the human manages device sessions.");
     }
 
-    public async Task<RenewalDto> RenewAsync(string? project, string? bearer, CancellationToken ct)
+    public async Task<RenewalDto> RenewAsync(string? project, string? bearer, CancellationToken ct, Action<string>? persistAdmin = null)
     {
         var next = tokens.NewToken();
         return await store.WriteAsync(async s =>
@@ -62,6 +62,9 @@ public sealed class SessionPolicy(ITeamStore store, ITokenService tokens, TimePr
             var expires = now.AddDays(30);
             if (bearer == null || !await s.Sessions.RotateAsync(project,tokens.Hash(bearer),tokens.Hash(next),now,expires))
                 throw Invalid();
+            // Publish before commit, so every acknowledged rotation survives a restart.
+            if (project is null)
+                (persistAdmin ?? throw new InvalidOperationException("Admin rotation requires private storage."))(next);
             return new RenewalDto(next,expires);
         },ct);
     }

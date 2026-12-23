@@ -32,6 +32,14 @@ internal sealed class AdminBootstrap(TeamCore core, ServerOptions options) : IHo
         return core.Admission.BootstrapAsync(Read, Publish, cancellationToken);
     }
 
+    internal static void PersistRenewal(ServerOptions options, string value)
+    {
+        var path = Path.Combine(options.DataDir, "admin.token");
+        WritePrivate(path, value);
+        if (File.ReadAllText(path) != value || File.ReadAllText(Path.Combine(options.DataDir, "admin.origin")) != options.Url)
+            throw new IOException("Could not verify the renewed administrator binding.");
+    }
+
     private static void WritePrivate(string path, string value)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N");
