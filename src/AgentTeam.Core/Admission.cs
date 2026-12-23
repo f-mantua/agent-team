@@ -6,7 +6,7 @@ namespace AgentTeam.Core;
 
 public interface IAdmissionRepository
 {
-    Task<bool> CreateAdminAsync(string hash, DateTimeOffset expires);
+    Task SetAdminAsync(string hash, DateTimeOffset expires);
     Task<bool> IsAdminAsync(string hash, DateTimeOffset now);
     Task AddInviteAsync(string project, string hash, InvitationRequest binding, DateTimeOffset expires);
     Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now);
@@ -15,12 +15,20 @@ public interface IAdmissionRepository
 
 public sealed class AdmissionService(ITeamStore store, ITokenService tokens, TimeProvider time)
 {
-    public async Task<string?> BootstrapAsync(CancellationToken ct)
-    {
-        var secret = tokens.NewToken();
-        return await store.WriteAsync(s => s.Admission.CreateAdminAsync(tokens.Hash(secret), time.GetUtcNow().AddDays(30)), ct)
-            ? secret : null;
-    }
+    // Serialize bootstrap with credential rotation. A failed publish rolls back the database.
+    // After a crash, never adopt an unverified file as the instance credential.
+    public Task BootstrapAsync(Func<string?> read, Action<string> publish, CancellationToken ct) =>
+        store.WriteAsync(async s =>
+        {
+            var now = time.GetUtcNow();
+            var existing = read();
+            if (existing != null && await s.Admission.IsAdminAsync(tokens.Hash(existing), now)) return 0;
+            var secret = tokens.NewToken();
+            await s.Admission.SetAdminAsync(tokens.Hash(secret), now.AddDays(30));
+            publish(secret);
+            if (read() != secret) throw new IOException("Could not verify private administrator files.");
+            return 0;
+        }, ct);
 
     public async Task RequireAdminAsync(string? secret, CancellationToken ct)
     {

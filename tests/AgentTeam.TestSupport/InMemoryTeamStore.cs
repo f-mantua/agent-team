@@ -219,11 +219,10 @@ public sealed class InMemoryTeamStore : ITeamStore
             return R(true);
         }
         public IAdmissionRepository Admission => this;
-        public Task<bool> CreateAdminAsync(string hash, DateTimeOffset expires)
+        public Task SetAdminAsync(string hash, DateTimeOffset expires)
         {
-            if (s.Admin != null) return R(false);
             s.Admin = (hash, expires);
-            return R(true);
+            return Done;
         }
         public Task<bool> IsAdminAsync(string hash, DateTimeOffset now) =>
             R(s.Admin is { } admin && admin.Hash == hash && admin.Expires > now);

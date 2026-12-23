@@ -3,23 +3,50 @@ using Microsoft.Extensions.Hosting;
 
 namespace AgentTeam.Server.Auth;
 
-/// <summary>Provision the owner once, before Kestrel accepts requests.</summary>
+/// <summary>Verify the private owner files before Kestrel accepts requests.</summary>
 internal sealed class AdminBootstrap(TeamCore core, ServerOptions options) : IHostedService
 {
-    public async Task StartAsync(CancellationToken cancellationToken)
+    private const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (await core.Admission.BootstrapAsync(cancellationToken) is not { } token) return;
         Directory.CreateDirectory(options.DataDir);
-        WritePrivate(Path.Combine(options.DataDir, "admin.token"), token);
-        WritePrivate(Path.Combine(options.DataDir, "admin.origin"), options.Url);
+        var token = Path.Combine(options.DataDir, "admin.token");
+        var origin = Path.Combine(options.DataDir, "admin.origin");
+        string? Read()
+        {
+            foreach (var path in new[] { origin, token })
+            {
+                if (!File.Exists(path) || new FileInfo(path).LinkTarget != null ||
+                    (!OperatingSystem.IsWindows() && File.GetUnixFileMode(path) != Private)) return null;
+            }
+            return File.ReadAllText(origin) == options.Url ? File.ReadAllText(token) : null;
+        }
+        void Publish(string value)
+        {
+            // An incomplete pair cannot be used by the CLI. Publish the binding last.
+            File.Delete(origin);
+            WritePrivate(token, value);
+            WritePrivate(origin, options.Url);
+        }
+        return core.Admission.BootstrapAsync(Read, Publish, cancellationToken);
     }
 
     private static void WritePrivate(string path, string value)
     {
+        var temp = path + "." + Guid.NewGuid().ToString("N");
         var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (!OperatingSystem.IsWindows()) settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var output = new StreamWriter(path, settings);
-        output.Write(value);
+        if (!OperatingSystem.IsWindows()) settings.UnixCreateMode = Private;
+        try
+        {
+            using (var file = new FileStream(temp, settings))
+            {
+                file.Write(System.Text.Encoding.UTF8.GetBytes(value));
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(temp, path, overwrite: true);
+        }
+        finally { File.Delete(temp); }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

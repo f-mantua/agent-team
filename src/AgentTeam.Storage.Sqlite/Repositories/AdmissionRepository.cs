@@ -6,9 +6,9 @@ namespace AgentTeam.Storage.Sqlite.Repositories;
 
 internal sealed class AdmissionRepository(SqliteDb db) : IAdmissionRepository
 {
-    public async Task<bool> CreateAdminAsync(string hash, DateTimeOffset expires) =>
-        await db.ExecuteAsync("INSERT OR IGNORE INTO instance_admin VALUES(1,$hash,$expires)",
-            ("$hash",hash), ("$expires",Date(expires))) == 1;
+    public Task SetAdminAsync(string hash, DateTimeOffset expires) =>
+        db.ExecuteAsync("INSERT OR REPLACE INTO instance_admin VALUES(1,$hash,$expires)",
+            ("$hash",hash), ("$expires",Date(expires)));
 
     public async Task<bool> IsAdminAsync(string hash, DateTimeOffset now) =>
         await db.ScalarAsync("SELECT 1 FROM instance_admin WHERE token_hash=$hash AND expires_at>$now",
