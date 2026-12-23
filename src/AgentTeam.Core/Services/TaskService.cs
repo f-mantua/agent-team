@@ -119,7 +119,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         return ToDto(next, entry);
     }
 
-    public async Task<TaskDto> AssignAsync(Agent caller, string idOrNumber, string assignee, CancellationToken ct = default)
+    public async Task<TaskDto> AssignAsync(Agent caller, string idOrNumber, string assignee, CancellationToken ct = default, int? expectedVersion = null)
     {
         var name = Normalize(assignee) ?? throw TeamException.Validation("Specify the assignee.", ("field", "assignee"));
         if (await store.ReadAsync(s => s.Agents.GetAsync(caller.ProjectId, name), ct) is null)
@@ -128,6 +128,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         }
         var board = await boards.ForProjectAsync(caller.ProjectId, ct);
         var task = await board.GetAsync(caller.ProjectId, idOrNumber, ct) ?? throw NotFound(idOrNumber);
+        CheckVersion(task, expectedVersion);
         var next = task with { Assignee = name, Version = task.Version + 1, UpdatedAt = time.GetUtcNow() };
         if (!await board.UpdateAsync(next, task.Version, History(caller, task, next, null), ct))
         {

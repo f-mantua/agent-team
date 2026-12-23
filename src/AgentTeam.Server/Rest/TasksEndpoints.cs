@@ -24,9 +24,21 @@ public static class TasksEndpoints
         project.MapPost("/tasks/{taskId}/claim", (string taskId, ClaimTaskRequest? request, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Tasks.ClaimAsync(http.Caller(), taskId, request?.ExpectedVersion, ct));
         project.MapPost("/tasks/{taskId}/assign", (string taskId, AssignTaskRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Tasks.AssignAsync(http.Caller(), taskId, request.Assignee, ct));
+        {
+            RequireVersion(http, request.ExpectedVersion);
+            return core.Tasks.AssignAsync(http.Caller(), taskId, request.Assignee, ct, request.ExpectedVersion);
+        }).WithMetadata(new WriteAllowed());
         project.MapPost("/tasks/{taskId}/status", (string taskId, UpdateTaskStatusRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
-            core.Tasks.UpdateStatusAsync(http.Caller(), taskId, request, ct));
+        {
+            RequireVersion(http, request.ExpectedVersion);
+            return core.Tasks.UpdateStatusAsync(http.Caller(), taskId, request, ct);
+        }).WithMetadata(new WriteAllowed());
+    }
+
+    private static void RequireVersion(HttpContext http, int? version)
+    {
+        if (http.CallerTokenKind() == TokenKind.Write && version is null)
+            throw TeamException.Validation("Board changes require expectedVersion.");
     }
 
     private static TaskState? ParseStatus(string? value) => EnumText.ParseOrNull<TaskState>(value, "status");

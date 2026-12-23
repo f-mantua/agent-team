@@ -57,7 +57,7 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         {
             SessionId = device,
             WriteToken = write,
-            WriteExpiresAt = write == null ? null : writeExpires;
+            WriteExpiresAt = write == null ? null : writeExpires,
             ReadExpiresAt = now + LinkLifetime,
             AnswerToken = answer,
             AnswerExpiresAt = answer is null ? null : answerExpires,
