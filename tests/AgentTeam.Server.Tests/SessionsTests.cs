@@ -35,6 +35,44 @@ public sealed class SessionsTests
         (await mcp.CallAsync(McpToolNames.WhoAmI)).Ok<AgentDto>();
     }
 
+    [Fact] // T-36 A: by id, all board links at once, and an agent that leaves.
+    public async Task Every_way_of_revoking_keeps_the_session_listed_with_revokedAt()
+    {
+        await using var app = await TestApp.StartAsync();
+        var init = await app.InitProjectAsync();
+        var pid = init.Project.Id;
+        using var owner = app.ClientWithToken(init.HumanToken);
+        var sessions = Api.P(NetworkRoutes.Sessions,pid);
+        async Task<BoardAccessDto> LinkAsync() =>
+            await (await owner.PostJsonAsync(Api.P(Routes.BoardAccess,pid),new { answer = true, write = true })).ReadAsync<BoardAccessDto>();
+        async Task<SessionDto[]> ListAsync() => (await owner.GetFromJsonAsync<SessionDto[]>(sessions,TeamJson.Options))!;
+        var one = await LinkAsync();
+        var two = await LinkAsync();
+        var (agent,_) = await app.JoinAsync(pid,"alice");
+        using var alice = agent;
+
+        await owner.DeleteAsync(sessions + "/" + one.SessionId);
+        var first = Assert.Single(await ListAsync(), s => s.Id == one.SessionId);
+        Assert.NotNull(first.RevokedAt);
+        Assert.Equal("board",first.Scope);
+        Assert.All((await ListAsync()).Where(s => s.Id != one.SessionId), s => Assert.Null(s.RevokedAt));
+
+        await owner.DeleteAsync(sessions + "/" + one.SessionId);
+        await owner.DeleteAsync(Api.P(Routes.BoardAccess,pid));
+        await alice.PostJsonAsync(Api.P(Routes.MeLeave,pid),new { });
+
+        var list = await ListAsync();
+        Assert.Equal(first.RevokedAt, Assert.Single(list, s => s.Id == one.SessionId).RevokedAt);
+        Assert.NotNull(Assert.Single(list, s => s.Id == two.SessionId).RevokedAt);
+        Assert.NotNull(Assert.Single(list, s => s.Agent == "alice").RevokedAt);
+        Assert.Null(Assert.Single(list, s => s.Scope == "human").RevokedAt);
+        foreach (var token in new[] { one.Token, one.AnswerToken!, one.WriteToken!, two.Token })
+        {
+            using var dead = app.ClientWithToken(token);
+            Assert.Equal(HttpStatusCode.Unauthorized,(await dead.GetAsync(Api.P(Routes.BoardView,pid))).StatusCode);
+        }
+    }
+
     [Fact]
     public async Task Third_wait_is_throttled_and_revocation_ends_both_open_waits()
     {
