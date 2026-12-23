@@ -193,15 +193,18 @@ public static class RunnerCommands
     private static async Task<TeamApiClient> JoinAsync(CommandContext ctx, string projectId, AgentSpec agent, CancellationToken ct)
     {
         var token = ctx.Credentials.Get(projectId, agent.Name, ctx.ServerUrl);
-        if (token != null) return TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
-        if (ctx.Agent != Identity.Human || ctx.Credentials.Get(projectId, Identity.Human, ctx.ServerUrl) is not { } human)
-            throw new CliException(ErrorCodes.Unauthorized, "Only the human can enroll a new runner.");
-        using var owner = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, human);
-        var invitation = await owner.InviteAsync(projectId, new(agent.Name, agent.Role, agent.Team), ct);
-        using var anonymous = ctx.Anonymous();
-        var res = await anonymous.JoinAsync(projectId, new JoinRequest
+        string? invitation = null;
+        if (token == null)
         {
-            Invitation = invitation.Invitation,
+            if (ctx.Agent != Identity.Human || ctx.Credentials.Get(projectId, Identity.Human, ctx.ServerUrl) is not { } human)
+                throw new CliException(ErrorCodes.Unauthorized, "Only the human can enroll a new runner.");
+            using var owner = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, human);
+            invitation = (await owner.InviteAsync(projectId, new(agent.Name, agent.Role, agent.Team), ct)).Invitation;
+        }
+        using var api = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
+        var res = await api.JoinAsync(projectId, new JoinRequest
+        {
+            Invitation = invitation,
             Name = agent.Name,
             Role = agent.Role,
             Team = agent.Team,
