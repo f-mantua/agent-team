@@ -19,7 +19,7 @@ public static class ProjectCommands
     private static Command Projects(CommandFactory f) =>
         f.Create("projects", "List the instance's projects", async (ctx, ct) =>
         {
-            using var api = ctx.Anonymous();
+            using var api = ctx.Administrator();
             var projects = await api.ListProjectsAsync(ct);
             ctx.Printer.Result(projects, () =>
             {

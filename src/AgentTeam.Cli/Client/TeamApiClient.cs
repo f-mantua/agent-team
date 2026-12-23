@@ -49,6 +49,9 @@ public sealed class TeamApiClient : IDisposable
     public Task<InitProjectResponse> InitProjectAsync(InitProjectRequest request, CancellationToken ct) =>
         PostAsync<InitProjectResponse>(Routes.Projects, request, ct);
 
+    public Task<InvitationDto> InviteAsync(string projectId, InvitationRequest request, CancellationToken ct) =>
+        PostAsync<InvitationDto>(P(NetworkRoutes.Invitations, projectId), request, ct);
+
     public Task<JoinResponse> JoinAsync(string projectId, JoinRequest request, CancellationToken ct) =>
         PostAsync<JoinResponse>(P(Routes.Join, projectId), request, ct);
 

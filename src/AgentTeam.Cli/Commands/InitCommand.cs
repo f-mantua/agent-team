@@ -38,7 +38,7 @@ public static partial class InitCommand
 
             var provider = Parsing.Enum<BoardProvider>(ctx.Parse.GetValue(board)!, "--board");
             var projectName = ctx.Parse.GetValue(name) ?? NormalizeName(Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar)));
-            using var api = ctx.Anonymous();
+            using var api = ctx.Administrator();
             InitProjectResponse res;
             try
             {
@@ -58,7 +58,7 @@ public static partial class InitCommand
             var project = res.Project;
             var config = new ProjectConfig { ProjectId = project.Id, Name = project.Name, Server = api.ServerUrl, Board = new BoardConfigDto { Provider = project.Board.Provider } };
             config.Save(root);
-            ctx.Credentials.Save(project.Id, Identity.Human, res.HumanToken);
+            ctx.Credentials.Save(project.Id, Identity.Human, res.HumanToken, api.ServerUrl);
             ctx.RememberProject(config, root);
             MergeMcpJson(Path.Combine(root, McpFileName), $"{api.ServerUrl}{Routes.Fill(Routes.Mcp, ("projectId", project.Id))}");
             var teamMd = Path.Combine(root, TeamFileName);

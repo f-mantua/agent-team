@@ -1,5 +1,6 @@
 using System.CommandLine;
 using AgentTeam.Cli.Output;
+using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
 
@@ -10,6 +11,7 @@ public static class AgentCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)
     {
+        yield return Invite(f);
         yield return Join(f);
         yield return Members(f);
         yield return Status(f, "busy", AgentStatus.Busy, "Signal that you are working");
@@ -17,8 +19,32 @@ public static class AgentCommands
         yield return Leave(f);
     }
 
+    private static Command Invite(CommandFactory f)
+    {
+        var name = new Argument<string>("name");
+        var role = new Option<string>("--role") { Required = true };
+        var team = new Option<string>("--team") { DefaultValueFactory = _ => "default" };
+        var command = f.Create("invite", "Issue a private single-use invitation", async (ctx, ct) =>
+        {
+            ctx.RefuseInsideAgentSession("invite", "only the human invites agents");
+            var (api, project) = await ctx.AuthenticatedAsync(ct);
+            using (api)
+            {
+                var invite = await api.InviteAsync(project.Id, new(ctx.Parse.GetValue(name)!, ctx.Parse.GetValue(role)!,
+                    ctx.Parse.GetValue(team)!), ct);
+                ctx.Printer.Result(invite, () => ctx.Printer.Line(invite.Invitation));
+            }
+            return 0;
+        });
+        command.Add(name);
+        command.Add(role);
+        command.Add(team);
+        return command;
+    }
+
     private static Command Join(CommandFactory f)
     {
+        var stdin = new Option<bool>("--invite-stdin") { Description = "Read a private invitation from standard input" };
         var name = new Argument<string>("name") { Description = "Agent name (e.g. dev-1)" };
         var role = new Option<string>("--role") { Description = "Role: lead, dev, tester, reviewer or custom", Required = true };
         var team = new Option<string?>("--team") { Description = "Team (default: default)" };
@@ -32,15 +58,23 @@ public static class AgentCommands
                 throw new CliException(ErrorCodes.ValidationError, refusal + ".", new() { ["field"] = "name" });
             }
             var project = await ctx.ResolveProjectAsync(ct);
-            using var api = ctx.Anonymous();
+            var enrolling = ctx.Parse.GetValue(stdin);
+            var identity = ctx.Parse.GetValue(name)!.Trim().ToLowerInvariant();
+            if (enrolling && !ctx.Credentials.Trusted(project.Id, ctx.ServerUrl) &&
+                (Identity.InAgentSession(ctx.Env) || ctx.ServerOption == null))
+                throw new CliException(ErrorCodes.Unauthorized, "First enrollment requires an explicit trusted --server.");
+            var origin = CredentialStore.Origin(ctx.ServerUrl);
+            var bearer = enrolling ? null : ctx.Credentials.Get(project.Id, identity, origin);
+            using var api = TeamApiClient.Create(ctx.Env, origin, bearer);
             var res = await api.JoinAsync(project.Id, new JoinRequest
             {
-                Name = ctx.Parse.GetValue(name)!,
+                Name = identity,
+                Invitation = enrolling ? (await ctx.Env.In.ReadLineAsync(ct))?.Trim() : null,
                 Role = ctx.Parse.GetValue(role)!,
                 Team = ctx.Parse.GetValue(team),
                 CliKind = kind,
             }, ct);
-            ctx.Credentials.Save(project.Id, res.Agent.Name, res.Token);
+            ctx.Credentials.Save(project.Id, res.Agent.Name, res.Token, origin);
             ctx.Printer.Result(res, () =>
             {
                 var verb = res.Resumed ? "Session resumed" : "Joined";
@@ -53,6 +87,7 @@ public static class AgentCommands
         command.Add(role);
         command.Add(team);
         command.Add(cli);
+        command.Add(stdin);
         return command;
     }
 
