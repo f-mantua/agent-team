@@ -23,10 +23,12 @@ internal sealed class AdmissionRepository(SqliteDb db) : IAdmissionRepository
 
     public async Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now) =>
         await db.ExecuteAsync("""
-            UPDATE invitations SET used_at=$now WHERE project_id=$p AND invitation_hash=$hash
-            AND agent=$agent AND team=$team AND role=$role AND used_at IS NULL AND expires_at>$now
+            UPDATE invitations SET used_at=$now WHERE project_id=$p AND agent=$agent AND used_at IS NULL
+            AND EXISTS (SELECT 1 FROM invitations AS candidate WHERE candidate.project_id=$p
+                AND candidate.invitation_hash=$hash AND candidate.agent=$agent AND candidate.team=$team
+                AND candidate.role=$role AND candidate.used_at IS NULL AND candidate.expires_at>$now)
             """, ("$p",project), ("$hash",hash), ("$agent",binding.Name), ("$team",binding.Team),
-            ("$role",binding.Role), ("$now",Date(now))) == 1;
+            ("$role",binding.Role), ("$now",Date(now))) > 0;
 
     public async Task<bool> HasSessionAsync(string project, string name, DateTimeOffset now) =>
         await db.ScalarAsync("""

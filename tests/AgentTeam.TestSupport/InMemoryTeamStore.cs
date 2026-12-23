@@ -232,9 +232,14 @@ public sealed class InMemoryTeamStore : ITeamStore
             s.Invitations.Add(hash,(project,binding,expires));
             return Done;
         }
-        public Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now) =>
-            R(s.Invitations.TryGetValue(hash,out var i) && i.Project == project && i.Binding == binding &&
-                i.Expires > now && s.Invitations.Remove(hash));
+        public Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now)
+        {
+            if (!s.Invitations.TryGetValue(hash, out var i) || i.Project != project || i.Binding != binding || i.Expires <= now)
+                return R(false);
+            foreach (var item in s.Invitations.Where(x => x.Value.Project == project && x.Value.Binding.Name == binding.Name).ToArray())
+                s.Invitations.Remove(item.Key);
+            return R(true);
+        }
         public Task<bool> HasSessionAsync(string project, string name, DateTimeOffset now) =>
             R(s.Tokens.Values.Any(t => t.ProjectId == project && t.Agent == name && t.Kind == TokenKind.Session &&
                 (t.ExpiresAt == null || t.ExpiresAt > now)));
