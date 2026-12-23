@@ -15,15 +15,15 @@ namespace AgentTeam.Server.Mcp;
 /// </summary>
 public sealed class McpSessionState(string projectId)
 {
-    private volatile string? _token;
+    private string? _token;
 
     public string ProjectId { get; } = projectId;
 
-    public string? Token => _token;
+    public string? Token => Volatile.Read(ref _token);
 
-    public void Bind(string token) => _token = token;
+    public void Bind(string token) => Volatile.Write(ref _token, token);
 
-    public void Unbind() => _token = null;
+    public void Unbind(string expected) => Interlocked.CompareExchange(ref _token, null, expected);
 }
 
 /// <summary>
@@ -68,9 +68,12 @@ public sealed class McpCall(TeamCore core, McpSessionState state, string? bearer
 {
     public TeamCore Core { get; } = core;
 
+    // Authenticate and monitor the same grant, even if a concurrent call renews it.
+    internal string? Token { get; } = state.Token;
+
     public async Task<RenewalDto> RenewAsync(CancellationToken ct)
     {
-        var result = await Core.Sessions.RenewAsync(ProjectId, state.Token, ct);
+        var result = await Core.Sessions.RenewAsync(ProjectId, Token, ct);
         state.Bind(result.Token);
         return result;
     }
@@ -79,7 +82,7 @@ public sealed class McpCall(TeamCore core, McpSessionState state, string? bearer
 
     public async Task<JoinResponse> JoinAsync(JoinRequest request, CancellationToken ct)
     {
-        var joined = await Core.Agents.EnrollAsync(ProjectId, request, state.Token ?? bearer, ct);
+        var joined = await Core.Agents.EnrollAsync(ProjectId, request, Token ?? bearer, ct);
         state.Bind(joined.Token);
         return joined;
     }
@@ -90,7 +93,7 @@ public sealed class McpCall(TeamCore core, McpSessionState state, string? bearer
     /// </summary>
     public async Task<Agent> RequireAgentAsync(CancellationToken ct)
     {
-        var token = state.Token;
+        var token = Token;
         if (token is null)
         {
             await Core.Projects.GetAsync(ProjectId, ct);
@@ -103,7 +106,7 @@ public sealed class McpCall(TeamCore core, McpSessionState state, string? bearer
         catch (TeamException ex) when (ex.Code == ErrorCodes.Unauthorized)
         {
             // E.g. a new join with the same name from another session replaced the token.
-            state.Unbind();
+            state.Unbind(token);
             throw NotJoined();
         }
     }

@@ -89,12 +89,13 @@ public sealed class MessagingTools(TeamCore core, McpSessions sessions)
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
         {
-            var caller = await sessions.For(core, server).RequireAgentAsync(cancellationToken);
+            var call = sessions.For(core, server);
+            var caller = await call.RequireAgentAsync(cancellationToken);
             if (timeoutSeconds is < 1 or > MaxWaitSeconds)
             {
                 throw TeamException.Validation($"timeoutSeconds must be between 1 and {MaxWaitSeconds}.", ("field", "timeoutSeconds"));
             }
-            return await core.Sessions.DuringAsync(caller.ProjectId, sessions.Get(server).Token!, false, cancellationToken,
+            return await core.Sessions.DuringAsync(caller.ProjectId, call.Token!, false, cancellationToken,
                 active => core.Messaging.WaitAsync(caller, TimeSpan.FromSeconds(timeoutSeconds), active));
         });
 
