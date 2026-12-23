@@ -16,7 +16,7 @@ public static class TasksEndpoints
         {
             var task = await core.Tasks.CreateAsync(http.Caller(), request, ct);
             return TypedResults.Created(Routes.Fill(Routes.Task, ("projectId", projectId), ("taskId", task.Number)), task);
-        });
+        }).WithMetadata(new WriteAllowed());
         project.MapGet("/tasks", (string? status, string? assignee, string? team, bool? mine, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Tasks.ListAsync(http.Caller(), ParseStatus(status), assignee, team, mine ?? false, ct));
         project.MapGet("/tasks/{taskId}", (string taskId, HttpContext http, TeamCore core, CancellationToken ct) =>

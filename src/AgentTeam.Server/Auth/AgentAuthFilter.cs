@@ -31,9 +31,11 @@ public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
             throw TeamException.Of(Contracts.ErrorCodes.Unauthorized,
                 "An answer link only answers questions asked to the human: use the human's session token.");
         }
-        if (caller.Kind == TokenKind.Answer)
+        if (caller.Kind == TokenKind.Write && http.GetEndpoint()?.Metadata.GetMetadata<WriteAllowed>() is null)
+            throw TeamException.Of(Contracts.ErrorCodes.Unauthorized, "Board write grant does not allow this action.");
+        if (caller.Kind is TokenKind.Answer or TokenKind.Write)
         {
-            RequireAnswerRequest(http);
+            RequireBrowserRequest(http);
         }
         http.Items[CallerKey] = caller.Agent;
         http.Items[KindKey] = caller.Kind;
@@ -44,7 +46,7 @@ public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
     /// An answer token is for one page action: the request must be same-origin JSON (a form post or a cross-site
     /// request cannot carry it), whatever the browser does with the fragment.
     /// </summary>
-    private static void RequireAnswerRequest(HttpContext http)
+    private static void RequireBrowserRequest(HttpContext http)
     {
         var request = http.Request;
         var origin = request.Headers.Origin.ToString();
@@ -52,7 +54,7 @@ public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
             || !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
         {
             throw TeamException.Of(Contracts.ErrorCodes.ForbiddenOrigin,
-                "An answer link works only from the board page of this server (same origin, JSON).");
+                "A browser grant works only from the board page of this server (same origin, JSON).");
         }
     }
 }
@@ -76,6 +78,8 @@ public sealed class BoardLinkAllowed
     {
     }
 }
+
+public sealed class WriteAllowed;
 
 public static class BoardLinkExtensions
 {

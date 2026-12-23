@@ -47,6 +47,7 @@ public enum TokenKind
     Board,
     /// <summary>From board access with an answer option (007): answers questions to the human, nothing else; always expires.</summary>
     Answer,
+    Write,
 }
 
 public sealed record MessageRef(RefKind Kind, string Value, bool? Pushed, string? Note);

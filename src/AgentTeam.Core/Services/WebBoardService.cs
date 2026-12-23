@@ -36,10 +36,14 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         var device = Guid.NewGuid().ToString("N");
         var answer = request is { Answer: true } ? tokens.NewToken() : null;
         var answerExpires = now.AddHours(hours);
+        var write = request is { Write: true } ? tokens.NewToken() : null;
+        var writeExpires = now.AddHours(8);
         await store.WriteAsync(async s =>
         {
             await s.Agents.RemoveExpiredTokensAsync(now);
             await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(token), now, TokenKind.Board, now + LinkLifetime, device);
+            if (write is not null)
+                await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(write), now, TokenKind.Write, writeExpires, device);
             if (answer is not null)
             {
                 await s.Agents.AddTokenAsync(caller.ProjectId, caller.Name, tokens.Hash(answer), now, TokenKind.Answer, answerExpires, device);
@@ -48,9 +52,12 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         }, ct);
         var page = Routes.Fill(Routes.BoardPage, ("projectId", caller.ProjectId));
         var fragment = answer is null ? $"token={token}" : $"token={token}&answer={answer}";
+        if (write != null) fragment += $"&write={write}";
         return new BoardAccessDto(token, $"{serverUrl.TrimEnd('/')}{page}#{fragment}")
         {
             SessionId = device,
+            WriteToken = write,
+            WriteExpiresAt = write == null ? null : writeExpires;
             ReadExpiresAt = now + LinkLifetime,
             AnswerToken = answer,
             AnswerExpiresAt = answer is null ? null : answerExpires,
@@ -68,6 +75,7 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         {
             await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, TokenKind.Board);
             await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, TokenKind.Answer);
+            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, TokenKind.Write);
             return 0;
         }, ct);
     }
