@@ -35,6 +35,10 @@ public sealed record AgentSpec
     public IReadOnlyList<string> Allow { get; init; } = [];
     public IReadOnlyList<string> Deny { get; init; } = [];
     public bool AcceptRisk { get; init; }
+    public AgentTeam.Contracts.UsageLimits? UsageLimits { get; init; }
+    public bool NewSession { get; init; }
+    public long? RotateAbove { get; init; }
+    public long PolicyRevision { get; init; }
     public int MaxTurnsPerHour { get; init; } = 20;
     public int PermissionTimeoutMinutes { get; init; } = 15;
     public int TurnTimeoutMinutes { get; init; } = 60;
@@ -59,6 +63,8 @@ public sealed record CliProcess(int Id, DateTimeOffset StartedAt);
 /// <summary>The permissions a runner was started with (state.json `grantedPermissions`), compared at the next up/restart.</summary>
 public sealed record GrantedPermissions
 {
+    public long? RotateAbove { get; init; }
+    public AgentTeam.Contracts.UsageLimits? UsageLimits { get; init; }
     public PermissionProfile Permissions { get; init; } = PermissionProfile.Ask;
     public bool AcceptRisk { get; init; }
     public IReadOnlyList<string> Allow { get; init; } = [];
@@ -102,6 +108,7 @@ public sealed record LastTurn
 /// <summary>`state.json`: written by the runner only, read by `runners`, `attach`, `stop`, `logs`.</summary>
 public sealed record RunnerState
 {
+    public PendingUsage? Usage { get; init; }
     public required string Agent { get; init; }
     public required string ProjectId { get; init; }
     public required string Cli { get; init; }
@@ -111,6 +118,10 @@ public sealed record RunnerState
     public required DateTimeOffset Since { get; init; }
 
     /// <summary>Chosen by the runner before the first turn, never changes.</summary>
+    public long? ContextTokens { get; init; }
+
+    /// <summary>A rotation the server has not been told about yet (retire its context): replayed on the next start.</summary>
+    public bool ContextRetirePending { get; init; }
     public required string SessionId { get; init; }
 
     /// <summary>True after the first turn that exits 0; until then each turn creates the session again.</summary>
@@ -161,3 +172,10 @@ public sealed class FileLock(FileStream stream) : IDisposable
 {
     public void Dispose() => stream.Dispose();
 }
+
+/// <summary>
+/// The usage attempt of the current turn. <c>Launched</c>: admitted and the CLI started, so it did work that must be
+/// settled (as incomplete after a crash) whatever admission would say now (T-31 review 3).
+/// </summary>
+public sealed record PendingUsage(string Id, AgentTeam.Contracts.AttemptStart Start, AgentTeam.Contracts.AttemptFinish? Finish = null,
+    bool Launched = false);

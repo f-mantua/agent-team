@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
+using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 using AgentTeam.Contracts;
@@ -77,6 +78,60 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     Task<CliResult> Run(params string[] args) => Cli.RunAsync(Env(), args);
 
     void Agents(string json) => File.WriteAllText(AgentsFile.PathIn(h.Dirs.Project), json);
+    [Fact]
+    public async Task Budget_on_a_legacy_state_requires_specific_approval_and_persists_revision()
+    {
+        WidenBeDev();
+        var files = Files("be-dev");
+        files.WriteState(files.ReadState()! with { GrantedPermissions = null });
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var refused = await RunWithInput(null, "up", "--accept-wider");
+        Assert.Empty(host.Detached);
+        Assert.Contains("usage limits:", refused.Out, StringComparison.Ordinal);
+        var accepted = await RunWithInput("y", "up");
+        Assert.True(accepted.ExitCode == 0, accepted.Error);
+        Assert.Single(host.Detached);
+        Assert.Equal(1, files.ReadSpec()!.PolicyRevision);
+        Assert.Equal(100, files.ReadSpec()!.UsageLimits!.TokensPerHour);
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(null)]
+    public async Task Restart_rejects_an_edited_budget_after_approval(int? replacement)
+    {
+        WidenBeDev();
+        var files = Files("be-dev");
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        var state = files.ReadState()! with { GrantedPermissions = GrantedPermissions.From(spec) };
+        files.WriteState(state);
+        var approved = WiderPermissions.Fingerprint(spec, WiderPermissions.ForStart(state, h.Dirs.Project, spec));
+        Agents(replacement is null
+            ? """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}"""
+            : """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":200}}]}""");
+        var result = await Run("restart", "be-dev", "--approved", approved);
+        Assert.Contains("changed since", result.Out, StringComparison.Ordinal);
+        Assert.Empty(host.Detached);
+        Assert.Equal(100, files.ReadState()!.GrantedPermissions!.UsageLimits!.TokensPerHour);
+    }
+
+    [Fact]
+    public async Task Budget_grant_rejects_blanket_approval_and_raised_or_removed_caps()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var first = await Run("up","--accept-wider");
+        Assert.Contains("confirmation", first.Out);
+        Assert.Empty(host.Detached);
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        var grant = GrantedPermissions.From(spec);
+        var changes = WiderPermissions.Changes(grant, spec with { UsageLimits = null });
+        Assert.NotEmpty(changes);
+        var raised = spec with { UsageLimits = new UsageLimits(200) };
+        Assert.NotEmpty(WiderPermissions.Changes(grant, raised));
+        Assert.NotEqual(WiderPermissions.Fingerprint(spec, []), WiderPermissions.Fingerprint(raised, []));
+    }
+
 
     RunnerFiles Files(string agent)
     {
@@ -337,9 +392,11 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     }
 
     /// <summary>Starts `team run-agent` in-process with the fake host and waits for its runner to be waiting.</summary>
-    async Task<(RunningCli Run, RunnerFiles Files)> RunAgentAsync(params string[] args)
+    Task<(RunningCli Run, RunnerFiles Files)> RunAgentAsync(params string[] args) => RunAgentAsync(Env(), args);
+
+    async Task<(RunningCli Run, RunnerFiles Files)> RunAgentAsync(CliEnvironment env, params string[] args)
     {
-        var run = Cli.Start(Env(), ["run-agent", .. args]);
+        var run = Cli.Start(env, ["run-agent", .. args]);
         var files = Files(args[0]);
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (files.ReadState()?.State != RunnerStatus.Waiting && !run.Completion.IsCompleted)
@@ -736,6 +793,109 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.False(files.ReadStop()!.Now);
     }
 
+    [Fact]
+    public async Task Fresh_restart_is_explicit_and_threshold_is_bound_to_approval()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","rotateAbove":12000}]}""");
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        Assert.NotEqual(WiderPermissions.Fingerprint(spec, []), WiderPermissions.Fingerprint(spec with { RotateAbove = null }, []));
+        Assert.Contains("confirmation", (await RunWithInput(null, "up", "--accept-wider")).Out);
+        var started = await RunWithInput("yes", "restart", "be-dev", "--new-session");
+        Assert.True(started.ExitCode == 0, started.Error);
+        Assert.True(Files("be-dev").ReadSpec()!.NewSession);
+    }
+
+    // ---- T-31 review items 1-2: only the human rotates sessions or writes the usage policy --------------------------
+
+    [Fact]
+    public async Task Restart_new_session_as_an_agent_is_refused_outside_a_managed_environment()
+    {
+        var res = await RunWithInput("yes", "--as", "be-dev", "restart", "be-dev", "--new-session");
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.Forbidden), res.ExitCode);
+        Assert.Contains("human", res.Error, StringComparison.Ordinal);
+        Assert.Empty(host.Detached);
+        Assert.Null(Files("be-dev").ReadSpec());
+    }
+
+    [Fact]
+    public async Task Up_approved_as_an_agent_does_not_write_the_policy_with_the_human_token()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        var approved = WiderPermissions.Fingerprint(spec, WiderPermissions.ForStart(null, h.Dirs.Project, spec));
+
+        var res = await Run("--as", "be-dev", "up", "--approved", approved);
+
+        Assert.Empty(host.Detached);
+        Assert.Contains("human", res.Out + res.Error, StringComparison.Ordinal);
+        var asHuman = await Run("--as", "human", "--json", "up", "--approved", approved);
+        Assert.True(asHuman.ExitCode == 0, asHuman.Error);
+        Assert.Equal(1, Files("be-dev").ReadSpec()!.PolicyRevision);
+    }
+
+    /// <summary>Records the bearer token of every request.</summary>
+    sealed class TokenRecorder(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public ConcurrentQueue<string> Tokens { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Headers.Authorization?.Parameter is { } token) Tokens.Enqueue(token);
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Up_as_an_agent_never_sends_the_human_token(bool limits)
+    {
+        Agents(limits
+            ? """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}"""
+            : """{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude"}]}""");
+        var spec = AgentsFile.Load(h.Dirs.Project).Single();
+        var approved = WiderPermissions.Fingerprint(spec, WiderPermissions.ForStart(null, h.Dirs.Project, spec));
+        var humanToken = new CredentialStore(h.Dirs.DataDir).Get(projectId, "human")!;
+        using var recorder = new TokenRecorder(h.Handler);
+
+        await Cli.RunAsync(Env() with { HttpHandler = recorder }, ["--as", "be-dev", "up", "--approved", approved]);
+
+        Assert.DoesNotContain(humanToken, recorder.Tokens);
+    }
+
+    [Fact]
+    public async Task Direct_run_agent_refuses_usage_limits_the_human_has_not_approved()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+
+        using var run = Cli.Start(Env() with { In = new StringReader("y\n"), InputIsTerminal = true }, ["run-agent", "be-dev"]);
+        if (await Task.WhenAny(run.Completion, Task.Delay(TimeSpan.FromSeconds(10))) != run.Completion)
+        {
+            await StopAsync(run, Files("be-dev"));
+            Assert.Fail("run-agent started with usage limits that were never approved on the server (revision 0, uncapped)");
+        }
+        var res = await run.Completion;
+
+        Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.ValidationError), res.ExitCode);
+        Assert.Contains("team up", res.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Direct_run_agent_runs_on_the_approved_policy_revision()
+    {
+        Agents("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","usageLimits":{"tokensPerHour":100}}]}""");
+        var granted = await RunWithInput("y", "up");
+        Assert.True(granted.ExitCode == 0, granted.Error);
+        Assert.Equal(1, Files("be-dev").ReadSpec()!.PolicyRevision);
+        Files("be-dev").ClearSpec();
+
+        var (run, files) = await RunAgentAsync(Env() with { In = new StringReader("y\n"), InputIsTerminal = true }, "be-dev");
+
+        Assert.Equal(1, files.ReadAgent()!.Agent.PolicyRevision);
+        await StopAsync(run, files);
+    }
+
     // ---- restart ------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -832,6 +992,40 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Equal("stopped", (string?)rows.Single(r => (string?)r!["agent"] == "fe-dev")!["state"]);
     }
 
+    sealed class UsageHandler(UsageSnapshot snapshot) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.EndsWith("/usage", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+            Assert.NotNull(request.Headers.Authorization);
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = System.Net.Http.Json.JsonContent.Create(snapshot, options: TeamJson.Options),
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Runners_shows_partial_cost_zero_and_missing_usage_without_changing_the_array()
+    {
+        var summary = new UsageSummary(new UsageTokens(0, null, null, 3, 3), 0.02m, null, 2, 1,
+            new Dictionary<string, string> { ["input"] = "complete", ["estimatedUsd"] = "partial" },
+            [new UsageHold("budget", null)]);
+        var snapshot = new UsageSnapshot(DateTimeOffset.UtcNow, new Dictionary<string, UsageSummary> { ["be-dev"] = summary }, summary);
+        using var handler = new UsageHandler(snapshot);
+        var env = Env() with { HttpHandler = handler };
+        var text = await Cli.RunAsync(env, ["runners"]);
+        Assert.Contains("Project: input=0 cacheRead=unknown", text.Out, StringComparison.Ordinal);
+        Assert.Contains("estimatedUsd=0.02 (partial)", text.Out, StringComparison.Ordinal);
+        Assert.Contains("paused: budget", text.Out, StringComparison.Ordinal);
+        Assert.Contains("fe-dev: usage unavailable", text.Out, StringComparison.Ordinal);
+        var result = await Cli.RunAsync(env, ["runners", "--json"]);
+        var rows = JsonNode.Parse(result.Out)!.AsArray();
+        Assert.Equal(0, (int)rows[0]!["usage"]!["tokens"]!["input"]!);
+        Assert.Null(rows[1]!["usage"]);
+        Assert.Equal(2, (int)rows[1]!["projectUsage"]!["turnsToday"]!);
+    }
+
     [Fact]
     public async Task Runners_lists_every_agent_with_derived_states()
     {
@@ -867,10 +1061,13 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
 
         var res = await Run("runners");
         var json = await Run("--json", "runners");
+        Assert.Contains("usageAsOf", json.Out);
 
         Assert.True(res.ExitCode == 0, res.Error);
         var lines = Lines(res.Out);
-        Assert.Equal(6, lines.Count);
+        Assert.Equal(13, lines.Count);
+        Assert.StartsWith("Usage today (UTC)", lines[6], StringComparison.Ordinal);
+        Assert.StartsWith("  Project:", lines[7], StringComparison.Ordinal);
         Assert.StartsWith("AGENT", lines[0], StringComparison.Ordinal);
         string Row(string agent) => lines.Single(l => l.StartsWith(agent + " ", StringComparison.Ordinal));
         Assert.Contains("permission", Row("be-dev"), StringComparison.Ordinal);

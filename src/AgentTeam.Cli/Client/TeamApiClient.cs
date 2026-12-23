@@ -73,15 +73,15 @@ public sealed class TeamApiClient : IDisposable
         PostAsync<TeamDto>(P(Routes.Teams, projectId), request, ct);
 
     public Task<MessageDto> SendAsync(string projectId, SendMessageRequest request, CancellationToken ct) =>
-        PostAsync<MessageDto>(P(Routes.Messages, projectId), request, ct);
+        PostAsync<MessageDto>(P(Routes.Messages, projectId) + (request.NoWake == true ? "/quiet" : ""), request, ct);
 
-    public Task<List<MessageDto>> InboxAsync(string projectId, bool unackedOnly, int limit, CancellationToken ct, bool ack = false) =>
-        GetAsync<List<MessageDto>>(P(Routes.Inbox, projectId) + $"?unackedOnly={(unackedOnly ? "true" : "false")}&limit={limit}" + (ack ? "&ack=true" : ""), ct);
+    public Task<List<MessageDto>> InboxAsync(string projectId, bool unackedOnly, int limit, CancellationToken ct, bool ack = false, bool managed = false) =>
+        GetAsync<List<MessageDto>>(P(Routes.Inbox, projectId) + $"?unackedOnly={(unackedOnly ? "true" : "false")}&limit={limit}" + (ack ? "&ack=true" : "") + (managed ? "&managed=true" : ""), ct);
 
     /// <summary>One long-poll: the unacknowledged messages, or null on timeout (204).</summary>
-    public async Task<List<MessageDto>?> WaitAsync(string projectId, int timeoutSeconds, CancellationToken ct)
+    public async Task<List<MessageDto>?> WaitAsync(string projectId, int timeoutSeconds, CancellationToken ct, bool managed = false)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, P(Routes.InboxWait, projectId) + $"?timeoutSeconds={timeoutSeconds}");
+        using var req = new HttpRequestMessage(HttpMethod.Get, P(Routes.InboxWait, projectId) + $"?timeoutSeconds={timeoutSeconds}" + (managed ? "&managed=true" : ""));
         using var res = await SendAsync(req, ct);
         return res.StatusCode == HttpStatusCode.NoContent ? null : await ReadAsync<List<MessageDto>>(res, ct);
     }
@@ -162,6 +162,41 @@ public sealed class TeamApiClient : IDisposable
     // ---------- runner log (007) ----------
 
     /// <summary>The runner's batch of log lines and turns (the agent's own token). 202 on success.</summary>
+    public Task<UsagePolicy> PolicyAsync(string project, string agent, CancellationToken ct) =>
+        GetAsync<UsagePolicy>(C(Routes.Agents + "/{name}/usage-policy", project, agent), ct);
+
+    public async Task<UsagePolicy> SetPolicyAsync(string project, string agent, UsagePolicy policy, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Put, C(Routes.Agents + "/{name}/usage-policy", project, agent))
+        {
+            Content = JsonContent.Create(policy, options: TeamJson.Options)
+        };
+        return await ReadAsync<UsagePolicy>(await SendAsync(req, ct), ct);
+    }
+
+    public async Task ClearClaudeLimitAsync(string project, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, P(Routes.Usage, project) + "/claude-limit");
+        (await SendAsync(req, ct)).Dispose();
+    }
+
+    public Task<UsageSnapshot> UsageAsync(string project, CancellationToken ct) =>
+        GetAsync<UsageSnapshot>(P(Routes.Usage, project), ct);
+
+    public Task<Admission> StartAttemptAsync(string project, string agent, string id, AttemptStart request, CancellationToken ct) =>
+        PostAsync<Admission>(C(Routes.Agents + "/{name}", project, agent) + $"/attempts/{id}/start", request, ct);
+
+    public Task<UsageSummary> FinishAttemptAsync(string project, string agent, string id, AttemptFinish request, CancellationToken ct) =>
+        PostAsync<UsageSummary>(C(Routes.Agents + "/{name}", project, agent) + $"/attempts/{id}/finish", request, ct);
+
+    /// <summary>Retires an attempt the runner never launched, without charging it (idempotent).</summary>
+    public Task CancelAttemptAsync(string project, string agent, string id, AttemptStart request, CancellationToken ct) =>
+        PostAsync(C(Routes.Agents + "/{name}", project, agent) + $"/attempts/{id}/cancel", request, ct);
+
+    /// <summary>The runner rotated its session: the server drops the retired session's context from every view.</summary>
+    public Task RetireContextAsync(string project, string agent, CancellationToken ct) =>
+        PostAsync(C(Routes.Agents + "/{name}", project, agent) + "/usage-context/retire", null, ct);
+
     public Task<RunnerLogUploadResponse> UploadRunnerLogAsync(string projectId, string agent, RunnerLogUploadRequest request, CancellationToken ct) =>
         PostAsync<RunnerLogUploadResponse>(C(Routes.RunnerLog, projectId, agent), request, ct);
 

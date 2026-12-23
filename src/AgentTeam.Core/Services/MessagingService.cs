@@ -12,9 +12,13 @@ public sealed record SendResult(MessageDto Message, bool Created);
 /// </summary>
 public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGenerator ids, IInboxNotifier notifier, EventService events)
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Project, string Name), bool> quietReaders = new();
+
     public async Task<SendResult> SendAsync(Agent caller, SendMessageRequest request, CancellationToken ct = default)
     {
         MessageRules.Validate(request);
+        if (request.NoWake == true && request.Type != MessageType.Info)
+            throw TeamException.Validation("Only info messages support noWake.");
         MessageRules.ValidateExpiresAt(request, time.GetUtcNow());
         var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
 
@@ -50,6 +54,8 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         var agents = await AgentsByNameAsync(s, caller.ProjectId);
         var recipients = await AddressResolver.ResolveAsync(s, caller, [.. request.To.Select(Address.Parse)], agents);
 
+        if (request.NoWake == true && recipients.Any(r => !quietReaders.ContainsKey((caller.ProjectId, r))))
+            throw TeamException.Validation("All recipients must first connect with a quiet-info capable runner.");
         Message? original = null;
         if (request.ReplyTo is not null)
         {
@@ -77,6 +83,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
             thread ?? id, request.ReplyTo, request.Priority ?? Priority.Normal, request.Body,
             [.. (request.Refs ?? []).Select(r => r.ToDomain())], key, time.GetUtcNow())
         {
+            NoWake = request.NoWake == true,
             ExpiresAt = request.ExpiresAt,
         };
         await s.Messages.InsertAsync(message);
@@ -150,18 +157,19 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
 
     /// <param name="ack">If true, also acknowledges the returned messages (read + ack in one step).</param>
     public Task<IReadOnlyList<MessageDto>> InboxAsync(Agent caller, bool unackedOnly = true, int limit = 50, bool ack = false,
-        CancellationToken ct = default) =>
-        ReadAsync(caller, unackedOnly, limit, ack, onlyNew: false, ct);
+        CancellationToken ct = default, bool managed = false) =>
+        ReadAsync(caller, unackedOnly, limit, ack, onlyNew: false, ct, managed);
 
     private async Task<IReadOnlyList<MessageDto>> ReadAsync(Agent caller, bool unackedOnly, int limit, bool ack, bool onlyNew,
-        CancellationToken ct)
+        CancellationToken ct, bool managed)
     {
+        if (managed) quietReaders[(caller.ProjectId, caller.Name)] = true;
         limit = Math.Clamp(limit, 1, 500);
         var now = time.GetUtcNow();
         var (items, agents, recorded) = await store.WriteAsync(async s =>
         {
             var all = (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly))
-                .Where(i => !onlyNew || i.Receipt.DeliveredAt is null);
+                .Where(i => (!managed || !i.Receipt.NoWake) && (!onlyNew || i.Receipt.DeliveredAt is null));
             var page = all.OrderBy(i => i.Message.Type == MessageType.Directive ? 0 : 1)
                 .ThenByDescending(i => i.Message.Priority)
                 .ThenBy(i => i.Message.Id, StringComparer.Ordinal)
@@ -231,8 +239,9 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     /// Waits until at least one new message (never delivered before) arrives and returns only those,
     /// or until the timeout expires (empty list). Acknowledges nothing.
     /// </summary>
-    public async Task<IReadOnlyList<MessageDto>> WaitAsync(Agent caller, TimeSpan timeout, CancellationToken ct = default)
+    public async Task<IReadOnlyList<MessageDto>> WaitAsync(Agent caller, TimeSpan timeout, CancellationToken ct = default, bool managed = false)
     {
+        if (managed) quietReaders[(caller.ProjectId, caller.Name)] = true;
         using var timeoutCts = new CancellationTokenSource(timeout, time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
         while (true)
@@ -242,12 +251,12 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
             // Wakes up only for never-delivered messages: those already seen but not acknowledged stay in
             // the inbox but do not wake the agent again (no loop if the ack is forgotten).
             var fresh = await store.ReadAsync(async s =>
-                (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly: true)).Any(i => i.Receipt.DeliveredAt is null), ct);
+                (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly: true)).Any(i => (!managed || !i.Receipt.NoWake) && i.Receipt.DeliveredAt is null), ct);
             if (fresh)
             {
                 await linked.CancelAsync();
                 await signal.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                return await ReadAsync(caller, unackedOnly: true, limit: 50, ack: false, onlyNew: true, ct);
+                return await ReadAsync(caller, unackedOnly: true, limit: 50, ack: false, onlyNew: true, ct, managed);
             }
             try
             {

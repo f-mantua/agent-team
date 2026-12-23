@@ -160,9 +160,34 @@ public sealed class ClaudeAdapter : ICliAdapter
         {
             Outcome = error is null ? TurnOutcome.Ok : TurnOutcome.Failed,
             SessionId = session,
+            LimitReset = isError && r.Str("result") is string textResult &&
+                textResult.StartsWith(LimitPrefix, StringComparison.Ordinal) ? textResult[LimitPrefix.Length..].Trim() : null,
             CostUsd = cost,
+            Tokens = UsageReader.Read(r, false),
+            ContextTokens = UsageReader.Count(r, "context_tokens"),
             Error = error,
         };
+    }
+
+    private const string LimitPrefix = "You've hit your 5-hour limit · resets";
+
+    public static DateTimeOffset? ResetAt(string text, DateTimeOffset now)
+    {
+        var zone = TimeZoneInfo.Local;
+        var open = text.LastIndexOf('(');
+        if (open >= 0 && text.EndsWith(')'))
+        {
+            if (!TimeZoneInfo.TryFindSystemTimeZoneById(text[(open + 1)..^1], out zone)) return null;
+            text = text[..open].Trim();
+        }
+        if (!TimeOnly.TryParseExact(text, ["htt", "h:mmtt", "H:mm", "HH:mm"], CultureInfo.InvariantCulture,
+            DateTimeStyles.AllowWhiteSpaces, out var clock)) return null;
+        var local = TimeZoneInfo.ConvertTime(now, zone).DateTime;
+        var reset = local.Date + clock.ToTimeSpan();
+        if (reset <= local) reset = reset.AddDays(1);
+        if (zone.IsInvalidTime(reset) || zone.IsAmbiguousTime(reset)) return null;
+        var utc = TimeZoneInfo.ConvertTimeToUtc(reset, zone);
+        return utc > now && utc <= now.AddMinutes(305) ? utc : null;
     }
 
     public string? Describe(string stdoutLine)

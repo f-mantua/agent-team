@@ -38,6 +38,9 @@ public sealed record TurnRequest
 /// <summary>What an adapter reads from a finished turn's output.</summary>
 public sealed record TurnReport
 {
+    public AgentTeam.Contracts.UsageTokens? Tokens { get; init; }
+    public string? LimitReset { get; init; }
+    public long? ContextTokens { get; init; }
     public required TurnOutcome Outcome { get; init; }
 
     /// <summary>Session id reported by the CLI, if any (the runner checks it equals its own).</summary>

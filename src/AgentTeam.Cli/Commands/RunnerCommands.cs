@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AgentTeam.Cli.Client;
+using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 using AgentTeam.Contracts;
@@ -89,6 +90,9 @@ public static class RunnerCommands
                     var (loaded, loadedRoot, agents) = await LoadAsync(ctx, ct);
                     project = loaded;
                     agent = Select(agents, [wanted]).Single();
+                    var (synced, policyRefused) = await SyncPolicyAsync(ctx, project, Files(ctx, project, agent.Name), agent, write: false, ct);
+                    agent = synced ?? throw new CliException(ErrorCodes.ValidationError, $"{agent.Name}: {policyRefused}.",
+                        new() { ["field"] = "usageLimits" });
                     var accept = ctx.Parse.GetValue(acceptWider);
                     admit = state => (refused = ConfirmWider(ctx, loadedRoot, agent, state, accept)) is null;
                 }
@@ -267,6 +271,8 @@ public static class RunnerCommands
     private static Command Restart(CommandFactory f)
     {
         var name = new Argument<string>("name") { Description = "Agent to restart" };
+        var fresh = new Option<bool>("--new-session") { Description = "Start fresh after any active turn finishes" };
+        var clear = new Option<bool>("--clear-claude-limit") { Description = "Confirm clearing the project's manual Claude hold" };
         var now = new Option<bool>("--now") { Description = "Interrupt the turn in progress instead of waiting for it" };
         var acceptWider = AcceptWiderOption();
         var approved = ApprovedOption();
@@ -275,10 +281,24 @@ public static class RunnerCommands
             RefuseInsideAgentSession(ctx, "restart");
             var team = TeamExecutable.Require(ctx.Env);
             var (project, root, agents) = await LoadAsync(ctx, ct);
-            var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single();
+            var agent = Select(agents, [ctx.Parse.GetValue(name)!]).Single() with { NewSession = ctx.Parse.GetValue(fresh) };
+            if (agent.NewSession && ctx.Agent != Identity.Human)
+                throw new CliException(ErrorCodes.Forbidden, "Only the human starts a fresh session: run it as human.");
+            if (agent.NewSession && ctx.Parse.GetValue(now))
+                throw new CliException(ErrorCodes.ValidationError, "A fresh session must wait for active work. Omit --now.");
             ctx.RememberProject(ctx.Located!.Value.Config, root);
             await CheckServerAsync(ctx, ct);
             InstallCopilotHook(ctx, agents, team);
+            if (ctx.Parse.GetValue(clear))
+            {
+                if (ctx.AsOption != "human" || !ctx.Env.InputIsTerminal)
+                    throw new CliException(ErrorCodes.Forbidden, "Use --as human from an interactive terminal.");
+                ctx.Env.Out.Write($"Clear the manual Claude limit for every Claude runner in {project.Name}? [y/N] ");
+                ctx.Env.Out.Flush();
+                if (ctx.Env.In.ReadLine()?.Trim().ToLowerInvariant() is not ("y" or "yes")) return 1;
+                var (client, _) = await ctx.AuthenticatedAsync(ct);
+                using (client) await client.ClearClaudeLimitAsync(project.Id, ct);
+            }
             // Asked before stopping: a refusal leaves the running runner as it is.
             if (ConfirmWider(ctx, root, agent, Files(ctx, project, agent.Name).ReadState(), ctx.Parse.GetValue(acceptWider),
                     ctx.Parse.GetValue(approved)) is { } refused)
@@ -300,6 +320,8 @@ public static class RunnerCommands
             ctx.Printer.Line($"{agent.Name}: {await StartAsync(ctx, project, root, agent, team, ct)}");
             return 0;
         });
+        command.Add(fresh);
+        command.Add(clear);
         command.Add(name);
         command.Add(now);
         command.Add(acceptWider);
@@ -341,12 +363,14 @@ public static class RunnerCommands
         {
             ctx.Printer.Line($"{agent.Name}: {change}");
         }
-        if (acceptWider)
+        var usageChange = changes.Any(line => line.StartsWith("usage limits:", StringComparison.Ordinal));
+        if (acceptWider && !usageChange)
         {
             return null;
         }
         if (!ctx.Env.InputIsTerminal)
         {
+            if (usageChange) return "cannot start: usage policy needs human confirmation";
             return "cannot start: wider permissions need confirmation, run with --accept-wider";
         }
         ctx.Env.Out.Write("Start with wider permissions? [y/N] ");
@@ -383,15 +407,36 @@ public static class RunnerCommands
                 var (project, _, agents) = await LoadAsync(ctx, ct, validate: false);
                 var now = ctx.Env.Time.GetUtcNow();
                 var rows = agents.Select(a => Describe(ctx, project, a, now)).ToList();
+                var usage = await RunnerUsage.ReadAsync(ctx, project.Id, ct);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var row = rows[i].Json;
+                    row["usageAsOf"] = usage?.AsOf;
+                    row["usage"] = JsonSerializer.SerializeToNode(usage?.Agents.GetValueOrDefault(agents[i].Name), TeamJson.Options);
+                    row["projectUsage"] = JsonSerializer.SerializeToNode(usage?.Project, TeamJson.Options);
+                }
                 ctx.Printer.Result(new JsonArray(rows.Select(r => (JsonNode)r.Json).ToArray()), () =>
                 {
                     string[] header = ["AGENT", "STATE", "CLI", "SESSION", "LAST TURN", "TURNS/H", "PERMISSION", "ERROR"];
+                    if (usage is null)
+                    {
+                        header[^1] += "  (usage unavailable)";
+                    }
                     var cells = rows.Select(r => r.Cells).Prepend(header).ToList();
                     var widths = Enumerable.Range(0, header.Length - 1).Select(i => cells.Max(c => c[i].Length)).ToList();
                     foreach (var row in cells)
                     {
                         var padded = row.Take(header.Length - 1).Select((c, i) => c.PadRight(widths[i])).Append(row[^1]);
                         ctx.Printer.Line(string.Join("  ", padded).TrimEnd());
+                    }
+                    if (usage is not null)
+                    {
+                        ctx.Printer.Line($"Usage today (UTC) as of {usage.AsOf.UtcDateTime:u}");
+                        ctx.Printer.Line("  Project: " + RunnerUsage.Format(usage.Project));
+                        foreach (var agent in agents)
+                        {
+                            ctx.Printer.Line($"  {agent.Name}: {RunnerUsage.Format(usage.Agents.GetValueOrDefault(agent.Name))}");
+                        }
                     }
                 });
                 return 0;
@@ -561,8 +606,13 @@ public static class RunnerCommands
         {
             files.ClearStop();
         }
+        var (synced, refused) = await SyncPolicyAsync(ctx, project, files, agent, write: true, ct);
+        if (refused is not null)
+        {
+            return refused;
+        }
         // The agent as confirmed here: the runner must not read an agents.json edited after the check (PR #14).
-        files.WriteSpec(agent);
+        files.WriteSpec(synced!);
         ctx.Env.Processes.StartDetached(new CliInvocation(team, ["run-agent", agent.Name, "--spec-file", files.SpecPath], root,
             new Dictionary<string, string>
             {
@@ -570,5 +620,42 @@ public static class RunnerCommands
                 [CliEnvironment.ServerVariable] = ctx.ServerUrl,
             }));
         return "started";
+    }
+
+    /// <summary>
+    /// The agent bound to the server's approved usage policy revision, or why it cannot run. Only the human writes the
+    /// policy (T-31 review 1: the stored human token is not lent to `--as &lt;agent&gt;`), and only when
+    /// <paramref name="write"/> (up/restart, after confirmation); a direct run-agent runs on the policy as approved or
+    /// not at all (review 2: revision 0 would run uncapped, or fail against a prior grant).
+    /// </summary>
+    private static async Task<(AgentSpec? Agent, string? Refused)> SyncPolicyAsync(CommandContext ctx, ProjectRef project,
+        RunnerFiles files, AgentSpec agent, bool write, CancellationToken ct)
+    {
+        // T-31 round 2 review 4: identity before credentials. `--as <agent>` never loads the human token, not even to
+        // read the policy; such a start carries no usage policy and is refused when agents.json sets one.
+        if (ctx.Agent != Identity.Human)
+        {
+            return agent.UsageLimits != null || agent.RotateAbove != null
+                ? (null, "not started: only the human starts agents with usage limits; run it as human")
+                : (agent, null);
+        }
+        if (ctx.Credentials.Get(project.Id, Identity.Human) is not { } token)
+        {
+            return agent.UsageLimits != null || agent.RotateAbove != null
+                ? (null, "not started: a human session is required for usage limits")
+                : (agent, null);
+        }
+        using var api = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
+        var current = await api.PolicyAsync(project.Id, agent.Name, ct);
+        if (current.Limits != agent.UsageLimits || current.RotateAbove != agent.RotateAbove)
+        {
+            if (!write)
+                return (null, "not started: usage limits in agents.json are not the approved ones; start it with `team up` to approve them");
+            var old = files.ReadState()?.GrantedPermissions;
+            if (old?.UsageLimits != current.Limits || old?.RotateAbove != current.RotateAbove)
+                return (null, "not started: stored usage policy changed. Restore the approved settings before editing them.");
+            current = await api.SetPolicyAsync(project.Id, agent.Name, current with { Limits = agent.UsageLimits, RotateAbove = agent.RotateAbove }, ct);
+        }
+        return (agent with { PolicyRevision = current.Revision }, null);
     }
 }

@@ -8,11 +8,12 @@ public class ToolCatalogTests
     /// <summary>All tools: expected and required parameters (contracts/mcp-tools.md).</summary>
     public static TheoryData<string, string[], string[]> AllTools => new()
     {
+        { McpToolNames.GetUsage, [], [] },
         { McpToolNames.Join, ["name", "role", "cliKind", "team"], ["name", "role"] },
         { McpToolNames.WhoAmI, [], [] },
         { McpToolNames.ListMembers, ["team"], [] },
         { McpToolNames.SetStatus, ["status"], ["status"] },
-        { McpToolNames.SendMessage, ["to", "type", "body", "thread", "replyTo", "priority", "refs", "idempotencyKey"], ["to", "type", "body"] },
+        { McpToolNames.SendMessage, ["to", "type", "body", "thread", "replyTo", "priority", "refs", "idempotencyKey", "noWake"], ["to", "type", "body"] },
         { McpToolNames.ReadInbox, ["unackedOnly", "limit", "ack"], [] },
         { McpToolNames.AckMessages, ["ids"], ["ids"] },
         { McpToolNames.WaitForMessages, ["timeoutSeconds"], [] },

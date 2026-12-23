@@ -41,6 +41,7 @@ public static class McpSetup
                 };
             })
             .WithTools<AgentTools>(ToolJson)
+            .WithTools<UsageTools>(ToolJson)
             .WithTools<MessagingTools>(ToolJson)
             .WithTools<QuestionTools>(ToolJson)
             .WithTools<TaskTools>(ToolJson)

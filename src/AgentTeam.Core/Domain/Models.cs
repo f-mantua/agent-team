@@ -70,6 +70,7 @@ public sealed record Message(
     public string ProtocolVersion { get; init; } = Protocol.Version;
 
     /// <summary>1.2, only on a question: nobody can answer it after this moment (`team permit` sets it).</summary>
+    public bool NoWake { get; init; }
     public DateTimeOffset? ExpiresAt { get; init; }
 }
 
@@ -79,7 +80,7 @@ public sealed record Receipt(
     string MessageId,
     string Agent,
     DateTimeOffset? DeliveredAt,
-    DateTimeOffset? AckedAt);
+    DateTimeOffset? AckedAt, bool NoWake = false);
 
 public sealed record BoardTask(
     string Id,

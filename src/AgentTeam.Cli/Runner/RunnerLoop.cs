@@ -213,6 +213,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             // Kept until its cleanup is over: a runner killed meanwhile must leave the orphan's identity behind (PR #14).
             CliProcess = previous?.CliProcess,
             TurnInProgress = previous?.TurnInProgress ?? false,
+            Usage = previous?.Usage,
+            ContextTokens = cliChanged ? null : previous?.ContextTokens,
+            ContextRetirePending = previous?.ContextRetirePending ?? false,
             LastTurn = previous?.LastTurn,
             TurnStarts = previous?.TurnStarts ?? [],
             GrantedPermissions = GrantedPermissions.From(agent),
@@ -237,7 +240,31 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             return Stop();
         }
         Log("joined");
+        if (state.Usage is { } pending)
+        {
+            if (pending is { Finish: null, Launched: true })
+            {
+                // The CLI ran: its work is settled as incomplete, whatever admission (holds, a new policy) would say now.
+                Save(state with { Usage = pending with { Finish = new AttemptFinish(time.GetUtcNow(), "incomplete", state.SessionId) } });
+            }
+            else if (pending.Finish is null)
+            {
+                // Never launched (T-31 round 2): retired without charging, whatever the server saw (nothing, an open
+                // reservation, or one it already retired behind a lost reply). The messages stay unacked; the next turn
+                // admits a new id under the current policy.
+                if (await WithServerAsync<object>(async c =>
+                    {
+                        await api!.CancelAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, c);
+                        return true;
+                    }, ct) is null) return Stop();
+                Save(state with { Usage = null });
+            }
+            if (!await FlushUsageAsync(ct)) return Stop();
+        }
+        // A rotation whose retirement a stop or an outage cut off (T-31 round 2, review 3).
+        if (state.ContextRetirePending && !await RetireContextAsync(ct)) return Stop();
 
+        if (agent.NewSession && !await RotateAsync(ct)) return Stop();
         if (state.TurnInProgress || state.PendingMessages.Count > 0)
         {
             // The previous runner crashed during a turn (FR-013), or left a delivered batch unfinished (retries used up,
@@ -247,7 +274,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             var first = true;
             while (true)
             {
-                var unacked = await WithServerAsync(c => api.InboxAsync(projectId, true, RecoveryPage, c), ct);
+                var unacked = await WithServerAsync(c => api.InboxAsync(projectId, true, RecoveryPage, c, managed: true), ct);
                 if (unacked is null)
                 {
                     return Stop();
@@ -291,6 +318,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             }
             else
             {
+                if (agent.RotateAbove is long limit && state.ContextTokens > limit && !await RotateAsync(ct)) return Stop();
                 Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
                 Log("waiting");
                 messages = await WaitForMessagesAsync(ct);
@@ -390,7 +418,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             var watcher = WatchAsync(poll, () => Task.FromResult(StopRequested() ? CancelReason.StopNow : CancelReason.None), _ => { });
             try
             {
-                var messages = await api!.WaitAsync(projectId, seconds, poll.Token);
+                var messages = await api!.WaitAsync(projectId, seconds, poll.Token, managed: true);
                 ServerBack();
                 reconnected = false;
                 if (messages is { Count: > 0 })
@@ -448,6 +476,103 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     // ---- turns --------------------------------------------------------------------------------------------------
 
+    async Task<bool> RotateAsync(CancellationToken ct)
+    {
+        using (var session = await WaitSessionLockAsync(ct))
+        {
+            if (session == null || StopRequested()) return false;
+            Save(state with
+            {
+                SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
+                SessionCreated = false,
+                ContextTokens = null,
+                ContextRetirePending = true,
+            });
+            Log("session_reset", new JsonObject { ["reason"] = agent.NewSession ? "manual" : "context" });
+        }
+        return await RetireContextAsync(ct);
+    }
+
+    /// <summary>
+    /// T-31 review 6: the server's views must not keep showing the retired session's context. Outside the lock (an
+    /// outage backs off without keeping an attach out); persisted until it succeeds, replayed on the next start.
+    /// </summary>
+    async Task<bool> RetireContextAsync(CancellationToken ct)
+    {
+        if (await WithServerAsync<object>(async c =>
+            {
+                await api!.RetireContextAsync(projectId, agent.Name, c);
+                return true;
+            }, ct) is null) return false;
+        Save(state with { ContextRetirePending = false });
+        return true;
+    }
+
+    /// <summary>
+    /// The busy status reached the server but no CLI runs (stop, hold, outage before the spawn): clear it, bounded
+    /// (T-31 rounds 4 and 6).
+    /// </summary>
+    async Task BoundedIdleAsync(CancellationToken ct)
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(timings.WaitPerCall);
+        try
+        {
+            await SetStatusAsync(AgentStatus.Idle, bounded.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    /// <summary>
+    /// A stopping runner retires the attempt it admitted but never launched (T-31 round 3): one bounded try; offline,
+    /// the unlaunched receipt stays in state.json and the next start cancels it.
+    /// </summary>
+    async Task CancelUnlaunchedAsync(CancellationToken ct)
+    {
+        if (state.Usage is not { Finish: null, Launched: false } unlaunched) return;
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(timings.WaitPerCall);
+        try
+        {
+            await api!.CancelAttemptAsync(projectId, agent.Name, unlaunched.Id, unlaunched.Start, bounded.Token);
+            Save(state with { Usage = null });
+        }
+        catch (Exception ex) when (ex is CliException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    async Task<bool> FlushUsageAsync(CancellationToken ct)
+    {
+        if (state.Usage is not { Finish: { } finish } pending) return true;
+        UsageSummary? result;
+        if (StopRequested())
+        {
+            // T-31 review 4: a stopping runner still reports what its turn used (and a Claude limit, which pauses the
+            // other runners): one bounded try; offline, the receipt stays in state.json for the next start.
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            bounded.CancelAfter(timings.WaitPerCall);
+            try
+            {
+                result = await api!.FinishAttemptAsync(projectId, agent.Name, pending.Id, finish, bounded.Token);
+            }
+            catch (Exception ex) when (ex is CliException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            result = await WithServerAsync(c => api!.FinishAttemptAsync(projectId, agent.Name, pending.Id, finish, c), ct);
+        }
+        if (result == null) return false;
+        // A finish makes its session the latest on the server: nothing older is left to retire.
+        Save(state with { Usage = null, ContextTokens = finish.ContextTokens, ContextRetirePending = false });
+        return true;
+    }
+
     async Task<TurnEnd> TurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
     {
         carried = [];
@@ -492,10 +617,84 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 {
                     Log("batch_deferred", Ids(carried));
                 }
+                if (StopRequested()) return TurnEnd.Stop;
+                // T-31 round 6: busy first, so admission is the LAST server call before the spawn (a hold confirmed
+                // while the status PUT was slow is seen). Every path that does not spawn sets Idle again.
+                await SetStatusAsync(AgentStatus.Busy, ct);
+                if (StopRequested())
+                {
+                    await BoundedIdleAsync(ct);
+                    return TurnEnd.Stop;
+                }
+                var start = new AttemptStart(agent.Cli, state.SessionId, !state.SessionCreated, agent.PolicyRevision);
+                Admission admission;
+                PendingUsage pending;
+                try
+                {
+                    // An attempt whose admission an outage cut off was never launched: retired without charging (the
+                    // server may hold it, or not), then this turn asks with a new id.
+                    if (state.Usage is { Finish: null, Launched: false } unlaunched)
+                    {
+                        await api!.CancelAttemptAsync(projectId, agent.Name, unlaunched.Id, unlaunched.Start, ct);
+                        Save(state with { Usage = null });
+                    }
+                    pending = new PendingUsage(Ulid.NewUlid().ToString(), start);
+                    Save(state with { Usage = pending });
+                    admission = await api!.StartAttemptAsync(projectId, agent.Name, pending.Id, pending.Start, ct);
+                    ServerBack();
+                    reconnected = false;
+                }
+                catch (CliException ex)
+                {
+                    // T-31 review 5: no backoff under session.lock; the next pass takes it again and rechecks the batch.
+                    sessionLock.Dispose();
+                    messages = [.. messages, .. carried];
+                    carried = [];
+                    await BoundedIdleAsync(ct);
+                    if (ex.Code == ErrorCodes.ServerUnreachable)
+                    {
+                        if (!await ServerDownAsync(ex, ct)) return TurnEnd.Stop;
+                    }
+                    else
+                    {
+                        await ReconnectOnceAsync(ex, ct);
+                    }
+                    if (StopRequested()) return TurnEnd.Stop;
+                    continue;
+                }
+                if (!admission.Admitted)
+                {
+                    sessionLock.Dispose();
+                    var reason = string.Join(", ", admission.Holds.Select(h => h.Reason));
+                    Save(state with { Usage = null, State = RunnerStatus.Paused, LastError = reason, Since = time.GetUtcNow() });
+                    messages = [.. messages, .. carried];
+                    carried = [];
+                    await BoundedIdleAsync(ct);
+                    var until = admission.Holds.Min(h => h.RetryAt) ?? time.GetUtcNow().AddSeconds(30);
+                    var delay = Math.Clamp((until - time.GetUtcNow()).TotalSeconds, 1, 30);
+                    if (!await DelayAsync(TimeSpan.FromSeconds(delay), ct)) return TurnEnd.Stop;
+                    continue;
+                }
                 sessionRetry = SessionRetry.None;
+                // T-31 round 3: a stop asked while admission was answering launches nothing (no server call is left
+                // before the spawn); Launched is set only once the CLI process exists (RunOneTurnAsync).
+                if (StopRequested())
+                {
+                    await CancelUnlaunchedAsync(ct);
+                    await BoundedIdleAsync(ct);
+                    return TurnEnd.Stop;
+                }
                 (report, exitCode) = await RunOneTurnAsync(messages, recovery, ct, allowSessionRetry: !sessionRetried);
             }
 
+            if (!await FlushUsageAsync(ct)) return TurnEnd.Stop;
+            if (report.LimitReset != null)
+            {
+                Save(state with { TurnInProgress = false });
+                messages = [.. messages, .. carried];
+                carried = [];
+                continue;
+            }
             if (sessionRetry == SessionRetry.Retry)
             {
                 // The lock is free again: the retry is a turn like any other and re-enters through the rate limit, the
@@ -563,7 +762,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         List<MessageDto> unacked;
         try
         {
-            unacked = await api!.InboxAsync(projectId, true, RecoveryPage, ct);
+            unacked = await api!.InboxAsync(projectId, true, RecoveryPage, ct, managed: true);
         }
         catch (CliException)
         {
@@ -596,7 +795,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     {
         try
         {
-            var unacked = await api!.InboxAsync(projectId, true, 100, ct);
+            var unacked = await api!.InboxAsync(projectId, true, 100, ct, managed: true);
             var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !deliveredToTurn.Contains(m.Id))], ct);
             if (added.Count > 0)
             {
@@ -657,21 +856,34 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     /// <param name="allowSessionRetry">
     /// T-21: false on the one retry after the CLI said our session already exists / does not exist; no further retry.
     /// </param>
+    /// <summary>Runs the admitted turn: the caller already reported busy and was admitted, with no server call left.</summary>
     async Task<(TurnReport Report, int ExitCode)> RunOneTurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct,
         bool allowSessionRetry = true)
     {
-        var turn = ++turnNumber;
-        deliveredToTurn.UnionWith(messages.Select(m => m.Id));
         var started = time.GetUtcNow();
         Save(state with
         {
             State = RunnerStatus.Running,
             Since = started,
             TurnInProgress = true,
-            TurnStarts = [.. RecentStarts(), started],
-            LastTurn = new LastTurn { StartedAt = started },
         });
-        await SetStatusAsync(AgentStatus.Busy, ct);
+        // The rate limit and the last turn count CLI processes that exist (T-31 rounds 4-5): ONE save when the process
+        // exists, timed then, so no state.json has the process without its launched attempt (a crash there must not
+        // make recovery kill a real CLI and cancel its real attempt).
+        void Spawned(CliProcess? process)
+        {
+            started = time.GetUtcNow();
+            var starts = RecentStarts();
+            Save(state with
+            {
+                CliProcess = process ?? state.CliProcess,
+                Usage = state.Usage! with { Launched = true },
+                TurnStarts = [.. starts, started],
+                LastTurn = new LastTurn { StartedAt = started },
+            });
+        }
+        var turn = ++turnNumber;
+        deliveredToTurn.UnionWith(messages.Select(m => m.Id));
 
         var create = !state.SessionCreated;
         var prompt = PromptFor(messages, recovery);
@@ -738,9 +950,20 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 }
             };
             Action<string> onStderr = line => { lock (stderr) { stderr.Add(line); } files.LogCli(turn, line, stderr: true); };
-            var result = options.Host is IProcessGroupHost groups
-                ? await groups.RunAsync(invocation, process => Save(state with { CliProcess = turnProcess = process }), onStdout, onStderr, cancel.Token)
-                : await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
+            ProcessResult result;
+            if (options.Host is IProcessGroupHost groups)
+            {
+                // Launched only once the CLI process exists: before that, the attempt is cancelled, not settled.
+                result = await groups.RunAsync(invocation,
+                    process => Spawned(turnProcess = process),
+                    onStdout, onStderr, cancel.Token);
+            }
+            else
+            {
+                // A host that does not report the start: launched from here on.
+                Spawned(null);
+                result = await options.Host.RunAsync(invocation, onStdout, onStderr, cancel.Token);
+            }
             exitCode = result.ExitCode;
             endedByItself = !result.Canceled;
             // T-21: whatever the outcome (canceled, failed, timeout), output that already named our session (claude
@@ -767,6 +990,16 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         finally
         {
             await cancel.CancelAsync();
+        }
+        var completedAt = time.GetUtcNow();
+        // A CLI that never started (cannot run, shutdown before the spawn) did no work: its receipt stays unlaunched and
+        // is cancelled before the next admission or on restart, never settled.
+        if (state.Usage is { Launched: true } launched)
+        {
+            Save(state with { Usage = launched with { Finish = new AttemptFinish(completedAt,
+                report.Outcome == TurnOutcome.Ok ? "completed" : "failed", reportedSession ?? state.SessionId,
+                report.Tokens, report.ContextTokens, agent.Cli == "claude" ? report.CostUsd : null,
+                report.LimitReset != null, report.LimitReset is string reset ? ClaudeAdapter.ResetAt(reset, completedAt) : null) } });
         }
         await watcher;
         ct.ThrowIfCancellationRequested();

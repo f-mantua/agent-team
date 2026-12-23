@@ -11,7 +11,7 @@ public sealed class MigrationsTests : IDisposable
     [
         "teams", "agents", "messages", "receipts", "tasks", "task_dependencies", "task_history",
         "contracts", "contract_versions", "contract_subscriptions", "file_reservations", "events", "agent_tokens",
-        "task_comments", "runner_log_lines", "runner_turns",
+        "task_comments", "runner_log_lines", "runner_turns", "usage_attempts", "usage_sessions", "usage_policies", "usage_holds",
     ];
 
     public void Dispose() => _dir.Dispose();
@@ -47,7 +47,7 @@ public sealed class MigrationsTests : IDisposable
         Assert.True(File.Exists(_dir.DatabasePath));
         using var c = OpenRaw();
         Assert.Equal("wal", Strings(c, "PRAGMA journal_mode").Single());
-        Assert.Equal(["1", "2", "3", "4"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4", "5"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class MigrationsTests : IDisposable
         }
 
         using var c = OpenRaw();
-        Assert.Equal(["1", "2", "3", "4"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4", "5"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     /// <summary>007 T002: messages.expires_at, agent_tokens.expires_at, runner_log_lines and runner_turns; data of 0003 stays.</summary>
@@ -106,7 +106,7 @@ public sealed class MigrationsTests : IDisposable
                 VALUES ('p1', 'm1', '1.1', 'human', '[]', '[]', 'question', 't', 'normal', 'b', '[]', 't');
             """);
 
-        Assert.Equal(1, MigrationRunner.Apply(c));
+        Assert.Equal(2, MigrationRunner.Apply(c));
 
         Assert.Equal(["board"], Strings(c, "SELECT kind FROM agent_tokens"));
         Assert.Equal([""], Strings(c, "SELECT COALESCE(expires_at, '') FROM agent_tokens"));
@@ -142,7 +142,7 @@ public sealed class MigrationsTests : IDisposable
             INSERT INTO agent_tokens (project_id, agent, token_hash, created_at) VALUES ('p1', 'human', 'h1', 't');
             """);
 
-        Assert.Equal(2, MigrationRunner.Apply(c));
+        Assert.Equal(3, MigrationRunner.Apply(c));
 
         Assert.Equal(["session"], Strings(c, "SELECT kind FROM agent_tokens"));
         Exec(c, "INSERT INTO agent_tokens (project_id, agent, token_hash, created_at) VALUES ('p1', 'human', 'h2', 't')");
@@ -166,8 +166,8 @@ public sealed class MigrationsTests : IDisposable
         Directory.CreateDirectory(_dir.Path);
         using var c = OpenRaw();
 
-        Assert.Equal(4, MigrationRunner.Apply(c));
+        Assert.Equal(5, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
-        Assert.Equal(["1", "2", "3", "4"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4", "5"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 }

@@ -69,6 +69,8 @@ public sealed class RunnerLogUploadScenarioTests : IAsyncLifetime
         await Eventually(() => files!.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
 
         using var board = await BoardAsync();
+        var usage = await board.GetFromJsonAsync<UsageSnapshot>(Routes.Fill(Routes.Usage, ("projectId", projectId)), TeamJson.Options);
+        Assert.Equal(1, usage!.Agents["dev-1"].TurnsLastHour);
         var uploaded = await Eventually(async () =>
         {
             var log = await ReadLogAsync(board);
@@ -120,6 +122,31 @@ public sealed class RunnerLogUploadScenarioTests : IAsyncLifetime
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------
+    [Fact]
+    public async Task Held_messages_survive_stop_and_ack_before_clear()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var api = TeamApiClient.Create(h.Env(dir), h.ServerUrl, h.Token(projectId, "dev-1"));
+        var id = Ulid.NewUlid().ToString();
+        await api.StartAttemptAsync(projectId, "dev-1", id, new("claude", "s", true), ct);
+        await api.FinishAttemptAsync(projectId, "dev-1", id, new(DateTimeOffset.UtcNow, "failed", ClaudeLimit:true), ct);
+        Script(Sleep(100));
+        StartRunner();
+        Assert.Equal(0, (await h.TeamAsync(dir, "--as", "human", "send", "dev-1", "deferred")).ExitCode);
+        await Eventually(() => files!.ReadState()?.State == RunnerStatus.Paused, "paused for shared limit");
+        files!.RequestStop(new StopRequest(false, DateTimeOffset.UtcNow));
+        await run!.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Empty(fake.ReadLog());
+        var message = Assert.Single(await api.InboxAsync(projectId, true, 100, ct));
+        await api.AckAsync(projectId, [message.Id], ct);
+        using var human = h.Http(h.Token(projectId, "human"));
+        (await human.DeleteAsync(Routes.Fill(Routes.Usage, ("projectId", projectId)) + "/claude-limit", ct)).EnsureSuccessStatusCode();
+        files.ClearStop();
+        StartRunner();
+        await Eventually(() => files.ReadState()?.State == RunnerStatus.Waiting, "waiting after clearance");
+        Assert.Empty(fake.ReadLog());
+    }
+
 
     private string Path(string leaf) => $"/api/v1/projects/{projectId}/agents/dev-1/{leaf}";
 

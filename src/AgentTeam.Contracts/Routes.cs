@@ -16,6 +16,7 @@ public static class Routes
     public const string MeStatus = Me + "/status";
     public const string MeLeave = Me + "/leave";
     /// <summary>007: POST by the agent itself (runner upload), GET by the human, the board link or the agent.</summary>
+    public const string Usage = Project + "/usage";
     public const string RunnerLog = Agents + "/{name}/runner-log";
     public const string RunnerTurns = Agents + "/{name}/runner-turns";
     public const string Messages = Project + "/messages";
@@ -100,12 +101,13 @@ public static class McpToolNames
     // 002: task comments.
     public const string AddComment = "add_comment";
     public const string ListComments = "list_comments";
+    public const string GetUsage = "get_usage";
 
     public static IReadOnlyList<string> All { get; } =
     [
         Join, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
         GetThread, Ask, Answer, ListTasks, GetTask, CreateTask, ClaimTask, AssignTask, UpdateTaskStatus,
         PublishContract, GetContract, ListContracts, SubscribeContract, ReserveFiles, ReleaseFiles,
-        ListReservations, AddComment, ListComments,
+        ListReservations, AddComment, ListComments, GetUsage,
     ];
 }

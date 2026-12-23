@@ -269,6 +269,7 @@ public class CommentServiceTests
             public IContractRepository Contracts => s.Contracts;
             public IReservationRepository Reservations => s.Reservations;
             public ICommentRepository Comments => s.Comments;
+            public IUsageRepository Usage => s.Usage;
             public IRunnerLogRepository RunnerLog => s.RunnerLog;
             public IEventRepository Events => this;
 
