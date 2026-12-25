@@ -1,3 +1,4 @@
+using AgentTeam.Cli.Config;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -21,7 +22,7 @@ public sealed class TeamApiClient : IDisposable
     public string ServerUrl { get; }
 
     /// <summary>Client for <paramref name="serverUrl"/>; with <paramref name="token"/> it adds the Bearer header.</summary>
-    public static TeamApiClient Create(CliEnvironment env, string serverUrl, string? token = null, bool streaming = false)
+    public static TeamApiClient Create(CliEnvironment env, string serverUrl, string? token = null, bool streaming = false, string? pinnedPem = null)
     {
         var url = serverUrl.TrimEnd('/');
         if (!Uri.TryCreate(url + "/", UriKind.Absolute, out var baseAddress) || baseAddress.Scheme is not ("http" or "https"))
@@ -30,7 +31,7 @@ public sealed class TeamApiClient : IDisposable
         }
         HttpClient client = env.HttpHandler is { } handler
             ? new HttpClient(handler, disposeHandler: false)
-            : new HttpClient(new SocketsHttpHandler { ConnectTimeout = env.ConnectTimeout }, disposeHandler: true);
+            : new HttpClient(Transport(env, baseAddress, pinnedPem), disposeHandler: true);
         client.BaseAddress = baseAddress;
         // A long-poll lasts at most MaxWaitPerCall: margin for the response.
         client.Timeout = streaming ? Timeout.InfiniteTimeSpan
@@ -42,12 +43,50 @@ public sealed class TeamApiClient : IDisposable
         return new TeamApiClient(client, url);
     }
 
+    private static SocketsHttpHandler Transport(CliEnvironment env, Uri origin, string? pinnedPem)
+    {
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = env.ConnectTimeout };
+        pinnedPem ??= ComposeOwner.Read(env.DataDirectory, origin)?.Certificate;
+        var certPath = Path.Combine(env.DataDirectory, "server.crt");
+        var binding = Path.Combine(env.DataDirectory, "admin.origin");
+        if (origin.Scheme == "https" && origin.Host == "127.0.0.1" && File.Exists(certPath) &&
+            File.Exists(binding) && File.ReadAllText(binding).Trim() == origin.GetLeftPart(UriPartial.Authority))
+            pinnedPem ??= File.ReadAllText(certPath);
+        if (pinnedPem != null)
+        {
+            using var pin = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(pinnedPem);
+            var expected = pin.RawData;
+            handler.SslOptions.RemoteCertificateValidationCallback = (_,certificate,_,errors) =>
+                certificate is System.Security.Cryptography.X509Certificates.X509Certificate2 peer &&
+                (errors & ~System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors) == 0 &&
+                peer.NotBefore.ToUniversalTime() <= DateTime.UtcNow && peer.NotAfter.ToUniversalTime() > DateTime.UtcNow &&
+                peer.RawData.AsSpan().SequenceEqual(expected);
+        }
+        return handler;
+    }
+
     public Task<HealthDto> HealthAsync(CancellationToken ct) => GetAsync<HealthDto>(Routes.Health, ct);
 
     public Task<List<ProjectDto>> ListProjectsAsync(CancellationToken ct) => GetAsync<List<ProjectDto>>(Routes.Projects, ct);
 
     public Task<InitProjectResponse> InitProjectAsync(InitProjectRequest request, CancellationToken ct) =>
         PostAsync<InitProjectResponse>(Routes.Projects, request, ct);
+
+    public Task<SessionDto[]> SessionsAsync(string project, CancellationToken ct) =>
+        GetAsync<SessionDto[]>(P(NetworkRoutes.Sessions, project), ct);
+
+    public Task<RenewalDto> RenewAsync(string? project, CancellationToken ct) =>
+        PostAsync<RenewalDto>(project == null ? NetworkRoutes.AdminRenew : P(NetworkRoutes.Renew, project), new { }, ct);
+
+    public async Task RevokeAsync(string project, string id, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete,
+            Routes.Fill(NetworkRoutes.Session, ("projectId",project), ("sessionId",id)));
+        (await SendAsync(request, ct)).Dispose();
+    }
+
+    public Task<InvitationDto> InviteAsync(string projectId, InvitationRequest request, CancellationToken ct) =>
+        PostAsync<InvitationDto>(P(NetworkRoutes.Invitations, projectId), request, ct);
 
     public Task<JoinResponse> JoinAsync(string projectId, JoinRequest request, CancellationToken ct) =>
         PostAsync<JoinResponse>(P(Routes.Join, projectId), request, ct);
@@ -366,6 +405,11 @@ public sealed class TeamApiClient : IDisposable
             throw Unreachable("timeout");
         }
 
+        if (res.StatusCode == HttpStatusCode.NotFound && req.RequestUri?.AbsolutePath == Routes.Health)
+        {
+            res.Dispose();
+            throw new CliException(ErrorCodes.ServerUnreachable, $"No protocol v2 health endpoint at {ServerUrl}. This may be an older server.");
+        }
         if (res.IsSuccessStatusCode)
         {
             return res;

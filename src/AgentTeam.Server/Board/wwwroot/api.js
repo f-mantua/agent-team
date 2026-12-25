@@ -17,17 +17,19 @@ export class ApiError extends Error {
 export class AnswerUnauthorizedError extends Error {}
 
 /**
- * Calls under /api/v1/projects/{projectId}; paths are relative to it ('' is the project itself).
+ * Calls under /api/v2/projects/{projectId}; paths are relative to it ('' is the project itself).
  * `use(projectId, token)` points the same api at another project (the project switcher, 006 US5): modules keep
  * their reference and every later call goes to the new project with its own token.
  */
 export function createApi(initialProjectId, initialToken, initialAnswerToken = null) {
   let token = initialToken;
+  let activeProject = initialProjectId;
   let answerToken = initialAnswerToken;
-  let base = `/api/v1/projects/${encodeURIComponent(initialProjectId)}`;
+  let writeToken = null;
+  let base = `/api/v2/projects/${encodeURIComponent(initialProjectId)}`;
 
   async function request(method, path, body) {
-    const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+    const headers = { Authorization: `Bearer ${method === "POST" ? writeToken : token}`, Accept: 'application/json' };
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
@@ -77,8 +79,12 @@ export function createApi(initialProjectId, initialToken, initialAnswerToken = n
     get answerToken() {
       return answerToken;
     },
-    use(projectId, newToken, newAnswerToken = null) {
-      base = `/api/v1/projects/${encodeURIComponent(projectId)}`;
+    get projectId() { return activeProject; },
+    get canWrite() { return Boolean(writeToken); },
+    use(projectId, newToken, newAnswerToken = null, grant = null) {
+      writeToken = grant;
+      activeProject = projectId;
+      base = `/api/v2/projects/${encodeURIComponent(projectId)}`;
       token = newToken;
       answerToken = newAnswerToken;
     },

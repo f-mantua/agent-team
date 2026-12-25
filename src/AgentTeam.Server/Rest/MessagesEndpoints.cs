@@ -19,11 +19,14 @@ public static class MessagesEndpoints
         project.MapPost("/messages", async Task<Results<Created<MessageDto>, Ok<MessageDto>>> (
             string projectId, SendMessageRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
         {
+            if (http.CallerTokenKind() == TokenKind.Write &&
+                (request.Type != MessageType.Directive || string.IsNullOrWhiteSpace(request.IdempotencyKey)))
+                throw TeamException.Of(ErrorCodes.DirectiveForbidden, "Only directives with an idempotency key are allowed.");
             var res = await core.Messaging.SendAsync(http.Caller(), request, ct);
             return res.Created
                 ? TypedResults.Created(Routes.Fill(Routes.Message, ("projectId", projectId), ("messageId", res.Message.Id)), res.Message)
                 : TypedResults.Ok(res.Message);
-        });
+        }).WithMetadata(new WriteAllowed());
 
         project.MapPost("/messages/quiet", async (SendMessageRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
         {
@@ -42,7 +45,8 @@ public static class MessagesEndpoints
                 throw TeamException.Validation($"timeoutSeconds must be between 1 and {MaxWaitSeconds}.", ("field", "timeoutSeconds"));
             }
             var messages = await Shutdown.GuardAsync(lifetime, ct,
-                token => core.Messaging.WaitAsync(http.Caller(), TimeSpan.FromSeconds(seconds), token, managed ?? false));
+                token => core.Sessions.DuringAsync(http.Caller().ProjectId, http.Bearer()!, false, token,
+                    active => core.Messaging.WaitAsync(http.Caller(), TimeSpan.FromSeconds(seconds), active, managed ?? false)));
             return messages.Count == 0 ? TypedResults.NoContent() : TypedResults.Ok(messages);
         });
 

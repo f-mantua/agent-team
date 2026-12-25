@@ -23,22 +23,31 @@ internal sealed class SqliteAgentRepository(SqliteDb db) : IAgentRepository
         await AddTokenAsync(agent.ProjectId, agent.Name, agent.TokenHash, agent.JoinedAt);
     }
 
-    public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session,
-        DateTimeOffset? expiresAt = null) =>
-        db.ExecuteAsync("""
-            INSERT OR REPLACE INTO agent_tokens (project_id, agent, token_hash, created_at, kind, expires_at)
-            VALUES ($p, $agent, $token, $at, $kind, $expires)
-            """, ("$p", projectId), ("$agent", agent), ("$token", tokenHash), ("$at", Date(at)), ("$kind", Enum(kind)),
-            ("$expires", DateOrNull(expiresAt)));
+    public async Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session,
+        DateTimeOffset? expiresAt = null, string? sessionId = null)
+    {
+        var id = sessionId ?? Guid.NewGuid().ToString("N");
+        var scope = kind != TokenKind.Session ? "board" : agent == Names.HumanAgent ? "human" : "agent";
+        await db.ExecuteAsync("""
+            INSERT OR IGNORE INTO access_sessions(id,project_id,agent,scope) VALUES($id,$p,$agent,$scope);
+            INSERT INTO agent_tokens(project_id,agent,token_hash,created_at,kind,expires_at,session_id)
+            VALUES($p,$agent,$hash,$at,$kind,$expires,$id)
+            """, ("$id",id), ("$p",projectId), ("$agent",agent), ("$scope",scope), ("$hash",tokenHash),
+            ("$at",Date(at)), ("$kind",Enum(kind)), ("$expires",Date(expiresAt ?? at.AddDays(kind == TokenKind.Session ? 30 : 1))));
+    }
 
     public Task RemoveExpiredTokensAsync(DateTimeOffset now) =>
         db.ExecuteAsync("DELETE FROM agent_tokens WHERE expires_at IS NOT NULL AND expires_at <= $now", ("$now", Date(now)));
 
-    public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null) =>
+    public Task RevokeTokensAsync(string projectId, string agent, DateTimeOffset at, TokenKind? kind = null) =>
         db.ExecuteAsync("""
+            UPDATE access_sessions SET revoked_at = $at
+            WHERE project_id = $p AND agent = $agent AND revoked_at IS NULL
+              AND EXISTS (SELECT 1 FROM agent_tokens t WHERE t.session_id = access_sessions.id AND ($kind IS NULL OR t.kind = $kind))
+              AND NOT EXISTS (SELECT 1 FROM agent_tokens t WHERE t.session_id = access_sessions.id AND $kind IS NOT NULL AND t.kind <> $kind);
             DELETE FROM agent_tokens
-            WHERE project_id = $p AND agent = $agent AND ($kind IS NULL OR kind = $kind)
-            """, ("$p", projectId), ("$agent", agent), ("$kind", EnumOrNull(kind)));
+            WHERE project_id = $p AND agent = $agent AND ($kind IS NULL OR kind = $kind);
+            """, ("$p", projectId), ("$agent", agent), ("$at", Date(at)), ("$kind", EnumOrNull(kind)));
 
     public Task UpdateAsync(Agent agent) =>
         db.ExecuteAsync("""

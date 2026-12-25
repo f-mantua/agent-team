@@ -28,6 +28,36 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   const send = el('button', { className: 'button primary', testid: 'comment-send', text: 'Comment', attrs: { type: 'submit' } });
   const error = el('p', { className: 'error', testid: 'comment-error', hidden: true, attrs: { role: 'alert' } });
   const form = el('form', { className: 'comment-form' }, input, el('div', { className: 'form-row' }, error, send));
+  form.hidden = true;
+  const owner = el('input', { testid: 'assign-name', attrs: { placeholder: 'Agent name', 'aria-label': 'Assign to' } });
+  const assign = el('button', { className: 'button', testid: 'assign', text: 'Assign' });
+  const move = el('button', { className: 'button', testid: 'move', text: 'Move' });
+  const state = el('select', { testid: 'move-state', attrs: { 'aria-label': 'Move to' } });
+  for (const value of ['todo', 'doing', 'review', 'done', 'blocked']) state.add(new Option(value, value));
+  const reason = el('input', { attrs: { placeholder: 'Reason if blocked', 'aria-label': 'Reason if blocked' } });
+  const actions = el('fieldset', { hidden: true }, owner, assign, state, reason, move);
+
+  async function change(action, data) {
+    if (!task || actions.disabled || !api.canWrite) return;
+    const original = generation;
+    actions.disabled = true;
+    showError('');
+    try {
+      await api.post(path() + '/' + action, { ...data, expectedVersion: task.version });
+      if (generation === original) await loadTask();
+    } catch (e) {
+      if (generation !== original) return;
+      if (e.status === 409) {
+        await loadTask();
+        showError('Task changed. Review the current owner and status before trying again.');
+      } else {
+        showError(e instanceof UnauthorizedError ? 'Write access expired. Request a new link.'
+          : e instanceof ApiError ? e.message : 'Delivery uncertain. Check the task before retrying.');
+      }
+    } finally { if (generation === original) actions.disabled = false; }
+  }
+  assign.onclick = () => change('assign', { assignee: owner.value.trim() });
+  move.onclick = () => change('status', { status: state.value, reason: reason.value || null });
 
   const backdrop = el('div', { className: 'backdrop', hidden: true });
   root.before(backdrop);
@@ -40,6 +70,7 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
       el('dl', { className: 'facts' }, el('dt', { text: 'Assignee' }), assignee, el('dt', { text: 'Team' }), team,
         el('dt', { text: 'Depends on' }), deps),
       description,
+      actions,
       el('h3', { className: 'section-title', text: 'History' }),
       history,
       el('h3', { className: 'section-title', text: 'Comments' }),
@@ -52,6 +83,7 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
 
   let task = null; // the open task (TaskDto with history)
   let number = null;
+  let generation = 0;
 
   const path = () => `/tasks/${encodeURIComponent(number)}`;
 
@@ -110,20 +142,23 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
 
   async function loadTask() {
     const mine = number;
+    const opened = generation;
     const t = await guarded(() => api.get(path()));
-    if (t && mine === number) showTask(t);
+    if (t && opened === generation && mine === number) showTask(t);
   }
 
   async function loadComments() {
     const mine = number;
+    const opened = generation;
     const list = await guarded(() => api.get(`${path()}/comments`));
-    if (list && mine === number) showComments(list);
+    if (list && opened === generation && mine === number) showComments(list);
   }
 
   async function loadMessages() {
     const mine = number;
+    const opened = generation;
     const list = await guarded(() => api.get(`/messages?task=${encodeURIComponent(mine)}&limit=200`));
-    if (list && mine === number) showMessages(list);
+    if (list && opened === generation && mine === number) showMessages(list);
   }
 
   function showError(text) {
@@ -132,6 +167,7 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   }
 
   function hide() {
+    generation++;
     number = null;
     task = null;
     root.hidden = true;
@@ -142,6 +178,7 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
     event.preventDefault();
     if (!number || send.disabled) return;
     const body = input.value;
+    const submitted = generation;
     if (!body.trim()) {
       showError('Write some text first.');
       return;
@@ -150,13 +187,15 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
     showError('');
     try {
       await api.post(`${path()}/comments`, { body });
-      input.value = '';
+      if (submitted !== generation) return;
+      if (input.value === body) input.value = "";
       await loadComments();
     } catch (e) {
-      if (e instanceof UnauthorizedError) onUnauthorized();
+      if (submitted !== generation) return;
+      if (e instanceof UnauthorizedError) showError("Write access expired. Request a new link.");
       else showError(e instanceof ApiError ? e.message : 'The comment could not be sent. Try again.');
     } finally {
-      send.disabled = false;
+      if (submitted === generation) send.disabled = false;
     }
   });
   input.addEventListener('keydown', (event) => {
@@ -185,7 +224,12 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   return {
     /** Opens the drawer on task `taskNumber` (e.g. "T-3"). */
     open(taskNumber) {
+      generation++;
+      send.disabled = actions.disabled = false;
       number = taskNumber;
+      form.hidden = actions.hidden = !api.canWrite;
+      owner.value = reason.value = input.value = "";
+      state.value = "todo";
       task = null;
       title.textContent = taskNumber;
       showError('');

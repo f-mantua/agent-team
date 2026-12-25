@@ -123,9 +123,9 @@ public class Protocol12ContractTests
     [Fact]
     public void New_routes_are_under_the_project()
     {
-        Assert.Equal("/api/v1/projects/{projectId}/questions/open", Routes.QuestionsOpen);
-        Assert.Equal("/api/v1/projects/{projectId}/questions/{questionId}/answer", Routes.QuestionAnswer);
-        Assert.Equal("/api/v1/projects/{projectId}/agents/{name}/runner-log", Routes.RunnerLog);
-        Assert.Equal("/api/v1/projects/{projectId}/agents/{name}/runner-turns", Routes.RunnerTurns);
+        Assert.Equal("/api/v2/projects/{projectId}/questions/open", Routes.QuestionsOpen);
+        Assert.Equal("/api/v2/projects/{projectId}/questions/{questionId}/answer", Routes.QuestionAnswer);
+        Assert.Equal("/api/v2/projects/{projectId}/agents/{name}/runner-log", Routes.RunnerLog);
+        Assert.Equal("/api/v2/projects/{projectId}/agents/{name}/runner-turns", Routes.RunnerTurns);
     }
 }

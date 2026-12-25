@@ -178,7 +178,7 @@ public sealed class SwitcherTests(BoardFixture board) : IClassFixture<BoardFixtu
         var alpha = await board.SeedProjectAsync("refuse-alpha");
         var beta = await board.SeedProjectAsync("refuse-beta");
         using var human = board.Http(beta.HumanToken);
-        (await human.DeleteAsync($"/api/v1/projects/{beta.Id}/board/access")).EnsureSuccessStatusCode();
+        (await human.DeleteAsync($"/api/v2/projects/{beta.Id}/board/access")).EnsureSuccessStatusCode();
 
         var page = await OpenAsync(LinkWithOthers(alpha, beta));
 
@@ -196,7 +196,7 @@ public sealed class SwitcherTests(BoardFixture board) : IClassFixture<BoardFixtu
         var page = await OpenAsync(LinkWithOthers(alpha, beta));
         await Expect(Switcher(page).Locator("option")).ToHaveCountAsync(2);
         using var human = board.Http(beta.HumanToken);
-        (await human.DeleteAsync($"/api/v1/projects/{beta.Id}/board/access")).EnsureSuccessStatusCode();
+        (await human.DeleteAsync($"/api/v2/projects/{beta.Id}/board/access")).EnsureSuccessStatusCode();
 
         await Switcher(page).SelectOptionAsync(new SelectOptionValue { Label = "late-beta" });
 

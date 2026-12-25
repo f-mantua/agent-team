@@ -8,6 +8,7 @@ public static class ErrorCodes
     public const string ValidationError = "validation_error";
     public const string MessageTooLarge = "message_too_large";
     public const string ReservedName = "reserved_name";
+    public const string RateLimited = "rate_limited";
     public const string Unauthorized = "unauthorized";
     public const string ForbiddenProject = "forbidden_project";
     public const string BroadcastForbidden = "broadcast_forbidden";

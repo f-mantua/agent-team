@@ -1,0 +1,9 @@
+# Data model
+
+Store only hashes of newly generated 32-byte random secrets. Owner files outside the repository use existing restricted permissions. Use UTC and reject at or after expiry.
+
+- **Credential.origin** is the owner-approved canonical server origin in private client storage. Key credentials by origin, project and identity (admin by origin alone). Never infer it from repository files.
+- **Invitation.binding** is the immutable project ID, canonical agent name, team and role. Require an existing team and eligible new identity or explicitly authorized recovery of a revoked membership under existing role rules. **Invitation.expiresAt** is issue + 10 minutes. **Invitation.usedAt** starts null. Conditional consumption, membership creation or recovery and session creation share one transaction. Failure rolls back all three.
+- **Session.scope** is instance admin, project human, named project agent or project board device. A board device groups read and optional answer/write tokens under one session ID. **Session.id** is stable, public and unique. **Session.revokedAt** is terminal and invalidates every token in the group.
+- **Token.hash** is unique. **Token.expiresAt** defaults to 30 days for admin/human/agent, 24 hours for read, 8 hours for write and 007's 1–168 hours (default 8) for answer. Rotate live full credentials atomically under the same session ID. Board grants require human reissue. Upgrade existing full tokens with a 30-day deadline, preserving shorter deadlines and existing link expiries. Group legacy links individually when correlation is unavailable.
+- **Quota.key** is project + actor for 60 messages per rolling minute across sessions, token ID for two streams and two waits each. Count all message-producing paths including answers and directives. Lease release is idempotent.

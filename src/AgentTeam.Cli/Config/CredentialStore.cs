@@ -17,21 +17,114 @@ public sealed class CredentialStore(string dataDirectory)
     /// moment), through a unique temporary file created owner-only before the token is written, then an atomic rename
     /// (<see cref="AtomicJsonFile{T}"/>).
     /// </summary>
-    public void Save(string projectId, string agent, string token) =>
+    public void Save(string projectId, string agent, string token, string? server = null) =>
         file.Update(all =>
         {
             if (!all.TryGetValue(projectId, out var agents))
             {
                 all[projectId] = agents = [];
             }
-            agents[agent] = token;
+            if (server == null) agents[agent] = token;
+            else
+            {
+                // Migrate the first v2 format without discarding the previous origin.
+                if (agents.Remove(OriginKey(agent), out var prior) && agents.Remove(agent, out var saved))
+                    agents[Key(agent, prior)] = saved;
+                agents[Key(agent, Origin(server))] = token;
+            }
             return all;
         });
 
-    public string? Get(string projectId, string agent) =>
-        file.Read().TryGetValue(projectId, out var agents) && agents.TryGetValue(agent, out var token) ? token : null;
+    private static string OriginKey(string agent) => "@origin:" + agent;
+    private static string Key(string agent, string origin) => "@bound:" + agent + "|" + origin;
 
-    /// <summary>The project ids holding a token for <paramref name="agent"/> (006: known projects need a human token).</summary>
+    public static string Origin(string server)
+    {
+        if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) || uri.AbsolutePath != "/" ||
+            uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
+            !(uri.Scheme == "https" || (uri.Scheme == "http" && uri.IsLoopback)))
+            throw new CliException(Contracts.ErrorCodes.ValidationError, "Use an HTTPS server origin or local loopback HTTP.");
+        return uri.GetLeftPart(UriPartial.Authority);
+    }
+
+    public string? Get(string projectId, string agent, string server)
+    {
+        var entries = file.Read().GetValueOrDefault(projectId);
+        if (entries == null) return null;
+        var origin = Origin(server);
+        if (entries.TryGetValue(Key(agent, origin), out var scoped)) return scoped;
+        return entries.GetValueOrDefault(OriginKey(agent)) == origin ? entries.GetValueOrDefault(agent) : null;
+    }
+
+    public bool Trusted(string projectId, string server)
+    {
+        var origin = Origin(server);
+        return file.Read().GetValueOrDefault(projectId)?.Any(pair =>
+            (pair.Key.StartsWith("@origin:", StringComparison.Ordinal) && pair.Value == origin) ||
+            (pair.Key.StartsWith("@bound:", StringComparison.Ordinal) && pair.Key.EndsWith("|" + origin, StringComparison.Ordinal))) == true;
+    }
+
+    /// <summary>
+    /// The project's credentials saved before protocol v2 ({ agent: token }, no origin). Unusable until the human binds
+    /// them (<see cref="BindLegacy"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Legacy(string projectId) =>
+        file.Read().TryGetValue(projectId, out var entries) ? Legacy(entries) : new Dictionary<string, string>();
+
+    private static Dictionary<string, string> Legacy(Dictionary<string, string> entries) =>
+        entries.Where(p => !p.Key.StartsWith('@') && !entries.ContainsKey(OriginKey(p.Key))).ToDictionary(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Binds the project's legacy credentials to <paramref name="server"/>, which the human named: never call it with a
+    /// server taken from repository configuration. A credential already bound to that origin is newer and is kept.
+    /// </summary>
+    public IReadOnlyList<string> BindLegacy(string projectId, string server)
+    {
+        var origin = Origin(server);
+        var bound = new List<string>();
+        file.Update(all =>
+        {
+            if (all.TryGetValue(projectId, out var entries))
+            {
+                foreach (var (agent, token) in Legacy(entries))
+                {
+                    if (entries.TryAdd(Key(agent, origin), token)) bound.Add(agent);
+                    entries.Remove(agent);
+                }
+            }
+            return all;
+        });
+        return bound;
+    }
+
+    /// <summary>
+    /// The human credentials bound to <paramref name="server"/> in the content of another credentials.json (the one an
+    /// offline reset leaves in the Compose volume).
+    /// </summary>
+    public static IReadOnlyList<(string Project, string Token)> HumanCredentials(string content, string server)
+    {
+        var key = Key(Identity.Human, Origin(server));
+        try
+        {
+            var all = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(content) ?? [];
+            return [.. all.Where(p => p.Value.ContainsKey(key)).Select(p => (p.Key, p.Value[key]))];
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            throw new CliException(Contracts.ErrorCodes.ValidationError, "Invalid credentials file in the Compose volume.");
+        }
+    }
+
+    // Local inspection only. Never guess which credential to use when multiple origins exist.
+    public string? Get(string projectId, string agent)
+    {
+        if (!file.Read().TryGetValue(projectId, out var entries)) return null;
+        var matches = entries.Where(pair => pair.Key == agent ||
+            pair.Key.StartsWith(Key(agent, ""), StringComparison.Ordinal)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0].Value : null;
+    }
+
     public IReadOnlySet<string> ProjectsWith(string agent) =>
-        file.Read().Where(p => p.Value.ContainsKey(agent)).Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        file.Read().Where(p => p.Value.Keys.Any(k => k == agent || k.StartsWith(Key(agent, ""), StringComparison.Ordinal)))
+            .Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
 }

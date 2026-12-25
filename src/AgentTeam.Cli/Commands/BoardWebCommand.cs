@@ -8,6 +8,8 @@ namespace AgentTeam.Cli.Commands;
 /// <summary>The `--web`, `--no-open` and `--revoke` options of `team board`.</summary>
 public sealed class BoardWebOptions
 {
+    public Option<bool> Write { get; } = new("--write") { Description = "Grant board task, comment and directive access for eight hours" };
+    public Option<bool> Qr { get; } = new("--qr") { Description = "Print a private single-project QR code (HTTPS only)" };
     public Option<bool> Web { get; } = new("--web") { Description = "Open the live web board in the browser (human only)" };
     public Option<bool> NoOpen { get; } = new("--no-open") { Description = "With --web: only print the link" };
     public Option<bool> Revoke { get; } = new("--revoke") { Description = "With --web: revoke all board links of the project" };
@@ -18,6 +20,8 @@ public sealed class BoardWebOptions
     public void AddTo(Command command)
     {
         command.Add(Web);
+        command.Add(Qr);
+        command.Add(Write);
         command.Add(NoOpen);
         command.Add(Revoke);
         command.Add(Answer);
@@ -38,10 +42,16 @@ public static class BoardWebCommand
     /// <summary>Runs the web variant when --web is given; null when `team board` should show the text board.</summary>
     public static async Task<int?> RunAsync(CommandContext ctx, BoardWebOptions options, CancellationToken ct)
     {
+        var write = ctx.Parse.GetValue(options.Write);
+        if (write && (!ctx.Parse.GetValue(options.Web) || ctx.Parse.GetValue(options.Revoke)))
+            throw new CliException(ErrorCodes.ValidationError, "--write requires --web without --revoke.");
+        var qr = ctx.Parse.GetValue(options.Qr);
         var revoke = ctx.Parse.GetValue(options.Revoke);
         var noOpen = ctx.Parse.GetValue(options.NoOpen);
         var answer = ctx.Parse.GetValue(options.Answer);
         var answerHours = ctx.Parse.GetValue(options.AnswerHours);
+        if (qr && (!ctx.Parse.GetValue(options.Web) || revoke || new Uri(ctx.ServerUrl).Scheme != Uri.UriSchemeHttps))
+            throw new CliException(ErrorCodes.ValidationError, "--qr requires --web and an HTTPS origin without --revoke.");
         if (!ctx.Parse.GetValue(options.Web))
         {
             if (revoke || noOpen || answer || answerHours is not null)
@@ -72,17 +82,36 @@ public static class BoardWebCommand
                 return 0;
             }
             var access = await api.CreateBoardAccessAsync(project.Id, ct,
-                answer ? new BoardAccessRequest { Answer = true, AnswerHours = answerHours } : null);
-            var (others, elsewhere) = await SwitcherTokensAsync(ctx, project.Id, ct);
+                answer || write ? new BoardAccessRequest { Write = write, Answer = answer, AnswerHours = answerHours } : null);
+            if (qr && !IsSafeToOpen(access.Url, ctx.ServerUrl, project.Id))
+                throw new CliException(ErrorCodes.ValidationError, "Unexpected board URL.");
+            var (others, elsewhere) = qr
+                ? (new List<(string ProjectId, string Token)>(), 0)
+                : await SwitcherTokensAsync(ctx, project.Id, ct);
             if (others.Count > 0)
             {
                 // contracts/board-switcher.md: #token=<current>&p=<pid>.<token>,… (ids and tokens are url-safe).
                 access = access with { Url = $"{access.Url}&p={string.Join(',', others.Select(o => $"{o.ProjectId}.{o.Token}"))}" };
             }
-            var opened = !noOpen && IsSafeToOpen(access.Url, ctx.ServerUrl, project.Id) && TryOpen(ctx.Env, access.Url);
             ctx.Printer.Result(access, () =>
             {
+                if (access.WriteExpiresAt is { } writeExpiry)
+                    ctx.Printer.Line($"Write access valid until {writeExpiry.ToLocalTime():yyyy-MM-dd HH:mm}.");
+                if (access.ReadExpiresAt is { } expiry)
+                    ctx.Printer.Line($"Read access valid until {expiry.ToLocalTime():yyyy-MM-dd HH:mm}.");
+                if (access.AnswerExpiresAt is { } until)
+                {
+                    ctx.Printer.Line($"Answer link valid until {until.ToLocalTime():yyyy-MM-dd HH:mm} (revoke: team board --web --revoke).");
+                }
+                var opened = !noOpen && IsSafeToOpen(access.Url, ctx.ServerUrl, project.Id) && TryOpen(ctx.Env, access.Url);
                 ctx.Printer.Line($"Board of project {project.Name}: {access.Url}");
+                if (qr)
+                {
+                    using var code = QRCoder.QRCodeGenerator.GenerateQrCode(access.Url, QRCoder.QRCodeGenerator.ECCLevel.M);
+                    ctx.Printer.Line($"QR requires {code.ModuleMatrix.Count * 2} columns. Widen your terminal before scanning to avoid wrapping.");
+                    foreach (var row in code.ModuleMatrix)
+                        ctx.Printer.Line(string.Concat(row.Cast<bool>().Select(bit => bit ? "██" : "  ")));
+                }
                 if (elsewhere > 0)
                 {
                     ctx.Printer.Line($"Switcher: {others.Count} projects ({elsewhere} on other servers not included).");
@@ -90,10 +119,6 @@ public static class BoardWebCommand
                 ctx.Printer.Line(opened ? "Opened in your browser. " + RevokeHint
                     : noOpen ? RevokeHint
                     : "Could not open the browser: open the link above manually. " + RevokeHint);
-                if (access.AnswerExpiresAt is { } until)
-                {
-                    ctx.Printer.Line($"Answer link valid until {until.ToLocalTime():yyyy-MM-dd HH:mm} (revoke: team board --web --revoke).");
-                }
             });
             return 0;
         }
@@ -125,7 +150,7 @@ public static class BoardWebCommand
                 elsewhere++;
                 continue;
             }
-            if (ctx.Credentials.Get(other.ProjectId, Identity.Human) is not { } token)
+            if (ctx.Credentials.Get(other.ProjectId, Identity.Human, ctx.ServerUrl) is not { } token)
             {
                 continue;
             }

@@ -9,15 +9,26 @@ namespace AgentTeam.Server.Rest;
 
 public static class AgentsEndpoints
 {
-    /// <summary>join requires no token (contracts/rest-api.md).</summary>
+    /// <summary>Invitation or an existing agent credential.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        app.MapPost(Routes.Join, (string projectId, JoinRequest request, TeamCore core, CancellationToken ct) =>
-            core.Agents.JoinAsync(projectId, request, ct));
+        app.MapPost(Routes.Join, (string projectId, JoinRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Agents.EnrollAsync(projectId, request, http.Bearer(), ct));
     }
 
     public static void MapAuthenticated(RouteGroupBuilder project)
     {
+        project.MapGet("/sessions", (HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Sessions.ListAsync(http.Caller(), ct));
+        project.MapPost("/sessions/renew", (string projectId, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Sessions.RenewAsync(projectId, http.Bearer(), ct));
+        project.MapDelete("/sessions/{sessionId}", async (string sessionId, HttpContext http, TeamCore core, CancellationToken ct) =>
+        {
+            await core.Sessions.RevokeAsync(http.Caller(), sessionId, ct);
+            return TypedResults.NoContent();
+        });
+        project.MapPost("/invitations", async (InvitationRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            TypedResults.Created((string?)null, await core.Admission.InviteAsync(http.Caller(), request, ct)));
         project.MapGet("/agents", (string projectId, string? team, TeamCore core, CancellationToken ct) =>
             core.Agents.ListAsync(projectId, team, ct));
         project.MapGet("/agents/me", (HttpContext http, TeamCore core, CancellationToken ct) =>

@@ -60,6 +60,20 @@ public sealed class KnownProjects(string dataDirectory, TimeProvider? time = nul
         return entry;
     }
 
+    /// <summary>
+    /// The human confirmed a new server for the project (`team admin bind-credentials`): the only way a recorded server
+    /// changes. <paramref name="located"/> is the project folder already updated to it, if the command ran in one.
+    /// </summary>
+    public void Rebind(string projectId, string server, (ProjectConfig Config, string Root)? located)
+    {
+        if (located is { } l)
+        {
+            Record(l.Config, l.Root, server);
+            return;
+        }
+        file.Update(f => f with { Projects = [.. f.Projects.Select(p => p.ProjectId == projectId ? p with { Server = server } : p)] });
+    }
+
     /// <summary>The servers the runners of the project were started against (agent.json serverUrl).</summary>
     private List<string> RecordedServers(string projectId)
     {

@@ -86,7 +86,7 @@ public static class ConsoleCommand
             throw new CliException(ErrorCodes.ValidationError,
                 $"No .team/config.json in {path} or its parent folders: run `team init` there first.", new() { ["field"] = "add" });
         }
-        if (ctx.Credentials.Get(found.Config.ProjectId, Identity.Human) is null)
+        if (ctx.Credentials.Get(found.Config.ProjectId, Identity.Human, found.Config.Server) is null)
         {
             throw new CliException(ErrorCodes.Unauthorized,
                 $"No human token for project '{found.Config.Name}' on this machine: the console opens only projects you initialized here.");

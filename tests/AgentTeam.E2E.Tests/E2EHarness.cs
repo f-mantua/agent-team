@@ -25,6 +25,7 @@ public sealed record Run(int ExitCode, string Out, string Error)
 /// </summary>
 public sealed class E2EHarness : IAsyncDisposable
 {
+    private int MessageLimit { get; init; }
     private WebApplication? _app;
 
     private E2EHarness()
@@ -44,9 +45,9 @@ public sealed class E2EHarness : IAsyncDisposable
     /// <summary>The running server's services (e.g. the store, for bulk seeding in load tests).</summary>
     public IServiceProvider Services => _app?.Services ?? throw new InvalidOperationException("The server is not running.");
 
-    public static async Task<E2EHarness> StartAsync()
+    public static async Task<E2EHarness> StartAsync(int messagesPerMinute = 60)
     {
-        var h = new E2EHarness();
+        var h = new E2EHarness { MessageLimit = messagesPerMinute };
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -65,7 +66,7 @@ public sealed class E2EHarness : IAsyncDisposable
 
     public async Task StartServerAsync()
     {
-        var app = ServerHost.Build(new ServerOptions { Port = Port, DataDir = DataDir });
+        var app = ServerHost.Build(new ServerOptions { MessagesPerMinute = MessageLimit, Port = Port, DataDir = DataDir });
         try
         {
             await app.StartAsync();
@@ -75,6 +76,11 @@ public sealed class E2EHarness : IAsyncDisposable
             await app.DisposeAsync();
             throw;
         }
+        var ownerDir = Path.Combine(Home, ".agent-team");
+        Directory.CreateDirectory(ownerDir);
+        foreach (var file in new[] { "admin.token", "admin.origin" })
+            if (File.Exists(Path.Combine(DataDir, file)))
+                File.Copy(Path.Combine(DataDir, file), Path.Combine(ownerDir, file), true);
         _app = app;
     }
 
@@ -113,8 +119,10 @@ public sealed class E2EHarness : IAsyncDisposable
         Assert.True(init.ExitCode == 0, init.Error + init.Out);
         foreach (var (agent, role) in agents)
         {
-            var join = await TeamAsync(dir, "join", agent, "--role", role, "--cli", "copilot");
-            Assert.True(join.ExitCode == 0, join.Error);
+            var invite = await TeamAsync(dir, "invite", agent, "--role", role);
+            Assert.True(invite.ExitCode == 0, invite.Error);
+            var env = Env(dir) with { In = new StringReader(invite.Out) };
+            Assert.Equal(0, await CliApp.RunAsync(["join", agent, "--role", role, "--cli", "copilot", "--invite-stdin"], env));
         }
         var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dir, ".team", "config.json")));
         return config.RootElement.GetProperty("projectId").GetString()!;
@@ -132,8 +140,7 @@ public sealed class E2EHarness : IAsyncDisposable
 
     public string Token(string projectId, string agent)
     {
-        var creds = JsonDocument.Parse(File.ReadAllText(Path.Combine(Home, ".agent-team", "credentials.json")));
-        return creds.RootElement.GetProperty(projectId).GetProperty(agent).GetString()!;
+        return new AgentTeam.Cli.Config.CredentialStore(Path.Combine(Home, ".agent-team")).Get(projectId, agent, ServerUrl)!;
     }
 
     public static async Task<T> ReadAsync<T>(HttpResponseMessage res) => (await res.Content.ReadFromJsonAsync<T>(TeamJson.Options))!;

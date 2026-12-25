@@ -18,23 +18,24 @@ public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
     {
         var http = context.HttpContext;
         var projectId = http.Request.RouteValues["projectId"] as string ?? "";
-        var header = http.Request.Headers.Authorization.ToString();
-        var token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
+        var token = http.Bearer();
 
         var caller = await core.Agents.ResolveCallerAsync(projectId, token, http.RequestAborted);
         if (caller.Kind == TokenKind.Board && http.GetEndpoint()?.Metadata.GetMetadata<BoardLinkAllowed>() is null)
         {
             throw TeamException.Of(Contracts.ErrorCodes.Unauthorized,
-                "A board link works only for the web board (reading the board and commenting): use the human's session token.");
+                "A board link works only for the web board (reading the board): use the human's session token.");
         }
         if (caller.Kind == TokenKind.Answer && http.GetEndpoint()?.Metadata.GetMetadata<AnswerTokenAllowed>() is null)
         {
             throw TeamException.Of(Contracts.ErrorCodes.Unauthorized,
                 "An answer link only answers questions asked to the human: use the human's session token.");
         }
-        if (caller.Kind == TokenKind.Answer)
+        if (caller.Kind == TokenKind.Write && http.GetEndpoint()?.Metadata.GetMetadata<WriteAllowed>() is null)
+            throw TeamException.Of(Contracts.ErrorCodes.Unauthorized, "Board write grant does not allow this action.");
+        if (caller.Kind is TokenKind.Answer or TokenKind.Write)
         {
-            RequireAnswerRequest(http);
+            RequireBrowserRequest(http);
         }
         http.Items[CallerKey] = caller.Agent;
         http.Items[KindKey] = caller.Kind;
@@ -45,7 +46,7 @@ public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
     /// An answer token is for one page action: the request must be same-origin JSON (a form post or a cross-site
     /// request cannot carry it), whatever the browser does with the fragment.
     /// </summary>
-    private static void RequireAnswerRequest(HttpContext http)
+    private static void RequireBrowserRequest(HttpContext http)
     {
         var request = http.Request;
         var origin = request.Headers.Origin.ToString();
@@ -53,7 +54,7 @@ public sealed class AgentAuthFilter(TeamCore core) : IEndpointFilter
             || !string.Equals(request.ContentType?.Split(';')[0].Trim(), "application/json", StringComparison.OrdinalIgnoreCase))
         {
             throw TeamException.Of(Contracts.ErrorCodes.ForbiddenOrigin,
-                "An answer link works only from the board page of this server (same origin, JSON).");
+                "A browser grant works only from the board page of this server (same origin, JSON).");
         }
     }
 }
@@ -78,6 +79,8 @@ public sealed class BoardLinkAllowed
     }
 }
 
+public sealed class WriteAllowed;
+
 public static class BoardLinkExtensions
 {
     /// <summary>Lets answer tokens call the endpoint (007).</summary>
@@ -91,6 +94,12 @@ public static class BoardLinkExtensions
 
 public static class HttpContextExtensions
 {
+    public static string? Bearer(this HttpContext http)
+    {
+        var header = http.Request.Headers.Authorization.ToString();
+        return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : null;
+    }
+
     /// <summary>The kind of token the request used (session, board link or answer link).</summary>
     public static TokenKind CallerTokenKind(this HttpContext http) =>
         http.Items[AgentAuthFilter.KindKey] is TokenKind kind ? kind : TokenKind.Session;

@@ -149,7 +149,7 @@ public abstract class StoreContractTests
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(b.Id, "tok-mcp")));
         Assert.Equal(a.Id, await store.ReadAsync(s => s.Agents.FindProjectOfTokenAsync("tok-mcp")));
 
-        await store.WriteAsync(async s => { await s.Agents.RevokeTokensAsync(a.Id, "dev-1"); return 0; });
+        await store.WriteAsync(async s => { await s.Agents.RevokeTokensAsync(a.Id, "dev-1", T0); return 0; });
 
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")));
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-mcp")));
@@ -171,7 +171,7 @@ public abstract class StoreContractTests
         });
         Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-1")))!.Agent.Name);
 
-        await store.WriteAsync(async s => { await s.Agents.RevokeTokensAsync(a.Id, "human", TokenKind.Board); return 0; });
+        await store.WriteAsync(async s => { await s.Agents.RevokeTokensAsync(a.Id, "human", T0, TokenKind.Board); return 0; });
 
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-1")));
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-2")));
@@ -181,13 +181,45 @@ public abstract class StoreContractTests
         await store.WriteAsync(async s =>
         {
             await s.Agents.AddTokenAsync(a.Id, "human", "tok-board-3", T0, TokenKind.Board);
-            await s.Agents.RevokeTokensAsync(a.Id, "human", TokenKind.Session);
+            await s.Agents.RevokeTokensAsync(a.Id, "human", T0, TokenKind.Session);
             return 0;
         });
 
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-session")));
         Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-cli")));
         Assert.Equal("human", (await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "tok-board-3")))!.Agent.Name);
+    }
+
+    [Fact] // T-36 A
+    public async Task A_session_is_listed_as_revoked_once_its_last_token_is_and_keeps_the_first_time()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        await store.WriteAsync(async s =>
+        {
+            await s.Agents.InsertAsync(NewAgent(a.Id, "human", role: "human", token: "tok-session"));
+            await s.Agents.AddTokenAsync(a.Id, "human", "read", T0, TokenKind.Board, sessionId: "phone");
+            await s.Agents.AddTokenAsync(a.Id, "human", "write", T0, TokenKind.Write, sessionId: "phone");
+            await s.Agents.AddTokenAsync(a.Id, "human", "old", T0, TokenKind.Board, T0.AddMinutes(1), "expired");
+            await s.Agents.RemoveExpiredTokensAsync(T0.AddMinutes(1));
+            await s.Agents.RevokeTokensAsync(a.Id, "human", T0.AddMinutes(2), TokenKind.Board);
+            return 0;
+        });
+        var partly = await store.ReadAsync(s => s.Sessions.ListSessionsAsync(a.Id));
+        Assert.Null(Assert.Single(partly, x => x.Id == "phone").RevokedAt);
+        Assert.DoesNotContain(partly, x => x.Id == "expired");
+
+        await store.WriteAsync(async s =>
+        {
+            await s.Agents.RevokeTokensAsync(a.Id, "human", T0.AddMinutes(3), TokenKind.Write);
+            await s.Sessions.RevokeSessionAsync(a.Id, "phone", T0.AddMinutes(4));
+            return 0;
+        });
+
+        var list = await store.ReadAsync(s => s.Sessions.ListSessionsAsync(a.Id));
+        Assert.Equal(new SessionDto("phone", "board", "human", T0.AddMinutes(3), T0.AddMinutes(3)), Assert.Single(list, x => x.Id == "phone"));
+        Assert.Null(Assert.Single(list, x => x.Scope == "human").RevokedAt);
+        Assert.Null(await store.ReadAsync(s => s.Agents.FindByTokenHashAsync(a.Id, "write")));
+        Assert.Empty(await store.ReadAsync(s => s.Sessions.ListSessionsAsync(b.Id)));
     }
 
     // ---------- Messages and receipts ----------

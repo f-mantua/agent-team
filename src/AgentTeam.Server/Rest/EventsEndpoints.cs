@@ -33,27 +33,33 @@ public static class EventsEndpoints
             var cursor = string.IsNullOrEmpty(lastEventId) ? after : lastEventId;
             var filter = new EventFilter(projectId, team, agent, thread, type, includeRunner);
 
-            http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
-            http.Response.ContentType = "text/event-stream";
-            http.Response.Headers.CacheControl = "no-cache";
-            await http.Response.Body.FlushAsync(http.RequestAborted);
+            var bearer = http.Bearer()!;
+            await core.Sessions.DuringAsync(projectId, bearer, true, http.RequestAborted, async active =>
+            {
+                http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+                http.Response.ContentType = "text/event-stream";
+                http.Response.Headers.CacheControl = "no-cache";
+                await http.Response.Body.FlushAsync(active);
 
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, lifetime.ApplicationStopping);
-            try
-            {
-                await foreach (var e in core.Events.StreamAsync(filter, cursor, linked.Token))
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(active, lifetime.ApplicationStopping);
+                try
                 {
-                    var json = JsonSerializer.Serialize(e, TeamJson.Options);
-                    // A transient event has no place in the log: no id, so it never becomes a resume point.
-                    var id = EventService.IsTransient(e.Kind) ? "" : $"id: {e.Id}\n";
-                    await http.Response.WriteAsync($"{id}event: {e.Kind}\ndata: {json}\n\n", http.RequestAborted);
-                    await http.Response.Body.FlushAsync(http.RequestAborted);
+                    await foreach (var e in core.Events.StreamAsync(filter, cursor, linked.Token))
+                    {
+                        var json = JsonSerializer.Serialize(e, TeamJson.Options);
+                        // A transient event has no place in the log: no id, so it never becomes a resume point.
+                        var id = EventService.IsTransient(e.Kind) ? "" : $"id: {e.Id}\n";
+                        await core.Sessions.RequireActiveAsync(projectId, bearer, linked.Token);
+                        await http.Response.WriteAsync($"{id}event: {e.Kind}\ndata: {json}\n\n", active);
+                        await http.Response.Body.FlushAsync(active);
+                    }
                 }
-            }
-            catch (OperationCanceledException) when (linked.IsCancellationRequested)
-            {
-                // The client closed the stream.
-            }
+                catch (OperationCanceledException) when (linked.IsCancellationRequested)
+                {
+                    // The client closed the stream.
+                }
+                return true;
+            });
         }).AllowBoardLink();
     }
 }

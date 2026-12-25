@@ -14,6 +14,29 @@ namespace AgentTeam.Cli.Tests;
 /// </summary>
 public sealed class RunnerCommandsTests : IAsyncLifetime
 {
+    [Theory]
+    [InlineData("up")]
+    [InlineData("restart")]
+    public async Task Review004_nonhuman_cannot_detach_an_owner_runner(string command)
+    {
+        var result = await Run("--as","alice",command,"be-dev");
+        Assert.NotEqual(0,result.ExitCode);
+        Assert.Empty(host.Detached);
+    }
+
+    [Fact]
+    public async Task Review004_cached_runner_resumes_and_refreshes_cli_kind()
+    {
+        await h.JoinAsync("be-dev");
+        var (run, files) = await RunAgentAsync("be-dev", "--accept-wider");
+        try
+        {
+            var members = (await h.RunAsync("members", "--json")).Json<List<AgentDto>>();
+            Assert.Equal(CliKind.Claude, Assert.Single(members, a => a.Name == "be-dev").CliKind);
+        }
+        finally { await StopAsync(run, files); }
+    }
+
     const string Team = "/opt/team/team";
 
     const string TwoAgents = """

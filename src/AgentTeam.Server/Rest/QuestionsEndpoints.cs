@@ -18,7 +18,9 @@ public static class QuestionsEndpoints
         project.MapPost("/questions", async Task<Results<Ok<AskResponse>, Accepted<AskResponse>>> (
             AskRequest request, HttpContext http, TeamCore core, IHostApplicationLifetime lifetime, CancellationToken ct) =>
         {
-            var res = await Shutdown.GuardAsync(lifetime, ct, token => core.Questions.AskAsync(http.Caller(), request, token));
+            var res = await Shutdown.GuardAsync(lifetime, ct, token =>
+                core.Sessions.DuringAsync(http.Caller().ProjectId, http.Bearer()!, false, token,
+                    active => core.Questions.AskAsync(http.Caller(), request, active)));
             return res.Answer is null ? TypedResults.Accepted((string?)null, res) : TypedResults.Ok(res);
         });
         // The answer to a question: a session token (agent or human) or, from the web board, an answer token.

@@ -1,9 +1,9 @@
 namespace AgentTeam.Contracts;
 
-/// <summary>REST v1 paths (contracts/rest-api.md). Base: <see cref="Base"/>.</summary>
+/// <summary>REST v2 paths (contracts/rest-api.md). Base: <see cref="Base"/>.</summary>
 public static class Routes
 {
-    public const string Base = "/api/v1";
+    public const string Base = NetworkRoutes.Base;
     public const string Health = Base + "/health";
     public const string Projects = Base + "/projects";
     public const string Project = Projects + "/{projectId}";
@@ -74,6 +74,7 @@ public static class Routes
 /// <summary>MCP tool names (contracts/mcp-tools.md).</summary>
 public static class McpToolNames
 {
+    public const string RenewSession = "renew_session";
     public const string Join = "join";
     public const string WhoAmI = "whoami";
     public const string ListMembers = "list_members";
@@ -105,7 +106,7 @@ public static class McpToolNames
 
     public static IReadOnlyList<string> All { get; } =
     [
-        Join, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
+        Join, RenewSession, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
         GetThread, Ask, Answer, ListTasks, GetTask, CreateTask, ClaimTask, AssignTask, UpdateTaskStatus,
         PublishContract, GetContract, ListContracts, SubscribeContract, ReserveFiles, ReleaseFiles,
         ListReservations, AddComment, ListComments, GetUsage,

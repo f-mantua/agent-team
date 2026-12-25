@@ -18,7 +18,7 @@ public class BoardLoadTests(ITestOutputHelper output)
     [Fact]
     public async Task Board_view_of_500_tasks_20_agents_and_10000_messages_is_served_in_under_1_second()
     {
-        await using var h = await E2EHarness.StartAsync();
+        await using var h = await E2EHarness.StartAsync(messagesPerMinute: 2000);
         var dir = h.NewProjectDir("load-board");
         var agents = Enumerable.Range(1, 20).Select(i => ($"agent-{i}", "dev")).ToArray();
         var pid = await h.InitProjectAsync(dir, "load-board", agents);

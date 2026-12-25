@@ -58,6 +58,7 @@ public sealed class BoardFixture : IAsyncLifetime
     {
         _app = ServerHost.Build(new ServerOptions
         {
+            MessagesPerMinute = 2000, // load fixture seeds 500 tasks with notifications
             Port = Port,
             DataDir = Directory.CreateDirectory(Path.Combine(Root, "data")).FullName,
             Time = Time,
@@ -130,15 +131,15 @@ public sealed class BoardFixture : IAsyncLifetime
     }
 
     /// <summary>team init over REST + a board link for the human (POST board/access).</summary>
-    public async Task<BoardProject> SeedProjectAsync(string name = "shop")
+    public async Task<BoardProject> SeedProjectAsync(string name = "shop", bool write = false)
     {
-        using var anonymous = Http();
-        var initRes = await anonymous.PostAsJsonAsync(Routes.Projects, new InitProjectRequest { Name = name }, TeamJson.Options);
+        using var admin = Http(File.ReadAllText(Path.Combine(Root, "data", "admin.token")));
+        var initRes = await admin.PostAsJsonAsync(Routes.Projects, new InitProjectRequest { Name = name }, TeamJson.Options);
         initRes.EnsureSuccessStatusCode();
         var init = (await initRes.Content.ReadFromJsonAsync<InitProjectResponse>(TeamJson.Options))!;
 
         using var human = Http(init.HumanToken);
-        var accessRes = await human.PostAsync(Routes.Fill(Routes.BoardAccess, ("projectId", init.Project.Id)), null);
+        var accessRes = await human.PostAsync(Routes.Fill(Routes.BoardAccess, ("projectId", init.Project.Id)), write ? JsonContent.Create(new { write }) : null);
         accessRes.EnsureSuccessStatusCode();
         var access = (await accessRes.Content.ReadFromJsonAsync<BoardAccessDto>(TeamJson.Options))!;
         return new BoardProject(init.Project.Id, name, init.HumanToken, access.Token, access.Url);

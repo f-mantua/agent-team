@@ -79,8 +79,13 @@ public class ScenarioTests
         var dir = h.NewProjectDir("shop");
         await h.InitProjectAsync(dir, "shop", ("be-lead", "lead"), ("dev-1", "dev"));
         Assert.Equal(0, (await h.TeamAsync(dir, "team", "create", "frontend")).ExitCode);
-        await h.TeamAsync(dir, "join", "fe-1", "--role", "dev", "--team", "frontend");
-        await h.TeamAsync(dir, "join", "fe-2", "--role", "dev", "--team", "frontend");
+        foreach (var name in new[] { "fe-1", "fe-2" })
+        {
+            var invite = await h.TeamAsync(dir, "invite", name, "--role", "dev", "--team", "frontend");
+            Assert.Equal(0, invite.ExitCode);
+            var env = h.Env(dir) with { In = new StringReader(invite.Out) };
+            Assert.Equal(0, await AgentTeam.Cli.CliApp.RunAsync(["join", name, "--role", "dev", "--team", "frontend", "--invite-stdin"], env));
+        }
 
         Assert.Equal(ErrorCatalog.ExitCode(ErrorCodes.BroadcastForbidden), (await h.TeamAsync(dir, "--as", "dev-1", "send", "@frontend", "hello")).ExitCode);
         Assert.Equal(0, (await h.TeamAsync(dir, "--as", "fe-1", "send", "@frontend", "just us")).ExitCode);

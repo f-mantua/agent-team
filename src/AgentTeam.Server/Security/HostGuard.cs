@@ -17,10 +17,15 @@ public sealed class HostGuard(RequestDelegate next, ServerOptions options)
     public async Task InvokeAsync(HttpContext context)
     {
         var host = context.Request.Host;
-        if (!host.HasValue || !IsAllowed(host.Host))
+        var localProbe = options.LocalCompose && context.Request.Path == Routes.Health &&
+            context.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip) &&
+            host.Value == $"127.0.0.1:{options.Port}";
+        if (options.Network ? !context.Request.IsHttps || (!localProbe &&
+            !string.Equals(host.Value, options.Origin!.Authority, StringComparison.OrdinalIgnoreCase))
+            : !host.HasValue || !IsAllowed(host.Host))
         {
             throw TeamException.Of(ErrorCodes.ForbiddenOrigin,
-                $"Requests addressed to '{host.Value}' are not accepted: use http://127.0.0.1:{options.Port}.");
+                $"Requests addressed to '{host.Value}' are not accepted: use {options.Url}.");
         }
         var origin = context.Request.Headers.Origin.ToString();
         if (origin.Length > 0 && !string.Equals(origin, $"{context.Request.Scheme}://{host.Value}", StringComparison.OrdinalIgnoreCase))

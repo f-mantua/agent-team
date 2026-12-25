@@ -192,15 +192,27 @@ public static class RunnerCommands
 
     private static async Task<TeamApiClient> JoinAsync(CommandContext ctx, string projectId, AgentSpec agent, CancellationToken ct)
     {
-        using var anonymous = ctx.Anonymous();
-        var res = await anonymous.JoinAsync(projectId, new JoinRequest
+        var token = ctx.Credentials.Get(projectId, agent.Name, ctx.ServerUrl);
+        string? invitation = null;
+        if (token == null)
         {
+            if (ctx.Credentials.Legacy(projectId).Count > 0)
+                throw new CliException(ErrorCodes.Unauthorized, CommandContext.UnboundHint);
+            if (ctx.Agent != Identity.Human || ctx.Credentials.Get(projectId, Identity.Human, ctx.ServerUrl) is not { } human)
+                throw new CliException(ErrorCodes.Unauthorized, "Only the human can enroll a new runner.");
+            using var owner = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, human);
+            invitation = (await owner.InviteAsync(projectId, new(agent.Name, agent.Role, agent.Team), ct)).Invitation;
+        }
+        using var api = TeamApiClient.Create(ctx.Env, ctx.ServerUrl, token);
+        var res = await api.JoinAsync(projectId, new JoinRequest
+        {
+            Invitation = invitation,
             Name = agent.Name,
             Role = agent.Role,
             Team = agent.Team,
             CliKind = KindOf(agent.Cli),
         }, ct);
-        ctx.Credentials.Save(projectId, res.Agent.Name, res.Token);
+        ctx.Credentials.Save(projectId, res.Agent.Name, res.Token, ctx.ServerUrl);
         return TeamApiClient.Create(ctx.Env, ctx.ServerUrl, res.Token);
     }
 
@@ -484,8 +496,12 @@ public static class RunnerCommands
     // ---- shared -------------------------------------------------------------------------------------------------
 
     /// <summary>FR-015: an agent's CLI must not start runners (no agents starting agents).</summary>
-    private static void RefuseInsideAgentSession(CommandContext ctx, string command) =>
+    private static void RefuseInsideAgentSession(CommandContext ctx, string command)
+    {
         ctx.RefuseInsideAgentSession(command, "only the human starts runners");
+        if (ctx.Agent != Identity.Human && command != "stop")
+            throw new CliException(ErrorCodes.Unauthorized, "Only the human can start runners.");
+    }
 
     private static async Task<(ProjectRef Project, string Root, IReadOnlyList<AgentSpec> Agents)> LoadAsync(CommandContext ctx,
         CancellationToken ct, bool validate = true)
@@ -639,7 +655,7 @@ public static class RunnerCommands
                 ? (null, "not started: only the human starts agents with usage limits; run it as human")
                 : (agent, null);
         }
-        if (ctx.Credentials.Get(project.Id, Identity.Human) is not { } token)
+        if (ctx.Credentials.Get(project.Id, Identity.Human, ctx.ServerUrl) is not { } token)
         {
             return agent.UsageLimits != null || agent.RotateAbove != null
                 ? (null, "not started: a human session is required for usage limits")

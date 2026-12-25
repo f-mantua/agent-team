@@ -15,7 +15,7 @@ public class UsageMigrationTests
         foreach (var m in MigrationRunner.Available.Where(m => m.Version <= 4))
             Run(m.Sql + $"\nINSERT INTO schema_migrations VALUES ({m.Version}, 't');");
         Run("INSERT INTO projects(id,name,board_provider,created_at) VALUES ('p','test','local','t')");
-        Assert.Equal(1, MigrationRunner.Apply(c));
+        Assert.Equal(2, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
         cmd.CommandText = "SELECT name FROM projects";
         Assert.Equal("test", cmd.ExecuteScalar());

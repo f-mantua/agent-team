@@ -27,13 +27,15 @@ public sealed class QuestionTools(TeamCore core, McpSessions sessions)
         CancellationToken cancellationToken = default) =>
         McpErrors.RunAsync(async () =>
         {
-            var caller = await sessions.For(core, server).RequireAgentAsync(cancellationToken);
+            var call = sessions.For(core, server);
+            var caller = await call.RequireAgentAsync(cancellationToken);
             if (timeoutSeconds is < 1 or > MaxAskSeconds)
             {
                 throw TeamException.Validation($"timeoutSeconds must be between 1 and {MaxAskSeconds}.", ("field", "timeoutSeconds"));
             }
-            return await core.Questions.AskAsync(caller,
-                new AskRequest { To = to, Body = body, Thread = thread, TimeoutSeconds = timeoutSeconds }, cancellationToken);
+            return await core.Sessions.DuringAsync(caller.ProjectId, call.Token!, false, cancellationToken,
+                active => core.Questions.AskAsync(caller,
+                new AskRequest { To = to, Body = body, Thread = thread, TimeoutSeconds = timeoutSeconds }, active));
         });
 
     [McpServerTool(Name = McpToolNames.Answer)]

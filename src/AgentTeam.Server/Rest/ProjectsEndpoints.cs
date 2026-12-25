@@ -9,15 +9,22 @@ namespace AgentTeam.Server.Rest;
 
 public static class ProjectsEndpoints
 {
-    /// <summary>Endpoints without authentication (loopback only in v1).</summary>
+    /// <summary>Instance administrator endpoints.</summary>
     public static void Map(IEndpointRouteBuilder app)
     {
-        app.MapPost(Routes.Projects, async (InitProjectRequest request, TeamCore core, CancellationToken ct) =>
+        app.MapPost(NetworkRoutes.AdminRenew, (HttpContext http, TeamCore core, ServerOptions options, CancellationToken ct) =>
+            core.Sessions.RenewAsync(null, http.Bearer(), ct, token => AdminBootstrap.PersistRenewal(options, token)));
+        app.MapPost(Routes.Projects, async (HttpContext http, InitProjectRequest request, TeamCore core, CancellationToken ct) =>
         {
+            await core.Admission.RequireAdminAsync(http.Bearer(), ct);
             var res = await core.Projects.InitAsync(request, ct);
             return TypedResults.Created(Routes.Fill(Routes.Project, ("projectId", res.Project.Id)), res);
         });
-        app.MapGet(Routes.Projects, (TeamCore core, CancellationToken ct) => core.Projects.ListAsync(ct));
+        app.MapGet(Routes.Projects, async (HttpContext http, TeamCore core, CancellationToken ct) =>
+        {
+            await core.Admission.RequireAdminAsync(http.Bearer(), ct);
+            return await core.Projects.ListAsync(ct);
+        });
     }
 
     /// <summary>Endpoints under /projects/{projectId}, already authenticated.</summary>

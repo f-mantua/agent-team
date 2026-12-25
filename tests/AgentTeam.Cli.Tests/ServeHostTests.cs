@@ -18,18 +18,12 @@ public class ServeHostTests
     }
 
     [Fact]
-    public async Task Any_address_answers_on_loopback_and_warns_on_stderr()
+    public async Task Any_address_requires_explicit_network_mode()
     {
-        var (res, health) = await ServeAndStopAsync(["--host", "0.0.0.0"]);
-
-        Assert.Equal("ok", health);
-        Assert.Equal(0, res.ExitCode);
-        Assert.Contains("listening on http://0.0.0.0:", res.Out);
-        Assert.StartsWith("warning: listening on 0.0.0.0", res.Error);
-        Assert.Contains("need no token", res.Error);
-        Assert.Contains("not encrypted", res.Error);
-        Assert.Contains("-p 127.0.0.1:5199:5199", res.Error);
-        Assert.DoesNotContain("warning", res.Out);
+        using var dirs = new TempDirs();
+        var res = await Cli.RunAsync(Cli.Offline(dirs), ["serve", "--host", "0.0.0.0"]);
+        Assert.Equal(2, res.ExitCode);
+        Assert.Contains("network", res.Error);
     }
 
     [Theory]

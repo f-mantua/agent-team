@@ -63,6 +63,6 @@ public class ProjectIsolationTests
         var (a, b) = await TwinsAsync();
         var join = await a.Core.Agents.JoinAsync(a.ProjectId, new JoinRequest { Name = "dev-1", Role = "dev" });
         var ex = await Assert.ThrowsAsync<TeamException>(() => b.Core.Agents.ResolveAsync(b.ProjectId, join.Token));
-        Assert.Equal(ErrorCodes.ForbiddenProject, ex.Code);
+        Assert.Equal(ErrorCodes.Unauthorized, ex.Code);
     }
 }

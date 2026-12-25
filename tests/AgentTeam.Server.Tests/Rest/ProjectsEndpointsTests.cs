@@ -10,7 +10,7 @@ public class ProjectsEndpointsTests
     {
         await using var app = await TestApp.StartAsync();
 
-        var res = await app.Client.PostAsJsonAsync(Routes.Projects,
+        var res = await app.Admin.PostAsJsonAsync(Routes.Projects,
             new InitProjectRequest { Name = "shop", RootPath = "/tmp/shop" }, TeamJson.Options);
 
         Assert.Equal(201, (int)res.StatusCode);
@@ -25,7 +25,7 @@ public class ProjectsEndpointsTests
     {
         await using var app = await TestApp.StartAsync();
 
-        var res = await app.Client.PostAsJsonAsync(Routes.Projects, new InitProjectRequest { Name = "X" }, TeamJson.Options);
+        var res = await app.Admin.PostAsJsonAsync(Routes.Projects, new InitProjectRequest { Name = "X" }, TeamJson.Options);
 
         await HttpAssert.ErrorAsync(res, 400, ErrorCodes.ValidationError);
     }
@@ -37,7 +37,7 @@ public class ProjectsEndpointsTests
         var a = await app.InitProjectAsync("alpha");
         await app.InitProjectAsync("beta");
 
-        var list = await app.Client.GetFromJsonAsync<List<ProjectDto>>(Routes.Projects, TeamJson.Options);
+        var list = await app.Admin.GetFromJsonAsync<List<ProjectDto>>(Routes.Projects, TeamJson.Options);
         Assert.Equal(2, list!.Count);
 
         var one = await app.ClientWithToken(a.HumanToken)

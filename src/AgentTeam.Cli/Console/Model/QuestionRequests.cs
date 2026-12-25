@@ -20,7 +20,7 @@ public sealed class QuestionRequests(CliEnvironment env)
         {
             return cached;
         }
-        if (credentials.Get(project.ProjectId, Identity.Human) is not { } token)
+        if (credentials.Get(project.ProjectId, Identity.Human, project.Server) is not { } token)
         {
             return null;
         }

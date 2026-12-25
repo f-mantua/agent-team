@@ -60,7 +60,7 @@ public class ContractsReservationsBoardTests
         var gh = await human.PatchAsJsonAsync(Api.P(Routes.ProjectBoard, init.Project.Id), new BoardConfigDto { Provider = BoardProvider.Github }, TeamJson.Options);
         await HttpAssert.ErrorAsync(gh, 400, ErrorCodes.ValidationError);
 
-        var dup = await app.Client.PostJsonAsync(Routes.Projects, new InitProjectRequest { Name = "shop" });
+        var dup = await app.Admin.PostJsonAsync(Routes.Projects, new InitProjectRequest { Name = "shop" });
         var error = await HttpAssert.ErrorAsync(dup, 409, ErrorCodes.ProjectNameConflict);
         Assert.Equal("shop-2", error.Details!["suggestion"]!.GetValue<string>());
     }

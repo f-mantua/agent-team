@@ -1,4 +1,5 @@
 using AgentTeam.Contracts;
+using AgentTeam.Core;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Domain;
 
@@ -58,8 +59,13 @@ public sealed class InMemoryTeamStore : ITeamStore
 
         public Dictionary<(string, string, string), UsageHold> Holds { get; init; } = [];
         public Dictionary<(string, string), UsagePolicy> Policies { get; init; } = [];
+        public Dictionary<string,(string Project, InvitationRequest Binding, DateTimeOffset Expires)> Invitations { get; init; } = [];
+        public (string Hash, DateTimeOffset Expires)? Admin { get; set; }
+        public Dictionary<string,string> Device { get; init; } = [];
+        public Dictionary<string,(string Project, SessionDto Session)> Revoked { get; init; } = [];
         public State Clone() => new()
         {
+            Device = new(Device), Revoked = new(Revoked), Admin = Admin, Invitations = new(Invitations),
             Policies = new(Policies), Holds = new(Holds), Attempts = new(Attempts), Sessions = new(Sessions), Latest = new(Latest),
             RunnerLines = RunnerLines.ToDictionary(p => p.Key, p => new List<RunnerLogLineDto>(p.Value)),
             RunnerTurns = new(RunnerTurns),
@@ -80,7 +86,7 @@ public sealed class InMemoryTeamStore : ITeamStore
         };
     }
 
-    private sealed class Session(State s) : IStoreSession, IProjectRepository, ITeamRepository, IAgentRepository,
+    private sealed class Session(State s) : IStoreSession, ISessionRepository, IAdmissionRepository, IProjectRepository, ITeamRepository, IAgentRepository,
         IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository,
         IRunnerLogRepository, IUsageRepository
     {
@@ -188,6 +194,64 @@ public sealed class InMemoryTeamStore : ITeamStore
 
         public IProjectRepository Projects => this;
         public ITeamRepository Teams => this;
+        public ISessionRepository Sessions => this;
+        public Task<IReadOnlyList<SessionDto>> ListSessionsAsync(string project) =>
+            R<IReadOnlyList<SessionDto>>([.. Live(project), .. s.Revoked.Values.Where(r => r.Project == project).Select(r => r.Session)]);
+        private IEnumerable<SessionDto> Live(string project) =>
+            s.Tokens.Where(t => t.Value.ProjectId == project).GroupBy(t => s.Device[t.Key])
+                .Select(g => new SessionDto(g.Key,g.First().Value.Kind != TokenKind.Session ? "board" :
+                    g.First().Value.Agent == "human" ? "human" : "agent",g.First().Value.Agent,g.Max(t => t.Value.ExpiresAt)!.Value,null));
+        public Task RevokeSessionAsync(string project, string id, DateTimeOffset now) =>
+            RevokeWhere(project,now,t => s.Device[t.Key] == id);
+        private Task RevokeWhere(string project, DateTimeOffset now,
+            Func<KeyValuePair<string,(string ProjectId, string Agent, TokenKind Kind, DateTimeOffset At, DateTimeOffset? ExpiresAt)>,bool> match)
+        {
+            var before = Live(project).ToArray();
+            foreach (var t in s.Tokens.Where(t => t.Value.ProjectId == project && match(t)).ToArray())
+                s.Tokens.Remove(t.Key);
+            var left = Live(project).Select(x => x.Id).ToHashSet();
+            foreach (var gone in before.Where(x => !left.Contains(x.Id)))
+                s.Revoked[gone.Id] = (project,gone with { ExpiresAt = now, RevokedAt = now });
+            return Done;
+        }
+        public Task<bool> RotateAsync(string? project, string oldHash, string newHash, DateTimeOffset now, DateTimeOffset expires)
+        {
+            if (project == null && s.Admin is { } admin && admin.Hash == oldHash && admin.Expires > now)
+            {
+                s.Admin = (newHash,expires);
+                return R(true);
+            }
+            if (!s.Tokens.TryGetValue(oldHash,out var t) || t.ProjectId != project || t.Kind != TokenKind.Session || t.ExpiresAt <= now)
+                return R(false);
+            s.Tokens.Remove(oldHash);
+            s.Tokens[newHash] = (t.ProjectId,t.Agent,t.Kind,t.At,expires);
+            s.Device[newHash] = s.Device[oldHash];
+            return R(true);
+        }
+        public IAdmissionRepository Admission => this;
+        public Task SetAdminAsync(string hash, DateTimeOffset expires)
+        {
+            s.Admin = (hash, expires);
+            return Done;
+        }
+        public Task<bool> IsAdminAsync(string hash, DateTimeOffset now) =>
+            R(s.Admin is { } admin && admin.Hash == hash && admin.Expires > now);
+        public Task AddInviteAsync(string project, string hash, InvitationRequest binding, DateTimeOffset expires)
+        {
+            s.Invitations.Add(hash,(project,binding,expires));
+            return Done;
+        }
+        public Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now)
+        {
+            if (!s.Invitations.TryGetValue(hash, out var i) || i.Project != project || i.Binding != binding || i.Expires <= now)
+                return R(false);
+            foreach (var item in s.Invitations.Where(x => x.Value.Project == project && x.Value.Binding.Name == binding.Name).ToArray())
+                s.Invitations.Remove(item.Key);
+            return R(true);
+        }
+        public Task<bool> HasSessionAsync(string project, string name, DateTimeOffset now) =>
+            R(s.Tokens.Values.Any(t => t.ProjectId == project && t.Agent == name && t.Kind == TokenKind.Session &&
+                (t.ExpiresAt == null || t.ExpiresAt > now)));
         public IAgentRepository Agents => this;
         public IMessageRepository Messages => this;
         public ITaskRepository Tasks => this;
@@ -218,13 +282,13 @@ public sealed class InMemoryTeamStore : ITeamStore
         Task IAgentRepository.InsertAsync(Agent agent)
         {
             s.Agents.Add((agent.ProjectId, agent.Name), agent);
-            s.Tokens[agent.TokenHash] = (agent.ProjectId, agent.Name, TokenKind.Session, agent.JoinedAt, null);
-            return Done;
+            return AddTokenAsync(agent.ProjectId,agent.Name,agent.TokenHash,agent.JoinedAt);
         }
         public Task AddTokenAsync(string projectId, string agent, string tokenHash, DateTimeOffset at, TokenKind kind = TokenKind.Session,
-            DateTimeOffset? expiresAt = null)
+            DateTimeOffset? expiresAt = null, string? sessionId = null)
         {
-            s.Tokens[tokenHash] = (projectId, agent, kind, at, expiresAt);
+            s.Device[tokenHash] = sessionId ?? Guid.NewGuid().ToString("N");
+            s.Tokens[tokenHash] = (projectId, agent, kind, at, expiresAt ?? at.AddDays(kind == TokenKind.Session ? 30 : 1));
             return Done;
         }
         public Task RemoveExpiredTokensAsync(DateTimeOffset now)
@@ -235,16 +299,8 @@ public sealed class InMemoryTeamStore : ITeamStore
             }
             return Done;
         }
-        public Task RevokeTokensAsync(string projectId, string agent, TokenKind? kind = null)
-        {
-            foreach (var key in s.Tokens
-                .Where(t => t.Value.ProjectId == projectId && t.Value.Agent == agent && (kind is null || t.Value.Kind == kind))
-                .Select(t => t.Key).ToList())
-            {
-                s.Tokens.Remove(key);
-            }
-            return Done;
-        }
+        public Task RevokeTokensAsync(string projectId, string agent, DateTimeOffset at, TokenKind? kind = null) =>
+            RevokeWhere(projectId,at,t => t.Value.Agent == agent && (kind is null || t.Value.Kind == kind));
         Task IAgentRepository.UpdateAsync(Agent agent) { s.Agents[(agent.ProjectId, agent.Name)] = agent; return Done; }
         Task<Agent?> IAgentRepository.GetAsync(string projectId, string name) => R(s.Agents.GetValueOrDefault((projectId, name)));
         Task<IReadOnlyList<Agent>> IAgentRepository.ListAsync(string projectId, string? team) =>

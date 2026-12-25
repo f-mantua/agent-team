@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../AgentTeam.Server/AgentTeam.Server.csproj" />
     <ProjectReference Include="../AgentTeam.Runner/AgentTeam.Runner.csproj" />
+    <PackageReference Include="QRCoder" />
     <PackageReference Include="System.CommandLine" />
     <PackageReference Include="Terminal.Gui" />
     <EmbeddedResource Include="Templates/*" />

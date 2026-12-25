@@ -11,7 +11,9 @@ public class MessagingCommandsTests
         await using var h = await CliHarness.StartAsync();
         var pid = await h.SetupProjectAsync();
 
-        var first = await h.RunAsync("join", "dev-1", "--role", "dev", "--cli", "claude");
+        var invitation = await h.RunAsync("invite", "dev-1", "--role", "dev");
+        var first = await Cli.RunAsync(h.Environment() with { In = new StringReader(invitation.Out) },
+            ["join", "dev-1", "--role", "dev", "--cli", "claude", "--invite-stdin"]);
         var again = (await h.RunAsync("join", "dev-1", "--role", "dev", "--cli", "claude", "--json")).Json<JoinResponse>();
 
         Assert.Equal(0, first.ExitCode);

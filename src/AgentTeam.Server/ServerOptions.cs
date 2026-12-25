@@ -3,7 +3,14 @@ namespace AgentTeam.Server;
 /// <summary>Host options (research.md R12).</summary>
 public sealed record ServerOptions
 {
+    public bool Network { get; init; }
+    public Uri? Origin { get; init; }
+    public System.Security.Cryptography.X509Certificates.X509Certificate2? Certificate { get; init; }
+    public bool LocalCompose { get; init; }
+
     public const int DefaultPort = 5199;
+
+    public int MessagesPerMinute { get; init; } = 60;
 
     public int Port { get; init; } = DefaultPort;
 
@@ -13,7 +20,7 @@ public sealed record ServerOptions
     public const string DefaultHost = "127.0.0.1";
 
     /// <summary>The URL the server listens on, with IPv6 addresses in brackets.</summary>
-    public string Url => $"http://{(Host.Contains(':', StringComparison.Ordinal) ? $"[{Host}]" : Host)}:{Port}";
+    public string Url => Origin?.GetLeftPart(UriPartial.Authority) ?? $"http://{(Host.Contains(':', StringComparison.Ordinal) ? $"[{Host}]" : Host)}:{Port}";
 
     /// <summary>The instance's data folder (default ~/.agent-team or AGENT_TEAM_HOME).</summary>
     public string DataDir { get; init; } = DefaultDataDir();

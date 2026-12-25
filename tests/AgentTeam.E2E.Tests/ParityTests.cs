@@ -30,6 +30,7 @@ public class ParityTests : IAsyncLifetime
         {
             Endpoint = new Uri($"{_h.ServerUrl}{Routes.Fill(Routes.Mcp, ("projectId", _pid))}"),
             TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + _h.Token(_pid, "dev-1") },
         });
         _mcp = await McpClient.CreateAsync(transport);
         // An MCP join with the same name resumes the agent: regenerate the token for REST and CLI.

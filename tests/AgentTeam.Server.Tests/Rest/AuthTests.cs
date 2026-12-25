@@ -49,6 +49,6 @@ public class AuthTests
 
         var res = await app.ClientWithToken(a.HumanToken).GetAsync(Routes.Fill(Routes.Me, ("projectId", b.Project.Id)));
 
-        await HttpAssert.ErrorAsync(res, 403, ErrorCodes.ForbiddenProject);
+        await HttpAssert.ErrorAsync(res, 401, ErrorCodes.Unauthorized);
     }
 }

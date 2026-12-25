@@ -54,7 +54,7 @@ public class McpIsolationTests
         // B's token stays valid only in B; the one obtained on /mcp/A is rejected in B.
         Assert.Equal(200, (int)(await bobB.GetAsync(Api.P(Routes.Me, b), TestContext.Current.CancellationToken)).StatusCode);
         var cross = await app.ClientWithToken(joinA.Token).GetAsync(Api.P(Routes.Me, b), TestContext.Current.CancellationToken);
-        await HttpAssert.ErrorAsync(cross, 403, ErrorCodes.ForbiddenProject);
+        await HttpAssert.ErrorAsync(cross, 401, ErrorCodes.Unauthorized);
     }
 
     [Fact]

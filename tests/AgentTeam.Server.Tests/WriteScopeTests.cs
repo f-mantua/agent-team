@@ -1,0 +1,71 @@
+using AgentTeam.Contracts;
+using Microsoft.Extensions.Time.Testing;
+using System.Net;
+using System.Net.Http.Json;
+namespace AgentTeam.Server.Tests;
+
+public class WriteScopeTests
+{
+    [Fact]
+    public async Task Scoped_writer_origin_directive_only_expiry_and_deduplication()
+    {
+        var clock=new FakeTimeProvider();
+        await using var a=await TestApp.StartAsync(time:clock);
+        var init=await a.InitProjectAsync();
+        var p=init.Project.Id;
+        using var owner=a.ClientWithToken(init.HumanToken);
+        var (agent,_)=await a.JoinAsync(p,"alice");
+        using var alice=agent;
+        var grant=await (await owner.PostJsonAsync(Api.P(Routes.BoardAccess,p),new {write=true,answer=true})).ReadAsync<BoardAccessDto>();
+        using var w=a.ClientWithToken(grant.WriteToken!);
+        var url=Api.P(Routes.Messages,p);
+        var msg=new SendMessageRequest { Type=MessageType.Directive, To=["alice"], Body="a decision", IdempotencyKey="board-review",Priority=Priority.Urgent };
+        foreach(var b in new[] {grant.Token,grant.AnswerToken!})
+        {
+            using var c=a.ClientWithToken(b);
+            c.DefaultRequestHeaders.Add("Origin","http://localhost");
+            Assert.Equal(HttpStatusCode.Unauthorized,(await c.PostJsonAsync(url,msg)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.Forbidden,(await alice.PostJsonAsync(url,msg)).StatusCode);
+        w.DefaultRequestHeaders.Add("Origin","https://other.invalid");
+        Assert.Equal(HttpStatusCode.Forbidden,(await w.PostJsonAsync(url,msg)).StatusCode);
+        w.DefaultRequestHeaders.Remove("Origin");
+        w.DefaultRequestHeaders.Add("Origin","http://localhost");
+        Assert.Equal(HttpStatusCode.Unauthorized,(await w.PostJsonAsync(Api.P(Routes.BoardAccess,p),new{write=true})).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await w.PostJsonAsync(Api.P(NetworkRoutes.Invitations,p),new InvitationRequest("bob","dev","default"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await w.PostJsonAsync(url,msg with {Type=MessageType.Info})).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await w.PostJsonAsync(url,msg with {IdempotencyKey=null})).StatusCode);
+        var replies=await Task.WhenAll(w.PostJsonAsync(url,msg),w.PostJsonAsync(url,msg));
+        Assert.Single(replies,x=>x.StatusCode==HttpStatusCode.Created);
+        Assert.Single(replies,x=>x.StatusCode==HttpStatusCode.OK);
+        var m=await replies[0].ReadAsync<MessageDto>();
+        Assert.StartsWith("human",m.From);
+        Assert.Equal(m.Id,(await replies[1].ReadAsync<MessageDto>()).Id);
+        clock.Advance(TimeSpan.FromHours(8));
+        Assert.Equal(HttpStatusCode.Unauthorized,(await w.PostJsonAsync(url,msg)).StatusCode);
+    }
+    [Fact]
+    public async Task Quota_refusal_does_not_assign_the_task()
+    {
+        var clock=new FakeTimeProvider();
+        await using var a=await TestApp.StartAsync(time:clock);
+        var init=await a.InitProjectAsync();
+        var p=init.Project.Id;
+        using var owner=a.ClientWithToken(init.HumanToken);
+        var (agent,_)=await a.JoinAsync(p,"alice");
+        using var alice=agent;
+        var grant=await (await owner.PostJsonAsync(Api.P(Routes.BoardAccess,p),new {write=true})).ReadAsync<BoardAccessDto>();
+        using var w=a.ClientWithToken(grant.WriteToken!);
+        w.DefaultRequestHeaders.Add("Origin","http://localhost");
+        var tasks=Api.P(Routes.Tasks,p);
+        var task=await (await w.PostJsonAsync(tasks,new {title="check"})).ReadAsync<TaskDto>();
+        var path=tasks+"/"+task.Number;
+        for(var i=0;i<60;i++)
+            (await owner.PostJsonAsync(Api.P(Routes.Messages,p),new SendMessageRequest { Type=MessageType.Info, To=["alice"], Body="update" })).EnsureSuccessStatusCode();
+        var update=await w.PostJsonAsync(path+"/assign",new { assignee="alice",expectedVersion=task.Version });
+        var current=await (await owner.GetAsync(path)).ReadAsync<TaskDto>();
+        Assert.Equal(HttpStatusCode.TooManyRequests,update.StatusCode);
+        Assert.NotNull(update.Headers.RetryAfter);
+        Assert.True(current.Version==task.Version && current.Assignee==null, $"429 but version moved from {task.Version} to {current.Version} with assignee {current.Assignee}");
+    }
+}

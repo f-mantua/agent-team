@@ -71,7 +71,7 @@ public sealed class BinaryTests(BinaryTests.Published published) : IClassFixture
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        foreach (var a in new[] { "serve", "--port", port.ToString(CultureInfo.InvariantCulture), "--data-dir", Path.Combine(work, "data") })
+        foreach (var a in new[] { "serve", "--port", port.ToString(CultureInfo.InvariantCulture), "--data-dir", Path.Combine(work, "project", ".agent-team") })
         {
             psi.ArgumentList.Add(a);
         }

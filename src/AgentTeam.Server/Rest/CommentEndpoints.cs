@@ -17,7 +17,7 @@ public static class CommentEndpoints
         {
             var comment = await core.Comments.AddAsync(http.Caller(), taskId, request, ct);
             return TypedResults.Created(Routes.Fill(Routes.TaskComments, ("projectId", projectId), ("taskId", comment.TaskNumber)), comment);
-        }).AllowBoardLink();
+        }).WithMetadata(new WriteAllowed());
         project.MapGet("/tasks/{taskId}/comments", (string taskId, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Comments.ListAsync(http.Caller(), taskId, ct)).AllowBoardLink();
     }

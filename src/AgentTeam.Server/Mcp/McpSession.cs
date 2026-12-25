@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using AgentTeam.Contracts;
+using AgentTeam.Server.Auth;
 using AgentTeam.Core;
 using AgentTeam.Core.Domain;
 using Microsoft.AspNetCore.Http;
@@ -14,15 +15,15 @@ namespace AgentTeam.Server.Mcp;
 /// </summary>
 public sealed class McpSessionState(string projectId)
 {
-    private volatile string? _token;
+    private string? _token;
 
     public string ProjectId { get; } = projectId;
 
-    public string? Token => _token;
+    public string? Token => Volatile.Read(ref _token);
 
-    public void Bind(string token) => _token = token;
+    public void Bind(string token) => Volatile.Write(ref _token, token);
 
-    public void Unbind() => _token = null;
+    public void Unbind(string expected) => Interlocked.CompareExchange(ref _token, null, expected);
 }
 
 /// <summary>
@@ -53,7 +54,7 @@ public sealed class McpSessions(IHttpContextAccessor http)
             throw TeamException.Of(ErrorCodes.ForbiddenProject,
                 "This MCP session belongs to another project: open a new session on the /mcp/{projectId} URL of the right project.");
         }
-        return new McpCall(core, state);
+        return new McpCall(core, state, http.HttpContext?.Bearer());
     }
 
     public McpSessionState Get(McpServer server) =>
@@ -63,15 +64,25 @@ public sealed class McpSessions(IHttpContextAccessor http)
 }
 
 /// <summary>Context of a tool call: the session's project and the bound agent.</summary>
-public sealed class McpCall(TeamCore core, McpSessionState state)
+public sealed class McpCall(TeamCore core, McpSessionState state, string? bearer = null)
 {
     public TeamCore Core { get; } = core;
+
+    // Authenticate and monitor the same grant, even if a concurrent call renews it.
+    internal string? Token { get; } = state.Token;
+
+    public async Task<RenewalDto> RenewAsync(CancellationToken ct)
+    {
+        var result = await Core.Sessions.RenewAsync(ProjectId, Token, ct);
+        state.Bind(result.Token);
+        return result;
+    }
 
     public string ProjectId => state.ProjectId;
 
     public async Task<JoinResponse> JoinAsync(JoinRequest request, CancellationToken ct)
     {
-        var joined = await Core.Agents.JoinAsync(ProjectId, request, ct);
+        var joined = await Core.Agents.EnrollAsync(ProjectId, request, Token ?? bearer, ct);
         state.Bind(joined.Token);
         return joined;
     }
@@ -82,7 +93,7 @@ public sealed class McpCall(TeamCore core, McpSessionState state)
     /// </summary>
     public async Task<Agent> RequireAgentAsync(CancellationToken ct)
     {
-        var token = state.Token;
+        var token = Token;
         if (token is null)
         {
             await Core.Projects.GetAsync(ProjectId, ct);
@@ -95,7 +106,7 @@ public sealed class McpCall(TeamCore core, McpSessionState state)
         catch (TeamException ex) when (ex.Code == ErrorCodes.Unauthorized)
         {
             // E.g. a new join with the same name from another session replaced the token.
-            state.Unbind();
+            state.Unbind(token);
             throw NotJoined();
         }
     }

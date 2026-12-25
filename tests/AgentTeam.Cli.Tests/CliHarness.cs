@@ -44,14 +44,15 @@ public sealed class CliHarness : IAsyncDisposable
 {
     private readonly WebApplication app;
 
-    private CliHarness(WebApplication app, AgentTeam.TestSupport.InMemoryTeamStore store)
+    private CliHarness(WebApplication app, AgentTeam.TestSupport.InMemoryTeamStore store, TempDirs dirs)
     {
+        Dirs = dirs;
         this.app = app;
         Store = store;
         Handler = app.GetTestServer().CreateHandler();
     }
 
-    public TempDirs Dirs { get; } = new();
+    public TempDirs Dirs { get; }
 
     /// <summary>The server's store, to set up data the API no longer accepts (e.g. written by an older version).</summary>
     public AgentTeam.TestSupport.InMemoryTeamStore Store { get; }
@@ -65,12 +66,13 @@ public sealed class CliHarness : IAsyncDisposable
     /// <summary>What the fake browser opener reports (false: opening failed).</summary>
     public bool BrowserOpens { get; set; } = true;
 
-    public static async Task<CliHarness> StartAsync()
+    public static async Task<CliHarness> StartAsync(int messagesPerMinute = 60)
     {
         var store = new AgentTeam.TestSupport.InMemoryTeamStore();
-        var app = ServerHost.Build(new ServerOptions { ConfigureWebHost = w => w.UseTestServer(), Store = () => store });
+        var dirs = new TempDirs();
+        var app = ServerHost.Build(new ServerOptions { MessagesPerMinute = messagesPerMinute, DataDir = dirs.DataDir, ConfigureWebHost = w => w.UseTestServer(), Store = () => store });
         await app.StartAsync();
-        return new CliHarness(app, store);
+        return new CliHarness(app, store, dirs);
     }
 
     public CliEnvironment Environment(string? cwd = null) => new()
@@ -109,19 +111,22 @@ public sealed class CliHarness : IAsyncDisposable
     public async Task<string> SetupProjectAsync(string name = "shop", string? root = null)
     {
         using var http = new HttpClient(Handler, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") };
+        http.DefaultRequestHeaders.Authorization = new("Bearer", File.ReadAllText(Path.Combine(Dirs.DataDir,"admin.token")));
         var res = await http.PostAsJsonAsync(Routes.Projects, new InitProjectRequest { Name = name }, TeamJson.Options);
         res.EnsureSuccessStatusCode();
         var init = (await res.Content.ReadFromJsonAsync<InitProjectResponse>(TeamJson.Options))!;
         new ProjectConfig { ProjectId = init.Project.Id, Name = init.Project.Name, Server = "http://127.0.0.1:5199" }
             .Save(root ?? Dirs.Project);
-        new CredentialStore(Dirs.DataDir).Save(init.Project.Id, "human", init.HumanToken);
+        new CredentialStore(Dirs.DataDir).Save(init.Project.Id, "human", init.HumanToken, "http://127.0.0.1:5199");
         return init.Project.Id;
     }
 
     public async Task JoinAsync(string name, string role = "dev", string? team = null)
     {
         string[] args = team is null ? ["join", name, "--role", role] : ["join", name, "--role", role, "--team", team];
-        var res = await RunAsync(args);
+        var result = await RunAsync("invite", name, "--role", role, "--team", team ?? "default");
+        Assert.Equal(0, result.ExitCode);
+        var res = await Cli.RunAsync(Environment() with { In = new StringReader(result.Out) }, [..args,"--invite-stdin"]);
         Assert.True(res.ExitCode == 0, res.Error);
     }
 

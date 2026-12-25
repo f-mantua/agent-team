@@ -6,6 +6,8 @@ namespace AgentTeam.Storage.Sqlite;
 /// <summary>A session's repositories, all on the same connection and transaction.</summary>
 internal sealed class SqliteStoreSession(SqliteDb db) : IStoreSession
 {
+    public Core.ISessionRepository Sessions { get; } = new SessionRepository(db);
+    public Core.IAdmissionRepository Admission { get; } = new AdmissionRepository(db);
     public IProjectRepository Projects { get; } = new SqliteProjectRepository(db);
     public ITeamRepository Teams { get; } = new SqliteTeamRepository(db);
     public IAgentRepository Agents { get; } = new SqliteAgentRepository(db);

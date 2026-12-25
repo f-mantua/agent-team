@@ -148,7 +148,7 @@ public sealed class RunnerLogUploadScenarioTests : IAsyncLifetime
     }
 
 
-    private string Path(string leaf) => $"/api/v1/projects/{projectId}/agents/dev-1/{leaf}";
+    private string Path(string leaf) => $"/api/v2/projects/{projectId}/agents/dev-1/{leaf}";
 
     private async Task<HttpClient> BoardAsync()
     {

@@ -12,7 +12,14 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
 
     private static readonly TimeSpan TouchThrottle = TimeSpan.FromSeconds(5);
 
-    public async Task<JoinResponse> JoinAsync(string projectId, JoinRequest request, CancellationToken ct = default)
+    // Internal provisioning for trusted in-process callers. Network adapters always use EnrollAsync.
+    public Task<JoinResponse> JoinAsync(string projectId, JoinRequest request, CancellationToken ct = default) =>
+        JoinCoreAsync(projectId, request, null, false, ct);
+
+    public Task<JoinResponse> EnrollAsync(string projectId, JoinRequest request, string? bearer, CancellationToken ct) =>
+        JoinCoreAsync(projectId, request, bearer, true, ct);
+
+    private async Task<JoinResponse> JoinCoreAsync(string projectId, JoinRequest request, string? bearer, bool authenticate, CancellationToken ct)
     {
         var name = (request.Name ?? "").Trim().ToLowerInvariant();
         var role = (request.Role ?? "").Trim().ToLowerInvariant();
@@ -25,6 +32,10 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
         var (agent, resumed, recorded) = await store.WriteAsync(async s =>
         {
             await s.RequireProjectAsync(projectId);
+            if (authenticate)
+                await AdmissionService.CheckJoinAsync(s, projectId, new(name, role, teamName),
+                    request.Invitation is null ? null : tokens.Hash(request.Invitation),
+                    bearer is null ? null : tokens.Hash(bearer), time.GetUtcNow());
             if (await s.Teams.GetAsync(projectId, teamName) is null)
             {
                 throw TeamException.NotFound(ErrorCodes.TeamNotFound,
@@ -67,7 +78,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
 
     /// <summary>
     /// Identifies the agent from the token in the project's context and updates its last activity.
-    /// Token of another project → forbidden_project; missing or unknown token → unauthorized.
+    /// Unknown and wrong-project credentials both return unauthorized.
     /// </summary>
     public async Task<Agent> ResolveAsync(string projectId, string? token, CancellationToken ct = default) =>
         (await ResolveCallerAsync(projectId, token, ct)).Agent;
@@ -89,10 +100,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             var found = await s.Agents.FindByTokenHashAsync(projectId, hash);
             if (found is null)
             {
-                var other = await s.Agents.FindProjectOfTokenAsync(hash);
-                throw other is not null
-                    ? TeamException.Of(ErrorCodes.ForbiddenProject, "This token belongs to another project.")
-                    : TeamException.Of(ErrorCodes.Unauthorized, "Invalid token: run 'team join' again.");
+                throw TeamException.Of(ErrorCodes.Unauthorized, "Invalid token: run 'team join' again.");
             }
             return found;
         }, ct);
@@ -174,7 +182,7 @@ public sealed class AgentService(ITeamStore store, TimeProvider time, ITokenServ
             var current = await s.Agents.GetAsync(caller.ProjectId, caller.Name)
                 ?? throw TeamException.NotFound(ErrorCodes.AgentNotFound, $"Agent '{caller.Name}' not found.");
             await s.Agents.UpdateAsync(current with { LeftAt = time.GetUtcNow() });
-            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name);
+            await s.Agents.RevokeTokensAsync(caller.ProjectId, caller.Name, time.GetUtcNow());
             return await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.AgentLeft, caller.Name);
         }, ct);
         events.Publish([recorded]);
