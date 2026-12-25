@@ -75,9 +75,13 @@ jobs:
         include:
           - { os: ubuntu-latest, asset: team-linux-x64 }
           - { os: ubuntu-24.04-arm, asset: team-linux-arm64 }
-          - { os: macos-latest, asset: team-osx-arm64 }   # osx-x64 is cross-published but not run (no stable Intel runner)
+          # osx-x64 is cross-published but not run (no stable Intel runner). macOS arm64 runners are often
+          # unavailable: on pull requests and manual dry runs a failed or never-started macOS smoke is a warning,
+          # not a red run. On a version tag it still blocks the release.
+          - { os: macos-latest, asset: team-osx-arm64, optional: true }
           - { os: windows-latest, asset: team-win-x64.exe }
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional == true && github.event_name != 'push' }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
