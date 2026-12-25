@@ -5,19 +5,19 @@
   <ItemGroup>
     <PackageVersion Include="ZXing.Net" Version="0.16.11" />
     <PackageVersion Include="QRCoder" Version="1.7.0" />
-    <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />
-    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
-    <PackageVersion Include="System.CommandLine" Version="3.0.0" />
+    <PackageVersion Include="ModelContextProtocol" Version="2.5.0" />
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageVersion Include="System.CommandLine" Version="3.0.1" />
     <!-- 006 team console (research R1): pinned, referenced by AgentTeam.Cli only. -->
     <PackageVersion Include="Terminal.Gui" Version="2.6.0" />
     <PackageVersion Include="Ulid" Version="1.4.1" />
-    <PackageVersion Include="Microsoft.Extensions.FileSystemGlobbing" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.FileProviders.Embedded" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.0" />
-    <PackageVersion Include="JsonSchema.Net" Version="9.7.1" />
-    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.FileSystemGlobbing" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.FileProviders.Embedded" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
+    <PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
-    <PackageVersion Include="Microsoft.Playwright" Version="1.65.2" />
+    <PackageVersion Include="Microsoft.Playwright" Version="1.66.1" />
   </ItemGroup>
 </Project>
