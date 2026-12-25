@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
     <ProjectReference Include="../AgentTeam.Core/AgentTeam.Core.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <EmbeddedResource Include="Migrations/*.sql" />

@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" />
     <ProjectReference Include="../../src/AgentTeam.Storage.Sqlite/AgentTeam.Storage.Sqlite.csproj" />
     <!-- Only to verify the store wiring in ServerHost.CreateStore -->
     <ProjectReference Include="../../src/AgentTeam.Server/AgentTeam.Server.csproj" />
