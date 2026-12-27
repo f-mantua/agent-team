@@ -1,13 +1,19 @@
 # T-44 · Board design proposal
 
-The Kanban view uses a quiet background and a clear reading order. Scan the status headings, read the task titles, then check the owner and age. The blocked card puts the reason beside a warning symbol. Indigo marks the selected view and keyboard focus.
+Open [the offline prototype](mockup.html) to explore the whole web frontend. The five navigation links switch views. Select a task or agent for details. The preview links at the foot of the page also open the write panel and example details. All data is fictional. Filters, project selection and write actions are visual examples only. No requests are sent.
 
-| Chromium viewport | Light | Dark |
+Overview groups tasks into compact rows beside team activity. Kanban uses cards to compare the five states. The blocked card includes the reason alongside a warning symbol. The same agent initials, status labels and activity times carry into the feed, questions and details.
+
+| View | Phone · 390 × 844 | Desktop · 1280 × 900 |
 | --- | --- | --- |
-| 390 × 844 | [Phone](390-light.png) | [Phone](390-dark.png) |
-| 1280 × 900 | [Desktop](1280-light.png) | [Desktop](1280-dark.png) |
-
-Open [the static mockup](mockup.html) locally to scroll the sample project. It shows a read-only board with fictional data. The controls illustrate the layout only. The theme follows the device through `prefers-color-scheme`.
+| [Overview](mockup.html#overview) | [Light](overview-390-light.png) · [Dark](overview-390-dark.png) | [Light](overview-1280-light.png) · [Dark](overview-1280-dark.png) |
+| [Kanban](mockup.html#kanban) | [Light](390-light.png) · [Dark](390-dark.png) | [Light](1280-light.png) · [Dark](1280-dark.png) |
+| [Questions](mockup.html#questions) | [Light](questions-390-light.png) · [Dark](questions-390-dark.png) | [Light](questions-1280-light.png) · [Dark](questions-1280-dark.png) |
+| [Agents](mockup.html#agents) | [Light](agents-390-light.png) · [Dark](agents-390-dark.png) | [Light](agents-1280-light.png) · [Dark](agents-1280-dark.png) |
+| [Agent detail](mockup.html#agent-fe-dev) | [Light](agent-fe-dev-390-light.png) · [Dark](agent-fe-dev-390-dark.png) | [Light](agent-fe-dev-1280-light.png) · [Dark](agent-fe-dev-1280-dark.png) |
+| [Feed](mockup.html#feed) | [Light](feed-390-light.png) · [Dark](feed-390-dark.png) | [Light](feed-1280-light.png) · [Dark](feed-1280-dark.png) |
+| [Task detail](mockup.html#task-44) | [Light](task-44-390-light.png) · [Dark](task-44-390-dark.png) | [Light](task-44-1280-light.png) · [Dark](task-44-1280-dark.png) |
+| [New task & directives](mockup.html#writer) | [Light](writer-390-light.png) · [Dark](writer-390-dark.png) | [Light](writer-1280-light.png) · [Dark](writer-1280-dark.png) |
 
 ## Visual system
 

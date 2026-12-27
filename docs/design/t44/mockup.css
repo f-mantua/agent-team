@@ -106,3 +106,128 @@ p svg {width:15px; margin-top:1px}
   section {min-height:calc(100vh - 213px)}
   article {padding:14px}
 }
+/* Dashboard, lists and detail views */
+a {text-decoration:none}
+a:not(nav a) {display:inline-flex; flex-direction:row; min-height:44px; height:auto; color:var(--accent)}
+article {cursor:pointer}
+article:hover,.person:hover {border-color:var(--accent)}
+.neutral {--tone:var(--muted)}
+main {min-height:calc(100vh - 74px)}
+.line {display:flex; align-items:center; flex-wrap:wrap; gap:9px}
+.line time,h4 time {margin-left:auto; font-size:13px; font-weight:450; color:var(--muted)}
+.narrow,.reading {max-width:780px; margin:auto}
+.reading {max-width:960px}
+.box,a.person,dialog {background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; box-shadow:var(--shadow); min-width:0}
+.box {margin-top:16px}
+h4 {font-size:17px; margin:0 0 16px; display:flex; align-items:center; gap:8px; letter-spacing:-.3px}
+h4:empty {display:none}
+button.primary,button.danger {background:var(--accent); color:var(--panel); border-color:transparent; min-width:80px; justify-content:center}
+button.danger {background:var(--red)}
+textarea,input:not([type=checkbox]),summary,.cmd {background:var(--canvas); border:1px solid var(--line); border-radius:9px; font:inherit; color:inherit; padding:11px 13px; min-height:44px; min-width:0}
+textarea {display:block; resize:vertical; width:100%; height:90px; margin-top:14px}
+input::placeholder,textarea::placeholder,.sub,.event .line,.metrics {color:var(--muted)}
+input:not([type=checkbox]) {flex:1}
+.edit {flex-wrap:nowrap; margin:10px 0}
+summary {cursor:pointer}
+.options {padding:8px; max-height:220px; overflow:auto}
+.confirm {border-radius:10px; padding:18px; margin-top:18px; background:color-mix(in srgb,var(--red) 5%,var(--panel)); border:1px solid color-mix(in srgb,var(--red) 30%,var(--panel))}
+.confirm h3 {margin:8px 0}
+.cmd,code,.terminal {font:13px/1.6 ui-monospace,monospace; overflow-wrap:anywhere}
+.cmd {margin:0 0 16px}
+.prompt {font-size:18px; font-weight:550; margin:18px 0}
+.line .hot,.hot {color:var(--red);font-weight:600}
+.end,.center {justify-content:flex-end; margin-top:12px}
+.center {justify-content:center}
+.person strong,.member strong,.identity strong,.event>strong {width:34px; height:34px; font-size:15px; flex:none}
+.who {font-size:15px; font-weight:650; color:var(--ink)}
+.sub {font-size:13px}
+.people,.split,.overview,.mini {display:grid; gap:16px; margin-top:16px; grid-template-columns:minmax(0,1fr)}
+a.person {display:block; color:var(--ink); font-weight:400; font-size:14px}
+.person em,.member em,.turn button {margin-left:auto}
+.person .work {margin:20px 0 8px; padding-top:14px; border-top:1px solid var(--line)}
+.person code {color:var(--accent); font-weight:600; margin-left:6px}
+.person .sub,.member .sub {margin-top:3px}
+.metrics {display:grid; grid-template-columns:repeat(2,1fr); font-size:13px; gap:16px}
+.metrics>div>div {font-size:23px; letter-spacing:-.6px; font-weight:640; color:var(--ink)}
+.usage {border-top:3px solid var(--accent)}
+.profile {margin-block:6px}
+.profile strong {width:42px; height:42px; font-size:20px}
+.split,.overview,.mini {margin-top:0}
+.split>div,.overview>div,.overview aside {min-width:0}
+.terminal {background:#151928; color:#e7ebff; padding:16px; border-radius:10px; line-height:2}
+.terminal time {color:#b4acf6; margin-right:12px}
+.turn,.member,.event {padding:14px 0; border-top:1px solid var(--line)}
+.turn em {margin-left:auto}
+.member>.sub {padding-left:43px}
+.event {display:flex; gap:12px; padding:18px 0}
+.event>div {flex:1; min-width:0}
+.event:first-child {border:0; padding-top:0}
+.event:last-child {padding-bottom:0}
+.body {margin-top:6px; font-size:15px; overflow-wrap:anywhere}
+.event .line {font-size:13px}
+.feedfilters {flex-wrap:nowrap}
+.feedfilters button {font-size:13px; padding-inline:8px}
+.overview .box {margin-top:0}
+.overview .mini {margin-bottom:20px}
+.overview .stream {margin-top:18px}
+.mini section {min-height:auto}
+.mini article {display:grid; grid-template-columns:1fr; gap:5px; padding:12px}
+.mini h3 {margin:0; font-size:15px}
+.mini p {margin:4px 0}
+dialog {width:min(510px,100%); background:var(--panel); color:var(--ink); height:100dvh; max-height:none; max-width:100%; border:0; border-radius:0; margin:0 0 0 auto; padding:24px}
+dialog::backdrop {background:#0d102c66}
+dialog h1 {margin:12px 0 20px; font-size:25px}
+dialog h4 {margin-top:24px}
+dialog .body {margin-bottom:16px}
+.close {font-size:26px; margin-left:auto}
+.fact {justify-content:space-between; min-height:40px}
+.study {display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:16px; font-size:13px; color:var(--muted); padding:14px; border-top:1px solid var(--line)}
+.study a {font-size:13px}
+@media(min-width:650px){
+ .metrics {grid-template-columns:repeat(5,1fr)}
+ .people,.mini {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .feedfilters input {max-width:180px}
+ .feedfilters button {min-width:128px}
+ .box,a.person {padding:24px}
+}
+@media(min-width:960px){
+ .people {grid-template-columns:repeat(3,minmax(0,1fr))}
+ .split {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+ .overview {grid-template-columns:minmax(0,1fr) 284px; gap:22px}
+ .overview .box {padding:18px}
+ .mini {gap:12px}
+}
+@media(min-width:1120px){
+ .mini {grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+ .mini section {padding-bottom:8px}
+}
+@media(max-width:649px){
+ .box,dialog,a.person {padding:16px}
+ .feedfilters {gap:5px}
+ .feedfilters button {gap:4px; padding-inline:6px}
+ .feedfilters input {padding-inline:6px}
+ .event .line {gap:6px}
+ .event .line time {font-size:12px}
+ .question .line {gap:6px}
+ .edit button {padding-inline:8px}
+ .line .hot {margin-left:0}
+ .metrics {gap:10px}
+ .cmd,.terminal {font-size:12px}
+ .split {gap:0}
+ .study {gap:10px}
+}
+@media(min-width:650px){
+ .tools .feedfilters {width:450px; max-width:76%}
+}
+@media(min-width:960px){
+ .mini {grid-template-columns:1fr}
+ .mini article {grid-template-columns:150px 1fr 202px; align-items:center; gap:14px}
+ .mini p {grid-column:2; grid-row:2}
+ .mini footer {grid-column:3; grid-row:1}
+}
+@media(max-width:649px) {
+ .mini article {grid-template-columns:auto 1fr; gap:6px 12px}
+ .mini .meta {display:grid; justify-items:start; gap:4px}
+ .mini h3 {align-self:center}
+ .mini footer,.mini p {grid-column:1/-1}
+}
