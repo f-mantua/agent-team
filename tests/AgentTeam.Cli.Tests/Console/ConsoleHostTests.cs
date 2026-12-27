@@ -76,6 +76,41 @@ public class ConsoleHostTests
         Assert.Single(apps.Created);
     }
 
+    /// <summary>T-41: the real dialog over the running console: it gets every key, and Enter or Esc only close it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Enter_opens_a_message_in_a_dialog_and_enter_or_esc_closes_it(bool esc)
+    {
+        var model = new ConsoleModel();
+        model.SetProjects([new KnownProject("p1", "shop", "/work/shop", "http://127.0.0.1:5199", T0)]);
+        model.UpdateSnapshot("p1", s => s with
+        {
+            Feed = [new AgentTeam.Contracts.MessageDto
+            {
+                Id = "m1", ProjectId = "p1", From = "architect", To = ["human"], Type = AgentTeam.Contracts.MessageType.Info, Thread = "t",
+                Body = "first line\nsecond line", CreatedAt = T0,
+            }],
+        });
+        var feed = new ConsoleView.Feed("p1");
+        model.View = feed;
+        var apps = new HeadlessApps();
+        var ct = TestContext.Current.CancellationToken;
+        var run = Task.Run(() => new ConsoleHost(model, apps.Create).Run(ct), ct);
+        var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
+        await ScreenWhen(app, s => s.Contains("first line ⏎ second line", StringComparison.Ordinal), ct);
+
+        Press(app, Key.Enter);
+        await ScreenWhen(app, s => s.Contains("Enter or Esc closes", StringComparison.Ordinal), ct);
+        Press(app, new Key('o')); // not the console's overview key here
+        Press(app, esc ? Key.Esc : Key.Enter);
+        await ScreenWhen(app, s => !s.Contains("Enter or Esc closes", StringComparison.Ordinal) && s.Contains("FEED", StringComparison.Ordinal), ct);
+        Assert.Equal(feed, model.View);
+        Press(app, Key.Q);
+
+        Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
+    }
+
     [Fact]
     public async Task A_hand_off_disposes_the_application_runs_the_child_then_opens_a_new_one()
     {

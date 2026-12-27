@@ -206,7 +206,7 @@ public sealed class AgentsScreenTests : IDisposable
             screen.HandleKey(Key.CursorDown);
         }
 
-        Assert.Contains("◀", Row("agent-25 "), StringComparison.Ordinal);
+        Assert.Contains("◀", Row("○ agent-25 "), StringComparison.Ordinal);
         Assert.Contains("FOR YOU (1)", Row("FOR YOU"), StringComparison.Ordinal);
         Assert.Contains("[y] yes", Row("[y]"), StringComparison.Ordinal);
     }
@@ -221,18 +221,52 @@ public sealed class AgentsScreenTests : IDisposable
 
         var colours = new[] { "run-1", "wait-1", "fail-1", "stop-1" }.Select(name =>
         {
-            var row = Array.FindIndex(rows, l => l.Contains(name + " ", StringComparison.Ordinal));
+            var row = Array.FindIndex(rows, l => l.Contains(" " + name + "  ", StringComparison.Ordinal));
             return Colour(row, rows[row].IndexOfAny(['●', '○']));
         }).ToList();
 
         Assert.Equal(4, colours.Distinct().Count());
-        var asking = Array.FindIndex(rows, l => l.Contains("run-1 ", StringComparison.Ordinal));
+        var asking = Array.FindIndex(rows, l => l.Contains("● run-1 ", StringComparison.Ordinal));
         var mark = rows[asking].IndexOf('⚠', StringComparison.Ordinal);
         Assert.True(mark > 0, rows[asking]);
         Assert.DoesNotContain(Colour(asking, mark), colours);
     }
 
     object Colour(int row, int column) => h!.App.Driver!.Contents![row, column].Attribute!.Value.Foreground;
+
+    /// <summary>The scene of the approved mockup, whole: run with `--output Detailed` to see it.</summary>
+    [Theory]
+    [InlineData(80)]
+    [InlineData(140)]
+    public void The_scene_of_the_approved_mockup_in_time_order(int width)
+    {
+        var clock = new FakeTimeProvider(T0.AddMinutes(-7));
+        var files = RunnerFiles.For(dirs.DataDir, "p1", "be-dev", clock);
+        files.EnsureDirectory();
+        files.WriteAgent(new RunnerAgent("p1", "http://s", new AgentSpec { Name = "be-dev", Role = "dev", Cli = "claude", Workdir = "/w" }));
+        foreach (var line in new[]
+        {
+            ToolUse("Bash", "command", "git fetch origin main"), ToolUse("Edit", "file_path", "/w/board/index.html"),
+            ToolUse("Bash", "command", "dotnet test --project tests/AgentTeam.Board.Tests"),
+            """{"type":"user","message":{"content":[{"type":"tool_result","content":"total: 110\n  failed: 1\n  succeeded: 109"}]}}""",
+        })
+        {
+            files.LogCli(1, line, stderr: false);
+            clock.Advance(TimeSpan.FromMinutes(1.5));
+        }
+        Feed(Msg("m1", "architect@default", "be-dev", "T-40: board, recipients of a directive are chosen from a list\nBranch: feat/t40", -8));
+        model.SetQuestions([Ask("q1", "be-dev", "Bash: git grep -n recipients -- src/AgentTeam.Server/wwwroot", 1)]);
+        using var screen = Show(width, 24);
+        screen.HandleKey(new Key('2'));
+
+        var rows = Rows();
+
+        string[] expected = ["← architect: T-40: board", "$ git fetch origin main", "✎ index.html", "$ dotnet test", "✓ 109 passed  ✗ 1 failed", "⚠ permission: Bash: git grep"];
+        var at = expected.Select(e => Array.FindIndex(rows, l => l.Contains(e, StringComparison.Ordinal))).ToList();
+        Assert.DoesNotContain(-1, at);
+        Assert.Equal(at.Order(), at);
+        Assert.Contains("[↵]", rows[at[^1]], StringComparison.Ordinal);
+    }
 
     // ---- switching agents ---------------------------------------------------------------------------------------
 

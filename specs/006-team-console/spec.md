@@ -50,29 +50,29 @@ lets that agent's action run, the other agent stays waiting.
 
 ### User Story 2 - Follow one project and one agent closely (Priority: P1)
 
-The human switches to one project and sees its agents, its task board by column and the live
+The human switches to one project and sees its agents, what the selected one is doing and, on request, the live
 message feed. They select an agent and see what it is doing as readable lines (as `team logs -f`).
-Pressing Enter takes them into the agent's own CLI session full screen; when they leave the CLI
+Pressing `a` takes them into the agent's own CLI session full screen; when they leave the CLI
 they are back in the console where they were.
 
 **Why this priority**: monitoring and stepping into an agent is the second reason to have a
 console instead of several terminals.
 
 **Independent Test**: one project with a running agent: open its detail, the log grows while the
-turn runs; press Enter, the agent's CLI opens on its session and the runner pauses; quit the CLI,
+turn runs; press `a`, the agent's CLI opens on its session and the runner pauses; quit the CLI,
 the console is back on the same agent and the runner resumes.
 
 **Acceptance Scenarios**:
 
-1. **Given** a project, **When** the human switches to it, **Then** they see its agents, the task
-   board (todo, doing, review, done, blocked) and the latest messages, all updating live.
+1. **Given** a project, **When** the human switches to it, **Then** they see its agents with their current
+   task, and the selected one's activity and messages, all updating live (the board is on the web, T-41).
 2. **Given** an agent detail, **When** the agent's runner writes to its log, **Then** the new
    lines appear within 1 second.
-3. **Given** an agent with a session, **When** the human presses Enter on it, **Then** the console
+3. **Given** an agent with a session, **When** the human presses `a` on it, **Then** the console
    hands the terminal to the agent's CLI on that session with the same rules as `team attach`
    (wait for the turn, or interrupt it after confirmation), and returns to the same view when the
    CLI exits.
-4. **Given** an agent with no session yet, **When** the human presses Enter, **Then** the console
+4. **Given** an agent with no session yet, **When** the human presses `a`, **Then** the console
    explains why it cannot attach (same text as `team attach`).
 
 ---
@@ -95,7 +95,7 @@ after its turn as with `team stop`.
    `human` in the selected project and its result or error is shown; any `--project`, `--server`
    or `--as` option is rejected (the selected project and `human` are implied).
 2. **Given** the palette, **When** the human types a command that is not allowed in the console
-   (`serve`, `run-agent`, `permit`, `console`, `attach` is reached with Enter), **Then** it explains
+   (`serve`, `run-agent`, `permit`, `console`, `attach` is reached with `a`), **Then** it explains
    that it is not available there.
 3. **Given** an agent, **When** the human uses the start, stop, stop-now or restart shortcut,
    **Then** the effect and the confirmation prompts are the same as the matching command
@@ -180,14 +180,14 @@ B's kanban, team and feed; B is listed only because the human holds its human to
   its runner state, and the pending permission questions of all projects.
 - **FR-003**: The human MUST be able to switch to one project with a key or by picking it from a
   list.
-- **FR-004**: The project view MUST show agents (state, last turn, estimated API cost labelled as an
-  estimate, queued messages), the task board by status and the live message feed.
+- **FR-004**: The console MUST show a project's agents (state, current task, CLI; in the agent view last turn,
+  estimated API cost labelled as an estimate, queued messages) and, as a view of its own, the live message feed (T-41).
 - **FR-005**: Pending permission questions MUST be highlighted and answerable with yes/no keys; the
   answer MUST be sent as `human` with the same rules as `team answer`; a question that is no longer
   pending MUST NOT be answerable.
 - **FR-006**: The agent detail MUST show the agent's readable log live, as `team logs -f` does, and
   the raw view on request.
-- **FR-007**: Enter on an agent MUST attach to its CLI session with the rules of `team attach`
+- **FR-007**: `a` on an agent (never Enter, T-41) MUST attach to its CLI session with the rules of `team attach`
   (session lock, wait or interrupt after confirmation, runner paused), and MUST return to the same
   view when the CLI exits.
 - **FR-008**: The console MUST offer shortcuts for start, stop, stop now, restart, send message,
@@ -195,7 +195,7 @@ B's kanban, team and feed; B is listed only because the human holds its human to
 - **FR-009**: The command palette MUST accept the `team` CLI grammar, run commands as `human` in the
   selected project, show their output or error, and keep a history of the session's commands.
 - **FR-010**: The palette MUST reject `--project`, `--server` and `--as`, and the commands `serve`,
-  `run-agent`, `permit`, `console` and `attach` (attach is reached with Enter).
+  `run-agent`, `permit`, `console` and `attach` (attach is reached with `a`).
 - **FR-011**: Starting, stopping and restarting from the console MUST behave as `team up`, `stop`
   and `restart`, including the wider-permissions confirmation.
 - **FR-012**: The console MUST provide built-in agent profiles dev, tester, reviewer and lead, each

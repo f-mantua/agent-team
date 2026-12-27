@@ -44,7 +44,7 @@ public sealed class OverviewView : ConsoleScreen
             Answer(key == Key.Y);
             return true;
         }
-        if (key.AsRune.Value == 'f')
+        if (key.AsRune.Value == 'F')
         {
             Forget();
             return true;
@@ -52,7 +52,7 @@ public sealed class OverviewView : ConsoleScreen
         return false;
     }
 
-    /// <summary>`f`: forgets the projects whose folder is gone, after a y/n (their credentials stay).</summary>
+    /// <summary>`F`: forgets the projects whose folder is gone, after a y/n (their credentials stay).</summary>
     private void Forget()
     {
         var gone = Model.Projects.Where(p => p.Snapshot.State == ProjectState.FolderNotFound).ToList();
@@ -133,16 +133,6 @@ public sealed class OverviewView : ConsoleScreen
         {
             return;
         }
-        if (Model.Find(question.ProjectId) is { Snapshot.State: ProjectState.Offline } offline)
-        {
-            ShowStatus($"Cannot answer: the server of {offline.Known.Name} is offline (server offline).");
-            return;
-        }
-        ShowWhenDone(Actions.Answer(question, yes), "Not answered: ");
+        AnswerQuestion(question, yes);
     }
-
-    private static string TimeLeft(TimeSpan left) =>
-        left <= TimeSpan.Zero ? "expired"
-        : left < TimeSpan.FromMinutes(1) ? "<1m left"
-        : $"{((int)left.TotalMinutes).ToString(CultureInfo.InvariantCulture)}m left";
 }

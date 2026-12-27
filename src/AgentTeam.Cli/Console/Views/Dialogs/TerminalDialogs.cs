@@ -14,6 +14,9 @@ public interface IConsoleDialogs
     /// <summary>Opens the command palette for a project and waits until it is closed.</summary>
     void Palette(string projectId);
 
+    /// <summary>Shows a whole text (a message, an activity line) until it is closed.</summary>
+    void ShowText(string title, string text);
+
     /// <summary>Picks a profile, a name, a folder and a base ref, then asks the confirmation (FR-015); null when cancelled.</summary>
     AddAgentRequest? AskAddAgent(KnownProject project);
 
@@ -39,6 +42,12 @@ public sealed class TerminalDialogs(IApplication app, ConsoleModel model, RunCom
         }
         using var palette = new PaletteDialog(app, model, projectId, project.Known.Name, run);
         app.Run(palette);
+    }
+
+    public void ShowText(string title, string text)
+    {
+        using var dialog = new TextDialog(title, text);
+        app.Run(dialog);
     }
 
     public AddAgentRequest? AskAddAgent(KnownProject project)
