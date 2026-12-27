@@ -98,7 +98,7 @@ public static class AgentActivity
     private static bool IsTo(MessageDto message, string agent) =>
         (message.Recipients.Count > 0 ? message.Recipients : message.To).Any(r => SameAgent(r, agent));
 
-    private static string OneLine(string text) => ConsoleText.SafeOneLine(text.Length > LineText ? text[..LineText] : text);
+    internal static string OneLine(string text) => ConsoleText.SafeOneLine(text.Length > LineText ? text[..LineText] : text);
 }
 
 /// <summary>
@@ -129,16 +129,16 @@ public sealed partial class ActivityReader
             last = at;
         }
         count++;
-        var shown = Str(entry["kind"]) == "runner" ? Event(entry) : Cli(entry, describeCli);
+        var shown = Str(entry["kind"]) == "runner" ? Event(entry, line) : Cli(entry, line, describeCli);
         if (shown is not { } s)
         {
             return null;
         }
-        var full = ConsoleText.SafeOneLine(s.Full ?? s.Text);
-        return new("log:" + count.ToString(CultureInfo.InvariantCulture), last, s.Kind, ConsoleText.SafeOneLine(s.Text), () => full);
+        var full = s.Full ?? s.Text;
+        return new("log:" + count.ToString(CultureInfo.InvariantCulture), last, s.Kind, AgentActivity.OneLine(s.Text), () => ConsoleText.Safe(full));
     }
 
-    private static (ActivityKind Kind, string Text, string? Full)? Event(JsonObject entry)
+    private static (ActivityKind Kind, string Text, string? Full)? Event(JsonObject entry, string line)
     {
         var name = Str(entry["event"]);
         if (name is not null && SkippedEvents.Contains(name, StringComparer.Ordinal))
@@ -151,16 +151,17 @@ public sealed partial class ActivityReader
             return (ActivityKind.Permission, $"permission {outcome} ({Str(entry["by"]) ?? "?"})", null);
         }
         return RunnerEventText.Describe(entry, null) is { } text
-            ? (name == "failed" ? ActivityKind.Error : ActivityKind.Event, text, null)
+            ? (name == "failed" ? ActivityKind.Error : ActivityKind.Event, FullText.Of(text, line), null)
             : null;
     }
 
-    private (ActivityKind Kind, string Text, string? Full)? Cli(JsonObject entry, Func<string, string?>? describeCli)
+    private (ActivityKind Kind, string Text, string? Full)? Cli(JsonObject entry, string line, Func<string, string?>? describeCli)
     {
-        if (RunnerEventText.Describe(entry, describeCli) is not { } text)
+        if (RunnerEventText.Describe(entry, describeCli) is not { } described)
         {
             return null;
         }
+        var text = FullText.Of(described, line);
         if (Str(entry["kind"]) == "cli_err")
         {
             return (ActivityKind.Event, text, null);
@@ -190,18 +191,20 @@ public sealed partial class ActivityReader
         {
             return (ActivityKind.Event, text, null);
         }
+        var error = After(text, "tool error: ") ?? text;
         if (testing && Str(entry["line"]) is { } output && TestResult(output) is { } result)
         {
-            return (ActivityKind.Tests, result, null);
+            // A run can fail without a failed test (collection errors, a crash): what passed is not the whole story.
+            return (ActivityKind.Tests, failed && !result.Contains('✗', StringComparison.Ordinal) ? $"{result}  ✗ {error}" : result, null);
         }
         // A command or tool that worked needs no line of its own.
-        return failed ? (ActivityKind.Error, After(text, "tool error: ") ?? text, null) : null;
+        return failed ? (ActivityKind.Error, error, null) : null;
     }
 
     private (ActivityKind Kind, string Text, string? Full)? Command(string command)
     {
         var inner = ShellWrapper().Match(command) is { Success: true } wrapped ? wrapped.Groups[2].Value : command;
-        testing = TestCommand().IsMatch(inner);
+        testing = TestCommand().IsMatch(Quoted().Replace(inner, "''"));
         return (ActivityKind.Command, inner, command);
     }
 
@@ -246,17 +249,36 @@ public sealed partial class ActivityReader
 
     private static string? Str(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
-    [GeneratedRegex(@"^tool ([^\s:]+): (.*)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^tool ([^\s:]+): (.*)$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex ToolCall();
 
     [GeneratedRegex(@"^exit (\d+|\?)", RegexOptions.CultureInvariant)]
     private static partial Regex ExitCode();
 
     /// <summary>Codex runs everything as `/bin/bash -lc '…'`.</summary>
-    [GeneratedRegex(@"^(?:/usr)?(?:/bin/)?(?:ba|z)?sh -l?c (['""])(.*)\1$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:/usr)?(?:/bin/)?(?:ba|z)?sh -l?c (['""])(.*)\1$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex ShellWrapper();
 
-    [GeneratedRegex(@"\b(?:tests?|pytest|vitest|jest|check\.sh)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    /// <summary>Quoted text holds arguments (a commit message), not commands.</summary>
+    [GeneratedRegex(@"'[^']*'|""(?:\\.|[^""\\])*""", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
+    private static partial Regex Quoted();
+
+    /// <summary>
+    /// A test runner where a command starts: at the beginning or after a separator, behind variables (`CI=1`) and
+    /// launchers (`npx`, `timeout 60`, `python -m`), with or without a folder.
+    /// </summary>
+    [GeneratedRegex("""
+        (?:^|[;&|(\n])\s*
+        (?:(?:\w+=\S*|sudo|env|time|npx|bunx|timeout\s+(?:-\S+\s+)*\S+|(?:uv|poetry|pipenv)\s+run|(?:pnpm|yarn|npm|bundle)\s+exec|\S*python[\d.]*\s+-m)\s+)*
+        (?:[^\s;&|()]*/)?
+        (?:
+            pytest | py\.test | unittest | tox | vitest | jest | mocha | rspec | phpunit | ctest
+          | [\w.-]*(?:tests?|check)\.(?:sh|ps1)
+          | (?:dotnet|go|cargo|npm|pnpm|yarn|bun|deno|mvnw?|gradlew?|make|mix|swift|playwright)
+            (?:\s+-\S+(?:\s+[^\s-]\S*)?)*? (?:\s+run)? \s+(?:test|vstest|nextest|verify)
+        )
+        (?!\w)
+        """, RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]
     private static partial Regex TestCommand();
 
     [GeneratedRegex(@"Failed:\s*(\d+), Passed:\s*(\d+)[^\\""]*", RegexOptions.CultureInvariant)]

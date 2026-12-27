@@ -17,7 +17,7 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
     /// <summary>From this width the left pane has states, tasks and CLIs; below it number, dot and name.</summary>
     public const int FullWidth = 100;
 
-    /// <summary>How long `y`/`n` do nothing after another question took the first place.</summary>
+    /// <summary>How long `y`/`n` do nothing after a question took the first place, or its request came on screen.</summary>
     public static readonly TimeSpan NewQuestionPause = TimeSpan.FromSeconds(1);
 
     private const int FullPane = 30;
@@ -27,8 +27,8 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
 
     private readonly Dictionary<string, AgentLog> logs = new(StringComparer.Ordinal);
     private Activity? marked;
-    private string? firstQuestion;
-    private DateTimeOffset? questionChanged;
+    private (string? Id, bool Loaded) firstQuestion;
+    private DateTimeOffset questionChanged;
 
     /// <summary>The project this screen was built for (the model may already name the next view).</summary>
     private string ProjectId { get; } = ((ConsoleView.Project)model.View).ProjectId;
@@ -60,10 +60,11 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
             }
             Log?.Poll();
         }
-        var first = Questions.FirstOrDefault()?.QuestionId;
+        var question = Questions.FirstOrDefault();
+        var first = (question?.QuestionId, question?.Request is not null);
         if (first != firstQuestion)
         {
-            questionChanged = firstQuestion is not null && first is not null ? Time.GetUtcNow() : null;
+            questionChanged = Time.GetUtcNow();
             firstQuestion = first;
         }
     }
@@ -86,6 +87,11 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         if (key == Key.Y || key == Key.N)
         {
             AnswerFirst(key == Key.Y);
+            return true;
+        }
+        if (key == new Key('v'))
+        {
+            ViewRequest(Questions.FirstOrDefault());
             return true;
         }
         if (key == new Key('r'))
@@ -112,9 +118,9 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         {
             ShowStatus("No permission question to answer.", result: false);
         }
-        else if (question.QuestionId != firstQuestion || Time.GetUtcNow() - questionChanged < NewQuestionPause)
+        else if (question.QuestionId != firstQuestion.Id || Time.GetUtcNow() - questionChanged < NewQuestionPause)
         {
-            ShowStatus("Another question took the first place: read it, then answer.", result: false);
+            ShowStatus("This question has just come up: read it, then answer.", result: false);
         }
         else
         {
@@ -245,7 +251,12 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         // The request names its tool; until it is fetched the tool is all there is.
         var request = $"{Safe(first.Agent)}: {(first.Request is { } r ? Safe(r) : Safe(first.Tool) + " …")}";
         var lines = new List<StyledLine> { StyledLine.Of(TextFit.Fit($"⚠ FOR YOU ({count})", width), Tone.Yellow) };
-        lines.AddRange(TextFit.Wrap(request, width, height < TallHeight - 4 ? 1 : 3).Select(l => StyledLine.Of(l)));
+        var max = height < TallHeight - 4 ? 1 : 3;
+        lines.AddRange(TextFit.Wrap(request, width, max).Select(l => StyledLine.Of(l)));
+        if (first.Request is not null && TextFit.Wrap(request, width, max + 1).Count > max)
+        {
+            lines.Add(StyledLine.Of(TextFit.Fit("[v] view request", width), Tone.Bold)); // cut: `v` has it whole
+        }
         var keys = StyledLine.Of("[y] yes  [n] no", Tone.Bold);
         var left = " · " + TimeLeft(first.ExpiresAt - Time.GetUtcNow());
         lines.Add(keys.Width + left.Length <= width ? keys.Add(left) : keys); // whole or not at all

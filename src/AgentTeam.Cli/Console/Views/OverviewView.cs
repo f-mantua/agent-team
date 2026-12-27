@@ -27,7 +27,7 @@ public sealed class OverviewView : ConsoleScreen
     {
     }
 
-    protected override string Hints => "y/n answer · ↑/↓ select · 1-9 project · : palette · ? help · q quit";
+    protected override string Hints => "y/n answer · v view request · ↑/↓ select · 1-9 project · : palette · ? help · q quit";
 
     protected override void BeforeRender() =>
         Model.Selection.Reconcile(QuestionList, [.. Model.Questions.Select(q => q.QuestionId)]);
@@ -42,6 +42,11 @@ public sealed class OverviewView : ConsoleScreen
         if (key == Key.Y || key == Key.N)
         {
             Answer(key == Key.Y);
+            return true;
+        }
+        if (key == new Key('v'))
+        {
+            ViewRequest(Selected);
             return true;
         }
         if (key.AsRune.Value == 'F')
@@ -126,13 +131,13 @@ public sealed class OverviewView : ConsoleScreen
         Model.Selection.Set(QuestionList, ids[Math.Clamp(at + step, 0, ids.Count - 1)]);
     }
 
+    private PendingQuestion? Selected => Model.Questions.FirstOrDefault(q => q.QuestionId == Model.Selection.Get(QuestionList));
+
     private void Answer(bool yes)
     {
-        var id = Model.Selection.Get(QuestionList);
-        if (Model.Questions.FirstOrDefault(q => q.QuestionId == id) is not { } question)
+        if (Selected is { } question)
         {
-            return;
+            AnswerQuestion(question, yes);
         }
-        AnswerQuestion(question, yes);
     }
 }

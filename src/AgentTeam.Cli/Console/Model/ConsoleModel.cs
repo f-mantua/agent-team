@@ -16,12 +16,10 @@ public enum ProjectState
     Mismatch,
 }
 
-/// <summary>The panes of a project view.</summary>
+/// <summary>The panes of a project view (T-41: the board is on the web, the feed is a view of its own).</summary>
 public enum ProjectPane
 {
     Agents,
-    Board,
-    Feed,
 }
 
 /// <summary>What the console shows: Overview | Project(pid, pane) | Agent(pid, agent, raw) | Feed(pid).</summary>

@@ -59,8 +59,13 @@ public abstract class ConsoleScreen : Window
     private readonly Label status = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, HotKeySpecifier = NoHotKey };
     private int footerRows = 1;
     private (string Text, DateTimeOffset Until)? shown;
-    private (string Question, Action<bool?> Answered)? asking;
+    private readonly Queue<(string Question, Action<bool?> Answered)> confirmations = new(); // the first one is on screen
+    private readonly HashSet<object> mayAsk = []; // commands started that have not asked their question, nor ended
+    private DateTimeOffset confirmShown;
     private bool help;
+
+    /// <summary>The confirmation on screen.</summary>
+    private string? Asking => confirmations.TryPeek(out var first) ? first.Question : null;
 
     protected ConsoleScreen(IApplication app, ConsoleModel model, TimeProvider time, ScreenActions actions)
     {
@@ -168,9 +173,9 @@ public abstract class ConsoleScreen : Window
         var max = TerminalSize.Height < TallHeight ? 1 : MaxFooter;
         if (TooSmall)
         {
-            return [asking?.Question ?? shown?.Text ?? ""];
+            return [Asking ?? shown?.Text ?? ""];
         }
-        if ((asking?.Question ?? shown?.Text) is { } text)
+        if ((Asking ?? shown?.Text) is { } text)
         {
             return TextFit.Wrap(text, width, max);
         }
@@ -196,10 +201,15 @@ public abstract class ConsoleScreen : Window
 
     /// <summary>
     /// Asks a yes/no question in the status line: `y` → true, `n` → false, `Esc` → null (cancelled); other keys wait.
+    /// `y` and `n` count only after <see cref="ConfirmationPause"/>. One asked while another is shown comes after it.
     /// </summary>
     public void Ask(string question, Action<bool?> answered)
     {
-        asking = (ConsoleText.SafeOneLine(question) + "  [y/n, Esc cancels]", answered);
+        if (confirmations.Count == 0)
+        {
+            confirmShown = Time.GetUtcNow();
+        }
+        confirmations.Enqueue((ConsoleText.SafeOneLine(question) + "  [y/n, Esc cancels]", answered));
         Refresh();
     }
 
@@ -210,7 +220,7 @@ public abstract class ConsoleScreen : Window
         {
             return false;
         }
-        if (asking is { } question)
+        if (confirmations.TryPeek(out var question))
         {
             // A question the screen is too small to show (resized after it was asked) cannot be answered yes or no: only Esc.
             if (TooSmall && key != Key.Esc)
@@ -218,9 +228,10 @@ public abstract class ConsoleScreen : Window
                 return true;
             }
             bool? answer = key == Key.Y ? true : key == Key.N ? false : null;
-            if (answer is not null || key == Key.Esc)
+            if ((answer is not null && Time.GetUtcNow() - confirmShown >= ConfirmationPause) || key == Key.Esc)
             {
-                asking = null;
+                confirmations.Dequeue();
+                confirmShown = Time.GetUtcNow(); // of the next one, if any
                 Refresh();
                 question.Answered(answer);
             }
@@ -266,25 +277,62 @@ public abstract class ConsoleScreen : Window
 
     protected void Go(ConsoleView view) => Actions.Navigate(view);
 
-    /// <summary>Shows an action's result when it completes (on the UI thread).</summary>
-    protected void ShowWhenDone(Task<ActionResult> task, string failurePrefix)
+    /// <summary>Shows an action's result when it completes (on the UI thread), after <paramref name="ended"/>.</summary>
+    protected void ShowWhenDone(Task<ActionResult> task, string failurePrefix, Action? ended = null)
     {
+        void Done(Task<ActionResult> t)
+        {
+            ended?.Invoke();
+            ShowStatus(Outcome(t, failurePrefix));
+        }
         if (task.IsCompleted)
         {
-            ShowStatus(Outcome(task, failurePrefix));
+            Done(task);
         }
         else
         {
-            task.ContinueWith(t => Ui.Invoke(() => ShowStatus(Outcome(t, failurePrefix))), TaskScheduler.Default);
+            task.ContinueWith(t => Ui.Invoke(() => Done(t)), TaskScheduler.Default);
         }
     }
 
-    /// <summary>Sends y/n for a pending question; an offline project's cannot be answered.</summary>
+    private const string LoadingRequest = "loading request: wait until it is shown.";
+
+    /// <summary>`v`: the whole request of a pending question in a dialog.</summary>
+    protected void ViewRequest(PendingQuestion? question)
+    {
+        if (question is null)
+        {
+            ShowStatus("No permission question to view.", result: false);
+        }
+        else if (question.Request is not { } request)
+        {
+            ShowStatus($"{question.Agent}: {LoadingRequest}", result: false);
+        }
+        else
+        {
+            Actions.Dialogs?.ShowText($"{question.Agent}: permission request", request);
+        }
+    }
+
+    /// <summary>
+    /// Sends y/n for a pending question. Not for an offline project, not while a command just started may still ask its
+    /// own question (the key may be meant for that one), and no yes to a request that is not on screen yet.
+    /// </summary>
     protected void AnswerQuestion(PendingQuestion question, bool yes)
     {
         if (Model.Find(question.ProjectId) is { Snapshot.State: ProjectState.Offline } offline)
         {
             ShowStatus($"Cannot answer: the server of {offline.Known.Name} is offline (server offline).");
+            return;
+        }
+        if (mayAsk.Count > 0)
+        {
+            ShowStatus("Not answered: the command just started may still ask its own question. Try again when it is done.", result: false);
+            return;
+        }
+        if (yes && question.Request is null)
+        {
+            ShowStatus($"Not answered: {LoadingRequest}", result: false);
             return;
         }
         ShowWhenDone(Actions.Answer(question, yes), "Not answered: ");
@@ -414,16 +462,23 @@ public abstract class ConsoleScreen : Window
     private void RunAction(string projectId, IReadOnlyList<string> args)
     {
         ShowStatus($"Running team {string.Join(' ', args.Take(2).Where(a => a != "--"))}…", result: false);
-        var task = Actions.Run(projectId, args, ConfirmAsync, CancellationToken.None);
-        ShowWhenDone(ToAction(task), "Failed: ");
+        var command = new object();
+        mayAsk.Add(command);
+        var task = Actions.Run(projectId, args, question => ConfirmAsync(question, command), CancellationToken.None);
+        ShowWhenDone(ToAction(task), "Failed: ", () => mayAsk.Remove(command));
     }
 
     private static async Task<ActionResult> ToAction(Task<PaletteResult> task) => (await task).ToAction();
 
-    private Task<bool> ConfirmAsync(string question)
+    /// <summary>A command's question, from its background task. A command asks once: then `y`/`n` are free again.</summary>
+    private Task<bool> ConfirmAsync(string question, object command)
     {
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Ui.Invoke(() => Ask(question, a => answer.TrySetResult(a == true)));
+        Ui.Invoke(() => Ask(question, a =>
+        {
+            mayAsk.Remove(command);
+            answer.TrySetResult(a == true);
+        }));
         return answer.Task;
     }
 

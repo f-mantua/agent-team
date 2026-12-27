@@ -40,9 +40,15 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
 - **State dot**: green `●` running (also starting, attached, waiting on a permission), grey `○` waiting or
   paused, red `●` failed (also runner gone, state unreadable), dim `○` stopped.
 - **For you (N)**: always visible, also with 0. The project's pending permission questions, oldest first; the
-  first one with its request (up to 3 lines, `…` when cut: the `⚠` line of the activity opens it whole).
-  `y`/`n` answer **that one**, whichever agent is selected. When another question takes its place, `y`/`n` do
-  nothing for 1 s (a notice says so), so that a key meant for the old one does not decide the new one.
+  first one with its request (up to 3 lines; when it is cut the box also shows `[v] view request`: `v` opens it
+  whole, whichever agent is selected). `y`/`n` answer **that one**, whichever agent is selected.
+- **Keys meant for something else decide nothing** (a notice says why):
+  - `y`/`n` do nothing for 1 s after a question takes the first place (also after none, and when the screen
+    opens) or after its request text arrives;
+  - `y` is refused while the request is not loaded (`loading request`), on the overview too; `n` is not;
+  - after `s` `x` `X` `R` `m` `d` `t`, `y`/`n` answer no permission until the command has asked its own question
+    or ended;
+  - a confirmation ignores `y`/`n` for its first 0.5 s (`Esc` cancels at once). Several come one after the other.
 - **Activity header**: agent · cli · state and for how long · task.
 - **Activity**: oldest first, the newest lines that fit. One line each, cut with `…` to the width; line breaks
   in a message show as `⏎`.
@@ -52,12 +58,13 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   | `←` | a message to the agent: sender and body |
   | `$` | a command run |
   | `✎` | a file edited or written |
-  | `✓` / `✗` | tests passed / failed (output of a test command), or a tool error |
+  | `✓` / `✗` | tests passed / failed, from the output of a test runner run as a command (`dotnet test`, `pytest`, `npm test`, …); when the command failed without a failed count, the failure beside what passed; or a tool error |
   | `⚠` | a permission question, and its outcome |
   | none | what the agent says, other tools, runner events |
 
 - **`[↵]`** marks the newest message or permission question on screen: Enter opens its full text in a dialog.
-  With none on screen Enter opens the Agent view.
+  With none on screen Enter opens the Agent view. A log line opens with the whole text from the log, line
+  breaks included, also where `team logs` cuts it at 200 characters.
 
 ### Size
 
@@ -72,6 +79,7 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
 | Key | Where | Action (same rules as) |
 |---|---|---|
 | `y` / `n` | overview: the selected question; project: the first of "For you" | `team answer <id> yes|no` as human; no-op with a notice if no longer pending |
+| `v` | overview, project | the whole request of the question `y`/`n` would answer, in a dialog |
 | `1`–`9` | overview | open that **project** |
 | `1`–`9` | project, agent | select that **agent** |
 | `Tab` / `Shift+Tab` | project, agent | next / previous agent (wraps around) |

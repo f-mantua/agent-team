@@ -9,14 +9,14 @@ public static class HelpView
         "  ↑ / ↓    select an agent, a question, a message or a line\n" +
         "  Enter    open the message marked [↵] or the selected line, else the agent\n" +
         "  y / n    answer the first question of FOR YOU (overview: the selected one)\n" +
+        "  v        view that question's whole request\n" +
         "  l / r    the agent's activity, full width / raw JSON lines or readable\n" +
         "  a        attach to the agent's CLI (asks before interrupting a turn)\n" +
         "  s        start the agent        (team up)\n" +
         "  x / X    stop the agent / stop now, interrupting its turn (X asks)\n" +
         "  R        restart the agent      (team restart)\n" +
         "  m / d    send a message / a directive\n" +
-        "  t        add a task\n" +
-        "  f        the project's feed, and back\n" +
+        "  t / f    add a task / the project's feed, and back\n" +
         "  A        add an agent from a profile\n" +
         "  P        manage custom profiles\n" +
         "  F        overview: forget a project whose folder is gone\n" +
