@@ -152,7 +152,35 @@ public sealed class QaRecipients40Tests(BoardFixture board) : IClassFixture<Boar
         Assert.True(wide.Length == 0, string.Join('\n', wide));
     }
 
-    [Fact] // the known limit reported by be-dev
+    [Fact]
+    public async Task Preview_limits_addresses_after_grouping_covered_agents()
+    {
+        var p = await board.SeedProjectAsync("limit", write: true);
+        var seed = new ProjectSeed(board, p);
+        for (var i = 0; i < 51; i++) await seed.JoinAsync($"member{i:00}");
+        var page = await board.OpenBoardAsync(p);
+        await Summary(page).ClickAsync();
+        var agents = page.Locator("input[name=to][value^=member]");
+        await Expect(agents).ToHaveCountAsync(51);
+        await agents.EvaluateAllAsync<object?>("boxes => boxes.forEach(box => box.click())");
+        await page.GetByTestId("directive-body").FillAsync("limit");
+        await page.GetByTestId("preview").ClickAsync();
+        await Expect(page.GetByTestId("send")).ToBeHiddenAsync();
+        await Expect(Notice(page)).ToContainTextAsync("50");
+        await Expect(Notice(page)).ToContainTextAsync("@all");
+        await Expect(Notice(page)).ToContainTextAsync("@team");
+
+        await Option(page, "member50@default").UncheckAsync();
+        await page.GetByTestId("preview").ClickAsync();
+        await Expect(page.GetByTestId("send")).ToBeVisibleAsync();
+        await Option(page, "member50@default").CheckAsync();
+        await Option(page, "@default").CheckAsync();
+        await page.GetByTestId("preview").ClickAsync();
+        await Expect(page.GetByTestId("send")).ToBeVisibleAsync();
+        await Expect(page.GetByTestId("confirm")).Not.ToContainTextAsync("member50");
+    }
+
+    [Fact]
     public async Task An_unconfirmed_delivery_stays_visible_when_a_recipient_leaves()
     {
         var p = await board.SeedProjectAsync("unconfirmed", write: true);

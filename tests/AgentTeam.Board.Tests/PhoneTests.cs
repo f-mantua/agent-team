@@ -11,6 +11,7 @@ public sealed class PhoneTests(BoardFixture board) : IClassFixture<BoardFixture>
     {
         var p = await board.SeedProjectAsync(new string('x', 55) + width);
         var seed = new ProjectSeed(board,p);
+        await seed.CreateTeamAsync("team-with-quite-a-long-name-0123456789");
         await seed.JoinAsync("alice");
         await seed.CreateTaskAsync(new string('y',100));
         var page = await board.NewPageAsync();
