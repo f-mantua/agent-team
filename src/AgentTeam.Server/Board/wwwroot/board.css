@@ -607,4 +607,15 @@ button.more:hover, .button:hover { border-color: var(--accent); }
 }
 #writer input, #writer textarea, .detail-body input { flex: 1 1 12rem; min-width: 0; }
 #confirm { width: 100%; }
+
+/* Recipients of a directive (T-40): a dropdown of check boxes. */
+.recipients { flex: 1 1 100%; min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+.recipients summary { min-height: 44px; padding: 0.65rem 0.7rem; cursor: pointer; overflow-wrap: anywhere; }
+.recipient-list { max-height: 18rem; overflow-y: auto; border-top: 1px solid var(--border); }
+.recipient { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.6rem; min-height: 44px; padding: 0.3rem 0.7rem; cursor: pointer; }
+.recipient:hover, .recipient:focus-within { background: var(--sunken); }
+.recipient:has(input:disabled) { opacity: 0.6; cursor: default; }
+#writer .recipient input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
+.recipient-name { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.recipient-meta { color: var(--muted); font-size: 0.85rem; }
 #confirm p { white-space: pre-wrap; overflow-wrap: anywhere; }
