@@ -132,25 +132,30 @@ Compose imports store the origin, certificate and credential together in private
 Invitations expire after ten minutes and bind the project, name, role and team. Redemption
 also invalidates sibling invitations. Resume with a valid credential from the same origin.
 For a lost device revoke its session and issue a new invitation if enrollment is needed.
-Full credentials last 30 days. Use `team renew` or `team renew --admin` before expiry.
+Human, agent and admin credentials expire after 30 days. Use `team renew` or `team renew --admin`
+before expiry. If an agent returns after its credential expires, invite it again.
 For lost owner (admin) access stop the server, secure a private backup, move the missing or compromised
 owner file out of the data directory and restart under the owner account. Reimport Compose access.
 
 A project human whose credential expired, was revoked or leaked is recovered offline. Nothing on the
 network can do it: you need the data folder and a stopped server, and agent sessions are refused.
-Back up the data folder first. The reset replaces every human credential and board link of that
-project; agents keep theirs.
+**Stop the server first.** The `server.lock` check cannot detect a server from before 004.
+Verify that it has stopped and back up the data folder. The reset invalidates all human credentials,
+board links and unused invitations for the project. Existing agent sessions remain valid. After
+restarting, check `team sessions` and revoke any sessions for agents you did not invite.
 
 - **`team serve`**: stop it, then in the project folder run
   `team admin reset-human --server http://127.0.0.1:5199` (add `--data-dir` if the server uses
   another folder) and start the server again.
-- **Docker**: from the trusted deployment folder, with the project id from `.team/config.json`:
+- **Docker**: from the trusted deployment folder, use the project ID from `.team/config.json`
+  and the published host port from `docker compose port server 5199` (run it before stopping the
+  server). Replace `<published-port>` with that same port in both commands below.
 
   ```bash
   docker compose stop server
-  docker compose run --rm server admin reset-human --project <id> --server https://127.0.0.1:5199
+  docker compose run --rm server admin reset-human --project <id> --server https://127.0.0.1:<published-port>
   docker compose up -d
-  team admin import-compose --server https://127.0.0.1:5199
+  team admin import-compose --server https://127.0.0.1:<published-port>
   ```
 
   The new credential waits in the private volume. The import moves it to your own
