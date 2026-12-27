@@ -1,7 +1,7 @@
 // Kanban: one column per task status, one card per task (contracts/board-ui.md "Card"), plus the
 // team / assignee / "hide done" filters. Re-rendered from the board view; data only via textContent.
 
-import { age, el, replaceChildren, setOptions } from './dom.js';
+import { age, avatar, el, replaceChildren, setOptions, tone } from './dom.js';
 
 export const STATUSES = ['todo', 'doing', 'review', 'blocked', 'done'];
 
@@ -12,6 +12,7 @@ export const STATUSES = ['todo', 'doing', 'review', 'blocked', 'done'];
 export function createKanban(root, filters, { onOpen } = {}) {
   let view = null;
 
+  const total = document.querySelector('#task-count');
   const columns = new Map(
     STATUSES.map((status) => {
       const count = el('span', { className: 'count', testid: 'column-count' });
@@ -20,7 +21,7 @@ export function createKanban(root, filters, { onOpen } = {}) {
       const column = el(
         'section',
         { className: `column column-${status}`, testid: `column-${status}` },
-        el('h2', {}, el('span', { text: status }), count),
+        el('h2', {}, el('span', { text: status === 'todo' ? 'To do' : status }), count),
         list,
         note,
       );
@@ -82,11 +83,9 @@ export function createKanban(root, filters, { onOpen } = {}) {
         'header',
         {},
         el('span', { className: 'card-number', testid: 'card-number', text: task.number }),
-        el('span', {
-          className: task.assignee ? 'card-assignee' : 'card-assignee unassigned',
-          testid: 'card-assignee',
-          text: task.assignee ?? 'unassigned',
-        }),
+        task.team && task.team !== 'default'
+          ? el('span', { className: 'card-team', dataset: { tone: tone(task.team) }, text: task.team })
+          : null,
       ),
       el('p', { className: 'card-title', testid: 'card-title', text: task.title }),
       task.status === 'blocked' && task.blockedReason
@@ -95,6 +94,12 @@ export function createKanban(root, filters, { onOpen } = {}) {
       el(
         'footer',
         {},
+        task.assignee ? avatar(task.assignee) : null,
+        el('span', {
+          className: task.assignee ? 'card-assignee' : 'card-assignee unassigned',
+          testid: 'card-assignee',
+          text: task.assignee ?? 'unassigned',
+        }),
         el('span', {
           className: 'card-age',
           testid: 'card-age',
@@ -102,7 +107,6 @@ export function createKanban(root, filters, { onOpen } = {}) {
           title: `in ${task.status} since ${new Date(task.statusChangedAt ?? task.updatedAt).toLocaleString()}`,
         }),
         deps.length > 0 ? el('span', { className: 'card-deps', testid: 'card-deps', text: `waits on ${deps.join(', ')}` }) : null,
-        task.team && task.team !== 'default' ? el('span', { className: 'card-team', text: task.team }) : null,
         task.commentCount > 0
           ? el('span', {
               className: 'card-comments',
@@ -122,15 +126,18 @@ export function createKanban(root, filters, { onOpen } = {}) {
       if (visible(task)) byStatus.get(task.status)?.push(task);
     }
     const hideDone = filters.hideDone.checked;
+    let count = 0;
     for (const [status, parts] of columns) {
       const tasks = byStatus.get(status).sort((a, b) => numberOf(a) - numberOf(b));
       const hidden = status === 'done' && hideDone;
+      if (!hidden) count += tasks.length;
       parts.count.textContent = String(tasks.length);
       replaceChildren(parts.list, hidden ? [] : tasks.map(card));
       parts.note.hidden = !(hidden && tasks.length > 0);
       parts.note.textContent = `${tasks.length} done ${tasks.length === 1 ? 'task' : 'tasks'} hidden`;
       parts.column.classList.toggle('collapsed', hidden);
     }
+    total.textContent = count === 1 ? '1 task' : count + ' tasks';
   }
 
   return {

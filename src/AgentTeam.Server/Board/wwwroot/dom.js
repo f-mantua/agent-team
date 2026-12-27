@@ -30,6 +30,21 @@ export function escapeText(text) {
   return String(text).replace(HIDDEN_CHARS, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
 }
 
+/** Stable visual identifiers. Names stay visible as text alongside these decorative initials. */
+export function avatar(name) {
+  return el('span', {
+    className: 'avatar',
+    attrs: { 'aria-hidden': 'true' },
+    dataset: { initial: name.charAt(0).toUpperCase(), tone: tone(name) },
+  });
+}
+
+export function tone(name) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % 6;
+}
+
 /** Replaces all children of `node`. */
 export function replaceChildren(node, ...children) {
   node.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));

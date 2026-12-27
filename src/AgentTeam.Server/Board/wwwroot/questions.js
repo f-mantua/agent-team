@@ -5,7 +5,7 @@
 // are shown as escapes.
 
 import { AnswerUnauthorizedError } from './api.js';
-import { age, el, escapeText, replaceChildren } from './dom.js';
+import { age, avatar, el, escapeText, replaceChildren } from './dom.js';
 import { nameOf } from './feed.js';
 
 const URGENT_SECONDS = 120;
@@ -85,6 +85,7 @@ export function createQuestionList(deps) {
       el(
         'div',
         { className: 'q-head' },
+        avatar(escapeText(nameOf(q.from))),
         el('span', { className: 'q-asker', testid: 'q-asker', text: escapeText(nameOf(q.from)), title: q.from }),
         ageNode,
         expiry,

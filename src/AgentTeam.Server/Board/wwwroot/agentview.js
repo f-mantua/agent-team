@@ -8,7 +8,7 @@
 // without the endpoint (404) or an agent without a runner shows "No runner log". Text only via textContent (R8); control
 // and bidirectional characters are shown as `\uXXXX`, every line is one line, cut at 2000 characters.
 
-import { el, escapeText, replaceChildren, shortTime } from './dom.js';
+import { avatar, el, escapeText, replaceChildren, shortTime } from './dom.js';
 import { messageRow } from './feed.js';
 import { copyText, createQuestionList } from './questions.js';
 
@@ -53,11 +53,11 @@ export function createAgentView(root, deps) {
   const log = el('div', { className: 'av-log-lines', testid: 'av-log-lines', attrs: { role: 'log', 'aria-live': 'off', tabindex: '0' } });
   const none = el('p', { className: 'empty', testid: 'av-log-none', text: 'No runner log for this agent (not started by a runner)', hidden: true });
   const latest = el('button', { className: 'button', testid: 'av-log-latest', text: 'Jump to latest', hidden: true, attrs: { type: 'button' } });
-  const logSection = el('section', { className: 'av-section', testid: 'av-log' }, el('h3', { className: 'section-title', text: 'Runner log' }), none, log, latest);
+  const logSection = el('section', { className: 'av-section av-log', testid: 'av-log' }, el('h3', { className: 'section-title', text: 'Runner log' }), none, log, latest);
 
   const messagesList = el('ol', { className: 'messages', testid: 'av-message-rows' });
   const noMessages = el('p', { className: 'empty', text: 'No messages from or to this agent yet.' });
-  const messagesSection = el('section', { className: 'av-section', testid: 'av-messages' }, el('h3', { className: 'section-title', text: 'Recent messages' }), messagesList, noMessages);
+  const messagesSection = el('section', { className: 'av-section av-messages', testid: 'av-messages' }, el('h3', { className: 'section-title', text: 'Recent messages' }), messagesList, noMessages);
 
   const commandsSection = el('section', { className: 'av-section', testid: 'av-commands' }, el('h3', { className: 'section-title', text: 'From a terminal' }));
 
@@ -226,6 +226,7 @@ export function createAgentView(root, deps) {
       const files = agent.reservations.flatMap((r) => r.patterns);
       replaceChildren(
         header,
+        avatar(agent.name),
         el('h2', { className: 'av-name', testid: 'av-name', text: agent.name }),
         el(
           'div',

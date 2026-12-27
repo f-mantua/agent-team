@@ -1,7 +1,7 @@
 // Team panel: one row per agent (contracts/board-ui.md "Agent row"). Re-rendered from the board view.
 // "Needs attention" is decided by the server (BoardAgentDto.needsAttention); the page only shows it.
 
-import { el, replaceChildren } from './dom.js';
+import { avatar, el, replaceChildren } from './dom.js';
 
 const ATTENTION_TEXT = {
   offline: 'offline',
@@ -22,6 +22,7 @@ export function createTeam(root) {
       el(
         'div',
         { className: 'agent-head' },
+        avatar(agent.name),
         el('span', { className: 'agent-name', testid: 'agent-name', text: agent.name }),
         el('span', { className: `badge status-${agent.status}`, testid: 'agent-status', text: agent.status }),
       ),

@@ -2,7 +2,7 @@
 // pages, live additions from `message.sent` events filtered with the same rules as the server (data-model.md
 // "Feed query"). Rows are deduplicated by message id. Text only via textContent (R8).
 
-import { el, replaceChildren, setOptions, shortTime } from './dom.js';
+import { avatar, el, replaceChildren, setOptions, shortTime } from './dom.js';
 
 const PAGE_SIZE = 50;
 const TYPES = ['task', 'status', 'handoff', 'bug', 'question', 'answer', 'contract', 'directive', 'ack', 'info', 'comment'];
@@ -45,6 +45,7 @@ export function messageRow(message) {
         title: new Date(message.createdAt).toLocaleString(),
         attrs: { datetime: message.createdAt },
       }),
+      avatar(nameOf(message.from)),
       el('span', { className: 'msg-from', testid: 'feed-from', text: nameOf(message.from), title: message.from }),
       el('span', { className: 'arrow', text: '→', attrs: { 'aria-hidden': 'true' } }),
       el('span', {
