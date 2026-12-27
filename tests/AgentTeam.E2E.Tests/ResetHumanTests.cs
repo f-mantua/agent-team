@@ -147,7 +147,7 @@ public sealed class ResetHumanTests
         {
             Out = output,
             Error = output,
-            ComposeExec = (_, command, _) =>
+            ComposeExec = (_, command, _, _) =>
             {
                 var path = Path.Combine(h.DataDir, Path.GetFileName(command[^1]));
                 if (!File.Exists(path)) return Task.FromResult<string?>(null);

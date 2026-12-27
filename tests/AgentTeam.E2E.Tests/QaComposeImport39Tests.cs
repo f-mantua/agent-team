@@ -25,10 +25,16 @@ public sealed class QaComposeImport39Tests
         {
             Out = output,
             Error = output,
-            ComposeExec = (_, command, _) =>
+            ComposeExec = (_, command, input, _) =>
             {
                 var path = Path.Combine(h.DataDir, Path.GetFileName(command[^1]));
                 if (!File.Exists(path)) return Task.FromResult<string?>(null);
+                if (input != null)
+                {
+                    Assert.DoesNotContain(input, command);
+                    File.WriteAllText(path, input);
+                    return Task.FromResult<string?>("");
+                }
                 if (command[0] != "rm") return Task.FromResult<string?>(File.ReadAllText(path));
                 File.Delete(path);
                 return Task.FromResult<string?>("");
@@ -65,7 +71,17 @@ public sealed class QaComposeImport39Tests
         Assert.Equal(0, await CliApp.RunAsync(["admin", "import-compose", "--server", Right], host));
 
         Assert.Contains("warning:", output.ToString(), StringComparison.Ordinal);
-        Assert.NotNull(new CredentialStore(host.DataDirectory).Get(one, "human", Right));
+        Assert.Contains("stay in the volume", output.ToString(), StringComparison.Ordinal);
+        var local = new CredentialStore(host.DataDirectory);
+        Assert.NotNull(local.Get(one, "human", Right));
+        Assert.Null(new CredentialStore(h.DataDir).Get(one, "human", Right));
         Assert.Equal(issued, new CredentialStore(h.DataDir).Get(two, "human", Wrong));
+
+        local.Save(one, "human", "renewed", Right);
+        Assert.Equal(0, await CliApp.RunAsync(["admin", "import-compose", "--server", Right], host));
+        Assert.Equal("renewed", local.Get(one, "human", Right));
+        Assert.Equal(0, await CliApp.RunAsync(["admin", "import-compose", "--server", Wrong], host));
+        Assert.Equal(issued, local.Get(two, "human", Wrong));
+        Assert.False(File.Exists(Path.Combine(h.DataDir, "credentials.json")));
     }
 }

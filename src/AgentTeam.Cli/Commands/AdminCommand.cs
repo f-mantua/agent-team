@@ -51,7 +51,7 @@ public static class AdminCommand
                 throw new CliException(ErrorCodes.ValidationError,"Specify --server https://127.0.0.1:<published-port>.");
             async Task<string> ReadAsync(string file)
             {
-                var result = await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["cat", "/data/" + file], ct);
+                var result = await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["cat", "/data/" + file], null, ct);
                 if (string.IsNullOrWhiteSpace(result))
                     throw new CliException(ErrorCodes.ValidationError,"Cannot import local Compose data.");
                 return result.Trim();
@@ -66,20 +66,35 @@ public static class AdminCommand
             new ComposeOwner(origin.GetLeftPart(UriPartial.Authority), pem, secret).Save(dir);
             // Left by `team admin reset-human` in the container. Taken once: later the host's own copy is the current one.
             const string left = "/data/credentials.json";
-            var recovered = await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["sh", "-c", "cat \"$1\" 2>/dev/null", "sh", left], ct);
+            var recovered = await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["sh", "-c", "cat \"$1\" 2>/dev/null", "sh", left], null, ct);
             if (!string.IsNullOrWhiteSpace(recovered))
             {
-                var humans = CredentialStore.HumanCredentials(recovered, ctx.ExplicitServer, out var otherOrigins);
+                var (humans, otherOrigins, remaining) = CredentialStore.SplitHumanCredentials(recovered, ctx.ExplicitServer);
                 if (otherOrigins)
                     ctx.Env.Error.WriteLine("warning: a human credential in the volume was reset for a different --server origin. " +
-                        "Only matching credentials can be imported. Check the published port and the --server used for reset-human.");
+                        "Unmatched credentials stay in the volume. Check the published port and the --server used for reset-human.");
                 foreach (var (project, token) in humans)
                 {
                     ctx.Credentials.Save(project, Identity.Human, token, ctx.ExplicitServer);
                     ctx.Printer.Line($"Imported the reset human credential of project {project}.");
                 }
-                if (humans.Count > 0 && await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["rm", left], ct) == null)
-                    throw new CliException(ErrorCodes.InternalError, $"Imported, but {left} could not be removed from the container: delete it before the next import.");
+                if (humans.Count > 0)
+                {
+                    // Replace only after receiving the complete file, with private permissions on the same volume.
+                    const string replace = """
+                        set -eu
+                        tmp=$(mktemp "$2.XXXXXX")
+                        trap 'rm -f "$tmp"' EXIT
+                        cat > "$tmp"
+                        test "$(wc -c < "$tmp")" -eq "$1"
+                        mv -f "$tmp" "$2"
+                        """;
+                    string[] cleanup = remaining == null ? ["rm", left] :
+                        ["sh", "-c", replace, "sh", System.Text.Encoding.UTF8.GetByteCount(remaining).ToString(System.Globalization.CultureInfo.InvariantCulture), left];
+                    if (await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, cleanup, remaining, ct) == null)
+                        throw new CliException(ErrorCodes.InternalError,
+                            $"Imported, but could not update {left}. Retry before renewing to avoid importing stale credentials.");
+                }
             }
             ctx.Printer.Line("Imported local owner access. Trust the public certificate exported from /data/server.crt in your browser before opening the board.");
             return 0;

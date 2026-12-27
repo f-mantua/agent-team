@@ -101,15 +101,22 @@ public sealed class CredentialStore(string dataDirectory)
     /// The human credentials bound to <paramref name="server"/> in the content of another credentials.json (the one an
     /// offline reset leaves in the Compose volume).
     /// </summary>
-    public static IReadOnlyList<(string Project, string Token)> HumanCredentials(string content, string server, out bool otherOrigins)
+    public static (List<(string Project, string Token)> Matches, bool OtherOrigins, string? Remaining)
+        SplitHumanCredentials(string content, string server)
     {
         var key = Key(Identity.Human, Origin(server));
         try
         {
             var all = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(content) ?? [];
             var prefix = Key(Identity.Human, "");
-            otherOrigins = all.Values.Any(entries => entries.Keys.Any(k => k != key && k.StartsWith(prefix, StringComparison.Ordinal)));
-            return [.. all.Where(p => p.Value.ContainsKey(key)).Select(p => (p.Key, p.Value[key]))];
+            var otherOrigins = all.Values.Any(entries => entries.Keys.Any(k => k != key && k.StartsWith(prefix, StringComparison.Ordinal)));
+            var matches = new List<(string, string)>();
+            foreach (var (project, entries) in all)
+                if (entries.Remove(key, out var token))
+                    matches.Add((project, token));
+            foreach (var (project, _) in matches)
+                if (all[project].Count == 0) all.Remove(project);
+            return (matches, otherOrigins, all.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(all));
         }
         catch (System.Text.Json.JsonException)
         {

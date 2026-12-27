@@ -83,14 +83,15 @@ public sealed record CliEnvironment
     /// Runs a command in the Compose deployment of a folder (`docker compose exec -T server …`): its stdout, or null when it
     /// failed. Tests use a fake.
     /// </summary>
-    public Func<string, IReadOnlyList<string>, CancellationToken, Task<string?>> ComposeExec { get; init; } = RunComposeExecAsync;
+    public Func<string, IReadOnlyList<string>, string?, CancellationToken, Task<string?>> ComposeExec { get; init; } = RunComposeExecAsync;
 
-    private static async Task<string?> RunComposeExecAsync(string folder, IReadOnlyList<string> command, CancellationToken ct)
+    private static async Task<string?> RunComposeExecAsync(string folder, IReadOnlyList<string> command, string? input, CancellationToken ct)
     {
         var info = new System.Diagnostics.ProcessStartInfo("docker")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
+            RedirectStandardInput = input != null,
             WorkingDirectory = folder,
         };
         foreach (var argument in (string[])["compose", "exec", "-T", "server", .. command])
@@ -98,6 +99,12 @@ public sealed record CliEnvironment
             info.ArgumentList.Add(argument);
         }
         using var process = System.Diagnostics.Process.Start(info) ?? throw new IOException("Docker Compose unavailable.");
+        // Keep private volume contents off the command line.
+        if (input != null)
+        {
+            await using var stdin = process.StandardInput.BaseStream;
+            await stdin.WriteAsync(System.Text.Encoding.UTF8.GetBytes(input), ct);
+        }
         var output = await process.StandardOutput.ReadToEndAsync(ct);
         await process.WaitForExitAsync(ct);
         return process.ExitCode == 0 ? output : null;
