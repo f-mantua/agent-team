@@ -9,7 +9,7 @@ namespace AgentTeam.E2E.Tests;
 
 /// <summary>
 /// 006 T030 (quickstart Q6): attach from the built `team console` in a tmux pane. A real runner (`team up`, FakeCli as
-/// claude) has a session; Enter on the agent gives the terminal to `team attach`: the fake CLI owns the pane (what is
+/// claude) has a session; `a` on the agent gives the terminal to `team attach`: the fake CLI owns the pane (what is
 /// typed reaches it), the runner shows `attached`, then `waiting` once the CLI exits, and the console comes back on the
 /// same agent with the CLI's exit code. Skipped without tmux.
 /// </summary>
@@ -76,7 +76,7 @@ public sealed class ConsoleAttachTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Enter_gives_the_terminal_to_the_cli_and_the_console_comes_back_on_the_agent_with_the_exit_code()
+    public async Task A_gives_the_terminal_to_the_cli_and_the_console_comes_back_on_the_agent_with_the_exit_code()
     {
         var up = await TeamAsync("up", "dev-1");
         Assert.True(up.Exit == 0, up.Error + up.Out);
@@ -95,9 +95,9 @@ public sealed class ConsoleAttachTests : IAsyncLifetime
             $"FAKE_CLI_LOG={fake.LogFile}", "FAKE_CLI_ATTACH_INPUT=1", $"FAKE_CLI_EXIT={FakeExitCode}",
             TeamExecutable, "console");
         tmuxStarted = true;
-        await PaneWhenAsync(s => s.Contains("> dev-1 [waiting]", StringComparison.Ordinal));
+        await PaneWhenAsync(s => s.Contains("1 ○ dev-1", StringComparison.Ordinal));
 
-        await TmuxAsync("send-keys", "-t", "console", "Enter");
+        await TmuxAsync("send-keys", "-t", "console", "a");
         await PaneWhenAsync(s => s.Contains("fake-cli claude: attached, type a line", StringComparison.Ordinal));
         await EventuallyAsync(() => RunnerStatusReader.Read(Files()).Display == DisplayState.Attached, "runner attached");
         await TmuxAsync("send-keys", "-t", "console", "hello from the console", "Enter");
@@ -105,13 +105,13 @@ public sealed class ConsoleAttachTests : IAsyncLifetime
         // The exit line is printed on the plain terminal before the new application opens: wait for the view as well
         // (under load that takes a while), the same project view with the same agent selected.
         await PaneWhenAsync(s => s.Contains($"dev-1: the CLI exited with code {FakeExitCode}", StringComparison.Ordinal)
-            && s.Contains("> dev-1 [", StringComparison.Ordinal), seconds: 20);
+            && s.Contains("AGENTS", StringComparison.Ordinal), seconds: 20);
         var input = Assert.Single(fake.ReadLog(), r => r.Event == "input");
         Assert.Equal("hello from the console", input.Stdout);
         var attach = Assert.Single(fake.ReadLog(), r => r.Event == "start" && !r.Argv.Contains("-p") && !r.Argv.Contains("--version"));
         Assert.Equal(["--resume", Files().ReadState()!.SessionId], attach.Argv.Take(2));
         await EventuallyAsync(() => RunnerStatusReader.Read(Files()).Display == DisplayState.Waiting, "runner waiting after the detach");
-        await PaneWhenAsync(s => s.Contains("> dev-1 [waiting]", StringComparison.Ordinal));
+        await PaneWhenAsync(s => s.Contains("1 ○ dev-1", StringComparison.Ordinal));
 
         await TmuxAsync("send-keys", "-t", "console", "q");
         // The exit code comes from the wrapper's file: under load tmux sometimes reports a dead pane without a status.

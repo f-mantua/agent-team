@@ -8,10 +8,12 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace AgentTeam.Cli.Tests.Console;
 
-/// <summary>006 T057: small terminals (contracts/console-ui.md): under 80×20 one column, under 40×10 a notice only, never a crash.</summary>
+/// <summary>006 T057, T-41: small terminals (contracts/console-ui.md "Size"): under 80 columns one column, under 40×10 a notice only, never a crash.</summary>
 public sealed class LayoutTests
 {
     static readonly DateTimeOffset T0 = new(2026, 12, 17, 9, 0, 0, TimeSpan.Zero);
+    static readonly ConsoleView Project = new ConsoleView.Project("p1", ProjectPane.Agents);
+    static readonly ConsoleView[] Views = [ConsoleView.Overview, Project, new ConsoleView.Agent("p1", "be-dev", Raw: false), new ConsoleView.Feed("p1")];
 
     static ConsoleModel Model(ConsoleView view)
     {
@@ -20,23 +22,13 @@ public sealed class LayoutTests
         model.UpdateSnapshot("p1", s => s with
         {
             State = ProjectState.Online,
-            Runners = [new RunnerView("p1", "be-dev", new RunnerStatusView(null, DisplayState.Stopped, null))],
-            Board = new BoardViewDto
-            {
-                Project = new ProjectDto { Id = "p1", Name = "shop", CreatedAt = T0, Board = new BoardConfigDto() },
-                GeneratedAt = T0,
-                Tasks = [.. Enumerable.Range(1, 5).Select(i => Task($"T-{i}", $"Card number {i}", TaskState.Todo)),
-                    Task("T-9", "Deploy", TaskState.Blocked)],
-            },
+            Runners = [.. new[] { "be-dev", "fe-dev", "tester" }.Select(a => new RunnerView("p1", a, new RunnerStatusView(null, DisplayState.Stopped, null)))],
+            Feed = [new MessageDto { Id = "m1", ProjectId = "p1", From = "architect", To = ["be-dev"], Type = MessageType.Info, Thread = "t", Body = "hello", CreatedAt = T0 }],
         });
+        model.SetQuestions([new PendingQuestion("p1", "fe-dev", "q1", "Bash", "Bash: npm test", T0, T0.AddMinutes(15))]);
         model.View = view;
         return model;
     }
-
-    static BoardTaskDto Task(string number, string title, TaskState state) => new()
-    {
-        Id = "id-" + number, Number = number, Title = title, Status = state, CreatedBy = "human", Version = 1, CreatedAt = T0, UpdatedAt = T0,
-    };
 
     static string Draw(int width, int height, ConsoleView view)
     {
@@ -47,45 +39,32 @@ public sealed class LayoutTests
         return h.Render();
     }
 
-    static readonly ConsoleView Project = new ConsoleView.Project("p1", ProjectPane.Agents);
+    static int Line(string text, string part) => Array.FindIndex(text.Split('\n'), l => l.Contains(part, StringComparison.Ordinal));
 
-    [Fact]
-    public void A_wide_terminal_shows_the_board_columns_side_by_side()
+    [Theory]
+    [InlineData(80, 24)]
+    [InlineData(100, 19)]
+    [InlineData(140, 12)]
+    public void From_80_columns_the_agents_are_beside_the_activity(int width, int height)
     {
-        var text = Draw(120, 40, Project);
+        var text = Draw(width, height, Project);
 
-        var header = text.Split('\n').First(l => l.Contains("todo (5)", StringComparison.Ordinal));
-        Assert.Contains("blocked (1)", header, StringComparison.Ordinal);
+        Assert.Equal(Line(text, "AGENTS"), Line(text, "be-dev · stopped"));
+        Assert.True(Line(text, "[y] yes") > 0, text);
     }
 
     [Theory]
     [InlineData(79, 24)]
-    [InlineData(100, 19)]
     [InlineData(40, 10)]
-    public void Under_80_by_20_the_board_columns_stack(int width, int height)
+    public void Under_80_columns_they_stack_with_the_agents_and_the_question_on_top(int width, int height)
     {
         var text = Draw(width, height, Project);
 
-        Assert.DoesNotContain(text.Split('\n'), l => l.Contains("todo (5)", StringComparison.Ordinal) && l.Contains("blocked", StringComparison.Ordinal));
         Assert.DoesNotContain(ConsoleScreen.TooSmallText, text, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Stacked_columns_keep_every_column_and_trim_long_ones()
-    {
-        var text = Draw(100, 60, new ConsoleView.Project("p1", ProjectPane.Agents)); // wide, for comparison
-        Assert.Contains("T-5 Card number 5", text, StringComparison.Ordinal);
-        using var h = ConsoleHarness.Create(79, 60);
-        var model = Model(Project);
-        using var screen = ConsoleScreen.For(h.App, model, new FakeTimeProvider(T0), new ScreenActions { Navigate = v => model.View = v });
-        h.Begin(screen);
-
-        var stacked = h.Render();
-
-        Assert.Contains("todo (5)", stacked, StringComparison.Ordinal);
-        Assert.Contains("… 2 more", stacked, StringComparison.Ordinal);
-        Assert.Contains("blocked (1)", stacked, StringComparison.Ordinal);
-        Assert.Contains("T-9 Deploy", stacked, StringComparison.Ordinal);
+        Assert.True(Line(text, "AGENTS") >= 0 && Line(text, "be-dev: ") < 0, text);
+        Assert.True(Line(text, "FOR YOU (1)") > Line(text, "AGENTS"), text);
+        Assert.True(Line(text, "[y] yes") > Line(text, "fe-dev: Bash: npm test"), text);
+        Assert.True(Line(text, "be-dev · stopped") is var header && (header < 0 || header > Line(text, "[y] yes")), text);
     }
 
     [Theory]
@@ -94,7 +73,7 @@ public sealed class LayoutTests
     [InlineData(39, 9)]
     public void Under_40_by_10_only_a_notice_is_shown(int width, int height)
     {
-        foreach (var view in new ConsoleView[] { ConsoleView.Overview, Project, new ConsoleView.Agent("p1", "be-dev", Raw: false) })
+        foreach (var view in Views)
         {
             var text = Draw(width, height, view);
 
@@ -121,13 +100,15 @@ public sealed class LayoutTests
     }
 
     [Theory]
+    [InlineData(80, 10)]
     [InlineData(79, 19)]
+    [InlineData(40, 10)]
     [InlineData(39, 9)]
     [InlineData(10, 3)]
     [InlineData(1, 1)]
     public void Every_view_draws_at_any_size_without_throwing(int width, int height)
     {
-        foreach (var view in new ConsoleView[] { ConsoleView.Overview, Project, new ConsoleView.Agent("p1", "be-dev", Raw: false) })
+        foreach (var view in Views)
         {
             Assert.NotNull(Draw(width, height, view));
         }

@@ -112,13 +112,40 @@ public sealed class DialogTests : IDisposable
         Assert.True(screen.HandleKey(new Key('?')));
         var help = h.Render();
 
-        foreach (var key in new[] { "y / n", "Enter", "  l ", "  s ", "x / X", "  R ", "m / d", "  t ", "  a ", "  P ", "  f ", "  : ", "Esc", "  ? ", "  q " })
+        foreach (var key in new[] { "y / n", "1-9", "Tab", "Enter", "l / r", "  a ", "  s ", "x / X", "  R ", "m / d", "  t ", "  A ", "  P ", "  f ", "  F ", "  : ", "o / p", "Esc", "  ? ", "  q " })
         {
             Assert.Contains(key, HelpView.Text, StringComparison.Ordinal);
         }
+        Assert.All(HelpView.Text.Split('\n'), l => Assert.True(l.Length <= 78, l)); // whole at 80×24
+        Assert.True(HelpView.Text.Split('\n').Length <= 20);
         Assert.Contains("command palette", help, StringComparison.Ordinal);
         Assert.True(screen.HandleKey(new Key('?')));
         Assert.DoesNotContain("command palette", h.Render(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_text_dialog_wraps_and_scrolls_to_the_end_and_escapes_what_it_shows()
+    {
+        var text = "snake_case start\n" + new string('w', 300) + "\n" + string.Join('\n', Enumerable.Range(1, 60).Select(i => $"line {i}"))
+            + "\n" + (char)0x1b + "[31mTHE-END";
+        using var dialog = new TextDialog("architect → be-dev", text);
+        h.Begin(dialog);
+
+        var top = h.Render();
+        Assert.Contains("architect → be-dev", top, StringComparison.Ordinal);
+        Assert.Contains("snake_case start", top, StringComparison.Ordinal);
+        Assert.Equal(300, top.Count(c => c == 'w'));
+        Assert.DoesNotContain("THE-END", top, StringComparison.Ordinal);
+        for (var i = 0; i < 10; i++)
+        {
+            h.Press(Key.PageDown);
+        }
+
+        var end = h.Render();
+        Assert.Contains("\\u001b[31mTHE-END", end, StringComparison.Ordinal);
+        Assert.DoesNotContain((char)0x1b, end);
+        h.Press(Key.Home);
+        Assert.Contains("snake_case start", h.Render(), StringComparison.Ordinal);
     }
 
     [Fact]

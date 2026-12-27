@@ -25,6 +25,10 @@ public sealed class ScriptedDialogs : IConsoleDialogs
 
     public void Palette(string projectId) => Palettes.Add(projectId);
 
+    public List<(string Title, string Text)> Shown { get; } = [];
+
+    public void ShowText(string title, string text) => Shown.Add((title, text));
+
     public Queue<AddAgentRequest?> AddAgentAnswers { get; } = new();
     public List<string> AddAgentAsked { get; } = [];
 

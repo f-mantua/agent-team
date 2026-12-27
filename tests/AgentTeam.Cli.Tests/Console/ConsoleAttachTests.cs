@@ -71,18 +71,18 @@ public sealed class ConsoleAttachTests : IDisposable
     async Task<IApplication> FirstAppAsync()
     {
         var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
-        await ScreenWhen(app, s => s.Contains("be-dev [waiting]", StringComparison.Ordinal), ct);
+        await ScreenWhen(app, s => s.Contains("○ be-dev", StringComparison.Ordinal), ct);
         return app;
     }
 
     [Fact]
-    public async Task Enter_disposes_the_console_runs_the_attach_then_comes_back_on_the_same_agent_with_the_exit_code()
+    public async Task A_disposes_the_console_runs_the_attach_then_comes_back_on_the_same_agent_with_the_exit_code()
     {
         var (run, _) = Start();
         var first = await FirstAppAsync();
 
         Press(first, Key.CursorDown);
-        Press(first, Key.Enter);
+        Press(first, new Key('a'));
         var second = await Eventually(() => apps.Created.Skip(1).FirstOrDefault(), ct);
         var back = await ScreenWhen(second, s => s.Contains("fe-dev: the CLI exited with code 3", StringComparison.Ordinal), ct);
         Press(second, Key.Q);
@@ -90,7 +90,7 @@ public sealed class ConsoleAttachTests : IDisposable
         Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
         Assert.Equal([("fe-dev", false, true)], attacher.Runs);
         Assert.Equal(new ConsoleView.Project("p1", ProjectPane.Agents), model.View);
-        Assert.Contains("> fe-dev [waiting]", back, StringComparison.Ordinal);
+        Assert.Contains("2 ○ fe-dev", back, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class ConsoleAttachTests : IDisposable
         var (run, _) = Start();
         var app = await FirstAppAsync();
 
-        Press(app, Key.Enter);
+        Press(app, new Key('a'));
         await ScreenWhen(app, s => s.Contains("has no session yet", StringComparison.Ordinal), ct);
         Press(app, Key.Q);
 
@@ -118,7 +118,7 @@ public sealed class ConsoleAttachTests : IDisposable
         var (run, _) = Start();
         var app = await FirstAppAsync();
 
-        Press(app, Key.Enter);
+        Press(app, new Key('a'));
         await ScreenWhen(app, s => s.Contains("interrupt it?", StringComparison.Ordinal), ct);
         Assert.Empty(attacher.Runs);
         Press(app, new Key(answer));
@@ -137,7 +137,7 @@ public sealed class ConsoleAttachTests : IDisposable
         var (run, _) = Start();
         var app = await FirstAppAsync();
 
-        Press(app, Key.Enter);
+        Press(app, new Key('a'));
         await ScreenWhen(app, s => s.Contains("interrupt it?", StringComparison.Ordinal), ct);
         Press(app, Key.Esc);
         await ScreenWhen(app, s => !s.Contains("interrupt it?", StringComparison.Ordinal), ct);

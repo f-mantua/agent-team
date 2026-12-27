@@ -66,13 +66,13 @@ public class ConsoleHostTests
         await ScreenWhen(app, s => s.Contains("Pending", StringComparison.Ordinal) || s.Contains("No pending", StringComparison.Ordinal), ct);
 
         Press(app, new Key('1'));
-        var project = await ScreenWhen(app, s => s.Contains("Board", StringComparison.Ordinal), ct);
+        var project = await ScreenWhen(app, s => s.Contains("AGENTS", StringComparison.Ordinal), ct);
         Press(app, Key.Esc);
         await ScreenWhen(app, s => s.Contains("No pending questions.", StringComparison.Ordinal), ct);
         Press(app, Key.Q);
 
         Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
-        Assert.Contains("Agents", project, StringComparison.Ordinal);
+        Assert.Contains("FOR YOU (0)", project, StringComparison.Ordinal);
         Assert.Single(apps.Created);
     }
 

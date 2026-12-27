@@ -189,7 +189,7 @@ public sealed class OverviewViewTests : IDisposable
 
         view.HandleKey(Key.Y);
         view.HandleKey(Key.N);
-        view.HandleKey(new Key('f'));
+        view.HandleKey(new Key('F'));
 
         Assert.Empty(answered);
         h.App.Driver!.SetScreenSize(100, 30);
