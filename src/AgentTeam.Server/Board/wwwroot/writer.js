@@ -1,6 +1,8 @@
 import { UnauthorizedError } from './api.js';
 import { createRecipients } from './recipients.js';
 
+const maxRecipients = 50; // MessageRules.MaxRecipients counts addresses, including group addresses.
+
 export function createWriter(api) {
   const panel = document.querySelector('#writer');
   const create = panel.querySelector('#create');
@@ -27,9 +29,12 @@ export function createWriter(api) {
       confirm.hidden = true;
       draft = null;
     } catch (error) {
-      if (current === generation) info.textContent = error instanceof UnauthorizedError
+      if (current !== generation) return;
+      const warning = error instanceof UnauthorizedError
         ? 'Write access expired. Request a new link.'
         : 'Could not confirm delivery. Check the board before trying again.';
+      info.textContent = warning;
+      if (form === directive && draft) draft.warning = warning;
     } finally {
       if (current === generation) fields.disabled = false;
     }
@@ -43,8 +48,11 @@ export function createWriter(api) {
     event.preventDefault();
     if (!api.canWrite || project?.id !== api.projectId) return;
     const to = recipients.selected();
-    if (to.length === 0) {
-      info.textContent = 'Choose at least one recipient.';
+    if (to.length === 0 || to.length > maxRecipients) {
+      cancel();
+      info.textContent = to.length === 0
+        ? 'Choose at least one recipient.'
+        : `Choose at most ${maxRecipients} addresses. Use @team or @all to reach more agents.`;
       recipients.open();
       return;
     }
@@ -88,8 +96,11 @@ export function createWriter(api) {
     recipients.setView(view);
     if (!draft || directive.querySelector('fieldset').disabled) return;
     if (recipients.selected().join() !== draft.message.to.join()) {
+      // A new preview gets a new idempotency key. Keep any warning about the previous attempt.
+      info.textContent = draft.warning
+        ? draft.warning + ' Recipients changed too.'
+        : 'Recipients changed. Check them and preview again.';
       cancel();
-      info.textContent = 'Recipients changed. Check them and preview again.';
     }
   }
 
