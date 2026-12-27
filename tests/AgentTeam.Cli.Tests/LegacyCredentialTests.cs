@@ -71,6 +71,8 @@ public sealed class LegacyCredentialTests
         await using var _ = h;
         var token = new CredentialStore(h.Dirs.DataDir).Get(id, "human");
 
+        var path = Path.Combine(h.Dirs.Project, ".mcp.json");
+        File.WriteAllText(path, """{"mcpServers":{"agent-team":{"timeout":45}}}""");
         var bound = await h.RunAsync("admin", "bind-credentials", "--server", Https);
 
         Assert.True(bound.ExitCode == 0, bound.Error);
@@ -79,6 +81,8 @@ public sealed class LegacyCredentialTests
         Assert.Null(store.Get(id, "human", Http));
         Assert.Equal(Https, ProjectConfig.Find(h.Dirs.Project)!.Value.Config.Server);
         Assert.Contains($"{Https}/mcp/{id}", File.ReadAllText(Path.Combine(h.Dirs.Project, ".mcp.json")), StringComparison.Ordinal);
+        using var mcp = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(45, mcp.RootElement.GetProperty("mcpServers").GetProperty("agent-team").GetProperty("timeout").GetInt32());
         Assert.Equal(Https, Assert.Single(new KnownProjects(h.Dirs.DataDir).List(), p => p.ProjectId == id).Server);
         // No --server and no AGENT_TEAM_SERVER: the project folder now names the new origin.
         Assert.Equal(0, (await h.RunAsync("members")).ExitCode);
@@ -119,6 +123,7 @@ public sealed class LegacyCredentialTests
     [Theory] // T-36 #21: an expired human credential needs an offline reset, so status warns before that.
     [InlineData(20, false)]
     [InlineData(25, true)]
+    [InlineData(31, false)]
     public async Task Status_warns_the_human_in_the_last_week_of_the_credential(int days, bool warns)
     {
         await using var h = await CliHarness.StartAsync();
