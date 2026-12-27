@@ -43,7 +43,7 @@ public sealed class QaComposeScript39Tests
             var home = Directory.CreateDirectory(Path.Combine(root, "home")).FullName;
             var bin = Directory.CreateDirectory(Path.Combine(root, "bin")).FullName;
             var shim = Path.Combine(bin, "docker");
-            File.WriteAllText(shim, Docker + "\n");
+            File.WriteAllText(shim, Docker.ReplaceLineEndings("\n") + "\n");
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             using (var rsa = RSA.Create(2048))

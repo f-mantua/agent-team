@@ -35,6 +35,23 @@ public sealed class CredentialStore(string dataDirectory)
             return all;
         });
 
+    /// <summary>An offline reset revokes every prior human credential for this project, regardless of origin.</summary>
+    public void SaveResetHuman(string projectId, string token, string server) =>
+        file.Update(all =>
+        {
+            if (!all.TryGetValue(projectId, out var entries))
+                all[projectId] = entries = [];
+
+            // Remove legacy and first-v2 entries as well as credentials bound to individual origins.
+            entries.Remove(Identity.Human);
+            entries.Remove(OriginKey(Identity.Human));
+            var prefix = Key(Identity.Human, "");
+            foreach (var key in entries.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray())
+                entries.Remove(key);
+            entries[Key(Identity.Human, Origin(server))] = token;
+            return all;
+        });
+
     private static string OriginKey(string agent) => "@origin:" + agent;
     private static string Key(string agent, string origin) => "@bound:" + agent + "|" + origin;
 

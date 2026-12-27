@@ -90,7 +90,7 @@ public static class AdminCommand
                         mv -f "$tmp" "$2"
                         """;
                     string[] cleanup = remaining == null ? ["rm", left] :
-                        ["sh", "-c", replace, "sh", System.Text.Encoding.UTF8.GetByteCount(remaining).ToString(System.Globalization.CultureInfo.InvariantCulture), left];
+                        ["sh", "-c", replace.ReplaceLineEndings("\n"), "sh", System.Text.Encoding.UTF8.GetByteCount(remaining).ToString(System.Globalization.CultureInfo.InvariantCulture), left];
                     if (await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, cleanup, remaining, ct) == null)
                         throw new CliException(ErrorCodes.InternalError,
                             $"Imported, but could not update {left}. Retry before renewing to avoid importing stale credentials.");
@@ -134,7 +134,7 @@ public static class AdminCommand
             try
             {
                 reset = await core.Admission.ResetHumanAsync(wanted,
-                    (project, secret) => ctx.Credentials.Save(project, Identity.Human, secret, origin), ct);
+                    (project, secret) => ctx.Credentials.SaveResetHuman(project, secret, origin), ct);
             }
             catch (AgentTeam.Core.Domain.TeamException ex)
             {
