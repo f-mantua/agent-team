@@ -209,6 +209,7 @@ public sealed class AgentActionsTests : IDisposable
         screen.Ask("Really?", a => answered = a?.ToString());
 
         screen.HandleKey(new Key('s'));
+        time.Advance(ConsoleScreen.ConfirmationPause);
         screen.HandleKey(new Key('y'));
 
         Assert.Empty(ran);

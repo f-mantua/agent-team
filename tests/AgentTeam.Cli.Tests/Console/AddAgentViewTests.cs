@@ -97,10 +97,12 @@ public sealed class AddAgentViewTests : IDisposable
         Press(app, Key.Q);
         await ScreenWhen(app, s => s.Contains("add-agent run is in progress: quit anyway?", StringComparison.Ordinal), ct);
         Assert.False(host.IsCompleted);
+        await Task.Delay(ConsoleScreen.ConfirmationPause + TimeSpan.FromMilliseconds(50), ct); // a new confirmation ignores y/n at first
         Press(app, Key.N);
         await ScreenWhen(app, s => !s.Contains("quit anyway?", StringComparison.Ordinal), ct);
         Assert.False(host.IsCompleted);
         Press(app, Key.Q);
+        await Task.Delay(ConsoleScreen.ConfirmationPause + TimeSpan.FromMilliseconds(50), ct); // a new confirmation ignores y/n at first
         Press(app, Key.Y);
 
         Assert.Equal(0, await host.WaitAsync(TimeSpan.FromSeconds(10), ct));

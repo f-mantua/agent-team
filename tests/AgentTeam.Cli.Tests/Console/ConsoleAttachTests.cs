@@ -121,6 +121,7 @@ public sealed class ConsoleAttachTests : IDisposable
         Press(app, new Key('a'));
         await ScreenWhen(app, s => s.Contains("interrupt it?", StringComparison.Ordinal), ct);
         Assert.Empty(attacher.Runs);
+        await Task.Delay(AgentTeam.Cli.Console.Views.ConsoleScreen.ConfirmationPause + TimeSpan.FromMilliseconds(50), ct); // a new confirmation ignores y/n at first
         Press(app, new Key(answer));
         var second = await Eventually(() => apps.Created.Skip(1).FirstOrDefault(), ct);
         await ScreenWhen(second, s => s.Contains("exited with code", StringComparison.Ordinal), ct);

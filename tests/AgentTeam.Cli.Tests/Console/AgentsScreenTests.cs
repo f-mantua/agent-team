@@ -23,6 +23,7 @@ public sealed class AgentsScreenTests : IDisposable
     readonly ScriptedDialogs dialogs = new();
     readonly List<string> attached = [];
     readonly List<(string QuestionId, bool Yes)> answered = [];
+    readonly List<(Func<string, Task<bool>> Confirm, TaskCompletionSource<PaletteResult> Done)> started = [];
     readonly List<ConsoleView> visited = [];
     ConsoleHarness? h;
 
@@ -110,6 +111,12 @@ public sealed class AgentsScreenTests : IDisposable
             Attach = (_, agent) => attached.Add(agent),
             Dialogs = dialogs,
             OpenLog = (_, agent) => Log(agent),
+            Run = (_, _, confirm, _) =>
+            {
+                var done = new TaskCompletionSource<PaletteResult>();
+                started.Add((confirm, done));
+                return done.Task;
+            },
             Answer = (q, yes) =>
             {
                 answered.Add((q.QuestionId, yes));
@@ -409,6 +416,7 @@ public sealed class AgentsScreenTests : IDisposable
         Assert.Contains(rows, l => l.Contains("FOR YOU (2)", StringComparison.Ordinal));
         Assert.Contains(rows, l => l.Contains("be-dev: Bash: git grep", StringComparison.Ordinal));
         Assert.DoesNotContain(rows, l => l.Contains("other project", StringComparison.Ordinal));
+        time.Advance(ProjectView.NewQuestionPause);
 
         Assert.True(screen.HandleKey(new Key(key)));
 
@@ -448,11 +456,192 @@ public sealed class AgentsScreenTests : IDisposable
         model.UpdateSnapshot("p1", s => s with { State = ProjectState.Offline });
         model.SetQuestions([Ask("q1", "be-dev", "Bash: ls", 1)]);
         using var screen = Show();
+        time.Advance(ProjectView.NewQuestionPause);
 
         screen.HandleKey(Key.Y);
 
         Assert.Empty(answered);
         Assert.Contains("server offline", string.Join('\n', Rows()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_question_that_comes_after_none_is_not_answered_for_one_second_either()
+    {
+        model.SetQuestions([Ask("q1", "be-dev", "Bash: ls", 4)]);
+        using var screen = Show();
+        screen.HandleKey(Key.Y); // the screen has just opened: the first question is new too
+        Assert.Empty(answered);
+
+        model.SetQuestions([]);
+        screen.Refresh();
+        time.Advance(TimeSpan.FromSeconds(5));
+        model.SetQuestions([Ask("q2", "tester", "Bash: rm -r x", 1)]);
+        screen.Refresh();
+        screen.HandleKey(Key.Y);
+        Assert.Empty(answered);
+        time.Advance(ProjectView.NewQuestionPause);
+        screen.HandleKey(Key.Y);
+
+        Assert.Equal([("q2", true)], answered);
+    }
+
+    [Fact]
+    public void Yes_is_refused_until_the_request_is_shown_and_no_is_not()
+    {
+        model.SetQuestions([new PendingQuestion("p1", "be-dev", "q1", "Bash", null, T0.AddMinutes(-1), T0.AddMinutes(14))]);
+        using var screen = Show();
+        time.Advance(ProjectView.NewQuestionPause);
+
+        screen.HandleKey(Key.Y);
+        Assert.Empty(answered);
+        Assert.Contains("loading request", string.Join('\n', Rows()), StringComparison.Ordinal);
+        model.SetRequest("q1", "Bash: rm -r x");
+        screen.Refresh();
+        screen.HandleKey(Key.Y); // the text has just appeared
+        Assert.Empty(answered);
+        time.Advance(ProjectView.NewQuestionPause);
+        screen.HandleKey(Key.Y);
+        Assert.Equal([("q1", true)], answered);
+
+        model.SetQuestions([new PendingQuestion("p1", "be-dev", "q2", "Bash", null, T0.AddMinutes(-1), T0.AddMinutes(14))]);
+        screen.Refresh();
+        time.Advance(ProjectView.NewQuestionPause);
+        screen.HandleKey(Key.N);
+        Assert.Equal([("q1", true), ("q2", false)], answered);
+    }
+
+    // ---- y/n and the commands that ask --------------------------------------------------------------------------
+
+    /// <summary>
+    /// T-41 round 2: `X` asks from a background task. A `y` typed before its question is on screen must not answer the
+    /// permission question, and one typed as the question appears must not answer that either.
+    /// </summary>
+    [Theory]
+    [InlineData('X')]
+    [InlineData('s')]
+    [InlineData('R')]
+    public void Y_right_after_a_command_that_asks_answers_neither_the_permission_nor_the_new_confirmation(char key)
+    {
+        model.SetQuestions([Ask("q1", "be-dev", "Bash: ls", 4)]);
+        using var screen = Show();
+        time.Advance(ProjectView.NewQuestionPause);
+
+        screen.HandleKey(new Key(key));
+        screen.HandleKey(Key.Y);
+        screen.HandleKey(Key.N);
+        Assert.Empty(answered);
+
+        var (confirm, _) = Assert.Single(started);
+        var confirmed = Confirm(confirm, "Stop fe-dev now?");
+        Assert.Contains("Stop fe-dev now?", string.Join('\n', Rows()), StringComparison.Ordinal);
+        screen.HandleKey(Key.Y); // meant for something else
+        Assert.Contains("Stop fe-dev now?", string.Join('\n', Rows()), StringComparison.Ordinal);
+        Assert.Null(confirmed());
+        time.Advance(ConsoleScreen.ConfirmationPause);
+        screen.HandleKey(Key.Y);
+
+        Assert.True(confirmed());
+        Assert.Empty(answered);
+        screen.HandleKey(Key.Y); // the command has asked: y is the permission's again
+        Assert.Equal([("q1", true)], answered);
+    }
+
+    [Fact]
+    public void Y_answers_the_permission_again_once_the_command_ended_without_asking()
+    {
+        model.SetQuestions([Ask("q1", "be-dev", "Bash: ls", 4)]);
+        using var screen = Show();
+        time.Advance(ProjectView.NewQuestionPause);
+        screen.HandleKey(new Key('x'));
+        screen.HandleKey(Key.Y);
+        Assert.Empty(answered);
+        Assert.Contains("may still ask", string.Join('\n', Rows()), StringComparison.Ordinal);
+
+        started[0].Done.SetResult(new PaletteResult(0, "fe-dev: stopped"));
+        Assert.True(SpinWait.SpinUntil(() => Pump().Contains("fe-dev: stopped", StringComparison.Ordinal), TimeSpan.FromSeconds(10)));
+        screen.HandleKey(Key.Y);
+
+        Assert.Equal([("q1", true)], answered);
+    }
+
+    [Fact]
+    public void Two_commands_that_ask_are_asked_one_after_the_other()
+    {
+        using var screen = Show();
+        screen.HandleKey(new Key('X'));
+        screen.HandleKey(new Key('2'));
+        screen.HandleKey(new Key('X'));
+
+        var first = Confirm(started[0].Confirm, "Stop fe-dev now?");
+        var second = Confirm(started[1].Confirm, "Stop be-dev now?");
+        Assert.Contains("Stop fe-dev now?", string.Join('\n', Rows()), StringComparison.Ordinal);
+        time.Advance(ConsoleScreen.ConfirmationPause);
+        screen.HandleKey(Key.N);
+
+        Assert.False(first());
+        Assert.Contains("Stop be-dev now?", string.Join('\n', Rows()), StringComparison.Ordinal);
+        screen.HandleKey(Key.Y); // newly shown
+        Assert.Null(second());
+        time.Advance(ConsoleScreen.ConfirmationPause);
+        screen.HandleKey(Key.Y);
+        Assert.True(second());
+    }
+
+    /// <summary>The command asks, as from its background task; the queued work of the UI thread then runs.</summary>
+    Func<bool?> Confirm(Func<string, Task<bool>> confirm, string question)
+    {
+        var answer = confirm(question);
+        Pump();
+        return () => answer.IsCompletedSuccessfully ? answer.Result : null;
+    }
+
+    /// <summary>Runs what waits for the UI thread, then the screen.</summary>
+    string Pump()
+    {
+        h!.App.TimedEvents!.RunTimers();
+        return h.Render();
+    }
+
+    // ---- view the whole request -----------------------------------------------------------------------------------
+
+    [Fact]
+    public void V_opens_the_first_request_whole_whichever_agent_is_selected_and_the_box_says_so_when_it_is_cut()
+    {
+        var request = "Bash: " + string.Concat(Enumerable.Repeat("echo something long && ", 30)) + "rm -r THE-END";
+        model.SetQuestions([Ask("q1", "be-dev", request, 1)]);
+        using var screen = Show(80, 24);
+        screen.HandleKey(new Key('3')); // tester
+        var rows = Rows();
+        Assert.Contains(rows, l => l.Contains("[v] view request", StringComparison.Ordinal));
+        Assert.Contains(rows, l => l.Contains("[y] yes  [n] no", StringComparison.Ordinal));
+        Assert.DoesNotContain(rows, l => l.Contains("THE-END", StringComparison.Ordinal));
+
+        Assert.True(screen.HandleKey(new Key('v')));
+
+        var (title, text) = Assert.Single(dialogs.Shown);
+        Assert.Contains("be-dev", title, StringComparison.Ordinal);
+        Assert.Equal(request, text);
+        time.Advance(ProjectView.NewQuestionPause);
+        screen.HandleKey(Key.Y); // a cut request can still be answered
+        Assert.Equal([("q1", true)], answered);
+    }
+
+    [Fact]
+    public void V_without_a_request_to_show_says_why()
+    {
+        using var screen = Show();
+        screen.HandleKey(new Key('v'));
+        Assert.Contains("No permission question", string.Join('\n', Rows()), StringComparison.Ordinal);
+
+        model.SetQuestions([Ask("q1", "be-dev", "Bash: ls", 1)]);
+        screen.Refresh();
+        Assert.DoesNotContain("[v]", string.Join('\n', Rows()), StringComparison.Ordinal); // not cut
+        model.SetQuestions([new PendingQuestion("p1", "be-dev", "q2", "Bash", null, T0.AddMinutes(-1), T0.AddMinutes(14))]);
+        screen.Refresh();
+        screen.HandleKey(new Key('v'));
+
+        Assert.Contains("loading request", string.Join('\n', Rows()), StringComparison.Ordinal);
+        Assert.Empty(dialogs.Shown);
     }
 
     // ---- one line per message -----------------------------------------------------------------------------------

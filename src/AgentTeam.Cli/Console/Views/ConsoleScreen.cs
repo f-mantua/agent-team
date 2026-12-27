@@ -47,6 +47,9 @@ public abstract class ConsoleScreen : Window
 {
     public static readonly TimeSpan StatusDuration = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a confirmation that has just come up ignores `y`/`n`: the key may be meant for something else.</summary>
+    public static readonly TimeSpan ConfirmationPause = TimeSpan.FromMilliseconds(500);
+
     /// <summary>The most rows the footer takes; one on a low terminal.</summary>
     private const int MaxFooter = 3;
 

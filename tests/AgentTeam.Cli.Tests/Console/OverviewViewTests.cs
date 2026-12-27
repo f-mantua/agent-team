@@ -87,6 +87,7 @@ public sealed class OverviewViewTests : IDisposable
     public void Arrows_move_the_selection_and_y_answers_the_selected_question()
     {
         TwoProjectsWithQuestions();
+        model.SetRequest("q2", "Edit: src/app.ts");
         using var view = View();
 
         Assert.True(view.HandleKey(Key.CursorDown));
@@ -135,6 +136,7 @@ public sealed class OverviewViewTests : IDisposable
     public void The_selection_follows_its_question_when_an_older_one_goes()
     {
         TwoProjectsWithQuestions();
+        model.SetRequest("q2", "Edit: src/app.ts");
         using var view = View();
         view.HandleKey(Key.CursorDown);
 
@@ -214,8 +216,40 @@ public sealed class OverviewViewTests : IDisposable
         Assert.Empty(results);
         h.App.Driver!.SetScreenSize(100, 30);
         view.Refresh();
+        time.Advance(ConsoleScreen.ConfirmationPause);
         view.HandleKey(Key.Y);
         Assert.Equal([true], results);
+    }
+
+    [Fact]
+    public void Yes_and_v_wait_for_the_request_and_v_opens_the_selected_one()
+    {
+        TwoProjectsWithQuestions();
+        var dialogs = new ScriptedDialogs();
+        using var view = ConsoleScreen.For(h.App, model, time, new ScreenActions
+        {
+            Navigate = v => model.View = v,
+            Dialogs = dialogs,
+            Answer = (q, yes) =>
+            {
+                answered.Add((q.QuestionId, yes));
+                return Task.FromResult(reply);
+            },
+        });
+        h.Begin(view);
+        view.HandleKey(Key.CursorDown); // q2: no request yet
+
+        view.HandleKey(Key.Y);
+        Assert.Contains("loading request", h.Render(), StringComparison.Ordinal);
+        view.HandleKey(new Key('v'));
+        Assert.Empty(answered);
+        Assert.Empty(dialogs.Shown);
+        view.HandleKey(Key.N);
+        Assert.Equal([("q2", false)], answered);
+
+        view.HandleKey(Key.CursorUp);
+        view.HandleKey(new Key('v'));
+        Assert.Equal("dotnet test", Assert.Single(dialogs.Shown).Text);
     }
 
     [Fact]

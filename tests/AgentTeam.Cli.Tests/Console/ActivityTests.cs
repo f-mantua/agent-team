@@ -59,6 +59,136 @@ public sealed class ActivityTests : IDisposable
         Assert.Equal([(ActivityKind.Command, "dotnet test"), (ActivityKind.Tests, "✓ " + expected)], Read(files));
     }
 
+    /// <summary>A Codex command that ran: the start line and the end line.</summary>
+    static void Ran(RunnerFiles files, string command, int exit, string output)
+    {
+        static string Item(string type, string command, int? exit, string output) => new JsonObject
+        {
+            ["type"] = type,
+            ["item"] = new JsonObject { ["type"] = "command_execution", ["command"] = command, ["aggregated_output"] = output, ["exit_code"] = exit },
+        }.ToJsonString();
+        files.LogCli(1, Item("item.started", command, null, ""), stderr: false);
+        files.LogCli(1, Item("item.completed", command, exit, output), stderr: false);
+    }
+
+    [Fact]
+    public void A_failed_test_command_without_a_failed_count_shows_the_failure_beside_what_passed()
+    {
+        var claude = Files("claude");
+        claude.LogCli(1, Use("Bash", "command", "pytest"), stderr: false);
+        claude.LogCli(1, Result("Exit code 1\n==== 5 passed, 2 errors in 0.12s ====", error: true), stderr: false);
+
+        Assert.Equal((ActivityKind.Tests, "✓ 5 passed  ✗ Exit code 1 ==== 5 passed, 2 errors in 0.12s ===="), Read(claude)[^1]);
+    }
+
+    [Fact]
+    public void A_failed_codex_test_command_shows_its_exit_code_unless_a_failed_count_says_it()
+    {
+        var files = Files("codex");
+        Ran(files, "pytest", 1, "5 passed, 2 errors");
+        Ran(files, "pytest", 1, "1 failed, 5 passed");
+
+        var tests = Read(files).Where(a => a.Item1 == ActivityKind.Tests).Select(a => a.Item2);
+
+        Assert.Equal(["✓ 5 passed  ✗ exit 1: 5 passed, 2 errors", "✓ 5 passed  ✗ 1 failed"], tests);
+    }
+
+    [Theory]
+    [InlineData("dotnet test --project tests/A", true)]
+    [InlineData("cd web && npm run test:unit", true)]
+    [InlineData("npm --prefix web test", true)]
+    [InlineData("CI=1 timeout 60 npx vitest run", true)]
+    [InlineData("python3 -m pytest -q", true)]
+    [InlineData(".venv/bin/pytest", true)]
+    [InlineData("go test ./...", true)]
+    [InlineData("cargo test", true)]
+    [InlineData("./gradlew test", true)]
+    [InlineData("./scripts/check.sh --browser", true)]
+    [InlineData("git commit -m \"add tests\"", false)]
+    [InlineData("git commit -m 'fix; dotnet test runs again'", false)]
+    [InlineData("ls tests", false)]
+    [InlineData("cat test.log", false)]
+    [InlineData("grep -rn pytest src", false)]
+    [InlineData("dotnet build tests/A.Tests", false)]
+    [InlineData("npm install vitest", false)]
+    public void Only_a_test_runner_run_as_a_command_gives_a_test_result(string command, bool expected)
+    {
+        var files = Files("codex");
+        Ran(files, command, 0, "109 passed");
+
+        Assert.Equal(expected, Read(files).Any(a => a.Item1 == ActivityKind.Tests));
+    }
+
+    // ---- the full text of a long line (T-41 round 2) --------------------------------------------------------------
+
+    static string Long(string end) => "start\n" + string.Concat(Enumerable.Repeat("0123456789 ", 60)) + "\n" + end;
+
+    static Activity Last(RunnerFiles files)
+    {
+        var log = new AgentLog(files);
+        log.Poll();
+        return log.Activities[^1];
+    }
+
+    [Fact]
+    public void A_long_command_opens_whole_with_its_line_breaks()
+    {
+        var files = Files("claude");
+        files.LogCli(1, Use("Bash", "command", Long("THE-END")), stderr: false);
+
+        var line = Last(files);
+
+        Assert.Equal(ActivityKind.Command, line.Kind);
+        Assert.Equal(Long("THE-END"), line.Full());
+        Assert.DoesNotContain('\n', line.Text);
+    }
+
+    [Fact]
+    public void Long_words_errors_and_other_tools_open_whole()
+    {
+        var files = Files("claude");
+        files.LogCli(1, new JsonObject
+        {
+            ["type"] = "assistant",
+            ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = Long("SAID") }) },
+        }.ToJsonString(), stderr: false);
+        Assert.Equal((ActivityKind.Say, Long("SAID")), (Last(files).Kind, Last(files).Full()));
+
+        files.LogCli(1, Result(Long("FAILED"), error: true), stderr: false);
+        Assert.Equal((ActivityKind.Error, Long("FAILED")), (Last(files).Kind, Last(files).Full()));
+
+        files.LogCli(1, Use("Agent", "prompt", new string('p', 300) + "PROMPT-END"), stderr: false);
+        Assert.Contains("PROMPT-END", Last(files).Full(), StringComparison.Ordinal);
+
+        files.LogCli(1, new string('e', 300) + "STDERR-END", stderr: true);
+        Assert.Contains("STDERR-END", Last(files).Full(), StringComparison.Ordinal);
+
+        files.LogEvent("reconnect", new JsonObject { ["error"] = new string('r', 300) + "EVENT-END" });
+        Assert.Contains("EVENT-END", Last(files).Full(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_long_codex_command_loses_its_wrapper_and_opens_whole()
+    {
+        var files = Files("codex");
+        Ran(files, "/bin/bash -lc '" + Long("dotnet test") + "'", 0, "7 passed");
+        var log = new AgentLog(files);
+        log.Poll();
+
+        Assert.StartsWith("start", log.Activities[0].Text, StringComparison.Ordinal);
+        Assert.Contains("\ndotnet test", log.Activities[0].Full(), StringComparison.Ordinal);
+        Assert.Equal((ActivityKind.Tests, "✓ 7 passed"), (log.Activities[1].Kind, log.Activities[1].Text));
+    }
+
+    [Fact]
+    public void The_full_text_is_escaped()
+    {
+        var files = Files("claude");
+        files.LogCli(1, Use("Bash", "command", new string('a', 300) + (char)0x1b + "[31m"), stderr: false);
+
+        Assert.EndsWith("\\u001b[31m", Last(files).Full(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Text_about_tests_in_the_output_of_another_command_is_not_a_test_result()
     {

@@ -112,7 +112,7 @@ public sealed class DialogTests : IDisposable
         Assert.True(screen.HandleKey(new Key('?')));
         var help = h.Render();
 
-        foreach (var key in new[] { "y / n", "1-9", "Tab", "Enter", "l / r", "  a ", "  s ", "x / X", "  R ", "m / d", "  t ", "  A ", "  P ", "  f ", "  F ", "  : ", "o / p", "Esc", "  ? ", "  q " })
+        foreach (var key in new[] { "y / n", "  v ", "1-9", "Tab", "Enter", "l / r", "  a ", "  s ", "x / X", "  R ", "m / d", "  t / f ", "  A ", "  P ", "  F ", "  : ", "o / p", "Esc", "  ? ", "  q " })
         {
             Assert.Contains(key, HelpView.Text, StringComparison.Ordinal);
         }
