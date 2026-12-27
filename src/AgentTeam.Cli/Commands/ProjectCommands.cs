@@ -107,9 +107,11 @@ public static class ProjectCommands
                 if (ctx.Agent == Config.Identity.Human)
                 {
                     // Past expiry only the offline reset helps. The list does not say which human session is this one.
+                    var now = ctx.Env.Time.GetUtcNow();
                     var ends = (await api.SessionsAsync(project.Id, ct))
-                        .Where(s => s.Scope == "human" && s.RevokedAt == null).Select(s => (DateTimeOffset?)s.ExpiresAt).Min();
-                    if (ends < ctx.Env.Time.GetUtcNow().AddDays(7))
+                        .Where(s => s.Scope == "human" && s.RevokedAt == null && s.ExpiresAt > now)
+                        .Select(s => (DateTimeOffset?)s.ExpiresAt).Min();
+                    if (ends < now.AddDays(7))
                         ctx.Env.Error.WriteLine($"warning: a human credential of this project expires {ends:u}. Run `team renew` before then.");
                 }
                 var status = new StatusResult(api.ServerUrl, health, project, ctx.Agent, teams);

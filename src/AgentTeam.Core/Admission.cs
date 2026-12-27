@@ -9,6 +9,7 @@ public interface IAdmissionRepository
     Task SetAdminAsync(string hash, DateTimeOffset expires);
     Task<bool> IsAdminAsync(string hash, DateTimeOffset now);
     Task AddInviteAsync(string project, string hash, InvitationRequest binding, DateTimeOffset expires);
+    Task InvalidateInvitesAsync(string project, DateTimeOffset now);
     Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now);
     Task<bool> HasSessionAsync(string project, string name, DateTimeOffset now);
 }
@@ -51,6 +52,7 @@ public sealed class AdmissionService(ITeamStore store, ITokenService tokens, Tim
             var expires = now.AddDays(30);
             var secret = tokens.NewToken();
             await s.Agents.RevokeTokensAsync(found.Id, Names.HumanAgent, now);
+            await s.Admission.InvalidateInvitesAsync(found.Id, now);
             await s.Agents.AddTokenAsync(found.Id, Names.HumanAgent, tokens.Hash(secret), now, TokenKind.Session, expires);
             persist(found.Id, secret);
             return (found.Id, expires);

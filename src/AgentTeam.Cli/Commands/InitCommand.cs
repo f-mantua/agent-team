@@ -117,7 +117,10 @@ public static partial class InitCommand
         {
             root["mcpServers"] = servers = [];
         }
-        servers[McpServerName] = new JsonObject { ["type"] = "http", ["url"] = url };
+        if (servers[McpServerName] is not JsonObject entry)
+            servers[McpServerName] = entry = [];
+        entry["type"] = "http";
+        entry["url"] = url;
         File.WriteAllText(path, root.ToJsonString(JsonFiles.Options) + "\n");
     }
 

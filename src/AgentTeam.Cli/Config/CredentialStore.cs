@@ -101,12 +101,14 @@ public sealed class CredentialStore(string dataDirectory)
     /// The human credentials bound to <paramref name="server"/> in the content of another credentials.json (the one an
     /// offline reset leaves in the Compose volume).
     /// </summary>
-    public static IReadOnlyList<(string Project, string Token)> HumanCredentials(string content, string server)
+    public static IReadOnlyList<(string Project, string Token)> HumanCredentials(string content, string server, out bool otherOrigins)
     {
         var key = Key(Identity.Human, Origin(server));
         try
         {
             var all = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(content) ?? [];
+            var prefix = Key(Identity.Human, "");
+            otherOrigins = all.Values.Any(entries => entries.Keys.Any(k => k != key && k.StartsWith(prefix, StringComparison.Ordinal)));
             return [.. all.Where(p => p.Value.ContainsKey(key)).Select(p => (p.Key, p.Value[key]))];
         }
         catch (System.Text.Json.JsonException)

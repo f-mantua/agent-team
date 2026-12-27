@@ -69,7 +69,10 @@ public static class AdminCommand
             var recovered = await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["sh", "-c", "cat \"$1\" 2>/dev/null", "sh", left], ct);
             if (!string.IsNullOrWhiteSpace(recovered))
             {
-                var humans = CredentialStore.HumanCredentials(recovered, ctx.ExplicitServer);
+                var humans = CredentialStore.HumanCredentials(recovered, ctx.ExplicitServer, out var otherOrigins);
+                if (otherOrigins)
+                    ctx.Env.Error.WriteLine("warning: a human credential in the volume was reset for a different --server origin. " +
+                        "Only matching credentials can be imported. Check the published port and the --server used for reset-human.");
                 foreach (var (project, token) in humans)
                 {
                     ctx.Credentials.Save(project, Identity.Human, token, ctx.ExplicitServer);
@@ -125,7 +128,8 @@ public static class AdminCommand
             ctx.Printer.Result(new { project = reset.Project, server = origin, reset.ExpiresAt }, () =>
             {
                 ctx.Printer.Line($"New human credential for project {reset.Project}, valid until {reset.ExpiresAt:u}, saved to {ctx.Credentials.FilePath}.");
-                ctx.Printer.Line("The previous human credentials and board links no longer work. Start the server again.");
+                ctx.Printer.Line("Previous human credentials, board links and unused invitations no longer work.");
+                ctx.Printer.Line("Restart the server and check `team sessions` for agents you did not invite.");
             });
             return 0;
         });
