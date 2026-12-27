@@ -53,6 +53,40 @@ public sealed class QaComposeImport39Tests
         Assert.True(await CliApp.RunAsync(["admin", "reset-human", "--project", id, "--server", origin], env) == 0, env.Error.ToString());
     }
 
+    [Fact]
+    public async Task Correcting_the_reset_origin_cannot_reimport_a_revoked_credential_after_a_move()
+    {
+        await using var h = await E2EHarness.StartAsync();
+        var dir = h.NewProjectDir("move");
+        var project = await h.InitProjectAsync(dir, "move");
+        await h.StopServerAsync();
+        var volume = new CredentialStore(h.DataDir);
+        volume.Save(project, "alice", "agent", Wrong);
+        volume.Save("other", "human", "unrelated", Right);
+
+        await ResetAsync(h, project, Wrong);
+        Assert.NotNull(volume.Get(project, "human", Wrong));
+        await ResetAsync(h, project, Right);
+        var issued = volume.Get(project, "human", Right);
+        Assert.NotNull(issued);
+        var stale = volume.Get(project, "human", Wrong);
+        Assert.Equal("unrelated", volume.Get("other", "human", Right));
+        Assert.Equal("agent", volume.Get(project, "alice", Wrong));
+
+        var output = new StringWriter();
+        var host = Host(h, dir, output);
+        var local = new CredentialStore(host.DataDirectory);
+        Assert.Equal(0, await CliApp.RunAsync(["admin", "import-compose", "--server", Right], host));
+        Assert.Equal(issued, local.Get(project, "human", Right));
+
+        local.Save(project, "human", "newer", Wrong);
+        Assert.Equal(0, await CliApp.RunAsync(["admin", "import-compose", "--server", Wrong], host));
+        Assert.True(local.Get(project, "human", Wrong) == "newer", "A revoked credential replaced the newer one.");
+        Assert.Null(stale);
+        Assert.DoesNotContain("warning:", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal("agent", volume.Get(project, "alice", Wrong));
+    }
+
     [Fact] // Two projects reset, the second with a mistyped origin.
     public async Task Import_does_not_destroy_the_credential_it_warns_about()
     {
