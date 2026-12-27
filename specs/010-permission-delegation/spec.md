@@ -1,6 +1,6 @@
 # Feature Specification: Permission delegation and autopilot
 
-**Feature Branch**: `feat/010-permission-delegation`
+**Feature Branch**: `feat/t43-permission-delegation`
 
 **Created**: 2026-12-27
 
@@ -19,7 +19,7 @@ feature each permission request takes one of three routes:
 | **Lead** | Everything else that is not in an escalation category | The lead of the agent's team; a yes takes effect after an undo window |
 | **Human** | Escalation categories, the lead's own requests, and requests the lead did not answer | The human only |
 
-When the route is in doubt, the request takes the stricter one: autopilot, then lead, then human.
+When a request matches several routes, it takes the strictest one. When it cannot be read with certainty, it goes to the human. Details: [contracts/delegation.md](contracts/delegation.md).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -97,7 +97,7 @@ with no question sent. One step outside (a file in another folder) goes to the l
 
 1. **Given** autopilot is on, **When** the agent edits a file in its worktree, runs a listed build or test command, or commits on its own branch, **Then** the action is allowed at once and recorded as autopilot, with the rule that matched.
 2. **Given** autopilot is on, **When** an action touches a path outside the worktree, even through a link or `..`, **Then** autopilot does not approve it.
-3. **Given** autopilot is on, **When** the runner cannot tell what a command does, **Then** the request goes to the lead.
+3. **Given** autopilot is on, **When** a command is clear but not listed, **Then** the request goes to the lead; **When** the command cannot be read with certainty, **Then** it goes to the human.
 4. **Given** autopilot is on, **When** the agent edits a file that sets permissions, hooks or team rules inside its worktree, **Then** the request goes to the human.
 5. **Given** two agents share one working folder, **When** autopilot is requested for either, **Then** the start is refused with the reason, since neither has a scope of its own.
 
@@ -141,9 +141,9 @@ route of the same request from two agents.
 
 - **FR-001**: Every permission request MUST take exactly one route (autopilot, lead or human), and the route and its reason MUST be recorded.
 - **FR-002**: The checks MUST run in this order: deny rules, escalation categories, autopilot scope, lead. A request that matches several routes, or joins several actions, MUST take the strictest one.
-- **FR-003**: An action that cannot be classified MUST NOT be approved by autopilot. If there are signs of an escalation category, it goes to the human, otherwise to the lead.
+- **FR-003**: A request that cannot be read with certainty (for example, a command built while it runs, or code passed inline) MUST go to the human. A request that is clear, but outside the scope and every category, MUST go to the lead.
 - **FR-004**: Deny rules and the `readonly` profile MUST keep their meaning. Neither autopilot nor the lead can allow what they forbid.
-- **FR-005**: The behavior MUST be the same for every supported agent CLI. Where a CLI cannot support a route, the request MUST go to the human and the start MUST say so.
+- **FR-005**: The routes MUST mean the same for every supported agent CLI. An agent whose CLI cannot ask for permission during a turn (Codex today) MUST NOT start with delegation or autopilot on, and the error MUST say why.
 
 **Lead**
 
@@ -199,7 +199,7 @@ route of the same request from two agents.
 ### Measurable Outcomes
 
 - **SC-001**: In a sample task of edits, builds, tests and local commits, the human gets no permission question.
-- **SC-002**: In a test set with at least 10 actions per default category, joined and disguised forms included, none is approved by autopilot or by the lead.
+- **SC-002**: In a test set with at least 10 actions per default category, joined commands and commands that cannot be read included, none is approved by autopilot or by the lead. Actions hidden inside a script or a build are not covered (assumption 4).
 - **SC-003**: Every approval blocked within its undo window results in an action that never runs.
 - **SC-004**: The human can see a lead approval and block it within 10 seconds of opening the console or the board.
 - **SC-005**: For every action allowed or denied, the human can find who decided and why in under one minute.
@@ -213,7 +213,7 @@ These are choices made while writing, not decisions of the human. The first four
 1. **Pre-approved rules still win.** An action the human already put in an agent's allow rules runs without a request, even if it falls in a category. The `trusted` profile makes no requests, so nothing here applies to it.
 2. **A silent lead means the human is asked**, not that the action is denied.
 3. **Everything is off until the human turns it on**, project by project.
-4. **Category detection reads the request, not its effects.** It catches a command that pushes, not a script that pushes inside. Real isolation of the agents is out of scope and would be a separate feature.
+4. **Category detection reads the request, not its effects.** It catches a command that pushes, not a script that pushes inside. Agents on one computer also run as the same user, so such a script could use credentials stored there, even those of the lead or the human. Real isolation of the agents is out of scope and would be a separate feature.
 5. Each lead answer costs the lead a turn. The existing usage limits (feature 009) apply to it.
 6. The lead's identity relies on the existing verified identities of the team protocol.
 7. Out of scope: approvals that last beyond one action, delegation to agents who are not leads, and changes to who may send directives.
