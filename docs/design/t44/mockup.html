@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Team · Kanban design study</title>
+<link rel="stylesheet" href="mockup.css">
+<header><div class="bar">
+<div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#6957eb" d="M1 10 16 2l15 8-15 8z"/><path fill="#9487ff" d="m1 14 15 8 15-8v6l-15 8L1 20z"/></svg>Agent Team</div>
+<button class="project">Atlas<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+<nav>
+<a ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Overview</a>
+<a aria-current=page><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M9 4v16 M15 4v16"/></svg>Kanban</a>
+<a ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 18H3V4h18v14h-9l-5 4v-4z M10 9a2 2 0 1 1 3 1.7L12 12 M12 14.5h.01"/></svg>Questions<b>2</b></a>
+<a ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M1 20a7 6 0 0 1 14 0 M16 5a3.5 3.5 0 0 1 0 7 M17 15q5 0 5 5"/></svg>Agents</a>
+<a ><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l4-9 4 18 3-9h4"/></svg>Feed</a></nav><span class="live">Live</span></div></header>
+<main><div class="tools"><h1>Kanban <small>12 tasks</small></h1>
+<div class="filters"><button><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M1 20a7 6 0 0 1 14 0 M16 5a3.5 3.5 0 0 1 0 7 M17 15q5 0 5 5"/></svg>All teams<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><button><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0"/></svg>Everyone<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button><label><input type="checkbox">Hide done</label></div></div>
+<div class="lanes">
+<section class="s0"><h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0"/></svg>To do<span>3</span></h2>
+  <article tabindex="0"><div class="meta">T-48<em class="frontend">frontend</em></div>
+    <h3>Add search to the activity feed</h3><footer><strong class="fe-dev">F</strong>fe-dev<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>2<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>6m</span></footer></article>
+  <article tabindex="0"><div class="meta">T-47<em class="docs">docs</em></div>
+    <h3>Document the release workflow</h3><footer><strong class="writer">W</strong>writer<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>24m</span></footer></article>
+  <article tabindex="0"><div class="meta">T-46<em class="backend">backend</em></div>
+    <h3>Cache project permissions</h3><footer><strong class="be-dev">B</strong>be-dev<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>1<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>1h</span></footer></article>
+</section>
+<section class="s1"><h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6a6 6 0 0 1 0 12Z"/></svg>Doing<span>3</span></h2>
+  <article tabindex="0"><div class="meta">T-44<em class="frontend">frontend</em></div>
+    <h3>Refresh the project board layout</h3><footer><strong class="fe-dev">F</strong>fe-dev<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>4<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>12m</span></footer></article>
+  <article tabindex="0"><div class="meta">T-43<em class="backend">backend</em></div>
+    <h3>Stream runner logs to the console</h3><footer><strong class="be-dev">B</strong>be-dev<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>2<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>36m</span></footer></article>
+  <article tabindex="0"><div class="meta">T-42<em class="quality">quality</em></div>
+    <h3>Test keyboard navigation</h3><footer><strong class="tester">T</strong>tester<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>52m</span></footer></article>
+</section>
+<section class="s2"><h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Review<span>2</span></h2>
+  <article tabindex="0"><div class="meta">T-41<em class="backend">backend</em></div>
+    <h3>Simplify project setup</h3><footer><strong class="architect">A</strong>architect<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>3<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>18m</span></footer></article>
+  <article tabindex="0"><div class="meta">T-40<em class="frontend">frontend</em></div>
+    <h3>Choose directive recipients</h3><footer><strong class="reviewer">R</strong>reviewer<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>1<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>45m</span></footer></article>
+</section>
+<section class="s3"><h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.6 5.6l12.8 12.8"/></svg>Blocked<span>1</span></h2>
+  <article tabindex="0"><div class="meta">T-39<em class="quality">quality</em></div>
+    <h3>Verify the deployment on staging</h3><p><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3L1 21h22z M12 10v4m0 3v.1"/></svg>Awaiting staging access</p><footer><strong class="tester">T</strong>tester<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>5<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>2h</span></footer></article>
+</section>
+<section class="s4"><h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6"/></svg>Done<span>3</span></h2>
+  <article tabindex="0"><div class="meta">T-38<em class="backend">backend</em></div>
+    <h3>Fix session expiry warnings</h3><footer><strong class="be-dev">B</strong>be-dev<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>1<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>28m</span></footer></article>
+  <article tabindex="0"><div class="meta">T-37<em class="docs">docs</em></div>
+    <h3>Update the upgrade guide</h3><footer><strong class="writer">W</strong>writer<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>1h</span></footer></article>
+  <article tabindex="0"><div class="meta">T-36<em class="frontend">frontend</em></div>
+    <h3>Support portrait layouts</h3><footer><strong class="fe-dev">F</strong>fe-dev<span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3z"/></svg>2<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2"/></svg>3h</span></footer></article>
+</section>
+</div></main></html>
