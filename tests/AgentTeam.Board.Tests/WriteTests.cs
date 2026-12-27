@@ -14,7 +14,8 @@ public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
         await page.GetByTestId("new-title").FillAsync("Mobile task", new() { Timeout = 3000 });
         await page.GetByTestId("new-submit").ClickAsync();
         await Expect(page.GetByTestId("card-T-1")).ToContainTextAsync("Mobile task");
-        await page.GetByTestId("directive-to").FillAsync("alice");
+        await page.GetByTestId("directive-to").Locator("summary").ClickAsync();
+        await page.GetByTestId("to-alice@default").CheckAsync();
         await page.GetByTestId("directive-body").FillAsync("<b>plain text</b>");
         await page.GetByTestId("preview").ClickAsync();
         await Expect(page.GetByTestId("confirm")).ToContainTextAsync("<b>plain text</b>");
