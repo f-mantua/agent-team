@@ -16,7 +16,8 @@ public sealed class OverviewView : ConsoleScreen
     public const string QuestionList = "overview.questions";
     public const string NoProjects = "No projects yet.";
 
-    private readonly HashSet<string> onScreen = new(StringComparer.Ordinal); // the questions drawn last
+    private readonly HashSet<(string Id, string? Request)> whole = []; // the questions drawn last, those not cut
+    private (int Width, int Height) drawnFor;
 
     public OverviewView(IApplication app, ConsoleModel model, TimeProvider time, Func<PendingQuestion, bool, Task<ActionResult>> answer)
         : this(app, model, time, new ScreenActions { Answer = answer, Navigate = v => model.View = v })
@@ -93,7 +94,8 @@ public sealed class OverviewView : ConsoleScreen
         var text = new StringBuilder();
         var selected = Model.Selection.Get(QuestionList);
         var now = Time.GetUtcNow();
-        onScreen.Clear();
+        whole.Clear();
+        drawnFor = TerminalSize;
         if (Model.Questions.Count == 0)
         {
             text.AppendLine("No pending questions.");
@@ -103,8 +105,14 @@ public sealed class OverviewView : ConsoleScreen
             text.AppendLine(CultureInfo.InvariantCulture, $"Pending questions ({Model.Questions.Count})");
             foreach (var q in QuestionsOnScreen(selected))
             {
-                onScreen.Add(q.QuestionId);
-                text.AppendLine((q.QuestionId == selected ? "> " : "  ") + Row(q, now));
+                // One line each: a row that wrapped would push the ones below it off the screen.
+                var row = (q.QuestionId == selected ? "> " : "  ") + Row(q, now);
+                var line = TextFit.Fit(row, TerminalSize.Width - 2);
+                if (line == row)
+                {
+                    whole.Add((q.QuestionId, q.Request));
+                }
+                text.AppendLine(line);
             }
         }
         text.AppendLine();
@@ -149,7 +157,11 @@ public sealed class OverviewView : ConsoleScreen
         {
             return;
         }
-        var at = Math.Max(0, ids.IndexOf(Model.Selection.Get(QuestionList) ?? ids[0]));
+        var at = ids.IndexOf(Model.Selection.Get(QuestionList) ?? ids[0]);
+        if (at < 0)
+        {
+            return; // it went away since it was drawn: the refresh after this key selects its neighbour, with the pause
+        }
         Model.Selection.Set(QuestionList, ids[Math.Clamp(at + step, 0, ids.Count - 1)]);
         QuestionSelected();
     }
@@ -158,8 +170,7 @@ public sealed class OverviewView : ConsoleScreen
     {
         if (Answerable is { } question)
         {
-            var rows = TextFit.Wrap(Row(question, Time.GetUtcNow()), TerminalSize.Width - 4, 2).Count; // inside the border, after "> "
-            AnswerKey(question, yes, cut: rows > 1 || !onScreen.Contains(question.QuestionId));
+            AnswerKey(question, yes, cut: drawnFor != TerminalSize || !whole.Contains((question.QuestionId, question.Request)));
         }
     }
 

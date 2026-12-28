@@ -228,6 +228,7 @@ public abstract class ConsoleScreen : Window, IOpenScreen
         var now = Time.GetUtcNow();
         var covered = TooSmall || Ui.TopRunnableView is not (null or ConsoleScreen); // a dialog is open
         Prompts.ShowConfirmation(!covered, now); // the help leaves the status line on screen
+        Prompts.ShowList(Model.Questions.Select(q => ((string?)q.QuestionId, q.Request is not null)), AnswersQuestions && !covered && !help, now);
         if (AnswersQuestions)
         {
             Prompts.ShowQuestion(Answerable?.QuestionId, Answerable?.Request is not null, !covered && !help, now);
@@ -238,7 +239,7 @@ public abstract class ConsoleScreen : Window, IOpenScreen
         }
     }
 
-    /// <summary>The user selected the question to answer: it needs no pause.</summary>
+    /// <summary>The user selected the question to answer: it needs no pause, unless what was there before was too new.</summary>
     protected void QuestionSelected() =>
         Prompts.ShowQuestion(Answerable?.QuestionId, Answerable?.Request is not null, visible: true, Time.GetUtcNow(), selected: true);
 

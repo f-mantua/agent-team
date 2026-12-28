@@ -10,7 +10,7 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
 
 | View | Content |
 |---|---|
-| **Overview** (`o`) | one block per known project: name, state, agents with state badges; on top, the **pending questions** of all projects (project · agent · tool · one-line request · time left); more than fit scroll with the selection |
+| **Overview** (`o`) | one block per known project: name, state, agents with state badges; on top, the **pending questions** of all projects (project · agent · tool · one-line request · time left), one line each, cut with `…`; more than fit scroll with the selection |
 | **Project** (`p` next; `1`–`9` on the overview) | left: the agents and the "For you" box; right: the selected agent's live activity (below) |
 | **Agent** (`l`, or Enter when no message is marked) | the same activity over the whole width, with the last turn (outcome, time, estimated cost labelled `≈$`) and queued messages under the header; `↑`/`↓` select a line, Enter opens its full text |
 | **Feed** (`f`) | the project's messages, one line each, newest last, "N more" when trimmed; `↑`/`↓` select, Enter opens the full text |
@@ -48,9 +48,12 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   - `y`/`n` do nothing for 1 s after another question becomes the one they answer, or after its request text
     arrives: on the project screen when it takes the first place (also after none), on the overview when the
     selection moves to it because the selected one went away, and when the next screen answers another question
-    than the last one seen. Not for the one already there when the console opens, nor for one selected with `↑`/`↓`;
+    than the last one seen. Not for the one already there when the console opens, nor for one selected with `↑`/`↓`,
+    unless that one has itself been in the list for less than 1 s, or the selection had just moved by itself or its
+    question had gone away: then the arrow was meant for the list as it was;
   - these pauses count only while the question can be read: one that came, or whose pause was running, under a
-    dialog, the help or "terminal too small" starts its pause when that goes away. The same for a confirmation
+    dialog, the help or "terminal too small", on a screen without permission questions (agent, feed) or during an
+    attach starts its pause when it is on screen again. The same for a confirmation
     (the help does not cover it: it is in the status line);
   - a request that is **cut** on screen, or whose row is not on screen (overview too), is not approved there: `y` opens it whole, like `v`, and
     only `y` in that dialog approves, after 1 s and once the end of the text has been on screen. `n` denies at

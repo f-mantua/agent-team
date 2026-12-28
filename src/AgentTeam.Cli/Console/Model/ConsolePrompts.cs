@@ -30,6 +30,7 @@ public sealed class ConsolePrompts
     private DateTimeOffset? changed; // null: it needs no pause
     private bool restart; // the pause starts when the question is on screen again
     private DateTimeOffset lastSeen;
+    private Dictionary<(string? Id, bool Loaded), DateTimeOffset?> listed = []; // since when on the list; null: long enough
 
     /// <summary>The last screen built; null when the application ended.</summary>
     public IOpenScreen? Screen { get; set; }
@@ -74,6 +75,7 @@ public sealed class ConsolePrompts
         var ended = closing;
         closing = new CancellationTokenSource();
         Screen = null;
+        HideQuestions();
         mayAsk.Clear();
         confirmShown = null;
         var open = confirmations.ToList();
@@ -88,25 +90,43 @@ public sealed class ConsolePrompts
     // ---- the permission question --------------------------------------------------------------------------------------
 
     /// <summary>
+    /// Told before <see cref="ShowQuestion"/> which questions are pending: one that came while the console is open is new
+    /// for <see cref="NewQuestionPause"/>, counted only while the list is <paramref name="visible"/>.
+    /// </summary>
+    public void ShowList(IEnumerable<(string? Id, bool Loaded)> pending, bool visible, DateTimeOffset now)
+    {
+        var before = listed;
+        listed = [];
+        foreach (var row in pending)
+        {
+            listed[row] = before.TryGetValue(row, out var since) ? visible && since == DateTimeOffset.MaxValue ? now : since
+                : question is null ? null : visible ? now : DateTimeOffset.MaxValue;
+        }
+    }
+
+    /// <summary>
     /// Told at each refresh and key which question `y`/`n` would answer. One that is not the last one seen waits for
     /// <see cref="NewQuestionPause"/>, counted only while <paramref name="visible"/>: not under a dialog, the help or
-    /// "terminal too small". The first one of the console, and one the user selected, need no pause.
+    /// "terminal too small", nor on another screen. The first one of the console needs no pause; nor does one the user
+    /// <paramref name="selected"/>, unless it is new on the list or the one selected before was itself too new: then the key
+    /// was meant for the list as it was.
     /// </summary>
     public void ShowQuestion(string? id, bool loaded, bool visible, DateTimeOffset now, bool selected = false)
     {
         var shown = (id, loaded);
-        if (question is null || (selected && question != shown))
+        if (question is null)
         {
             (changed, restart) = (null, false);
         }
         else if (question != shown)
         {
-            restart = true;
+            restart = !selected || JustCameUp(now) || (listed.GetValueOrDefault(shown) is { } since && now - since < NewQuestionPause);
+            changed = null;
         }
         question = shown;
         if (!visible)
         {
-            restart |= changed is { } at && lastSeen - at < NewQuestionPause; // covered before the pause was over
+            HideQuestions();
             return;
         }
         if (restart)
@@ -117,7 +137,23 @@ public sealed class ConsolePrompts
     }
 
     /// <summary>A screen without permission questions: one that comes meanwhile is new on the next screen.</summary>
-    public void ShowNoQuestions() => question ??= (null, false);
+    public void ShowNoQuestions()
+    {
+        question ??= (null, false);
+        HideQuestions();
+    }
+
+    /// <summary>The questions are off the screen: a pause that was not over starts again when they are back.</summary>
+    private void HideQuestions()
+    {
+        restart |= Unfinished(changed);
+        foreach (var (row, since) in listed)
+        {
+            listed[row] = Unfinished(since) ? DateTimeOffset.MaxValue : null;
+        }
+    }
+
+    private bool Unfinished(DateTimeOffset? since) => since is { } at && lastSeen - at < NewQuestionPause;
 
     /// <summary>True while the question on screen is too new to answer.</summary>
     public bool JustCameUp(DateTimeOffset now) => restart || (changed is { } at && now - at < NewQuestionPause);
