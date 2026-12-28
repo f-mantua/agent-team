@@ -1,4 +1,7 @@
 import { UnauthorizedError } from './api.js';
+import { createRecipients } from './recipients.js';
+
+const maxRecipients = 50; // MessageRules.MaxRecipients counts addresses, including group addresses.
 
 export function createWriter(api) {
   const panel = document.querySelector('#writer');
@@ -6,6 +9,7 @@ export function createWriter(api) {
   const directive = panel.querySelector('#directive');
   const confirm = panel.querySelector('#confirm');
   const info = panel.querySelector('output');
+  const recipients = createRecipients(directive.querySelector('.recipients'));
   let draft;
   let project = null;
   let generation = 0;
@@ -20,13 +24,17 @@ export function createWriter(api) {
       await api.post(path, body);
       if (current !== generation) return;
       form.reset();
+      recipients.sync();
       info.textContent = 'Sent';
       confirm.hidden = true;
       draft = null;
     } catch (error) {
-      if (current === generation) info.textContent = error instanceof UnauthorizedError
+      if (current !== generation) return;
+      const warning = error instanceof UnauthorizedError
         ? 'Write access expired. Request a new link.'
         : 'Could not confirm delivery. Check the board before trying again.';
+      info.textContent = warning;
+      if (form === directive && draft) draft.warning = warning;
     } finally {
       if (current === generation) fields.disabled = false;
     }
@@ -39,7 +47,16 @@ export function createWriter(api) {
   directive.onsubmit = (event) => {
     event.preventDefault();
     if (!api.canWrite || project?.id !== api.projectId) return;
-    const to = directive.elements.to.value.split(',').map(s => s.trim()).filter(Boolean);
+    const to = recipients.selected();
+    if (to.length === 0 || to.length > maxRecipients) {
+      cancel();
+      info.textContent = to.length === 0
+        ? 'Choose at least one recipient.'
+        : `Choose at most ${maxRecipients} addresses. Use @team or @all to reach more agents.`;
+      recipients.open();
+      return;
+    }
+    info.textContent = '';
     const body = directive.elements.body.value;
     draft = { projectId: project.id, message: { to, body, type: 'directive', priority: 'urgent', idempotencyKey: crypto.randomUUID() } };
     confirm.querySelector('p').textContent =
@@ -50,12 +67,17 @@ export function createWriter(api) {
     confirm.hidden = true;
     draft = null;
   }
-  directive.oninput = cancel;
+  directive.oninput = () => {
+    recipients.sync();
+    cancel();
+  };
   confirm.querySelector('#cancel').onclick = cancel;
   confirm.querySelector('#send').onclick = () => {
     if (draft?.projectId === api.projectId) submit(directive, "/messages", draft.message);
   };
-  return (loaded = null) => {
+
+  /** Another project (or none yet): nothing of the previous one stays, its members included. */
+  function reset(loaded = null) {
     project = loaded;
     generation++;
     panel.hidden = !api.canWrite || project?.id !== api.projectId;
@@ -65,5 +87,22 @@ export function createWriter(api) {
       form.reset();
       form.querySelector('fieldset').disabled = false;
     }
-  };
+    recipients.clear();
+  }
+
+  /** The members of the loaded project; a previewed directive whose recipients are not all there any more is cancelled. */
+  function setView(view) {
+    if (view.project.id !== project?.id) return;
+    recipients.setView(view);
+    if (!draft || directive.querySelector('fieldset').disabled) return;
+    if (recipients.selected().join() !== draft.message.to.join()) {
+      // A new preview gets a new idempotency key. Keep any warning about the previous attempt.
+      info.textContent = draft.warning
+        ? draft.warning + ' Recipients changed too.'
+        : 'Recipients changed. Check them and preview again.';
+      cancel();
+    }
+  }
+
+  return { reset, setView };
 }

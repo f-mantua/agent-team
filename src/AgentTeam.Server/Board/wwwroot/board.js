@@ -244,7 +244,7 @@ async function start() {
     return;
   }
   const api = createApi(currentId, token, answerTokenOf(currentId));
-  const resetWriter = createWriter(api);
+  const writer = createWriter(api);
 
   // `run` identifies the loaded project: whatever a previous project still has in flight is ignored when it answers.
   let run = 0;
@@ -437,6 +437,7 @@ async function start() {
     document.title = `${view.project.name} · Agent Team board`;
     kanban.setView(view);
     team.setView(view);
+    writer.setView(view);
     agents.setView(view, openQuestions);
     feed.setAgents(view.agents.map((a) => a.name));
     renderSwitcher();
@@ -469,7 +470,7 @@ async function start() {
     const mine = ++run;
     const projectId = currentId;
     api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId));
-    resetWriter();
+    writer.reset();
     answerRefused = false;
     detail.close();
     feed.reset();
@@ -487,7 +488,7 @@ async function start() {
         if (mine !== run) return;
         if (next.project.id !== projectId) throw new Error("Unexpected board project");
         api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId), storageGet(WRITE_KEY(projectId)));
-        resetWriter(next.project);
+        writer.reset(next.project);
         showView(next);
       } catch (error) {
         if (mine !== run) return;

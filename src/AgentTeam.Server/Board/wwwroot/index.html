@@ -30,7 +30,10 @@
     </fieldset></form>
     <form id="directive"><fieldset>
       <legend>Human directive</legend>
-      <input required name="to" placeholder="Recipients, comma separated" aria-label="Recipients" data-testid="directive-to">
+      <details class="recipients" data-testid="directive-to">
+        <summary>Choose recipients</summary>
+        <div class="recipient-list" role="group" aria-label="Recipients"></div>
+      </details>
       <textarea required name="body" placeholder="Directive" aria-label="Directive" data-testid="directive-body"></textarea>
       <button class="button" data-testid="preview">Preview</button>
       <div id="confirm" data-testid="confirm" hidden>

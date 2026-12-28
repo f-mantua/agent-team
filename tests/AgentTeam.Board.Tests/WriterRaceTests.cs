@@ -9,6 +9,8 @@ public class WriterRaceTests(BoardFixture board):IClassFixture<BoardFixture>
     {
         var a=await board.SeedProjectAsync("review-alpha",write:true);
         var b=await board.SeedProjectAsync("review-beta");
+        await new ProjectSeed(board,a).JoinAsync("alice");
+        await new ProjectSeed(board,b).JoinAsync("bea");
         var page=await board.NewPageAsync();
         await page.GotoAsync(a.AccessUrl+$"&p={b.Id}.{b.BoardToken}");
         var picker=page.GetByTestId("project-switcher");
@@ -33,7 +35,10 @@ public class WriterRaceTests(BoardFixture board):IClassFixture<BoardFixture>
             release.TrySetResult();
             await Expect(page.GetByTestId("project-name")).ToHaveTextAsync(a.Name);
             await Expect(page.GetByTestId("preview")).ToBeVisibleAsync();
-            await page.GetByTestId("directive-to").FillAsync("alice");
+            await page.GetByTestId("directive-to").Locator("summary").ClickAsync();
+            // The choices are the members of the project that is loaded, never those of the one shown before.
+            await Expect(page.GetByTestId("to-bea@default")).ToHaveCountAsync(0);
+            await page.GetByTestId("to-alice@default").CheckAsync();
             await page.GetByTestId("directive-body").FillAsync("fixture");
             await page.GetByTestId("preview").ClickAsync();
             var shown=await page.GetByTestId("confirm").TextContentAsync();
