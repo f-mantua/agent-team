@@ -25,6 +25,12 @@ public sealed partial class Classifier
     static readonly HashSet<string> Deleters = Set("rm rmdir unlink shred mv truncate tee touch mkdir chmod chown chgrp dd");
     static readonly HashSet<string> Copiers = Set("cp install ln");
 
+    /// <summary>Given a folder, they change or remove all of it, settings and hooks included.</summary>
+    static readonly HashSet<string> WholeFolder = Set("rm mv find chmod chown chgrp shred");
+
+    /// <summary>After one of these a package manager runs a script or a build: `npm run add` installs nothing.</summary>
+    static readonly HashSet<string> ScriptVerbs = Set("run run-script test t start stop build check bench clippy fmt vet doc list ls");
+
     static readonly HashSet<string> NetworkCommands = Set(
         "curl wget ssh scp sftp nc ncat netcat telnet ftp socat ping dig nslookup host http https httpie aria2c lynx w3m ssh-copy-id " +
         "npx bunx uvx pipx nuget gem composer apt apt-get dnf yum pacman brew snap apk choco winget " +
@@ -35,27 +41,31 @@ public sealed partial class Classifier
         "whoami sync lock fetch get push yank unpublish deprecate dist-tag owner token tool pip");
 
     /// <summary>Programs that take a <see cref="PackageVerbs"/> word first and are plain build tools otherwise.</summary>
-    static readonly HashSet<string> PackageTools = Set("npm pnpm yarn bun pip pip3 uv poetry cargo go bundle conda mamba");
+    static readonly HashSet<string> PackageTools = Set("npm pnpm yarn bun pip uv poetry cargo go bundle conda mamba");
 
     static readonly HashSet<string> SecretCommands = Set("printenv pass op vault security secret-tool ssh-add gpg gpg2 keyring kinit");
     static readonly HashSet<string> OtherIdentities = Set("sudo su doas pkexec runas claude copilot codex");
     static readonly HashSet<string> Shells = Set("bash sh zsh dash ksh fish pwsh powershell cmd");
-    static readonly HashSet<string> Interpreters = Set("python python2 python3 node nodejs ruby perl php osascript lua tclsh Rscript");
+    static readonly HashSet<string> Interpreters = Set("python ipython node nodejs ts-node tsx ruby irb perl php osascript lua tclsh Rscript");
     static readonly HashSet<string> PlainOptions = Set("-e -u -x -eu -ex -ux -eux -B -O -OO -s -S -E -I -v -q --test --watch");
 
     /// <summary>They build or run commands that are not on the line, or change what a later word means.</summary>
     static readonly HashSet<string> UnreadCommands = Set(
-        "eval xargs parallel watch alias unalias trap enable shopt pushd popd unzip patch cpio script expect screen tmux at batch crontab doskey hash");
+        "eval xargs parallel watch alias unalias trap enable shopt pushd popd unzip patch cpio script expect screen tmux at batch crontab doskey hash fc vi vim nvim ex ed emacs gdb lldb");
 
     /// <summary>Their options that take a value, by wrapper: `nice -n 5 make` runs `make`.</summary>
     static readonly Dictionary<string, HashSet<string>> Wrappers = new(StringComparer.Ordinal)
     {
-        ["nohup"] = [], ["setsid"] = [], ["builtin"] = [], ["command"] = [], ["exec"] = Set("-a"), ["time"] = [],
+        ["nohup"] = [], ["busybox"] = [], ["toybox"] = [], ["setsid"] = [], ["builtin"] = [], ["command"] = [], ["exec"] = Set("-a"), ["time"] = [],
         ["nice"] = Set("-n"), ["ionice"] = Set("-c -n"), ["timeout"] = Set("-s -k"), ["stdbuf"] = Set("-i -o -e"), ["env"] = Set("-u"),
     };
 
     static readonly HashSet<string> RiskyVariables = Set("PATH IFS ENV BASH_ENV SHELL HOME CDPATH EDITOR VISUAL PAGER NODE_OPTIONS PROMPT_COMMAND PERL5OPT RUBYOPT");
     static readonly string[] RiskyPrefixes = ["LD_", "DYLD_", "GIT_", "PYTHON", "AGENT_TEAM", "BASH_FUNC", "DOTNET_STARTUP", "NPM_CONFIG", "npm_config"];
+
+    /// <summary>`python3.12` is python, `pip3` is pip.</summary>
+    [GeneratedRegex(@"^(python|ipython|pip|node|perl|ruby|php|lua)[0-9][0-9.]*\z")]
+    private static partial Regex VersionedName();
 
     [GeneratedRegex(@"system\s*\(|getline|[|>@]")]
     private static partial Regex AwkRuns();
@@ -73,6 +83,7 @@ public sealed partial class Classifier
         readonly HashSet<string> _folders = [cwd];
         List<string> _here = [cwd];
         string _shown = "";
+        string? _raw;
 
         public List<Finding> Run(string text)
         {
@@ -91,6 +102,7 @@ public sealed partial class Classifier
                 either = command.Before == "||" || (either && command.Before is "&&" or "|");
                 var next = i + 1 < commands.Count ? commands[i + 1].Before : "";
                 _shown = string.Join(' ', command.Assignments.Select(a => $"{a.Key}={a.Value}").Concat(command.Words.Select(w => w.Text)));
+                _raw = command.Words.Count > 0 ? command.Words[0].Text : null;
                 Command(command);
                 if (command.Words.Count > 0 && command.Words[0].Text == "cd")
                 {
@@ -154,7 +166,8 @@ public sealed partial class Classifier
         static string Name(string word)
         {
             var name = word[(word.LastIndexOfAny(['/', '\\']) + 1)..];
-            return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4].ToLowerInvariant() : name;
+            name = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4].ToLowerInvariant() : name;
+            return VersionedName().Match(name) is { Success: true } versioned ? versioned.Groups[1].Value : name;
         }
 
         /// <summary>Removes `nohup`, `env X=1`, `timeout 60` and the like. False when nothing is left to look at.</summary>
@@ -256,6 +269,16 @@ public sealed partial class Classifier
                 texts.ForEach(t => Variable(t.Split('=')[0].TrimEnd('+')));
             }
 
+            else if (name is "read" or "mapfile" or "readarray" || (name == "printf" && texts.Contains("-v")))
+            {
+                texts.ForEach(Variable);
+            }
+            if (name == "cd" && _raw != "cd")
+            {
+                // `builtin cd ..`: the folders are followed only for a plain cd.
+                Add(Unclear, "the folder it runs in");
+            }
+
             var reads = Readers.Contains(name);
             var deletes = Deleters.Contains(name);
             switch (name)
@@ -278,6 +301,10 @@ public sealed partial class Classifier
                     }
                     deletes = texts.Any(t => t == "-delete" || t.StartsWith("-fprint", StringComparison.Ordinal) || t == "-fls");
                     reads = !deletes;
+                    if (deletes && (args.Count == 0 || args[0].Text.StartsWith('-')))
+                    {
+                        args.Insert(0, new ShellWord("."));
+                    }
                     break;
                 case "awk" or "gawk" or "mawk":
                     TakeProgram(args, "-f", "-e", AwkRuns());
@@ -308,13 +335,29 @@ public sealed partial class Classifier
                 Script(name, args);
             }
             Other(name, texts);
+            if (Copiers.Contains(name) || name is "rsync" or "mv")
+            {
+                Contents(args);
+            }
             if (Copiers.Contains(name))
             {
                 Paths(args, reads: false, deletes: false, _here);
                 Destination(args);
                 return;
             }
-            Paths(args, reads, deletes, _here);
+            Paths(args, reads, deletes, _here, WholeFolder.Contains(name) && !reads);
+        }
+
+        /// <summary>`cp -r pack/. .` writes what is in the folder, whatever its own name.</summary>
+        void Contents(List<ShellWord> args)
+        {
+            foreach (var folder in args.Where(a => !a.Text.StartsWith('-')).SelectMany(a => _here.Select(h => SensitivePaths.Resolve(a.Text, h))))
+            {
+                if (folder != owner._paths.Root && SensitivePaths.HoldsSettings(folder))
+                {
+                    Add(Wider, $"{_shown} (the folder holds settings of agents)");
+                }
+            }
         }
 
         /// <summary>The letters of `-abc`; empty for anything else.</summary>
@@ -389,7 +432,8 @@ public sealed partial class Classifier
                 }
                 if (!arg.StartsWith('-'))
                 {
-                    if (args[i].Glob)
+                    // /dev/stdin and /proc/self/fd/0: the script is whatever the pipe brings.
+                    if (args[i].Glob || arg.StartsWith("/dev/", StringComparison.Ordinal) || arg.StartsWith("/proc/", StringComparison.Ordinal))
                     {
                         break;
                     }
@@ -414,7 +458,7 @@ public sealed partial class Classifier
                 {
                     var wanted = prefix.Split(' ');
                     if (words.Count >= wanted.Length
-                        && (Plain(wanted[0]) == Plain(words[0].Text) || (!wanted[0].Contains('/') && wanted[0] == name))
+                        && (Plain(wanted[0]) == Plain(words[0].Text) || (!wanted[0].Contains('/') && (wanted[0] == name || wanted[0] == words[0].Text[(words[0].Text.LastIndexOf('/') + 1)..])))
                         && wanted.Skip(1).SequenceEqual(words.Skip(1).Take(wanted.Length - 1).Select(w => w.Text)))
                     {
                         Add(category);
@@ -568,7 +612,7 @@ public sealed partial class Classifier
                 Add(Secrets);
             }
             if (NetworkCommands.Contains(name)
-                || (PackageTools.Contains(name) && first is not null && PackageVerbs.Contains(first))
+                || (PackageTools.Contains(name) && args.TakeWhile(a => !ScriptVerbs.Contains(a) && !(name == "bundle" && a == "exec")).Any(PackageVerbs.Contains))
                 || (name == "yarn" && first is null)
                 || (name == "go" && first == "mod")
                 || (name == "dotnet" && (first is "restore" or "nuget" or "tool" or "workload" or "package" || (first is "add" or "new" && (args.Contains("package") || args.Contains("install")))))
@@ -599,7 +643,7 @@ public sealed partial class Classifier
         }
 
         /// <summary>Every argument may name a file, also after `=`, `:`, `@` or a short option.</summary>
-        void Paths(List<ShellWord> args, bool reads, bool deletes, List<string> folders)
+        void Paths(List<ShellWord> args, bool reads, bool deletes, List<string> folders, bool whole = false)
         {
             foreach (var arg in args)
             {
@@ -620,6 +664,10 @@ public sealed partial class Classifier
                         foreach (var file in files)
                         {
                             owner.AddPath(_found, file, _shown, writes: !reads, mayDelete: deletes && file != "/dev/null");
+                            if (whole && file == owner._paths.Root)
+                            {
+                                Add(Wider);
+                            }
                         }
                     }
                 }

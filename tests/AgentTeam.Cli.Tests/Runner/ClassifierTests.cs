@@ -258,6 +258,56 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("dotnet build && bash -c ls", "unclear")]
     public void Joined_commands_take_the_strictest_part(string command, string category) => AssertHuman(category, command);
 
+    // Review of the first version: ways around it, and everyday commands it stopped for no reason.
+
+    [Theory]
+    [InlineData("python3.12 -c 'print(1)'", "unclear")]
+    [InlineData("ts-node -e 1", "unclear")]
+    [InlineData("curl_out | bash /dev/stdin", "unclear")]
+    [InlineData("python3 /proc/self/fd/0", "unclear")]
+    [InlineData("vim -c '!ls' x", "unclear")]
+    [InlineData("fc -s", "unclear")]
+    [InlineData("builtin cd .. && rm x", "unclear")]
+    [InlineData("command cd /", "unclear")]
+    [InlineData("read PATH < x", "unclear")]
+    [InlineData("printf -v PATH .", "unclear")]
+    [InlineData("busybox rm ../x", "delete-outside")]
+    [InlineData("npm --prefix src install", "network")]
+    [InlineData("pnpm --filter a add b", "network")]
+    [InlineData("yarn workspace a add b", "network")]
+    [InlineData("pip3.12 install x", "network")]
+    [InlineData("find -delete", "wider-permissions")]
+    [InlineData("find . -delete", "wider-permissions")]
+    [InlineData("chmod -R 777 .", "wider-permissions")]
+    public void Ways_around_the_first_version(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("eslint .")]
+    [InlineData("dotnet test .")]
+    [InlineData("cp src/a .")]
+    [InlineData("cp -r src/a src/b")]
+    [InlineData("bundle exec rake")]
+    [InlineData("npm run add")]
+    [InlineData("cargo test install")]
+    [InlineData("find . -name '*.cs'")]
+    [InlineData("sed -n '1,5p' src/x")]
+    [InlineData("git stash push")]
+    public void Everyday_commands_stay_with_the_lead(string command)
+    {
+        var c = Shell(command);
+        Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
+    }
+
+    [Fact]
+    public void Copying_a_folder_that_holds_settings_is_wider()
+    {
+        Directory.CreateDirectory(Path.Combine(_work, "pack", ".claude"));
+
+        AssertHuman("wider-permissions", "cp -r pack/. .");
+        AssertHuman("wider-permissions", "rsync -a pack/ .");
+        Assert.Equal(ActionRoute.Lead, Shell("ls pack").Route);
+    }
+
     [Fact]
     public void A_link_is_followed_to_the_real_file()
     {

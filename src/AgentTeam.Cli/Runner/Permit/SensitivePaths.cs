@@ -77,13 +77,17 @@ public sealed class SensitivePaths(string root)
             || (parts.Length > 2 && parts[0] == "proc" && parts[^1] == "environ");
     }
 
-    /// <summary>Settings, hooks and `TEAM.md`, a folder that holds them, or the whole worktree: what must not change unseen.</summary>
+    /// <summary>Settings, hooks and `TEAM.md`, or a folder that holds them: what must not change unseen.</summary>
     public bool IsProtected(string realPath)
     {
         var parts = Parts(realPath);
-        return realPath == Root || parts.Any(ProtectedNames.Contains) || HasPair(parts, ".github", "hooks")
+        return parts.Any(ProtectedNames.Contains) || HasPair(parts, ".github", "hooks")
             || (parts.Length > 0 && parts[^1].Equals(".github", StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>Whether <paramref name="folder"/> has settings or hooks of agents directly in it.</summary>
+    public static bool HoldsSettings(string folder) =>
+        Directory.Exists(folder) && ProtectedNames.Append(".github").Any(n => Path.Exists(Path.Combine(folder, n)));
 
     /// <summary>
     /// The files <paramref name="path"/> names in <paramref name="cwd"/>: itself or, with wildcards, also what they match now
