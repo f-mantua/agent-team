@@ -41,7 +41,7 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 - [x] T021 Tests, then code: `team permission list|approve|deny|escalate|block`
 - [x] T022 `TEAM.md` template: text for leads
 - [x] T023 E2E: lead approves, denies, escalates; push reaches the human
-- [ ] T023a After the rebase onto the main with T-41: `ProjectView.Wrapper` (console, "For you" box) strips the old words around
+- [x] T023a After the rebase onto the main with T-41: `ProjectView.Wrapper` (console, "For you" box) strips the old words around
   the request; follow `PermissionQuestion.Body`, tests first
 
 **Checkpoint**: delegation can be turned on; the human blocks with `team permission block`.

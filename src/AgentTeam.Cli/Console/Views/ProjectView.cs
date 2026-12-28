@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using AgentTeam.Cli.Console.Model;
 using AgentTeam.Runner;
 using Terminal.Gui.App;
@@ -12,7 +11,7 @@ namespace AgentTeam.Cli.Console.Views;
 /// the pending permission questions, on the right the selected agent's live activity. `1`-`9`, Tab and ↑/↓ change agent;
 /// `y`/`n` answer the first question of the box; Enter opens a message, or the agent view: it never attaches.
 /// </summary>
-public sealed partial class ProjectView(IApplication app, ConsoleModel model, TimeProvider time, ScreenActions actions)
+public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvider time, ScreenActions actions)
     : ProjectScreen(app, model, time, actions)
 {
     /// <summary>From this width the left pane has states, tasks and CLIs; below it number, dot and name.</summary>
@@ -231,16 +230,6 @@ public sealed partial class ProjectView(IApplication app, ConsoleModel model, Ti
         _ => "stop",
     };
 
-    /// <summary>
-    /// The request without the fixed words PermitDecision.Describe puts around tool, input and folder. Only when both ends
-    /// are exactly those, for this agent; anything else is shown as it is.
-    /// </summary>
-    private static string WithoutWrapper(string request, string agent) =>
-        Wrapper().Match(request) is { Success: true } match && match.Groups["agent"].Value == agent ? match.Groups["rest"].Value : request;
-
-    [GeneratedRegex(@"\APermission request from (?<agent>\S+) \([A-Za-z0-9_.-]+\): tool (?<rest>.+)\. Answer yes or no\.\z")]
-    private static partial Regex Wrapper();
-
     /// <summary>The box that is always there: the pending permission questions, the first one with its request and its keys.</summary>
     private List<StyledLine> ForYou(int width, int height)
     {
@@ -252,7 +241,7 @@ public sealed partial class ProjectView(IApplication app, ConsoleModel model, Ti
         }
         var first = questions[0];
         // The request names its tool; until it is fetched the tool is all there is.
-        var request = $"{Safe(first.Agent)}: {(first.Request is { } r ? Safe(WithoutWrapper(r, first.Agent)) : Safe(first.Tool) + " …")}";
+        var request = $"{Safe(first.Agent)}: {(first.Request is { } r ? RequestText.Short(r, first.Agent) : Safe(first.Tool) + " …")}";
         var lines = new List<StyledLine> { StyledLine.Of(TextFit.Fit($"⚠ FOR YOU ({count})", width), Tone.Yellow) };
         var max = height < TallHeight - 4 ? 1 : 3;
         lines.AddRange(TextFit.Wrap(request, width, max).Select(l => StyledLine.Of(l)));

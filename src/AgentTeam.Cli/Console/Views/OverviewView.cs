@@ -177,6 +177,6 @@ public sealed class OverviewView : ConsoleScreen
     private string Row(PendingQuestion q, DateTimeOffset now)
     {
         var project = Model.Find(q.ProjectId)?.Known.Name ?? q.ProjectId;
-        return $"{Safe(project)} · {Safe(q.Agent)} · {Safe(q.Tool)} · {(q.Request is null ? "…" : Safe(q.Request))} · {TimeLeft(q.ExpiresAt - now)}";
+        return $"{Safe(project)} · {Safe(q.Agent)} · {Safe(q.Tool)} · {(q.Request is null ? "…" : RequestText.Short(q.Request, q.Agent))} · {TimeLeft(q.ExpiresAt - now)}";
     }
 }

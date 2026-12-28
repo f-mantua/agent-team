@@ -56,7 +56,7 @@ public static class AgentActivity
             if (IsPermissionQuestion(message) && SameAgent(message.From, agent))
             {
                 asked.Add(message.Id);
-                lines.Add(new("msg:" + message.Id, message.CreatedAt, ActivityKind.Question, "permission: " + OneLine(message.Body), () => FullText(message)));
+                lines.Add(new("msg:" + message.Id, message.CreatedAt, ActivityKind.Question, "permission: " + OneLine(RequestText.Short(message.Body, agent)), () => FullText(message)));
             }
             else if (IsTo(message, agent))
             {
@@ -67,7 +67,7 @@ public static class AgentActivity
         {
             // Not in the feed (offline, or not arrived yet): what the runner's files say.
             var request = question.Request ?? question.Tool;
-            lines.Add(new("msg:" + question.QuestionId, question.Since, ActivityKind.Question, "permission: " + OneLine(request), () => ConsoleText.Safe(request)));
+            lines.Add(new("msg:" + question.QuestionId, question.Since, ActivityKind.Question, "permission: " + OneLine(RequestText.Short(request, agent)), () => ConsoleText.Safe(request)));
         }
         return [.. lines.OrderBy(l => l.At)]; // stable: lines of the same moment keep their order
     }
