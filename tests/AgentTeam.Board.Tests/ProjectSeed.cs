@@ -116,7 +116,7 @@ public sealed class ProjectSeed(BoardFixture board, BoardProject project)
             Type = MessageType.Question,
             Body = body,
             Thread = permission ? "perm-" + Guid.NewGuid().ToString("N")[..8] : null,
-            ExpiresAt = permission ? DateTimeOffset.UtcNow + (expiresIn ?? TimeSpan.FromMinutes(10)) : null,
+            ExpiresAt = permission ? board.Time.GetUtcNow() + (expiresIn ?? TimeSpan.FromMinutes(10)) : null,
         }, TeamJson.Options);
         return await ReadAsync<MessageDto>(res);
     }
