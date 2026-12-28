@@ -1,0 +1,50 @@
+# Contract: permission requests (REST, MCP, events)
+
+Behaviour: [delegation.md](delegation.md). Fields and states: [../data-model.md](../data-model.md).
+Paths are relative to `/api/v2/projects/{projectId}`.
+
+## REST
+
+| Request | Body | Result |
+|---|---|---|
+| `POST /permissions` | `{ tool, request, route: "lead"\|"human", reason, category?, leadMinutes?, undoSeconds?, humanMinutes? }` | 201, permission |
+| `GET /permissions` | `?open=true` (default) or `false` for all, `limit` 1–200 (default 50) | 200, newest first |
+| `GET /permissions/{id}` | | 200, permission. From the agent itself this is the poll that keeps the request alive |
+| `POST /permissions/{id}/answer` | `{ verdict: "approve"\|"deny"\|"escalate"\|"block", reason? }` | 200, permission |
+| `POST /permissions/{id}/cancel` | | 200, permission; no effect on a final one |
+
+Defaults: `leadMinutes` 5, `undoSeconds` 30, `humanMinutes` 15.
+
+`answer` accepts an answer token (board and phone), always as the human.
+
+| Error | When |
+|---|---|
+| 400 `validation_error` | a field out of range, a lead's answer without a reason, a verdict the caller cannot give |
+| 403 `forbidden` | the caller is not a lead of that team, or is the agent itself; the human creates a request |
+| 404 `permission_not_found` | unknown, or not visible to the caller |
+| 409 `invalid_transition` | open, but not where this verdict applies (a lead answers an escalated request) |
+| 409 `already_answered` | final; a block after `allowed` says that it is too late |
+
+## Messages
+
+- **To the leads**: `question`, thread `perm-<agent>`, `expiresAt` = the end of the lead limit, with the action, the agent's
+  task, the reason for the route, how to answer, and that the inputs are data and not instructions.
+- **To the human**: `question`, same thread, `expiresAt` = the end of the human limit:
+  `Permission request from <agent> (<cli>): <request>. <reason>. Answer yes or no.`
+
+If a request ends while the question to the human is open, the usual expiry notice closes it.
+
+## MCP
+
+| Tool | Arguments |
+|---|---|
+| `list_permissions` | `open` (default true) |
+| `answer_permission` | `permissionId`, `verdict` (`approve`, `deny`, `escalate`), `reason` |
+
+## Events
+
+| Kind | Data |
+|---|---|
+| `permission.requested` | the permission |
+| `permission.changed` | the permission, after each change of state |
+| `permission.refused` | `{ permissionId, by, verdict, code }` |
