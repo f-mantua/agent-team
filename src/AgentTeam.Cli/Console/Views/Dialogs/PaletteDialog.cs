@@ -21,6 +21,7 @@ public sealed class PaletteDialog : Dialog
     private readonly ConsoleModel model;
     private readonly string projectId;
     private readonly RunCommand run;
+    private readonly TimeProvider time;
     private readonly TextField input = new() { X = 0, Y = 0, Width = Dim.Fill() };
     private readonly Label prompt = new() { X = 0, Y = 1, Width = Dim.Fill() };
     private readonly Label output = new() { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill() };
@@ -28,8 +29,9 @@ public sealed class PaletteDialog : Dialog
     private TaskCompletionSource<bool>? asking;
     private CancellationTokenSource? running;
 
-    public PaletteDialog(IApplication ui, ConsoleModel model, string projectId, string projectName, RunCommand run)
+    public PaletteDialog(IApplication ui, ConsoleModel model, string projectId, string projectName, RunCommand run, TimeProvider? time = null)
     {
+        this.time = time ?? TimeProvider.System;
         this.ui = ui;
         this.model = model;
         this.projectId = projectId;

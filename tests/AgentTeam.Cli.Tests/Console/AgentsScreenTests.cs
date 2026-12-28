@@ -683,6 +683,63 @@ public sealed class AgentsScreenTests : IDisposable
         Assert.Empty(dialogs.Shown);
     }
 
+    // ---- the fixed words around a request -------------------------------------------------------------------------
+
+    /// <summary>The body the permission handler sends (PermitDecision.Describe).</summary>
+    static string Wrapped(string request, string agent = "be-dev") => $"Permission request from {agent} (claude): tool {request}. Answer yes or no.";
+
+    /// <summary>The text of the box between its title and its keys, without spaces: words wrap.</summary>
+    string BoxText()
+    {
+        var rows = Rows();
+        var from = Array.FindIndex(rows, l => l.Contains("FOR YOU", StringComparison.Ordinal));
+        var to = Array.FindIndex(rows, l => l.Contains("[y] yes", StringComparison.Ordinal));
+        return string.Concat(rows[(from + 1)..to].Select(l => l.Split('│')[1])).Replace(" ", "", StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("\"Bash\", input command=\"git status\", in \"/w/shop\"")]
+    [InlineData("\"X\", input (none), in \"/w\"")]
+    [InlineData("\"X\", input a=\"echo. Answer yes or no.\", in \"/w\"")] // the same words inside the input stay
+    [InlineData("\"X\", input a=\"Permission request from be-dev (claude): tool Y\", in \"/w\"")]
+    public void The_box_drops_only_the_fixed_words_around_the_request(string request)
+    {
+        model.SetQuestions([Ask("q1", "be-dev", Wrapped(request), 1)]);
+        using var screen = Show();
+
+        Assert.Equal(("be-dev: " + request).Replace(" ", "", StringComparison.Ordinal), BoxText());
+        Assert.DoesNotContain("[v]", string.Join('\n', Rows()), StringComparison.Ordinal);
+        screen.HandleKey(Key.Y); // whole on screen: approved there
+        Assert.Equal([("q1", true)], answered);
+    }
+
+    [Theory]
+    [InlineData("Permission request from tester (claude): tool \"X\", input (none), in \"/w\". Answer yes or no.")] // another agent's name
+    [InlineData("Permission request from be-dev (claude): tool \"X\", input (none), in \"/w\"")]
+    [InlineData("tool \"X\", input (none), in \"/w\". Answer yes or no.")]
+    public void A_request_with_other_words_around_it_is_shown_as_it_is(string request)
+    {
+        model.SetQuestions([Ask("q1", "be-dev", request, 1)]);
+        using var screen = Show();
+
+        var start = ("be-dev: " + request).Replace(" ", "", StringComparison.Ordinal)[..40];
+        Assert.StartsWith(start, BoxText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_wrapped_request_that_is_still_cut_opens_with_every_word_of_it()
+    {
+        var request = Wrapped($"\"Bash\", input command=\"{new string('x', 300)}\", in \"/w\"");
+        model.SetQuestions([Ask("q1", "be-dev", request, 1)]);
+        using var screen = Show(80, 24);
+        Assert.StartsWith("be-dev:\"Bash\",", BoxText(), StringComparison.Ordinal);
+
+        screen.HandleKey(Key.Y);
+
+        Assert.Equal(request, Assert.Single(dialogs.Shown).Text);
+        Assert.Empty(answered);
+    }
+
     // ---- one line per message -----------------------------------------------------------------------------------
 
     [Theory]

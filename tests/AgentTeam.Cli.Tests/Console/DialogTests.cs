@@ -88,6 +88,59 @@ public sealed class DialogTests : IDisposable
         Assert.Equal("", palette.Line);
     }
 
+    [Theory]
+    [InlineData('y', true)]
+    [InlineData('n', false)]
+    public void A_palette_confirmation_ignores_y_and_n_for_half_a_second(char key, bool yes)
+    {
+        var time = new FakeTimeProvider(T0);
+        Task<bool>? answer = null;
+        using var palette = AskingPalette(time, a => answer = a);
+
+        h.Press(new Key(key)); // typed before the question was read
+        Assert.False(answer!.IsCompleted);
+        Assert.Contains("Stop fe-dev now?", palette.Question, StringComparison.Ordinal);
+        time.Advance(ConsoleScreen.ConfirmationPause - TimeSpan.FromMilliseconds(1));
+        h.Press(new Key(key));
+        Assert.False(answer.IsCompleted);
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        h.Press(new Key(key));
+
+        Assert.Equal(yes, Answer(answer));
+        Assert.Null(palette.Question);
+        Assert.Equal("", palette.Line); // the ignored keys are not typed either
+    }
+
+    [Fact]
+    public void Esc_cancels_a_palette_confirmation_at_once()
+    {
+        Task<bool>? answer = null;
+        using var palette = AskingPalette(new FakeTimeProvider(T0), a => answer = a);
+
+        h.Press(Key.Esc);
+
+        Assert.False(Answer(answer!));
+        Assert.Null(palette.Question);
+    }
+
+    /// <summary>A palette whose command has just asked "Stop fe-dev now?".</summary>
+    PaletteDialog AskingPalette(TimeProvider time, Action<Task<bool>> asked)
+    {
+        var palette = new PaletteDialog(h.App, model, "p1", "shop", (_, _, confirm, _) =>
+        {
+            asked(confirm("Stop fe-dev now?"));
+            return new TaskCompletionSource<PaletteResult>().Task;
+        }, time);
+        h.Begin(palette);
+        palette.Line = "stop --now fe-dev";
+        palette.Submit();
+        h.App.TimedEvents!.RunTimers();
+        Assert.Contains("Stop fe-dev now?", h.Render(), StringComparison.Ordinal);
+        return palette;
+    }
+
+    static bool? Answer(Task<bool> task) => task.IsCompletedSuccessfully ? task.Result : null;
+
     [Fact]
     public void An_empty_line_in_the_palette_explains_what_to_type()
     {
