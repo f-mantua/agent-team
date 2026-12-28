@@ -791,10 +791,76 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
             "permission question", 30);
         await TeamAsync("answer", question!.Id, "no");
 
-        Assert.DoesNotContain('\n', question.Body);
+        Assert.Equal(2, question.Body.Split('\n').Length); // our words, then the request on one line (010)
         Assert.Contains("\\n", question.Body, StringComparison.Ordinal);       // the newline, visible
         Assert.Contains("\\u202e", question.Body, StringComparison.OrdinalIgnoreCase); // the bidi override, visible
         Assert.Contains("rm  -rf", question.Body, StringComparison.Ordinal);    // whitespace preserved
+    }
+
+    /// <summary>
+    /// 010 (T023): with delegation on, the actions of a turn go to the lead, who approves one (it runs after the undo
+    /// window), denies one and passes one to the human; a push goes straight to the human.
+    /// </summary>
+    [Fact]
+    public async Task With_delegation_on_the_lead_answers_the_requests_of_a_turn_and_a_push_reaches_the_human()
+    {
+        await File.WriteAllTextAsync(Path.Combine(dir, ".team", "agents.json"), """
+            {"version":1,"defaults":{"delegation":{"lead":true,"undoSeconds":10}},"agents":[
+              {"name":"tester","role":"tester","cli":"copilot"}]}
+            """);
+        var invite = await h.TeamAsync(dir, "invite", "tl", "--role", "lead");
+        Assert.True(invite.ExitCode == 0, invite.Error);
+        Assert.Equal(0, await CliApp.RunAsync(["join", "tl", "--role", "lead", "--cli", "copilot", "--invite-stdin"], h.Env(dir) with { In = new StringReader(invite.Out) }));
+        string Ask(string command) => new JsonObject
+        {
+            ["fake"] = "exec",
+            ["argv"] = new JsonArray("${TEAM_EXE}", "permit", "--copilot-hook"),
+            ["stdin"] = new JsonObject
+            {
+                ["hookName"] = "permissionRequest", ["cwd"] = dir, ["toolName"] = "bash", ["toolInput"] = new JsonObject { ["command"] = command },
+            }.ToJsonString(),
+        }.ToJsonString();
+        Script("tester", "copilot", Ask("make one"), Ask("make two"), Ask("make three"), Ask("git push origin main"), Ack);
+
+        Assert.Contains("wider permissions", (await TeamAsync("up", "tester")).Out, StringComparison.Ordinal); // the human must confirm delegation
+        var up = await TeamAsync("up", "tester", "--accept-wider");
+        Assert.Contains("tester: started", up.Out, StringComparison.Ordinal);
+        await Eventually(() => Files("tester").ReadState()?.State == RunnerStatus.Waiting, "waiting");
+        await HumanSendsAsync("tester", "build and push");
+
+        async Task<PermissionDto> RequestAsync(string command, PermissionState state)
+        {
+            PermissionDto? found = null;
+            await EventuallyAsync(async () =>
+            {
+                await h.TeamAsync(dir, "--as", "tl", "busy"); // the lead is there, at work
+                found = (await TeamAsync("--json", "permission", "list", "--all")).Json<List<PermissionDto>>()
+                    .FirstOrDefault(p => p.Request.Contains($"\"{command}\"", StringComparison.Ordinal) && p.State == state);
+                return found is not null;
+            }, $"'{command}' in {state}", 30);
+            return found!;
+        }
+        async Task LeadAsync(string verdict, string id, string reason)
+        {
+            var res = await h.TeamAsync(dir, "--as", "tl", "permission", verdict, id, "--reason", reason);
+            Assert.True(res.ExitCode == 0, res.Error);
+        }
+
+        await LeadAsync("approve", (await RequestAsync("make one", PermissionState.Lead)).Id, "part of the task");
+        await EventuallyAsync(async () => (await TeamAsync("runners")).Out.Contains("permission (undo)", StringComparison.Ordinal), "undo window in team runners", 8);
+        await RequestAsync("make one", PermissionState.Allowed);
+        await LeadAsync("deny", (await RequestAsync("make two", PermissionState.Lead)).Id, "not needed");
+        await LeadAsync("escalate", (await RequestAsync("make three", PermissionState.Lead)).Id, "not sure");
+        var third = await RequestAsync("make three", PermissionState.Human);
+        Assert.Equal(0, (await TeamAsync("answer", third.QuestionId!, "yes")).ExitCode);
+        var push = await RequestAsync("git push origin main", PermissionState.Human);
+        Assert.Equal("push", push.Category);
+        Assert.Equal(0, (await TeamAsync("permission", "deny", push.Id)).ExitCode);
+
+        await Eventually(() => Files("tester").ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+        var verdicts = fake.ReadLog().Where(r => r.Event == "exec" && r.ExecArgv is { } a && a.Contains("--copilot-hook"))
+            .Select(r => (string?)JsonNode.Parse(r.Stdout!)!["behavior"]);
+        Assert.Equal(["allow", "deny", "allow", "deny"], verdicts);
     }
 
     /// <summary>

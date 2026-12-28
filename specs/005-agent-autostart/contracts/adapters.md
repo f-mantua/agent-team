@@ -13,7 +13,7 @@ in `tests/AgentTeam.Cli.Tests/Runner/Recorded/` (captured in the spike, see rese
 - Base allow rules always added (agents talk to the team through the `team` CLI):
   Claude: `Bash(team --as <name> <sub>:*)` for each protocol subcommand (status, members, busy,
   idle, send, inbox, ack, thread, ask, answer, board, task, contract show/list/subscribe, reserve,
-  release, reservations; any other `team` command asks) and `Read(./**)` (reading inside the working
+  release, reservations, permission list/approve/deny/escalate (010; `block` is the human's); any other `team` command asks) and `Read(./**)` (reading inside the working
   folder; Claude applies Read rules to Glob and Grep, `Glob(path)`/`Grep(path)` rules are not
   matched, so reading elsewhere asks); Copilot `shell(team:*)` (Copilot's
   shell rules name a command and at most its first subcommand, so they cannot be narrowed to
@@ -24,7 +24,7 @@ in `tests/AgentTeam.Cli.Tests/Runner/Recorded/` (captured in the spike, see rese
   the id from `SessionIdFrom(stdoutLine)` while the turn streams, stores it in state.json at once
   (`sessionCreated: true`) and resumes it afterwards; a resume that reports another id replaces it (`session_changed`
   in the runner log). Other adapters leave both members at their defaults (false / null).
-- `ExtraEnvironment`: Claude `MCP_TOOL_TIMEOUT` = (permissionTimeoutMinutes + 1) × 60 000 ms.
+- `ExtraEnvironment`: Claude `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` = (permissionTimeoutMinutes + 1) × 60 000 ms.
 
 ## Claude Code (minimum version 2.1.0)
 
@@ -92,10 +92,11 @@ Hook file (installed by `team up`, FR-025) — `$COPILOT_HOME/hooks/agent-team.j
 { "version": 1,
   "hooks": { "permissionRequest": [
     { "type": "command", "bash": "'<path of team>' permit --copilot-hook",
-      "powershell": "& '<path of team>' permit --copilot-hook", "timeoutSec": 7260 } ] } }
+      "powershell": "& '<path of team>' permit --copilot-hook", "timeoutSec": 11460 } ] } }
 ```
 
-`timeoutSec` = 7260 fixed ((120 + 1) × 60, 120 = the maximum `permissionTimeoutMinutes`), so the
+`timeoutSec` = 11460 fixed ((60 + 10 + 120 + 1) × 60: the maximum lead limit and undo window of
+feature 010, and the maximum `permissionTimeoutMinutes`), so the
 file is the same for every project; permit answers at each agent's own timeout. The hook runs for
 every session of the user: permit does nothing unless `AGENT_TEAM_RUNNER=1`.
 

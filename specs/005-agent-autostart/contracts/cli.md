@@ -47,7 +47,8 @@ questions) and the files of [runner.md](runner.md).
 | `team logs <name> [-f] [--raw] [--turns n]` | fe-dev | readable lines (adapter `Describe`) of the last `n` turns (default 1); `-f` follows; `--raw` prints the JSONL |
 | `team attach <name> [--now]` | fe-dev | FR-017; prints `waiting for the current turn…` when needed; exit code of the CLI |
 | `team doctor [--json]` | fe-dev | per CLI: found / path / version / minimum / ok; per agent: can start or why not; exit 1 if an agent cannot start. On Unix a line `process isolation: setsid|perl|missing`; `missing` → every agent `cannot start: process isolation missing: install setsid (util-linux) or perl`. A Windows batch launcher (`.cmd`/`.bat`) is never run: doctor reports `batch launcher <path> is not supported; install the native executable`, and `up` (`cannot start: …`), `run-agent` and `attach` (validation_error) refuse it |
-| `team permit --mcp` / `team permit --copilot-hook` | fe-dev | [permit.md](permit.md); not meant for humans (hidden from the main help list is not required) |
+| `team permission list [--all]`, `approve|deny|escalate|block <id> [--reason <text>]` | be-dev | 010: the agents' permission requests ([delegation.md](../../010-permission-delegation/contracts/delegation.md) §5-6); `list` shows each request whole, on its own line |
+| `team permit --mcp` / `team permit --copilot-hook` / `team permit --claude-hook` (010) | fe-dev | [permit.md](permit.md); not meant for humans (hidden from the main help list is not required) |
 
 Output format: same conventions as the other commands (`Printer`, `--json`, errors from
 `errors.md`). Times shown in local time, stored UTC.

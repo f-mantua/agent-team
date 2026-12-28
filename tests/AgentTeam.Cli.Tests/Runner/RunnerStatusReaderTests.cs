@@ -105,6 +105,26 @@ public class RunnerStatusReaderTests
         Assert.Equal("01Q", view.PermissionQuestionId);
     }
 
+    [Theory]
+    [InlineData("lead", "permission (lead)")]
+    [InlineData("undo", "permission (undo)")]
+    [InlineData("human", "permission (human)")]
+    [InlineData("fine\u001b[2J", "permission")] // the agent can write the file: only the known words are shown
+    [InlineData(null, "permission")]
+    public void A_delegated_request_shows_who_it_waits_for(string? phase, string label)
+    {
+        using var dirs = new TempDirs();
+        var files = RunnerFiles.For(dirs.DataDir, ProjectId, "be-dev");
+        files.WriteState(State(RunnerStatus.Running));
+        files.WritePermission(new PendingPermission(null, "Bash", T0, PermissionId: "01P", Phase: phase));
+        using var runner = files.TryLockRunner();
+
+        var view = RunnerStatusReader.Read(files);
+
+        Assert.Equal((DisplayState.Permission, "permission", label), (view.Display, view.StateName, view.Label));
+        Assert.Null(view.PermissionQuestionId);
+    }
+
     [Fact]
     public void Only_expired_questions_or_a_dead_runner_are_not_a_permission_wait()
     {

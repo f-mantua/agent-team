@@ -59,19 +59,71 @@ part is classified and the strictest result counts.
 | 5 | it is inside the autopilot scope, and autopilot is on | allowed (rule name) |
 | 6 | anything else | lead; human if `lead` is off or no lead is available |
 
-**Unclear** means: command substitution, variables in the command name or in a path, inline code
-(`bash -c`, `python -c`, `eval`), input decoded into a shell, unbalanced quotes, an unknown tool
-with no readable inputs. A plain call to an unlisted program or script is clear, and goes to the lead.
+**Unclear** means: command substitution, any variable except `$?` (nobody can tell a path from another
+argument), any variable set for a command, or exported, that is not in a short list of harmless ones with a plain value (`CI`, `NO_COLOR`, `CONFIGURATION`, `TZ`…), inline code
+(`bash -c`, `python -c`, `eval`, here-documents), code read from a pipe, blocks and subshells, commands that
+run others (`xargs`, `find -exec`), archives and patches that write unseen files, a git word that may be an
+alias, unbalanced quotes, an unknown tool with no readable inputs, a check that fails or takes over 10 seconds.
+
+The check lists what is safe, not what is dangerous. These are therefore also unclear:
+
+- any shell form it does not know, every unquoted `{` included, except `{}` and one plain word (`HEAD@{1}`);
+- an option that is not in the list kept for the command, for programs that run the rest of the line (`timeout`, `nice`,
+  `time`, `env`…) and for readers that can also write or run something (`grep`, `rg`, `sort`, `uniq`, `tree`, `less`, `sed`, `awk`…);
+- a `sed` program with more than addresses and `p`, `d`, `q`, `=` or `s` (flags `g`, `p`, `i` and a number), and an `awk`
+  program with more than comparisons, names, fields, strings and sums; a program read from a file;
+- an option before the script file of a shell or interpreter that is not known to be harmless for that one;
+- anything after `ln` (or `cp -s`) in the same line: the link does not exist yet when the line is checked;
+- `rg --hidden`, `-u`, `--no-ignore`: they reach files that `rg` leaves out; `jobs -x`, which runs its words;
+- `git` in a folder that has a `HEAD` file and no `.git`: git may take it for a repository, and ordinary files in it would name
+  programs to run; the untracked files of a stash (`git stash show -u`, `stash^3`); names of objects read from a pipe
+  (`git cat-file --batch`);
+- a pattern or a pathspec with magic in a git command that deletes or overwrites files of the worktree (`rm`, `checkout`, `restore`,
+  `reset`, `clean`, `stash`, `sparse-checkout`, `submodule`).
+
+**Patterns a program expands itself** (`rg -g`, `grep --include` and `--exclude`, pathspecs of git, quoted patterns of
+formatters) are checked as paths, at any depth. One that can match a credential file is `secrets`; one that can match
+settings or rules of agents is for the human too. A name counts whether the file exists or not; `*`, `**` and `*.md` only for the
+files that are there: settings at any depth for a formatter that writes, directly in the folder for a search. In other git
+commands (`git add '*.md'`, `git log -- '*.md'`) a pattern counts for credentials only. A name of a git object is checked after
+every colon (`:0:.env`).
+
+This reads names only. `git show <hash>` of a file, or a `git diff` or `git log -p` without paths, can show a credential file
+that was added to git, and no name says so. For the same reason `git stash -u` or `-a` is `secrets` when a credential file is in
+the worktree.
+
+**What is not known is for the human** (decision after the review of slice 2), also reported as `unclear`:
+
+- a program that is not in the lists of the runner (`ShellPrograms.cs`), and an option of a listed program that is not listed;
+- any word that names a protected path or one outside the worktree, even only to read it (`cat TEAM.md`, `cat /etc/hosts`);
+- a command of a tool that may start another program (`dotnet x`, `yarn x`), a python module that is not a listed program.
+
+A listed tool that builds or tests the project (`make`, `dotnet`, `npm test`, `pytest`…) and a script file inside the worktree
+(`./scripts/x.sh`, `bash scripts/x.sh`, `python3 scripts/x.py`) go to the lead: they run the project's own code, and can do more
+than their line says. If a later word of a program or script is a command known here, that command is classified too, and
+gives the category: `flock x git push` is `push`.
+
+`git checkout <commit> -- .` and `git restore .` go to the lead, although they can also put back older settings or rules of
+agents that are in git: they name no such file.
+
+This is about commands. Claude's Read tool on a path outside the worktree (`/etc/hosts`) goes to the lead, on purpose, while
+`cat /etc/hosts` goes to the human: the tool only reads the one file it names.
+
+**Other tools** (MCP): every text of the input counts, at any depth, names of properties included: as a path, and as an
+address when it holds `://` and no space. An input named `command`, at any depth, is also read as a command line; with an
+input `args` next to it, it is `unclear`. A text over 1000 characters is `unclear`, for every tool but those of Claude that take
+prose (`TodoWrite`, `Agent`, `SendMessage`…, listed in `Classifier.cs`). A tool of an MCP server is never a known read. A command under another name (`cmd`, `script`) is not
+read as a command line: it goes to the lead, who sees all the inputs.
 
 **Default categories, as detected:**
 
 | Category | Detected from |
 |---|---|
 | `push` | `git push`, `git remote` changes, `gh` commands that change something |
-| `delete-outside` | `rm`, `mv`, `cp`, `truncate`, redirects and file tools whose real path is outside the worktree |
-| `secrets` | known credential paths (`.env*`, `~/.ssh`, `~/.agent-team`, cloud and CLI credential folders), commands that print or use tokens |
-| `network` | `curl`, `wget`, `ssh`, `scp`, web tools, package install, restore and publish commands |
-| `wider-permissions` | `.team/`, `TEAM.md`, `.claude/`, `.github/hooks`, `.git/hooks`, `.git/config`, `.mcp.json`, `git config`, `team` with another `--as`, `sudo` |
+| `delete-outside` | `rm`, `mv`, `cp`, `truncate`, redirects, `sort -o` and file tools whose real path is outside the worktree; `git` commands that change something in a folder outside it (`git -C ../other clean`, `git worktree remove ../other`) |
+| `secrets` | known credential paths (`.env*`, `~/.ssh`, `~/.agent-team`, cloud and CLI credential folders), commands that print or use tokens, searches that reach such a file (`grep -r`, `rg`, the Grep tool), `git config` that lists settings or shows `http.*` or `credential.*` |
+| `network` | `curl`, `wget`, `ssh`, `scp`, web tools, package install, restore and publish commands, any argument with `://` (not the message of a commit or tag, nor the pattern of `grep` and `rg`), a tool input that is an address |
+| `wider-permissions` | `.team/`, `TEAM.md`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`, `.claude/`, `.github/hooks`, `.git/hooks`, `.git/config`, `.mcp.json`, changes with `git config`, `team` with another `--as`, `sudo`; a copy or a formatter that writes (`prettier --write`, `eslint --fix`, `black`, `ruff format`, `isort`, `gofmt -w`) over a folder that holds one of these (directly in it for a copy, at any depth for a formatter) |
 
 **Autopilot scope:**
 
@@ -86,11 +138,25 @@ A listed command is trusted with all it does, downloads included (`dotnet build`
 
 | CLI | Today | Needed |
 |---|---|---|
-| Claude | permit is called only for what the allow rules and the permission mode do not cover. In `edits` mode, edits in the worktree never reach it. | With delegation or autopilot on, start in the mode that asks, so edits to protected files are seen; autopilot approves the others. Reads in the worktree may still not ask (**to verify**): `secrets` would then need deny rules for those files. |
+| Claude | permit is called only for what the allow rules and the permission mode do not cover. In `edits` mode, edits in the worktree never reach it. | With delegation or autopilot on, start in the mode that asks, so edits to protected files are seen; autopilot approves the others. Reads in the worktree do not ask, `cat .env` included (verified, research "Results of T011"): the hook below makes them ask. |
 | Copilot | the hook runs for every action, also allowed ones | Classify in the hook. `edits` passes a general `write` rule, which must give way to the classification. |
 | Codex | level 1 never asks: the sandbox allows or refuses, and `edits` has the network on | Refuse `lead` and `autopilot` for Codex agents until its approval requests exist (008, T015 and following). |
 
 An action covered by an allow rule written by the human still runs without a request.
+
+**Claude hook** (`team permit --claude-hook`, a `PreToolUse` hook in `--settings`, only with delegation or autopilot on):
+
+- When it is silent, Claude may run the action without asking anybody. So it is silent only for:
+  - known reading commands with known options, on paths that are neither protected nor outside the worktree, without variables,
+    wrappers or files written; a wildcard counts only if every name it can match is known. Recursive reads ask, and so do `git remote` and any `git` outside the root of the
+    worktree (`git -C src status`, `cd src && git status`);
+  - Claude's own reading tools inside the worktree, `TEAM.md` included, if no category matches (a search reaches no credential file);
+  - the agent's own `team` protocol commands, edits the `edits` profile allows, and Claude's own tools without a path or
+    command (its list of tasks).
+- For everything else, tools of MCP servers included, it answers `ask`. Claude then calls `team permit`, which classifies the
+  action again and routes it.
+- `ask` wins over Claude's allow rules. The hook therefore says nothing for an action covered by an allow rule of the human.
+- If it fails or runs out of time, the answer is `ask`, never allow.
 
 ## 4. The request and its states
 
@@ -109,7 +175,9 @@ lead ──yes──▶ undo window ──ends──▶ allowed
 - `allowed`, `denied` and `blocked` are final. If permit stops waiting, the request becomes `denied`.
 - The human's time limit is `permissionTimeoutMinutes`, counted from the moment the request reaches
   the human. Each CLI's own time limit must exceed the lead limit, the undo window and the human
-  limit together (**to verify** for each CLI).
+  limit together: at most 191 minutes. Claude has two, both set to it: `MCP_TOOL_TIMEOUT`, and
+  `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` for a tool that says nothing (30 minutes by default, seen for real). **Not tested**: a
+  real wait that long, for either CLI. A CLI that gives up earlier ends in a deny.
 - Any failure is a deny.
 
 **Meanwhile the agent sees nothing**: its action is waiting, as with today's questions. `team runners`

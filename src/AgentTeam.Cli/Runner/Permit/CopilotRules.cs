@@ -104,7 +104,7 @@ public static partial class CopilotRules
         return toolName.StartsWith(server + "-", StringComparison.Ordinal) || toolName.StartsWith(server + "/", StringComparison.Ordinal);
     }
 
-    static string GlobToRegex(string glob)
+    internal static string GlobToRegex(string glob)
     {
         var sb = new StringBuilder();
         for (var i = 0; i < glob.Length; i++)

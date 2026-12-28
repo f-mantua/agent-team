@@ -86,3 +86,37 @@ still could not know what variables hold.
    also pause while a request is with the lead or in its undo window.
 
 These are not guessed here: each has a task that comes before the code that depends on it.
+
+### Results of T011 (2026-12-28, Claude Code 2.1.358, two runs of 7 and 4 actions in a throwaway folder)
+
+The runs used `--permission-mode default`, `--allowedTools "Read(./**)"` (our own base rule) and a stub permission tool that
+wrote down each call and allowed it.
+
+| Action | With | Result |
+|---|---|---|
+| Read tool, plain file | the base rule | runs, not asked |
+| Read tool, `.env` | also an `ask` rule `Read(./.env*)` | asked |
+| Read tool, `secret.key` | also a deny rule `Read(./secret.key)` | refused |
+| Edit tool, plain file and `TEAM.md` | no edit rule | asked |
+| `cat .env` | the same `ask` rule | **runs, not asked** |
+| `cat secret.key` | the same deny rule | refused |
+| `cat notes.txt` | a `PreToolUse` hook that answers `ask` | asked |
+| `head -1 notes.txt` | the hook, and an allow rule `Bash(head:*)` | asked: the hook wins over the allow rule |
+
+1. **Reads**: a read in the worktree never reaches the permission tool, and Claude also runs simple reading commands by
+   itself. `ask` rules cover the file tools only. Two ways are left for `secrets`: deny rules, which nobody can approve, or a
+   `PreToolUse` hook that classifies each action.
+   **Decision** (architect, 2026-12-28): the hook, as `team permit --claude-hook`, passed with `--settings` only when delegation or autopilot is on.
+   It answers `ask` when a category matches or the command is unclear, and otherwise says nothing. `team permit` then
+   classifies again and routes the request. It must also say nothing for an action that a human's allow rule covers, or those
+   rules would no longer win. If the hook cannot decide, it answers `ask`.
+2. **Mode**: `default` asks for edits, protected files included.
+
+   **Point 1 checked with the built `team`** (2026-12-28, one run of 5 actions, our `--settings`, no permission tool, so an action that
+   asks is refused): `cat notes.txt` runs; `cat .env` and Read `.env` are refused with our reason (`secrets: …`); after
+   `cd sub`, `pwd` still prints the working folder, thanks to `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1`. permit relies on
+   that for relative paths.
+3. **Time limits**: the longest wait is 60 + 10 + 120 = 190 minutes, so both limits become at most 191 minutes. Claude started
+   with `MCP_TOOL_TIMEOUT` = 11 460 000. That a wait of this length really works was not tested, for Claude or for
+   Copilot (`timeoutSec` = 11 460): it would take a session of hours. If a CLI gives up earlier, permit stops polling and
+   the request is denied after 30 s.

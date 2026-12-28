@@ -97,6 +97,7 @@ public static class CliApp
             ContractCommands.Build(factory),
             .. ReservationCommands.Build(factory),
             TeamCommands.Build(factory),
+            PermissionCommands.Build(factory),
             PermitCommand.Build(factory),
             LogsCommand.Build(factory),
             AttachCommand.Build(factory),

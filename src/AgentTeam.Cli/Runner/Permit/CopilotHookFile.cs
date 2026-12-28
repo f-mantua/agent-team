@@ -20,6 +20,9 @@ public static class CopilotHookFile
     /// <summary>Largest permissionTimeoutMinutes agents.json accepts (contracts/agents-file.md).</summary>
     public const int MaxPermissionTimeoutMinutes = 120;
 
+    /// <summary>010: largest leadTimeoutMinutes (60) and undoSeconds (600) agents.json accepts, in minutes.</summary>
+    public const int MaxDelegationMinutes = 60 + 10;
+
     /// <summary>
     /// The file's JSON. The file is global (one per user, every project): its timeout is the largest permission timeout
     /// allowed plus one minute, so permit, which answers at each agent's own timeout, always answers before Copilot gives up.
@@ -31,7 +34,7 @@ public static class CopilotHookFile
             ["type"] = "command",
             ["bash"] = $"{BashQuote(teamExecutable)} permit --copilot-hook",
             ["powershell"] = $"& {PowerShellQuote(teamExecutable)} permit --copilot-hook",
-            ["timeoutSec"] = (MaxPermissionTimeoutMinutes + 1) * 60,
+            ["timeoutSec"] = (MaxDelegationMinutes + MaxPermissionTimeoutMinutes + 1) * 60,
         };
         var file = new JsonObject
         {
@@ -46,7 +49,7 @@ public static class CopilotHookFile
     }
 
     /// <summary>Single quotes for POSIX shells: a quote inside becomes '\''.</summary>
-    static string BashQuote(string path) => "'" + path.Replace("'", @"'\''", StringComparison.Ordinal) + "'";
+    internal static string BashQuote(string path) => "'" + path.Replace("'", @"'\''", StringComparison.Ordinal) + "'";
 
     /// <summary>Single quotes for PowerShell: a quote inside is doubled.</summary>
     static string PowerShellQuote(string path) => "'" + path.Replace("'", "''", StringComparison.Ordinal) + "'";

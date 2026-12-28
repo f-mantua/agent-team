@@ -28,12 +28,18 @@ public static class AgentsFile
         """;
 
     private static readonly string[] RootProperties = ["version", "defaults", "agents"];
-    private static readonly string[] DefaultsProperties = ["permissions", "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes"];
+    private static readonly string[] DefaultsProperties = ["permissions", "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes", "delegation"];
     private static readonly string[] AgentProperties =
     [
         "name", "role", "team", "cli", "model", "reasoningEffort", "workdir", "permissions", "allow", "deny", "acceptRisk",
         "usageLimits", "rotateAbove", "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes",
+        "delegation",
     ];
+
+    // 010: an agent can turn a route on or off and add categories; everything else belongs to the project.
+    private static readonly string[] ProjectDelegationProperties =
+        ["lead", "autopilot", "leadTimeoutMinutes", "undoSeconds", "commands", "escalate", "categories"];
+    private static readonly string[] AgentDelegationProperties = ["lead", "autopilot", "escalateAlso"];
 
     private static readonly string[] Clis = ["claude", "copilot", "codex"];
 
@@ -136,7 +142,121 @@ public static class AgentsFile
                 PermissionTimeoutMinutes = Int(obj, "permissionTimeoutMinutes", "defaults.permissionTimeoutMinutes", 1, 120)
                     ?? defaults.PermissionTimeoutMinutes,
                 TurnTimeoutMinutes = Int(obj, "turnTimeoutMinutes", "defaults.turnTimeoutMinutes", 1, 720) ?? defaults.TurnTimeoutMinutes,
+                Delegation = ProjectDelegation(obj["delegation"], "defaults.delegation"),
             };
+        }
+
+        private DelegationSettings ProjectDelegation(JsonNode? node, string at)
+        {
+            var off = new DelegationSettings();
+            if (node is null)
+            {
+                return off;
+            }
+            if (node is not JsonObject obj)
+            {
+                throw Error(at, "must be an object.");
+            }
+            RejectUnknown(obj, ProjectDelegationProperties, at);
+            var categories = Categories(obj["categories"], $"{at}.categories");
+            var escalate = obj["escalate"] is null
+                ? off.Escalate
+                : CategoryNames(obj, "escalate", $"{at}.escalate", categories);
+            return off with
+            {
+                Lead = Bool(obj, "lead", $"{at}.lead") ?? off.Lead,
+                Autopilot = Bool(obj, "autopilot", $"{at}.autopilot") ?? off.Autopilot,
+                LeadTimeoutMinutes = Int(obj, "leadTimeoutMinutes", $"{at}.leadTimeoutMinutes", 1, 60) ?? off.LeadTimeoutMinutes,
+                UndoSeconds = Int(obj, "undoSeconds", $"{at}.undoSeconds", 10, 600) ?? off.UndoSeconds,
+                Commands = Prefixes(obj, "commands", $"{at}.commands"),
+                Categories = categories,
+                Escalate = [.. escalate.Append(DelegationSettings.WiderPermissions).Distinct()],
+            };
+        }
+
+        private DelegationSettings AgentDelegation(JsonNode? node, string at, DelegationSettings project, string cli)
+        {
+            var result = project;
+            if (node is not null)
+            {
+                if (node is not JsonObject obj)
+                {
+                    throw Error(at, "must be an object.");
+                }
+                RejectUnknown(obj, AgentDelegationProperties, at);
+                result = project with
+                {
+                    Lead = Bool(obj, "lead", $"{at}.lead") ?? project.Lead,
+                    Autopilot = Bool(obj, "autopilot", $"{at}.autopilot") ?? project.Autopilot,
+                    Escalate = [.. project.Escalate.Concat(CategoryNames(obj, "escalateAlso", $"{at}.escalateAlso", project.Categories)).Distinct()],
+                };
+            }
+            if (cli == "codex" && (result.Lead || result.Autopilot))
+            {
+                throw Error(at, "codex cannot ask for permission during a turn, so lead and autopilot must be false for this agent.");
+            }
+            return result;
+        }
+
+        /// <summary>The project's own categories. The built-in names, and the server's word for an unreadable action, are taken.</summary>
+        private Dictionary<string, IReadOnlyList<string>> Categories(JsonNode? node, string at)
+        {
+            var result = new Dictionary<string, IReadOnlyList<string>>();
+            if (node is null)
+            {
+                return result;
+            }
+            if (node is not JsonObject obj)
+            {
+                throw Error(at, "must be an object: a list of command prefixes for each category.");
+            }
+            foreach (var (name, _) in obj)
+            {
+                var field = $"{at}.{name}";
+                if (DelegationSettings.DefaultCategories.Contains(name) || name == "unclear")
+                {
+                    throw Error(field, $"'{name}' is a built-in name: choose another one.");
+                }
+                if (!Names.IsValidAgentSegment(name))
+                {
+                    throw Error(field, "is not a valid category name: use 1-63 lowercase letters, digits or '-'.");
+                }
+                var prefixes = Prefixes(obj, name, field);
+                result[name] = prefixes.Length > 0 ? prefixes : throw Error(field, "must list at least one command prefix.");
+            }
+            return result;
+        }
+
+        private string[] CategoryNames(JsonObject obj, string key, string field, IReadOnlyDictionary<string, IReadOnlyList<string>> own)
+        {
+            var names = Strings(obj, key, field);
+            for (var j = 0; j < names.Length; j++)
+            {
+                if (!DelegationSettings.DefaultCategories.Contains(names[j]) && !own.ContainsKey(names[j]))
+                {
+                    throw Error($"{field}[{j}]",
+                        $"'{names[j]}' is not a category (known: {string.Join(", ", DelegationSettings.DefaultCategories.Concat(own.Keys))}).");
+                }
+            }
+            return names;
+        }
+
+        /// <summary>
+        /// Command prefixes, words separated by one space. They are compared word by word: anything the shell or a reader
+        /// could take for more than plain words (wildcards, quotes, operators, variables) would never match, so it is refused.
+        /// </summary>
+        private string[] Prefixes(JsonObject obj, string key, string field)
+        {
+            var prefixes = Strings(obj, key, field);
+            for (var j = 0; j < prefixes.Length; j++)
+            {
+                if (prefixes[j].Any(c => char.IsControl(c) || "*?[]{}()<>|&;$`'\"\\#!~".Contains(c)))
+                {
+                    throw Error($"{field}[{j}]", "must be plain words, such as 'dotnet test': no wildcards, quotes, variables or shell operators.");
+                }
+                prefixes[j] = string.Join(' ', prefixes[j].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            }
+            return prefixes;
         }
 
         private AgentSpec ReadAgent(JsonNode? node, string at, AgentSpec defaults)
@@ -239,6 +359,7 @@ public static class AgentsFile
                 PermissionTimeoutMinutes = Int(obj, "permissionTimeoutMinutes", $"{at}.permissionTimeoutMinutes", 1, 120)
                     ?? defaults.PermissionTimeoutMinutes,
                 TurnTimeoutMinutes = Int(obj, "turnTimeoutMinutes", $"{at}.turnTimeoutMinutes", 1, 720) ?? defaults.TurnTimeoutMinutes,
+                Delegation = AgentDelegation(obj["delegation"], $"{at}.delegation", defaults.Delegation, cli),
             };
         }
 

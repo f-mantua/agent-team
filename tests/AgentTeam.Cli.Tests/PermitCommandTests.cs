@@ -155,7 +155,7 @@ public class PermitCommandTests
 
         Assert.Equal(0, res.ExitCode);
         Assert.Equal("""{"behavior":"allow"}""", res.Out.Trim());
-        Assert.Equal("Permission request from be-dev (copilot): tool \"bash\", input command=\"touch perm-test.txt\", in \"/work/shop\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (copilot). Answer yes or no. The request, all of the last line, as the agent wrote it:\ntool \"bash\", input command=\"touch perm-test.txt\", in \"/work/shop\"", q.Body);
     }
 
     [Fact]
@@ -310,7 +310,7 @@ public class PermitCommandTests
         var q = await f.AnswerAsync("yes");
         var result = ResultJson(await call);
 
-        Assert.Equal("Permission request from be-dev (claude): tool \"Bash\", input command=\"echo hello > a.txt\", description=\"Write hello to a.txt\", in \"" + f.H.Dirs.Project + "\". Answer yes or no.", q.Body);
+        Assert.Equal("Permission request from be-dev (claude). Answer yes or no. The request, all of the last line, as the agent wrote it:\ntool \"Bash\", input command=\"echo hello > a.txt\", description=\"Write hello to a.txt\", in \"" + f.H.Dirs.Project + "\"", q.Body);
         Assert.Equal("allow", (string?)result["behavior"]);
         Assert.Equal("echo hello > a.txt", (string?)result["updatedInput"]!["command"]);
         Assert.Equal("Write hello to a.txt", (string?)result["updatedInput"]!["description"]);
@@ -361,6 +361,7 @@ public class PermitCommandTests
     [Theory]
     [InlineData("")]
     [InlineData("--mcp --copilot-hook")]
+    [InlineData("--copilot-hook --claude-hook")]
     public async Task Permit_needs_exactly_one_entry_point(string options)
     {
         await using var f = await StartAsync();
@@ -374,7 +375,8 @@ public class PermitCommandTests
     [Fact]
     public void Hook_file_runs_permit_with_a_timeout_above_the_longest_allowed_permission_timeout()
     {
-        // Not project-dependent (the file is global): (120 + 1) x 60, 120 = max permissionTimeoutMinutes in agents.json.
+        // Not project-dependent (the file is global): (60 + 10 + 120 + 1) x 60, the largest lead limit, undo window
+        // and permissionTimeoutMinutes of agents.json.
         var json = JsonNode.Parse(CopilotHookFile.Content("/opt/team/team"))!;
 
         Assert.Equal(1, (int)json["version"]!);
@@ -382,7 +384,7 @@ public class PermitCommandTests
         Assert.Equal("command", (string?)hook["type"]);
         Assert.Equal("'/opt/team/team' permit --copilot-hook", (string?)hook["bash"]);
         Assert.Equal("& '/opt/team/team' permit --copilot-hook", (string?)hook["powershell"]);
-        Assert.Equal(7260, (int)hook["timeoutSec"]!);
+        Assert.Equal(11460, (int)hook["timeoutSec"]!);
     }
 
     [Fact]
@@ -392,7 +394,7 @@ public class PermitCommandTests
 
         Assert.Equal("""'/home/o'\''neil/bin/team' permit --copilot-hook""", (string?)hook["bash"]);
         Assert.Equal("& '/home/o''neil/bin/team' permit --copilot-hook", (string?)hook["powershell"]);
-        Assert.Equal(7260, (int)hook["timeoutSec"]!);
+        Assert.Equal(11460, (int)hook["timeoutSec"]!);
     }
 
     [Fact]

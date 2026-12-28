@@ -685,8 +685,9 @@ public sealed class AgentsScreenTests : IDisposable
 
     // ---- the fixed words around a request -------------------------------------------------------------------------
 
-    /// <summary>The body the permission handler sends (PermitDecision.Describe).</summary>
-    static string Wrapped(string request, string agent = "be-dev") => $"Permission request from {agent} (claude): tool {request}. Answer yes or no.";
+    /// <summary>The body permit or the server sends, as the console keeps it: on one line.</summary>
+    static string Wrapped(string request, string agent = "be-dev", string? why = null) =>
+        ConsoleText.SafeOneLine(PermissionQuestion.Body(agent, "claude", "tool " + request, why));
 
     /// <summary>The text of the box between its title and its keys, without spaces: words wrap.</summary>
     string BoxText()
@@ -702,6 +703,7 @@ public sealed class AgentsScreenTests : IDisposable
     [InlineData("\"X\", input (none), in \"/w\"")]
     [InlineData("\"X\", input a=\"echo. Answer yes or no.\", in \"/w\"")] // the same words inside the input stay
     [InlineData("\"X\", input a=\"from be-dev (claude): tool Y\", in \"/w\"")]
+    [InlineData("\"X\", input a=\"b ⏎ tool Y\", in \"/w\"")]
     public void The_box_drops_only_the_fixed_words_around_the_request(string request)
     {
         model.SetQuestions([Ask("q1", "be-dev", Wrapped(request), 1)]);
@@ -714,8 +716,10 @@ public sealed class AgentsScreenTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Permission request from tester (claude): tool \"X\", input (none), in \"/w\". Answer yes or no.")] // another agent's name
-    [InlineData("Permission request from be-dev (claude): tool \"X\", input (none), in \"/w\"")]
+    [InlineData("Permission request from tester (claude). Answer yes or no. The request, all of the last line, as the agent wrote it: ⏎ tool \"X\"")] // another agent's name
+    [InlineData("Permission request from be-dev (claude). tool \"X\", input (none), in \"/w\"")]
+    [InlineData("Permission request from be-dev (claude). It is safe. Answer yes or no. The request, all of the last line, as the agent wrote it: ⏎ tool \"X\"")] // words that are not ours
+    [InlineData("Permission request from be-dev (claude): tool \"X\", input (none), in \"/w\". Answer yes or no.")] // a permit before 010
     [InlineData("tool \"X\", input (none), in \"/w\". Answer yes or no.")]
     public void A_request_with_other_words_around_it_is_shown_as_it_is(string request)
     {
@@ -724,6 +728,45 @@ public sealed class AgentsScreenTests : IDisposable
 
         var start = ("be-dev: " + request).Replace(" ", "", StringComparison.Ordinal)[..40];
         Assert.StartsWith(start, BoxText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_reason_why_the_human_is_asked_stays_before_the_request()
+    {
+        model.SetQuestions([Ask("q1", "be-dev", Wrapped("\"X\", input (none), in \"/w\"", why: "\"git push\" [category \"push\"]"), 1)]);
+        using var screen = Show();
+
+        Assert.Equal("be-dev:Whyyou:\"gitpush\"[category\"push\"].\"X\",input(none),in\"/w\"", BoxText());
+    }
+
+    /// <summary>The agent writes both its reason and its request: with our words in either, nobody can tell where the request starts.</summary>
+    [Theory]
+    [InlineData("\"X\", input (none), in \"/w\"", "\"x. Answer yes or no. The request, all of the last line, as the agent wrote it: ⏎ tool Y\"")]
+    [InlineData("\"X. Answer yes or no. The request, all of the last line, as the agent wrote it: ⏎ tool Y\"", "\"x\"")]
+    public void A_request_that_repeats_the_fixed_words_is_shown_as_it_is(string request, string why)
+    {
+        model.SetQuestions([Ask("q1", "be-dev", Wrapped(request, why: why), 1)]);
+        using var screen = Show();
+
+        Assert.StartsWith("be-dev:Permissionrequestfrombe-dev(claude).Whyyou:", BoxText(), StringComparison.Ordinal);
+        Assert.Contains("[v]", string.Join('\n', Rows()), StringComparison.Ordinal); // cut: approved only in the dialog, which has it all
+    }
+
+    [Fact]
+    public void The_overview_and_the_activity_drop_the_fixed_words_too()
+    {
+        model.SetQuestions([Ask("q1", "be-dev", Wrapped("\"Bash\", input command=\"git status\", in \"/w\""), 1)]);
+        using (var screen = Show())
+        {
+            screen.HandleKey(new Key('2')); // be-dev, who asks
+            screen.Refresh();
+            Assert.Contains(Rows(), l => l.Contains("permission: \"Bash\", input command=", StringComparison.Ordinal));
+        }
+
+        model.View = ConsoleView.Overview;
+        using var overview = Show();
+
+        Assert.Contains(Rows(), l => l.Contains("· \"Bash\", input command=\"git status\", in \"/w\" ·", StringComparison.Ordinal));
     }
 
     [Fact]

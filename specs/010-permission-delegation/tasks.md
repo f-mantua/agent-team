@@ -21,25 +21,30 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 
 ## Slice 2: runner side (US1, US2)
 
-- [ ] T011 Check research R8.1–R8.3 with the real CLIs; record the results in `research.md`
-- [ ] T012 [P] Tests: `delegation` in `agents.json`: fields, ranges, unknown names, Codex refused
-- [ ] T013 `AgentsFile` and `AgentSpec`
-- [ ] T014 [P] Tests: `WiderPermissions` for each change that gives more freedom
-- [ ] T015 `WiderPermissions`, `GrantedPermissions`, fingerprint
-- [ ] T016 [US2] Tests: table of at least 10 actions per category, joined and unclear commands included (SC-002)
-- [ ] T017 [US2] `ShellReader`, `Classifier`
-- [ ] T018 [US1] Tests: `team permit` with delegation on (allow, deny, blocked, server down) and off (unchanged)
-- [ ] T019 [US1] `PermitDecision`, `CopilotHook` (the `write` rule gives way), `ClaudeAdapter` mode and time limits
-- [ ] T019a Tests, then code: in the question to the human the request cannot imitate the words around it, as in the leads'
+- [x] T011 Check research R8.1–R8.3 with the real CLIs; record the results in `research.md`
+- [x] T012 [P] Tests: `delegation` in `agents.json`: fields, ranges, unknown names, Codex refused
+- [x] T013 `AgentsFile` and `AgentSpec`
+- [x] T014 [P] Tests: `WiderPermissions` for each change that gives more freedom
+- [x] T015 `WiderPermissions`, `GrantedPermissions`, fingerprint
+- [x] T016 [US2] Tests: table of at least 10 actions per category, joined and unclear commands included (SC-002)
+- [x] T017 [US2] `ShellReader`, `Classifier`
+- [x] T018 [US1] Tests: `team permit` with delegation on (allow, deny, blocked, server down) and off (unchanged)
+- [x] T019 [US1] `PermitDecision`, `CopilotHook` (the `write` rule gives way), `ClaudeAdapter` mode and time limits
+- [x] T019a Tests, then code: in the question to the human the request cannot imitate the words around it, as in the leads'
   question since slice 1. Both writers: `PermitDecision` (005) and `PermissionService.AskHumanAsync`. Update
   `specs/005-agent-autostart/contracts/permit.md` and `contracts/permissions-api.md`, and check what the console's "For you" box
   leaves out of the text
-- [ ] T019b Consider `allowIntegerValues: false` in `TeamJson`: today `route: 0` means `lead`. It affects every enum of the API, so
+- [x] T019b Settled in slice 1: only `route` is strict (architect: the other enums of the API do not change). Before: consider
+  `allowIntegerValues: false` in `TeamJson`: `route: 0` meant `lead`. It affects every enum of the API, so
   first check what clients and stored data send as numbers; then tests and code, and the protocol text if it changes
-- [ ] T020 Tests, then code: the turn clock pauses while the request is open; `permission (lead)` in `team runners`
-- [ ] T021 Tests, then code: `team permission list|approve|deny|escalate|block`
-- [ ] T022 `TEAM.md` template: text for leads
-- [ ] T023 E2E: lead approves, denies, escalates; push reaches the human
+- [x] T020 Tests, then code: the turn clock pauses while the request is open; `permission (lead)` in `team runners`
+- [x] T021 Tests, then code: `team permission list|approve|deny|escalate|block`
+- [x] T022 `TEAM.md` template: text for leads
+- [x] T023 E2E: lead approves, denies, escalates; push reaches the human
+- [x] T023a After the rebase onto the main with T-41: `ProjectView.Wrapper` (console, "For you" box) strips the old words around
+  the request; follow `PermissionQuestion.Body`, tests first
+- [x] T023b Review of the slice: the classifier lists what is safe (options, sed and awk programs, shell forms), looks at commands
+  inside commands, and protects `CLAUDE.md`, `AGENTS.md` and `.github/copilot-instructions.md`
 
 **Checkpoint**: delegation can be turned on; the human blocks with `team permission block`.
 

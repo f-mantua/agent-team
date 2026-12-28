@@ -41,9 +41,11 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   paused, red `●` failed (also runner gone, state unreadable), dim `○` stopped.
 - **For you (N)**: always visible, also with 0. The project's pending permission questions, oldest first; the
   first one with its request (up to 3 lines; when it is cut the box also shows `[v] view request`: `v` opens it
-  whole, whichever agent is selected). `y`/`n` answer **that one**, whichever agent is selected. The box leaves out
-  only the fixed words around the request (`Permission request from <agent> (<cli>): tool`, `Answer yes or no.`):
-  tool, whole input and folder stay. The dialog has the text as sent.
+  whole, whichever agent is selected). `y`/`n` answer **that one**, whichever agent is selected. The box, the
+  overview rows and the activity leave out only the fixed words before the request (010: `Permission request from <agent>
+  (<cli>).`, `Answer yes or no. The request, all of the last line, as the agent wrote it:`, `tool`): the reason why the
+  human is asked, tool, whole input and folder stay. If those words are not exactly these, or appear twice (the agent wrote
+  them too), the text is shown as it is. The dialog has the text as sent.
 - **Keys meant for something else decide nothing** (a notice says why):
   - `y`/`n` do nothing for 1 s after another question becomes the one they answer, or after its request text
     arrives: on the project screen when it takes the first place (also after none), on the overview when the

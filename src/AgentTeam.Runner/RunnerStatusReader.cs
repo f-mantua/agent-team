@@ -27,7 +27,8 @@ public enum DisplayState
 /// What the runner files say about one runner: its state.json (if any), the derived state, the open question, and why
 /// the state is unknown when state.json cannot be read.
 /// </summary>
-public sealed record RunnerStatusView(RunnerState? State, DisplayState Display, string? PermissionQuestionId, string? Error = null)
+public sealed record RunnerStatusView(RunnerState? State, DisplayState Display, string? PermissionQuestionId, string? Error = null,
+    string? PermissionPhase = null)
 {
     /// <summary>The `state` of `team runners --json`: a runner gone reads as stopped.</summary>
     public string StateName => Display switch
@@ -37,7 +38,8 @@ public sealed record RunnerStatusView(RunnerState? State, DisplayState Display, 
     };
 
     /// <summary>The STATE cell of the `team runners` table.</summary>
-    public string Label => Display == DisplayState.RunnerGone ? "stopped (runner gone)" : StateName;
+    public string Label => Display == DisplayState.RunnerGone ? "stopped (runner gone)"
+        : Display == DisplayState.Permission && PermissionPhase is not null ? $"permission ({PermissionPhase})" : StateName;
 }
 
 /// <summary>
@@ -62,15 +64,18 @@ public static class RunnerStatusReader
         try
         {
             var live = files.IsRunnerLocked();
-            var question = live && files.TryReadPermission() is { QuestionId: { } id } ? id : null;
+            var pending = live ? files.TryReadPermission() : null;
+            var question = pending?.QuestionId;
+            // 010: the agent can write the file, so only the known words are shown.
+            var phase = pending is { PermissionId: not null, Phase: "lead" or "undo" or "human" } ? pending.Phase : null;
             var gone = state is not null && !live
                 && state.State is RunnerStatus.Starting or RunnerStatus.Waiting or RunnerStatus.Running or RunnerStatus.Paused;
             var display = state is null ? DisplayState.Stopped
                 : gone ? DisplayState.RunnerGone
-                : question is not null ? DisplayState.Permission
+                : question is not null || pending?.PermissionId is not null ? DisplayState.Permission
                 : live && state.State != RunnerStatus.Running && files.IsSessionLocked() ? DisplayState.Attached
                 : FromState(state.State);
-            return new RunnerStatusView(state, display, question);
+            return new RunnerStatusView(state, display, question, PermissionPhase: phase);
         }
         catch (RunnerException ex)
         {

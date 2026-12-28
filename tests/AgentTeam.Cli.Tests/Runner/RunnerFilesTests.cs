@@ -273,6 +273,11 @@ public class RunnerFilesTests
             Name = "be-dev", Role = "dev", Cli = "claude", Workdir = dirs.Project, Model = "opus",
             Permissions = PermissionProfile.ReadOnly, Allow = ["Bash(dotnet test:*)"], Deny = ["Bash(rm:*)"],
             MaxTurnsPerHour = 7, PermissionTimeoutMinutes = 3, TurnTimeoutMinutes = 9,
+            Delegation = new DelegationSettings
+            {
+                Lead = true, LeadTimeoutMinutes = 7, UndoSeconds = 45, Commands = ["dotnet build"], Escalate = ["push", "deploy"],
+                Categories = new Dictionary<string, IReadOnlyList<string>> { ["deploy"] = ["./scripts/deploy.sh"] },
+            },
         };
 
         files.WriteAgent(new RunnerAgent(ProjectId, "http://127.0.0.1:5199", spec));
@@ -280,7 +285,9 @@ public class RunnerFilesTests
         var read = files.ReadAgent()!;
         Assert.Equal(ProjectId, read.ProjectId);
         Assert.Equal("http://127.0.0.1:5199", read.ServerUrl);
-        Assert.Equal(spec with { Allow = read.Agent.Allow, Deny = read.Agent.Deny }, read.Agent);
+        // Records compare their lists by reference: the lists are compared one by one.
+        Assert.Equal(spec with { Allow = read.Agent.Allow, Deny = read.Agent.Deny, Delegation = read.Agent.Delegation }, read.Agent);
+        Assert.Equivalent(spec.Delegation, read.Agent.Delegation, strict: true);
         Assert.Equal(spec.Allow, read.Agent.Allow);
         Assert.Equal(spec.Deny, read.Agent.Deny);
         var json = JsonNode.Parse(File.ReadAllText(files.AgentPath))!;

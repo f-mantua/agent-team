@@ -17,6 +17,7 @@ public static class GrantedPermissionsExtensions
             Allow = [.. agent.Allow],
             Deny = [.. agent.Deny],
             Model = agent.Model,
+            Delegation = agent.Delegation,
         };
     }
 }
@@ -38,7 +39,9 @@ public static class WiderPermissions
     public static IReadOnlyList<string> ForStart(RunnerState? state, string projectRoot, AgentSpec agent) =>
         state is null ? FirstStart(projectRoot, agent)
         : state.GrantedPermissions is { } granted ? Changes(granted, agent)
-        : agent.UsageLimits is null && agent.RotateAbove == null ? [NotRecorded] : [NotRecorded, $"usage limits: {agent.UsageLimits}, rotate above {agent.RotateAbove}"];
+        : [NotRecorded,
+            .. agent.UsageLimits is null && agent.RotateAbove == null ? [] : (string[])[$"usage limits: {agent.UsageLimits}, rotate above {agent.RotateAbove}"],
+            .. DelegationChanges(new(), agent.Delegation)];
 
     /// <summary>
     /// What a new agent gets beyond the defaults (ask or narrower, nothing allowed, no acceptRisk, workdir inside the
@@ -62,7 +65,44 @@ public static class WiderPermissions
         lines.AddRange(agent.Allow.Distinct(StringComparer.Ordinal).Select(r => $"first start: allow {AdapterText.OneLine(r)}"));
         if (agent.UsageLimits != null) lines.Add($"usage limits: {agent.UsageLimits}");
         if (agent.RotateAbove != null) lines.Add($"usage limits: rotate above {agent.RotateAbove}");
+        lines.AddRange(DelegationChanges(new(), agent.Delegation).Select(l => $"first start: {l}"));
         return lines;
+    }
+
+    /// <summary>
+    /// 010 FR-026: what gives the agent, or its leads, more freedom than <paramref name="granted"/>. Compared also while the
+    /// routes are off: a later "lead off -> on" must not hide a category removed before it.
+    /// </summary>
+    static IEnumerable<string> DelegationChanges(DelegationSettings granted, DelegationSettings now)
+    {
+        if (now.Lead && !granted.Lead)
+        {
+            yield return "delegation: lead off -> on";
+        }
+        if (now.Autopilot && !granted.Autopilot)
+        {
+            yield return "delegation: autopilot off -> on (not a sandbox: what a build or a test runs is not checked)";
+        }
+        if (now.UndoSeconds < granted.UndoSeconds)
+        {
+            yield return $"delegation: undo window {granted.UndoSeconds} s -> {now.UndoSeconds} s";
+        }
+        foreach (var command in now.Commands.Except(granted.Commands, StringComparer.Ordinal))
+        {
+            yield return $"delegation: autopilot command + {AdapterText.OneLine(command)}";
+        }
+        foreach (var category in granted.Escalate.Distinct(StringComparer.Ordinal))
+        {
+            if (!now.Escalate.Contains(category, StringComparer.Ordinal))
+            {
+                yield return $"delegation: no longer always for the human: {AdapterText.OneLine(category)}";
+                continue;
+            }
+            foreach (var prefix in granted.Categories.GetValueOrDefault(category, []).Except(now.Categories.GetValueOrDefault(category, []), StringComparer.Ordinal))
+            {
+                yield return $"delegation: category {AdapterText.OneLine(category)} - {AdapterText.OneLine(prefix)}";
+            }
+        }
     }
 
     /// <summary>
@@ -75,7 +115,7 @@ public static class WiderPermissions
         var text = System.Text.Json.JsonSerializer.Serialize(new object?[]
         {
             agent.Name, agent.Role, agent.Team, agent.Cli, agent.Model, RealPath(agent.Workdir), Name(agent.Permissions), agent.AcceptRisk,
-            agent.Allow, agent.Deny, agent.UsageLimits, agent.RotateAbove, agent.MaxTurnsPerHour, agent.PermissionTimeoutMinutes, agent.TurnTimeoutMinutes, changes,
+            agent.Allow, agent.Deny, agent.UsageLimits, agent.RotateAbove, agent.MaxTurnsPerHour, agent.PermissionTimeoutMinutes, agent.TurnTimeoutMinutes, agent.Delegation, changes,
         });
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
     }
@@ -112,6 +152,7 @@ public static class WiderPermissions
             changes.Add($"usage limits: {granted.UsageLimits?.ToString() ?? "none"} -> {agent.UsageLimits?.ToString() ?? "none"}");
         if (agent.RotateAbove != granted.RotateAbove)
             changes.Add($"usage limits: rotation {granted.RotateAbove?.ToString() ?? "off"} -> {agent.RotateAbove?.ToString() ?? "off"}");
+        changes.AddRange(DelegationChanges(granted.Delegation, agent.Delegation));
         return changes;
     }
 

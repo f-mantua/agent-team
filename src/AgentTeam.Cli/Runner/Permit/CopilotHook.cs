@@ -68,9 +68,12 @@ public static class CopilotHook
         // readonly and trusted have no permit: Copilot's own rules decide (contracts/adapters.md).
         if (agent.Permissions is not (PermissionProfile.Ask or PermissionProfile.Edits))
             return null;
-        if (CopilotRules.MatchesAny(RulesOf(agent), tool, toolInput))
+        var request = PermitRequest.FromInput(tool, toolInput, cwd ?? agent.Workdir);
+        // 010: a rule matches the start of a line; what follows, or a protected file, may still be for the human.
+        if (CopilotRules.MatchesAny(RulesOf(agent), tool, toolInput)
+            && (!agent.Delegation.IsOn || (await Classifier.ClassifyAsync(agent, request, ct)).Category is null))
             return null;
-        var verdict = await session.DecideAsync(PermitRequest.FromInput(tool, toolInput, cwd ?? agent.Workdir), ct);
+        var verdict = await session.DecideAsync(request, ct);
         decided(verdict);
         return verdict.Allowed ? new JsonObject { ["behavior"] = "allow" }.ToJsonString() : Deny(verdict.Message);
     }
@@ -79,7 +82,8 @@ public static class CopilotHook
     static IEnumerable<string> RulesOf(AgentSpec agent)
     {
         yield return CopilotAdapter.BaseRule;
-        if (agent.Permissions == PermissionProfile.Edits)
+        // 010: with delegation on it gives way to the classification, which allows edits in the worktree.
+        if (agent.Permissions == PermissionProfile.Edits && !agent.Delegation.IsOn)
             yield return "write";
         foreach (var rule in agent.Allow)
             yield return rule;

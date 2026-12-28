@@ -467,6 +467,10 @@ public static class RunnerCommands
         {
             json["permission"] = view.PermissionQuestionId;
         }
+        if (view.PermissionPhase is not null)
+        {
+            json["permissionPhase"] = view.PermissionPhase;
+        }
         if (view.Error is not null)
         {
             // T-17 review: an unreadable state.json is this row's error, the other runners are still listed.

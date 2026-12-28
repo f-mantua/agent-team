@@ -52,6 +52,8 @@ public class ClaudeAdapterTests
         "Bash(team --as be-dev contract show:*)", "Bash(team --as be-dev contract list:*)",
         "Bash(team --as be-dev contract subscribe:*)", "Bash(team --as be-dev reserve:*)",
         "Bash(team --as be-dev release:*)", "Bash(team --as be-dev reservations:*)",
+        "Bash(team --as be-dev permission list:*)", "Bash(team --as be-dev permission approve:*)",
+        "Bash(team --as be-dev permission deny:*)", "Bash(team --as be-dev permission escalate:*)",
         "Read(./**)",
     ];
 
@@ -185,6 +187,63 @@ public class ClaudeAdapterTests
         var inv = _adapter.BuildTurn(Request(Agent(permissionTimeoutMinutes: 15)));
 
         Assert.Equal("960000", inv.Environment["MCP_TOOL_TIMEOUT"]);
+    }
+
+    [Fact]
+    public void A_silent_wait_may_last_as_long_as_the_whole_one()
+    {
+        // Seen for real: "sent no response or progress for 1800s", while the question was still with the human.
+        var agent = Agent(permissionTimeoutMinutes: 120) with { Delegation = new() { Lead = true, LeadTimeoutMinutes = 60 } };
+
+        foreach (var inv in new[] { _adapter.BuildTurn(Request(agent)), _adapter.BuildAttach(Request(agent, create: true)) })
+        {
+            Assert.True(long.Parse(inv.Environment["MCP_TOOL_TIMEOUT"]) > 180 * 60_000);
+            Assert.Equal(inv.Environment["MCP_TOOL_TIMEOUT"], inv.Environment["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"]);
+        }
+    }
+
+    [Theory]
+    [InlineData(PermissionProfile.Ask)]
+    [InlineData(PermissionProfile.Edits)]
+    public void With_delegation_every_edit_asks_the_hook_is_set_and_the_time_limit_covers_all_the_phases(PermissionProfile profile)
+    {
+        var agent = Agent(profile) with { Delegation = new() { Lead = true, LeadTimeoutMinutes = 60, UndoSeconds = 61 } };
+
+        var inv = _adapter.BuildTurn(Request(agent));
+
+        var args = inv.Arguments.ToList();
+        Assert.Equal("default", args[args.IndexOf("--permission-mode") + 1]);
+        var hook = System.Text.Json.Nodes.JsonNode.Parse(args[args.IndexOf("--settings") + 1])!["hooks"]!["PreToolUse"]![0]!;
+        Assert.Equal("*", (string?)hook["matcher"]);
+        Assert.StartsWith("'/opt/team/team' permit --claude-hook || printf ", (string?)hook["hooks"]![0]!["command"]);
+        Assert.Equal(((60 + 2 + 15 + 1) * 60_000).ToString(), inv.Environment["MCP_TOOL_TIMEOUT"]);
+        Assert.Equal("1", inv.Environment["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"]);
+    }
+
+    [Theory]
+    [InlineData(PermissionProfile.ReadOnly)]
+    [InlineData(PermissionProfile.Trusted)]
+    public void Profiles_without_permit_get_no_hook(PermissionProfile profile) =>
+        Assert.DoesNotContain("--settings", _adapter.BuildTurn(Request(Agent(profile, acceptRisk: true) with { Delegation = new() { Lead = true } })).Arguments);
+
+    [Fact]
+    public void If_the_hook_cannot_run_the_shell_answers_ask()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var command = (string)System.Text.Json.Nodes.JsonNode.Parse(AgentTeam.Cli.Runner.Permit.ClaudeHookReply.Settings("/no/such/o'team"))!
+            ["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!["command"]!;
+        var info = new System.Diagnostics.ProcessStartInfo("sh") { RedirectStandardOutput = true, RedirectStandardError = true };
+        info.ArgumentList.Add("-c");
+        info.ArgumentList.Add(command);
+        using var process = System.Diagnostics.Process.Start(info)!;
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+
+        Assert.Equal(0, process.ExitCode);
+        Assert.Equal("ask", (string?)System.Text.Json.Nodes.JsonNode.Parse(output)!["hookSpecificOutput"]!["permissionDecision"]);
     }
 
     [Fact]

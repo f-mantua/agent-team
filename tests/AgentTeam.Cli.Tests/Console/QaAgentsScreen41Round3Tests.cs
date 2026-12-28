@@ -154,7 +154,7 @@ public sealed class QaAgentsScreen41Round3Tests : IDisposable
                 for (var length = 1; length <= 150; length += 3)
                 {
                     var body = string.Concat(Enumerable.Repeat(filler, length));
-                    var request = $"Permission request from be-dev (claude): tool \"Bash\", input command=\"{body}ZEND\", in \"/w\". Answer yes or no.";
+                    var request = ConsoleText.SafeOneLine(AgentTeam.Contracts.PermissionQuestion.Body("be-dev", "claude", $"tool \"Bash\", input command=\"{body}ZEND\", in \"/w\""));
                     model.View = overview ? ConsoleView.Overview : new ConsoleView.Project("p1", ProjectPane.Agents);
                     model.SetQuestions([Ask("q1", "be-dev", request)]);
                     answered.Clear();
