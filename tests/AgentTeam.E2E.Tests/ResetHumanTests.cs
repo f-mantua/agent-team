@@ -44,6 +44,7 @@ public sealed class ResetHumanTests
         Assert.True(reset.ExitCode == 0, reset.Error);
         var fresh = h.Token(id, "human");
         Assert.NotEqual(lost, fresh);
+        Assert.Contains("team sessions", reset.Out, StringComparison.Ordinal);
         Assert.DoesNotContain(fresh, reset.Out + reset.Error, StringComparison.Ordinal);
 
         await h.StartServerAsync();
@@ -60,6 +61,8 @@ public sealed class ResetHumanTests
         var dir = h.NewProjectDir("leaked");
         var id = await h.InitProjectAsync(dir, "leaked");
         var leaked = h.Token(id, "human");
+        var invite = await h.TeamAsync(dir, "invite", "bob", "--role", "dev");
+        Assert.Equal(0, invite.ExitCode);
         BoardAccessDto link;
         using (var http = h.Http(leaked))
         {
@@ -74,6 +77,8 @@ public sealed class ResetHumanTests
         Assert.True(reset.ExitCode == 0, reset.Error);
         await h.StartServerAsync();
         Assert.Equal(HttpStatusCode.Unauthorized, await MeAsync(h, id, leaked));
+        var env = h.Env(dir) with { In = new StringReader(invite.Out) };
+        Assert.NotEqual(0, await CliApp.RunAsync(["join", "bob", "--role", "dev", "--invite-stdin"], env));
         using var board = h.Http(link.Token);
         Assert.Equal(HttpStatusCode.Unauthorized, (await board.GetAsync(Routes.Fill(Routes.BoardView, ("projectId", id)))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, await MeAsync(h, id, h.Token(id, "human")));
@@ -142,7 +147,7 @@ public sealed class ResetHumanTests
         {
             Out = output,
             Error = output,
-            ComposeExec = (_, command, _) =>
+            ComposeExec = (_, command, _, _) =>
             {
                 var path = Path.Combine(h.DataDir, Path.GetFileName(command[^1]));
                 if (!File.Exists(path)) return Task.FromResult<string?>(null);
@@ -151,6 +156,13 @@ public sealed class ResetHumanTests
                 return Task.FromResult<string?>("");
             },
         };
+        var wrong = $"https://127.0.0.1:{(h.Port == 5200 ? 5201 : 5200)}";
+        Assert.Equal(0, await CliApp.RunAsync(["admin", "import-compose", "--server", wrong], host));
+        Assert.Contains("warning:", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("--server", output.ToString(), StringComparison.Ordinal);
+        Assert.Null(new CredentialStore(host.DataDirectory).Get(id, "human", wrong));
+        Assert.Equal(issued, new CredentialStore(h.DataDir).Get(id, "human", origin));
+
         string[] import = ["admin", "import-compose", "--server", origin];
         Assert.True(await CliApp.RunAsync(import, host) == 0, output.ToString());
 

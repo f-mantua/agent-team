@@ -46,7 +46,7 @@ public class InitCommandTests
             {
               "mcpServers": {
                 "github": { "type": "stdio", "command": "gh-mcp", "args": ["--x"] },
-                "agent-team": { "type": "http", "url": "http://old/mcp/old" }
+                "agent-team": { "type": "stdio", "url": "http://old/mcp/old", "headers": { "X-Test": "keep" } }
               },
               "other": 42
             }
@@ -58,6 +58,8 @@ public class InitCommandTests
         Assert.Equal("gh-mcp", (string?)mcp["mcpServers"]!["github"]!["command"]);
         Assert.Equal("--x", (string?)mcp["mcpServers"]!["github"]!["args"]![0]);
         Assert.Equal(42, (int)mcp["other"]!);
+        Assert.Equal("http", (string?)mcp["mcpServers"]!["agent-team"]!["type"]);
+        Assert.Equal("keep", (string?)mcp["mcpServers"]!["agent-team"]!["headers"]?["X-Test"]);
         Assert.StartsWith("http://127.0.0.1:5199/mcp/", (string?)mcp["mcpServers"]!["agent-team"]!["url"]);
     }
 

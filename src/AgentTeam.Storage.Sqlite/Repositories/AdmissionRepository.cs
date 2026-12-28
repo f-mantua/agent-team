@@ -21,6 +21,10 @@ internal sealed class AdmissionRepository(SqliteDb db) : IAdmissionRepository
             """, ("$p",project), ("$hash",hash), ("$agent",binding.Name), ("$team",binding.Team),
             ("$role",binding.Role), ("$expires",Date(expires)));
 
+    public Task InvalidateInvitesAsync(string project, DateTimeOffset now) =>
+        db.ExecuteAsync("UPDATE invitations SET used_at=$now WHERE project_id=$p AND used_at IS NULL",
+            ("$p", project), ("$now", Date(now)));
+
     public async Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now) =>
         await db.ExecuteAsync("""
             UPDATE invitations SET used_at=$now WHERE project_id=$p AND agent=$agent AND used_at IS NULL

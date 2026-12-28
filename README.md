@@ -129,7 +129,8 @@ it, once per project. Nothing guesses the server for you, and agents cannot do t
 
    It checks that this server accepts your saved credential, binds the project's credentials to it and
    updates `.team/config.json` and `.mcp.json`. Commit those two files if you share them. If `TEAM.md`
-   shows the old address, update it too.
+   shows the old address, update it too. Repeat step 4 in every agent worktree with its own
+   `.team/config.json` or `.mcp.json`, even if the credentials are already bound.
 5. If `AGENT_TEAM_SERVER` is set in your shell profile, change it to the new address. Check with
    `team status`, then run `team up` and reopen the agents that use MCP.
 

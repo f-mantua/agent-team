@@ -241,6 +241,12 @@ public sealed class InMemoryTeamStore : ITeamStore
             s.Invitations.Add(hash,(project,binding,expires));
             return Done;
         }
+        public Task InvalidateInvitesAsync(string project, DateTimeOffset now)
+        {
+            foreach (var item in s.Invitations.Where(x => x.Value.Project == project).ToArray())
+                s.Invitations.Remove(item.Key);
+            return Done;
+        }
         public Task<bool> ConsumeAsync(string project, string hash, InvitationRequest binding, DateTimeOffset now)
         {
             if (!s.Invitations.TryGetValue(hash, out var i) || i.Project != project || i.Binding != binding || i.Expires <= now)
