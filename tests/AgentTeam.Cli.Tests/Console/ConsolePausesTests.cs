@@ -301,4 +301,85 @@ public sealed class ConsolePausesTests : IDisposable
 
         Assert.Equal([("q40", true)], answered); // whole and on screen, chosen by hand
     }
+
+    /// <summary>Round 5: long rows above wrapped and pushed the selected one off the screen, where `y` still approved it.</summary>
+    [Theory]
+    [InlineData(80, 24, 3, 1)]
+    [InlineData(80, 24, 12, 6)]
+    [InlineData(80, 12, 3, 1)]
+    [InlineData(80, 12, 6, 6)]
+    [InlineData(60, 15, 3, 1)]
+    [InlineData(60, 15, 12, 6)]
+    public void A_yes_below_long_rows_approves_only_what_is_on_screen(int width, int height, int longRows, int projects)
+    {
+        model.SetProjects([.. Enumerable.Range(1, projects).Select(i => new KnownProject($"p{i}", $"shop{i}", $"/w/shop{i}", "http://s", T0))]);
+        model.View = ConsoleView.Overview;
+        var wide = string.Concat(Enumerable.Repeat("echo words ", 40));
+        model.SetQuestions([.. Enumerable.Range(1, longRows).Select(i => Ask($"q{i}", wide, 5)), Ask("last", "rm -r x")]);
+        using var screen = Show(width, height);
+        for (var i = 0; i < longRows; i++)
+        {
+            screen.HandleKey(Key.CursorDown);
+        }
+        time.Advance(TimeSpan.FromSeconds(2));
+        screen.Refresh();
+        var row = h!.Render().Split('\n').SingleOrDefault(l => l.Contains("> ", StringComparison.Ordinal));
+
+        screen.HandleKey(Key.Y);
+
+        Assert.Contains("rm -r x", row, StringComparison.Ordinal);
+        Assert.Equal([("last", true)], answered);
+        screen.HandleKey(Key.CursorUp);
+        Assert.Contains("…", h.Render().Split('\n').Single(l => l.Contains("> ", StringComparison.Ordinal)), StringComparison.Ordinal);
+        screen.HandleKey(Key.Y); // cut: opened whole, not approved
+        Assert.Single(answered);
+        Assert.Equal(wide, dialogs.Shown[^1].Text);
+    }
+
+    /// <summary>The arrow was pressed for the list as it was; whatever is selected now has not been read as such.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the poll has drawn the new list just before the key
+    public void An_arrow_after_the_selected_question_went_away_does_not_skip_the_pause(bool drawn)
+    {
+        model.View = ConsoleView.Overview;
+        model.SetQuestions([Ask("q1", "Bash: ls", 4), Ask("q2", "Bash: rm -r x", 3), Ask("q3", "Bash: rm -r y", 2)]);
+        using var screen = Show();
+        time.Advance(TimeSpan.FromSeconds(5));
+        model.SetQuestions([Ask("q2", "Bash: rm -r x", 3), Ask("q3", "Bash: rm -r y", 2)]);
+        if (drawn)
+        {
+            screen.Refresh();
+        }
+        screen.HandleKey(Key.CursorDown);
+        var selected = model.Selection.Get(OverviewView.QuestionList);
+        Assert.Equal(drawn ? "q3" : "q2", selected); // from q1, down is q2
+
+        screen.HandleKey(Key.Y);
+        Assert.Empty(answered);
+        time.Advance(ProjectView.NewQuestionPause);
+        screen.HandleKey(Key.Y);
+
+        Assert.Equal([(selected!, true)], answered);
+    }
+
+    [Fact]
+    public void An_arrow_to_a_question_that_has_just_arrived_does_not_skip_the_pause()
+    {
+        model.View = ConsoleView.Overview;
+        model.SetQuestions([Ask("q1", "Bash: ls", 4)]);
+        using var screen = Show();
+        time.Advance(TimeSpan.FromSeconds(5));
+        model.SetQuestions([Ask("q1", "Bash: ls", 4), Ask("q2", "Bash: rm -r x")]);
+        screen.Refresh();
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        screen.HandleKey(Key.CursorDown);
+
+        screen.HandleKey(Key.Y);
+        Assert.Empty(answered);
+        time.Advance(ProjectView.NewQuestionPause);
+        screen.HandleKey(Key.Y);
+
+        Assert.Equal([("q2", true)], answered);
+    }
 }
