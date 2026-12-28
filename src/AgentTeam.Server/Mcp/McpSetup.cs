@@ -44,6 +44,7 @@ public static class McpSetup
             .WithTools<UsageTools>(ToolJson)
             .WithTools<MessagingTools>(ToolJson)
             .WithTools<QuestionTools>(ToolJson)
+            .WithTools<PermissionTools>(ToolJson)
             .WithTools<TaskTools>(ToolJson)
             .WithTools<CommentTools>(ToolJson)
             .WithTools<ContractTools>(ToolJson)

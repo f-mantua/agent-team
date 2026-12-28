@@ -241,6 +241,17 @@ public class PermissionServiceTests
     }
 
     [Fact]
+    public async Task A_request_with_a_category_goes_to_the_human_even_when_it_asks_for_the_lead()
+    {
+        var t = await TeamAsync();
+
+        var p = await AskAsync(t, PermissionRoute.Lead, category: "push");
+
+        Assert.Equal((PermissionState.Human, "it sends commits"), (p.State, p.RouteReason));
+        Assert.Empty(await InboxAsync(t, "tl"));
+    }
+
+    [Fact]
     public async Task The_lead_passes_a_request_up_with_a_note()
     {
         var t = await TeamAsync();

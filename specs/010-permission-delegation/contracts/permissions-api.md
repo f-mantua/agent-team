@@ -15,6 +15,8 @@ Paths are relative to `/api/v2/projects/{projectId}`.
 
 Defaults: `leadMinutes` 5, `undoSeconds` 30, `humanMinutes` 15.
 
+A request with a `category` goes to the human, also with `route: "lead"`.
+
 `answer` accepts an answer token (board and phone), always as the human.
 
 | Error | When |

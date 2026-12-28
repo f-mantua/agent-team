@@ -55,9 +55,11 @@ public sealed class PermissionService(ITeamStore store, TimeProvider time, IIdGe
             polled[(p.ProjectId, p.Id)] = now;
 
             var leads = await AvailableLeadsAsync(s, p, now);
-            if (request.Route == PermissionRoute.Human || caller.Role == Roles.Lead || leads.Count == 0)
+            // A category is always the human's, whatever route the caller asks for.
+            var forHuman = request.Route == PermissionRoute.Human || request.Category is not null;
+            if (forHuman || caller.Role == Roles.Lead || leads.Count == 0)
             {
-                var why = request.Route == PermissionRoute.Human ? p.RouteReason
+                var why = forHuman ? p.RouteReason
                     : caller.Role == Roles.Lead ? "a lead's own request" : "no lead is available";
                 p = await AskHumanAsync(s, p with { LeadUntil = null }, why, box, now, reserved: false);
             }

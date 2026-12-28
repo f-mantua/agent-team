@@ -6,16 +6,16 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 
 ## Slice 1: server side (US1, US2, US3)
 
-- [ ] T001 Contracts: `Dtos/Permissions.cs`, routes, tool names, event kinds, `permission_not_found`
-- [ ] T002 Protocol: permission requests in `docs/protocol/v2.md`, answer access extended to them
-- [ ] T003 [US1] Tests: `PermissionServiceTests`: routes, authority, reason required, lead limit, no available lead, the lead's own request
-- [ ] T004 [US2] Tests: an escalated request ignores the lead, names its category, and is decided by the question to `human`
-- [ ] T005 [US3] Tests: undo window, block, too late, human first, no poll, another server run, block and end at once
-- [ ] T006 [P] Tests: repository contract for both stores, migration 0007
-- [ ] T007 `Permission`, `IPermissionRepository`, both stores, migration
-- [ ] T008 `PermissionService`; `YesAnswer` shared with `team permit`
-- [ ] T009 Tests: REST contract (codes, visibility, answer token) and MCP tools
-- [ ] T010 `PermissionsEndpoints`, `PermissionTools`, `PermissionSweep`
+- [x] T001 Contracts: `Dtos/Permissions.cs`, routes, tool names, event kinds, `permission_not_found`
+- [x] T002 Protocol: permission requests in `docs/protocol/v2.md`, answer access extended to them
+- [x] T003 [US1] Tests: `PermissionServiceTests`: routes, authority, reason required, lead limit, no available lead, the lead's own request
+- [x] T004 [US2] Tests: an escalated request ignores the lead, names its category, and is decided by the question to `human`
+- [x] T005 [US3] Tests: undo window, block, too late, human first, no poll, another server run, block and end at once
+- [x] T006 [P] Tests: repository contract for both stores, migration 0007
+- [x] T007 `Permission`, `IPermissionRepository`, both stores, migration
+- [x] T008 `PermissionService`; `YesAnswer` shared with `team permit`
+- [x] T009 Tests: REST contract (codes, visibility, answer token) and MCP tools
+- [x] T010 `PermissionsEndpoints`, `PermissionTools`, `PermissionSweep`
 
 **Checkpoint**: a request can be created, answered, blocked and read through REST and MCP.
 
