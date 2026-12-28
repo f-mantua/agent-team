@@ -60,6 +60,7 @@ public static class ServerHost
         builder.Services.AddTeamMcp();
         builder.Services.AddHostedService<AdminBootstrap>();
         builder.Services.AddHostedService<QuestionExpirySweep>();
+        builder.Services.AddHostedService<PermissionSweep>();
 
         var app = builder.Build();
         app.UseMiddleware<ErrorMapping>();
@@ -74,6 +75,7 @@ public static class ServerHost
         AgentsEndpoints.MapAuthenticated(project);
         MessagesEndpoints.MapAuthenticated(project);
         QuestionsEndpoints.MapAuthenticated(project);
+        PermissionsEndpoints.MapAuthenticated(project);
         EventsEndpoints.MapAuthenticated(project);
         TasksEndpoints.MapAuthenticated(project);
         CommentEndpoints.MapAuthenticated(project);

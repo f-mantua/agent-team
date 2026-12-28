@@ -6,7 +6,7 @@ namespace AgentTeam.Core.Services;
 
 public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingService messaging)
 {
-    private const string Shared = "@claude";
+    internal const string Shared = "@claude";
     private const string Limit = "Claude five-hour limit";
 
     public Task ClearLimitAsync(Agent caller, CancellationToken ct)

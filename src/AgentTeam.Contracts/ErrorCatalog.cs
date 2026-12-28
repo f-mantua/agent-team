@@ -25,6 +25,7 @@ public static class ErrorCatalog
         [ErrorCodes.ContractNotFound] = (404, 4),
         [ErrorCodes.MessageNotFound] = (404, 4),
         [ErrorCodes.ReservationNotFound] = (404, 4),
+        [ErrorCodes.PermissionNotFound] = (404, 4),
         [ErrorCodes.ProjectNameConflict] = (409, 5),
         [ErrorCodes.AgentNameConflict] = (409, 5),
         [ErrorCodes.TeamNameConflict] = (409, 5),

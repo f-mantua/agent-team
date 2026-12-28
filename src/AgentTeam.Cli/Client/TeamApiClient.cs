@@ -94,6 +94,9 @@ public sealed class TeamApiClient : IDisposable
     public Task<List<AgentDto>> ListAgentsAsync(string projectId, string? team, CancellationToken ct) =>
         GetAsync<List<AgentDto>>(P(Routes.Agents, projectId) + (team is null ? "" : "?team=" + Uri.EscapeDataString(team)), ct);
 
+    /// <summary>The agent itself; like any authenticated call, a sign of life for the server.</summary>
+    public Task<AgentDto> MeAsync(string projectId, CancellationToken ct) => GetAsync<AgentDto>(P(Routes.Me, projectId), ct);
+
     public async Task<AgentDto> SetStatusAsync(string projectId, AgentStatus status, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Put, P(Routes.MeStatus, projectId))

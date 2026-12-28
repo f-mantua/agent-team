@@ -835,6 +835,43 @@ public abstract class StoreContractTests
         Assert.NotNull((await store.ReadAsync(s => s.Reservations.GetAsync(a.Id, released.Id)))!.ReleasedAt);
     }
 
+    // ---------- Permissions (010) ----------
+
+    [Fact]
+    public async Task Permissions_round_trip_and_list_by_team_agent_and_open()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        Permission New(string project, string agent, string team) => new(project, Id(), agent, team, "Bash", "tool \"Bash\", input x=\"é\"", "push",
+            "category push", "T-1 Login", PermissionState.Lead, 5, 30, 15, "run-1", T0) { LeadUntil = T0.AddMinutes(5) };
+        var first = New(a.Id, "dev-1", "default");
+        var second = New(a.Id, "dev-2", "backend");
+        var other = New(b.Id, "dev-1", "default");
+        var closed = second with
+        {
+            State = PermissionState.Denied, UndoUntil = T0.AddMinutes(1), HumanUntil = T0.AddMinutes(2), QuestionId = "q", Message = "no", ClosedAt = T0.AddMinutes(3),
+            Answers = [new PermissionAnswerDto("tl@backend", PermissionVerdict.Deny, "not needed", T0.AddMinutes(3))],
+        };
+        await store.WriteAsync(async s =>
+        {
+            await s.Permissions.InsertAsync(first);
+            await s.Permissions.InsertAsync(second);
+            await s.Permissions.InsertAsync(other);
+            await s.Permissions.UpdateAsync(closed);
+            return 0;
+        });
+
+        var read = await store.ReadAsync(s => s.Permissions.GetAsync(a.Id, closed.Id));
+        Assert.Equal(closed with { Answers = [] }, read! with { Answers = [] });
+        Assert.Equal(closed.Answers, read.Answers);
+        Assert.Null(await store.ReadAsync(s => s.Permissions.GetAsync(b.Id, closed.Id)));
+        Assert.Equal([second.Id, first.Id], (await store.ReadAsync(s => s.Permissions.ListAsync(a.Id, false, null, null, 10))).Select(p => p.Id));
+        Assert.Equal([second.Id], (await store.ReadAsync(s => s.Permissions.ListAsync(a.Id, false, null, null, 1))).Select(p => p.Id));
+        Assert.Equal([first.Id], (await store.ReadAsync(s => s.Permissions.ListAsync(a.Id, true, null, null, 10))).Select(p => p.Id));
+        Assert.Equal([second.Id], (await store.ReadAsync(s => s.Permissions.ListAsync(a.Id, false, "backend", null, 10))).Select(p => p.Id));
+        Assert.Equal([first.Id], (await store.ReadAsync(s => s.Permissions.ListAsync(a.Id, false, null, "dev-1", 10))).Select(p => p.Id));
+        Assert.Equal([first.Id, other.Id], (await store.ReadAsync(s => s.Permissions.ListOpenAsync())).Select(p => p.Id));
+    }
+
     // ---------- Events ----------
 
     [Fact]

@@ -105,8 +105,6 @@ public sealed partial class PermitDecision(
     /// <summary>The verdict when the request cannot be shown whole.</summary>
     public const string TooLong = "request too long to show; ask human in a message";
 
-    static readonly HashSet<string> YesWords = new(StringComparer.Ordinal) { "yes", "y", "si", "sì", "ok" };
-
     /// <summary>How long the expired notice may take, after the verdict was given.</summary>
     public static readonly TimeSpan NoticeLimit = TimeSpan.FromSeconds(5);
 
@@ -273,8 +271,7 @@ public sealed partial class PermitDecision(
     /// The whole answer is one yes word (yes, y, si, sì, ok), case, surrounding spaces and trailing punctuation aside
     /// (HOTFIX-005: "yes but not rm" is a no).
     /// </summary>
-    public static bool IsYes(string answer) =>
-        YesWords.Contains(answer.Trim().TrimEnd('.', ',', '!', ';', ':').Trim().ToLowerInvariant());
+    public static bool IsYes(string answer) => YesAnswer.IsYes(answer);
 
     // \z, not $: .NET `$` also matches before a final \n (T-22).
     [GeneratedRegex(@"^[A-Za-z0-9_.-]{1,64}\z")]

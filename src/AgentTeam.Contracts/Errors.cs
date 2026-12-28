@@ -26,6 +26,8 @@ public static class ErrorCodes
     public const string ContractNotFound = "contract_not_found";
     public const string MessageNotFound = "message_not_found";
     public const string ReservationNotFound = "reservation_not_found";
+    /// <summary>010: no such permission request, or the caller may not see it.</summary>
+    public const string PermissionNotFound = "permission_not_found";
     public const string ProjectNameConflict = "project_name_conflict";
     public const string AgentNameConflict = "agent_name_conflict";
     public const string TeamNameConflict = "team_name_conflict";

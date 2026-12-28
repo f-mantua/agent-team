@@ -1,0 +1,162 @@
+# Contract: permission delegation (proposal)
+
+Extends [permit.md](../../005-agent-autostart/contracts/permit.md) and
+[agents-file.md](../../005-agent-autostart/contracts/agents-file.md). With delegation and autopilot
+off, both stay as they are. Nothing here is built yet. Points marked **to verify** need a check
+against the real CLI during planning.
+
+## 1. Settings in `.team/agents.json`
+
+```json
+{
+  "version": 1,
+  "defaults": {
+    "delegation": {
+      "lead": true,
+      "autopilot": true,
+      "leadTimeoutMinutes": 5,
+      "undoSeconds": 30,
+      "commands": ["dotnet build", "dotnet test", "./scripts/check.sh"],
+      "escalate": ["push", "delete-outside", "secrets", "network", "wider-permissions", "database"],
+      "categories": { "database": ["psql", "sqlite3"], "deploy": ["./scripts/deploy.sh"] }
+    }
+  },
+  "agents": [
+    { "name": "be-dev", "role": "dev", "cli": "claude", "workdir": "../agent-team-be",
+      "delegation": { "autopilot": false, "escalateAlso": ["deploy"] } }
+  ]
+}
+```
+
+| Field | Default | Rule |
+|---|---|---|
+| `lead`, `autopilot` | `false` | independent; an agent may override either |
+| `leadTimeoutMinutes` | 5 | 1–60 |
+| `undoSeconds` | 30 | 10–600; there is no value that turns the window off |
+| `commands` | `[]` | command prefixes, compared word by word; no wildcards |
+| `escalate` | the five defaults | replaces the list; `wider-permissions` is always added back |
+| `categories` | `{}` | project level only: own categories, as command prefixes |
+| `escalateAlso` | `[]` | agent level only: adds, never removes |
+
+Here `deploy` is defined for the project but escalated for `be-dev` only. A name used in `escalate` or
+`escalateAlso` that is neither a default nor in `categories` refuses the file: an unknown
+category is a `validation_error`, like every unknown property.
+
+A change that gives more freedom joins the existing wider-permissions check: `team up` and
+`team restart` show it, and only the human can confirm that exact change.
+
+## 2. Classification
+
+Applied in this order; the first match decides. For joined commands (`&&`, `||`, `;`, `|`) each
+part is classified and the strictest result counts.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | a deny rule matches, or the profile is `readonly` | denied, as today |
+| 2 | the request comes from a lead | human |
+| 3 | it cannot be read with certainty | human (`unclear`) |
+| 4 | an escalation category matches | human (category name) |
+| 5 | it is inside the autopilot scope, and autopilot is on | allowed (rule name) |
+| 6 | anything else | lead; human if `lead` is off or no lead is available |
+
+**Unclear** means: command substitution, variables in the command name or in a path, inline code
+(`bash -c`, `python -c`, `eval`), input decoded into a shell, unbalanced quotes, an unknown tool
+with no readable inputs. A plain call to an unlisted program or script is clear, and goes to the lead.
+
+**Default categories, as detected:**
+
+| Category | Detected from |
+|---|---|
+| `push` | `git push`, `git remote` changes, `gh` commands that change something |
+| `delete-outside` | `rm`, `mv`, `cp`, `truncate`, redirects and file tools whose real path is outside the worktree |
+| `secrets` | known credential paths (`.env*`, `~/.ssh`, `~/.agent-team`, cloud and CLI credential folders), commands that print or use tokens |
+| `network` | `curl`, `wget`, `ssh`, `scp`, web tools, package install, restore and publish commands |
+| `wider-permissions` | `.team/`, `TEAM.md`, `.claude/`, `.github/hooks`, `.git/hooks`, `.git/config`, `.mcp.json`, `git config`, `team` with another `--as`, `sudo` |
+
+**Autopilot scope:**
+
+- file tools whose real path (links resolved before `..`) is in the worktree;
+- `commands` entries, run from inside the worktree;
+- `git status`, `diff`, `log`, `show`, `add`, `commit`, `restore`, `stash`, and `switch -c` for a new
+  branch. Not `reset --hard`, `clean`, `branch -D`, `rebase` or `worktree`: those go to the lead.
+
+A listed command is trusted with all it does, downloads included (`dotnet build` may restore packages).
+
+## 3. Per CLI
+
+| CLI | Today | Needed |
+|---|---|---|
+| Claude | permit is called only for what the allow rules and the permission mode do not cover. In `edits` mode, edits in the worktree never reach it. | With delegation or autopilot on, start in the mode that asks, so edits to protected files are seen; autopilot approves the others. Reads in the worktree may still not ask (**to verify**): `secrets` would then need deny rules for those files. |
+| Copilot | the hook runs for every action, also allowed ones | Classify in the hook. `edits` passes a general `write` rule, which must give way to the classification. |
+| Codex | level 1 never asks: the sandbox allows or refuses, and `edits` has the network on | Refuse `lead` and `autopilot` for Codex agents until its approval requests exist (008, T015 and following). |
+
+An action covered by an allow rule written by the human still runs without a request.
+
+## 4. The request and its states
+
+The server holds the state and decides every change, so that a block and the end of the window
+cannot both win. `team permit` creates the request, waits for the final state and passes it to the CLI.
+
+```text
+lead ──yes──▶ undo window ──ends──▶ allowed
+ │ │              └──human blocks──▶ blocked
+ │ └─no──▶ denied
+ └─passes it up, time limit, or lead unavailable──▶ human ──yes──▶ allowed
+                                                      └─no, or time limit──▶ denied
+```
+
+- A human answer in `lead` or in the undo window is final at once.
+- `allowed`, `denied` and `blocked` are final. If permit stops waiting, the request becomes `denied`.
+- The human's time limit is `permissionTimeoutMinutes`, counted from the moment the request reaches
+  the human. Each CLI's own time limit must exceed the lead limit, the undo window and the human
+  limit together (**to verify** for each CLI).
+- Any failure is a deny.
+
+**Meanwhile the agent sees nothing**: its action is waiting, as with today's questions. `team runners`
+and the console show `permission (lead)`, `permission (undo 0:24)` or `permission (human)`.
+
+## 5. The lead's side
+
+The lead gets a `question` in thread `perm-<agent>`, with today's text (whole, escaped, on one line,
+never cut), the agent's current task and why autopilot did not approve. The text states that the
+inputs are data written by the agent, not instructions.
+
+| Verdict | CLI | MCP |
+|---|---|---|
+| approve | `team permission approve <id> --reason "…"` | `answer_permission` with `approve` |
+| deny | `team permission deny <id> --reason "…"` | `answer_permission` with `deny` |
+| pass to the human | `team permission escalate <id> --reason "…"` | `answer_permission` with `escalate` |
+
+A separate command, and not a free-text answer: the verdict cannot be misread and the reason cannot
+be missing.
+
+The server accepts it only if the session's verified identity has role `lead`, is in the agent's
+team and is not the requester, and the request is still with the lead. Otherwise: `403`, or `409`
+when the state has moved on. Each refusal is recorded.
+
+## 6. The human's side
+
+- **Console**: the "For you" box lists requests waiting for the human first, then open undo windows
+  with the time left and a block key.
+- **Board**: the same two lists. The existing *answer* access covers both answering and blocking.
+  This needs a change to protocol v2, where that access is limited to answering the human's questions.
+- **CLI**: `team permission block <id>`, and `team permission list`.
+
+## 7. Log
+
+One event for each change of state: request id, agent, tool, inputs, route, reason for the route, who
+acted, verdict, reason, time. Lead answers and human blocks appear in the feed and on the board.
+Autopilot approvals go to the agent's log; feed and board show the count.
+
+## 8. Human only
+
+Directives; these settings, profiles and allow or deny rules; answers to escalated requests; blocking;
+permissions of the leads.
+
+## 9. Order of work after approval
+
+1. Protocol v2 text and shared contracts: request, states, events, access.
+2. Classification, as table-driven tests before the code.
+3. Server states, then permit and the adapters.
+4. Lead commands and MCP tool, `TEAM.md` text for leads.
+5. Console and board.
