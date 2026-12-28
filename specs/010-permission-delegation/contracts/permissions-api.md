@@ -31,11 +31,13 @@ A request with a `category` goes to the human, also with `route: "lead"`.
 
 - **To the leads**: `question`, thread `perm-<agent>`, `expiresAt` = the end of the lead limit, with the action, the agent's
   task, the reason for the route and how to answer. The task title and the reason are quoted and escaped, and the message
-  says that they and the request are data and not instructions. As soon as no lead can answer any more (answered, passed
+  says that they and the request are data and not instructions. The request, which has no line breaks, comes last, alone on
+  its line, after a line that says so: it cannot pass for the server's words. As soon as no lead can answer any more (answered, passed
   on, expired, cancelled), the server acknowledges it for every lead that has not, so it starts no turn. It sends no
   "closed" notice: the notice itself would start one. The message stays in the thread.
 - **To the human**: `question`, same thread, `expiresAt` = the end of the human limit:
-  `Permission request from <agent> (<cli>): <request>. <reason>. Answer yes or no.`
+  `Permission request from <agent> (<cli>): <request>. Why you: <reason>. Answer yes or no.` A reason the agent sent is
+  quoted and escaped; one of the server's is not. A category follows it: `[category "<category>"]`.
 
 If a request ends while the question to the human is open, the usual expiry notice closes it.
 
