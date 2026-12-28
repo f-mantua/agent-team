@@ -82,6 +82,12 @@ public class PermissionsEndpointsTests
         await HttpAssert.ErrorAsync(await s.Dev.PostJsonAsync(Api.P(Routes.Permissions, s.Pid), Good with { UndoSeconds = 0 }), 400, ErrorCodes.ValidationError);
         await HttpAssert.ErrorAsync(await s.AnswerAsync(s.Dev, p.Id, new { verdict = "approve", reason = "x" }), 403, ErrorCodes.Forbidden);
         await HttpAssert.ErrorAsync(await s.Human.PostJsonAsync(Api.P(Routes.Permissions, s.Pid), Good), 403, ErrorCodes.Forbidden);
+        // The route is one of two strings, exactly: a number, a list of names or another case is not one of them.
+        foreach (var route in (string[])["0", "1", "\"0\"", "\"lead, human\"", "\"lead,lead\"", "\"Lead\"", "\" lead\"", "\"\"", "null", "true", "{}"])
+        {
+            using var body = new StringContent($$"""{ "tool": "Bash", "request": "make", "reason": "x", "route": {{route}} }""", System.Text.Encoding.UTF8, "application/json");
+            await HttpAssert.ErrorAsync(await s.Dev.PostAsync(Api.P(Routes.Permissions, s.Pid), body, TestContext.Current.CancellationToken), 400, ErrorCodes.ValidationError);
+        }
         await HttpAssert.ErrorAsync(await s.AnswerAsync(s.Human, "nope", new { verdict = "deny" }), 404, ErrorCodes.PermissionNotFound);
         await HttpAssert.ErrorAsync(await s.AnswerAsync(s.Human, p.Id, new { verdict = "block" }), 409, ErrorCodes.InvalidTransition);
         (await s.AnswerAsync(s.Human, p.Id, new { verdict = "deny" })).EnsureSuccessStatusCode();

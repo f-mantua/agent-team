@@ -1,9 +1,35 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace AgentTeam.Contracts;
 
 // 010: permission requests (specs/010-permission-delegation/contracts/permissions-api.md).
 
 /// <summary>Where a request goes first, as `team permit` classified it; the server may only make it stricter.</summary>
 public enum PermissionRoute { Lead, Human }
+
+/// <summary>
+/// Exactly "lead" or "human". The usual enum converter also takes numbers and lists of names, and 0 is `Lead`: a value
+/// nobody meant would reach the lead.
+/// </summary>
+public sealed class PermissionRouteConverter : JsonConverter<PermissionRoute>
+{
+    public override PermissionRoute Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? reader.GetString() : null) switch
+        {
+            "lead" => PermissionRoute.Lead,
+            "human" => PermissionRoute.Human,
+            _ => throw new JsonException("route must be 'lead' or 'human'."),
+        };
+
+    public override void Write(Utf8JsonWriter writer, PermissionRoute value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value switch
+        {
+            PermissionRoute.Lead => "lead",
+            PermissionRoute.Human => "human",
+            _ => throw new JsonException("route must be 'lead' or 'human'."),
+        });
+}
 
 /// <summary>Lead, Undo and Human are open; the others are final.</summary>
 public enum PermissionState { Lead, Undo, Human, Allowed, Denied, Blocked }
@@ -16,6 +42,7 @@ public sealed record CreatePermissionRequest
     public required string Tool { get; init; }
     /// <summary>The whole action on one line, never cut.</summary>
     public required string Request { get; init; }
+    [JsonConverter(typeof(PermissionRouteConverter))] // on the property: on the type, the options' converter would win
     public required PermissionRoute Route { get; init; }
     /// <summary>Why it takes this route.</summary>
     public required string Reason { get; init; }
