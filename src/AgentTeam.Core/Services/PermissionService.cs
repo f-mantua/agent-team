@@ -66,7 +66,7 @@ public sealed class PermissionService(ITeamStore store, TimeProvider time, IIdGe
 
             var leads = await AvailableLeadsAsync(s, p, now);
             // A category is always the human's, whatever route the caller asks for.
-            var forHuman = request.Route == PermissionRoute.Human || request.Category is not null;
+            var forHuman = request.Route != PermissionRoute.Lead || request.Category is not null;
             if (forHuman || caller.Role == Roles.Lead || leads.Count == 0)
             {
                 var why = forHuman ? p.RouteReason
@@ -462,6 +462,10 @@ public sealed class PermissionService(ITeamStore store, TimeProvider time, IIdGe
         if (r.Category is not null)
         {
             Required(r.Category, "category", 64);
+        }
+        if (!Enum.IsDefined(r.Route)) // JSON lets any number through
+        {
+            throw TeamException.Validation("route must be 'lead' or 'human'.", ("field", "route"));
         }
         Range(r.LeadMinutes, "leadMinutes", 1, 60);
         Range(r.UndoSeconds, "undoSeconds", 10, 600);

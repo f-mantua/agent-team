@@ -614,7 +614,7 @@ public class PermissionServiceTests
             good with { Tool = "" }, good with { Tool = "a\nb" }, good with { Request = " " }, good with { Request = new string('x', 8001) },
             good with { Request = "a\nb" }, good with { Reason = "" }, good with { Reason = new string('x', 301) }, good with { Category = "a\nb" },
             good with { LeadMinutes = 0 }, good with { LeadMinutes = 61 }, good with { UndoSeconds = 9 }, good with { UndoSeconds = 601 },
-            good with { HumanMinutes = 0 }, good with { HumanMinutes = 121 },
+            good with { HumanMinutes = 0 }, good with { HumanMinutes = 121 }, good with { Route = (PermissionRoute)99 },
         ];
 
         foreach (var request in bad)

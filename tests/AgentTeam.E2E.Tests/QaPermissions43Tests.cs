@@ -345,6 +345,7 @@ public sealed class QaPermissions43Tests : IAsyncLifetime
         {
             await PollAsync(p.Id);
             clock.Advance(20.5);
+            await BusyAsync("tl"); // at work, only silent: its runner shows a sign of life every 10 s
         }
 
         Assert.Equal(ErrorCodes.InvalidTransition, await AnswerAsync("tl", p.Id, "approve"));

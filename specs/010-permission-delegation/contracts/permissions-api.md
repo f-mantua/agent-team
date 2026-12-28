@@ -21,7 +21,7 @@ A request with a `category` goes to the human, also with `route: "lead"`.
 
 | Error | When |
 |---|---|
-| 400 `validation_error` | a field out of range, a lead's answer without a reason, a verdict the caller cannot give |
+| 400 `validation_error` | a field out of range, a route other than `lead` and `human`, a lead's answer without a reason, a verdict the caller cannot give |
 | 403 `forbidden` | the caller is not a lead of that team, or is the agent itself; the human creates a request |
 | 404 `permission_not_found` | unknown, or not visible to the caller |
 | 409 `invalid_transition` | open, but not where this verdict applies (a lead answers an escalated request) |
