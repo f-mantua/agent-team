@@ -38,12 +38,21 @@ allow `{"behavior":"allow"}`, deny `{"behavior":"deny","message":"<reason>"}`, o
 - A failure of permit (exception, server down) → print a deny with the reason, exit 0 (never
   rely on Copilot's failure handling).
 
+### `team permit --claude-hook` (Claude Code, only with delegation or autopilot on)
+
+A `PreToolUse` hook that makes Claude ask for actions it would run by itself. It decides nothing:
+[010, delegation.md §3](../../010-permission-delegation/contracts/delegation.md).
+
 ## Decision procedure (shared)
+
+With delegation or autopilot on, the steps below are replaced by a request to the server
+([010, delegation.md §4](../../010-permission-delegation/contracts/delegation.md)).
 
 1. Write `permission.json` in `AGENT_TEAM_RUNNER_DIR` (if set).
 2. Send `human` a `question` (thread `perm-<agent>`):
-   `Permission request from <agent> (<cli>): tool "<tool>", input <name>="<value>", <name>="<value>"…, in "<cwd>". Answer yes or no.`
-   Every field of the tool input is shown (HOTFIX-005), in order, as `name="value"` (strings as they
+   `Permission request from <agent> (<cli>). Answer yes or no. The request, all of the last line, as the agent wrote it:`
+   and on the next line, the last one: `tool "<tool>", input <name>="<value>", <name>="<value>"…, in "<cwd>"`
+   (010: nothing in the request can pass for the words around it). Every field of the tool input is shown (HOTFIX-005), in order, as `name="value"` (strings as they
    are, other values as their JSON text; a name outside `[A-Za-z0-9_.-]` is quoted too; no fields:
    `input (none)`). Every value is shown whole, never summarized (PR #15 review 2). Each
    value is JSON-quoted on one line (PR #14): `"` `\` escaped, `\n` `\r` `\t` and every other

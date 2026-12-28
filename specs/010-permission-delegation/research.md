@@ -111,6 +111,11 @@ wrote down each call and allowed it.
    classifies again and routes the request. It must also say nothing for an action that a human's allow rule covers, or those
    rules would no longer win. If the hook cannot decide, it answers `ask`.
 2. **Mode**: `default` asks for edits, protected files included.
+
+   **Point 1 checked with the built `team`** (2026-12-28, one run of 5 actions, our `--settings`, no permission tool, so an action that
+   asks is refused): `cat notes.txt` runs; `cat .env` and Read `.env` are refused with our reason (`secrets: …`); after
+   `cd sub`, `pwd` still prints the working folder, thanks to `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1`. permit relies on
+   that for relative paths.
 3. **Time limits**: the longest wait is 60 + 10 + 120 = 190 minutes, so both limits become at most 191 minutes. Claude started
    with `MCP_TOOL_TIMEOUT` = 11 460 000. That a wait of this length really works was not tested, for Claude or for
    Copilot (`timeoutSec` = 11 460): it would take a session of hours. If a CLI gives up earlier, permit stops polling and

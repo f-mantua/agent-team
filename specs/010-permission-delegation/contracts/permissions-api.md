@@ -36,8 +36,8 @@ A request with a `category` goes to the human, also with `route: "lead"`.
   on, expired, cancelled), the server acknowledges it for every lead that has not, so it starts no turn. It sends no
   "closed" notice: the notice itself would start one. The message stays in the thread.
 - **To the human**: `question`, same thread, `expiresAt` = the end of the human limit:
-  `Permission request from <agent> (<cli>): <request>. Why you: <reason>. Answer yes or no.` A reason the agent sent is
-  quoted and escaped; one of the server's is not. A category follows it: `[category "<category>"]`.
+  `Permission request from <agent> (<cli>). Why you: <reason>. Answer yes or no. The request, all of the last line, as the
+  agent wrote it:`, then the request alone on the last line, as for the leads. A reason the agent sent is quoted and escaped; one of the server's is not. A category follows it: `[category "<category>"]`.
 
 If a request ends while the question to the human is open, the usual expiry notice closes it.
 

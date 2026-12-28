@@ -295,7 +295,7 @@ public sealed partial class PermitDecision(
     (string Body, bool Complete) Describe(PermitRequest request)
     {
         var (text, complete) = Action(request);
-        var body = $"Permission request from {agent.Name} ({agent.Cli}): {text}. Answer yes or no.";
+        var body = PermissionQuestion.Body(agent.Name, agent.Cli, text);
         return (body, complete && body.Length <= MaxQuestion);
     }
 

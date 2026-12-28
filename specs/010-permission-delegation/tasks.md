@@ -30,7 +30,7 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 - [x] T017 [US2] `ShellReader`, `Classifier`
 - [x] T018 [US1] Tests: `team permit` with delegation on (allow, deny, blocked, server down) and off (unchanged)
 - [x] T019 [US1] `PermitDecision`, `CopilotHook` (the `write` rule gives way), `ClaudeAdapter` mode and time limits
-- [ ] T019a Tests, then code: in the question to the human the request cannot imitate the words around it, as in the leads'
+- [x] T019a Tests, then code: in the question to the human the request cannot imitate the words around it, as in the leads'
   question since slice 1. Both writers: `PermitDecision` (005) and `PermissionService.AskHumanAsync`. Update
   `specs/005-agent-autostart/contracts/permit.md` and `contracts/permissions-api.md`, and check what the console's "For you" box
   leaves out of the text
@@ -39,8 +39,10 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
   first check what clients and stored data send as numbers; then tests and code, and the protocol text if it changes
 - [x] T020 Tests, then code: the turn clock pauses while the request is open; `permission (lead)` in `team runners`
 - [x] T021 Tests, then code: `team permission list|approve|deny|escalate|block`
-- [ ] T022 `TEAM.md` template: text for leads
-- [ ] T023 E2E: lead approves, denies, escalates; push reaches the human
+- [x] T022 `TEAM.md` template: text for leads
+- [x] T023 E2E: lead approves, denies, escalates; push reaches the human
+- [ ] T023a After the rebase onto the main with T-41: `ProjectView.Wrapper` (console, "For you" box) strips the old words around
+  the request; follow `PermissionQuestion.Body`, tests first
 
 **Checkpoint**: delegation can be turned on; the human blocks with `team permission block`.
 

@@ -52,6 +52,8 @@ public class ClaudeAdapterTests
         "Bash(team --as be-dev contract show:*)", "Bash(team --as be-dev contract list:*)",
         "Bash(team --as be-dev contract subscribe:*)", "Bash(team --as be-dev reserve:*)",
         "Bash(team --as be-dev release:*)", "Bash(team --as be-dev reservations:*)",
+        "Bash(team --as be-dev permission list:*)", "Bash(team --as be-dev permission approve:*)",
+        "Bash(team --as be-dev permission deny:*)", "Bash(team --as be-dev permission escalate:*)",
         "Read(./**)",
     ];
 

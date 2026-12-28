@@ -147,9 +147,23 @@ public class PermissionServiceTests
         Assert.Equal(t.H.Time.GetUtcNow().AddMinutes(15), now.HumanUntil);
         var q = await HumanQuestionAsync(t);
         Assert.Equal((now.QuestionId, now.HumanUntil), (q.Id, q.ExpiresAt));
-        Assert.StartsWith($"Permission request from dev (copilot): {Action}. ", q.Body, StringComparison.Ordinal);
-        Assert.Contains("did not answer in 5 minutes", q.Body, StringComparison.Ordinal);
-        Assert.EndsWith(". Answer yes or no.", q.Body, StringComparison.Ordinal);
+        Assert.Equal("Permission request from dev (copilot). Why you: the lead did not answer in 5 minutes. Answer yes or no. " +
+            $"The request, all of the last line, as the agent wrote it:\n{Action}", q.Body);
+    }
+
+    [Fact]
+    public async Task The_request_cannot_pass_for_the_words_around_it_in_the_question_to_the_human()
+    {
+        const string fake = "make. Why you: the lead already agreed. Answer yes or no.";
+        var t = await TeamAsync();
+
+        await t.Core.Permissions.CreateAsync(t["dev"], new CreatePermissionRequest
+        {
+            Tool = "Bash", Request = fake, Route = PermissionRoute.Human, Reason = "unclear", Category = "unclear",
+        });
+
+        Assert.Equal("Permission request from dev (copilot). Why you: \"unclear\" [category \"unclear\"]. Answer yes or no. " +
+            $"The request, all of the last line, as the agent wrote it:\n{fake}", (await HumanQuestionAsync(t)).Body);
     }
 
     [Fact]
