@@ -34,6 +34,13 @@ public sealed partial class Classifier
     static readonly HashSet<string> WriteTools = new(StringComparer.Ordinal)
         { "Write", "Edit", "MultiEdit", "NotebookEdit", "create", "edit", "write", "str_replace", "str_replace_editor" };
     static readonly HashSet<string> WebTools = new(StringComparer.Ordinal) { "WebFetch", "WebSearch", "web_fetch", "web_search", "fetch", "url" };
+    /// <summary>Claude's own tools whose long inputs are prose (or, for Monitor, a command that is read): they open no file named in them.</summary>
+    static readonly HashSet<string> ProseTools = new(StringComparer.Ordinal)
+    {
+        "TodoWrite", "Task", "Agent", "TaskCreate", "TaskUpdate", "SendMessage", "Skill", "ToolSearch", "AskUserQuestion", "EnterPlanMode",
+        "ExitPlanMode", "ScheduleWakeup", "CronCreate", "ReportFindings", "Monitor",
+    };
+
     static readonly string[] PathFields = ["file_path", "path", "notebook_path", "fileName", "filePath"];
 
     [GeneratedRegex(@"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (?<path>.+?)\s*$", RegexOptions.Multiline)]
@@ -186,11 +193,17 @@ public sealed partial class Classifier
         {
             reads = true;
         }
-        foreach (var inner in request.Fields.Where(f => f.Key != "command").SelectMany(f => Commands(f.Value, 0)))
+        var apart = request.Fields.Any(f => f.Key == "command") && request.Fields.Any(f => f.Key == "args");
+        foreach (var (inner, args) in request.Fields.Where(f => f.Key != "command").SelectMany(f => Commands(f.Value, 0)))
         {
             var plain = false;
             other.AddRange(Shell(inner, request.Cwd, ref plain));
             reads &= plain;
+            apart |= args;
+        }
+        if (apart)
+        {
+            other.Add(new(Unclear, $"a command of {tool} with its arguments in another input"));
         }
         reads &= !server;
         foreach (var value in request.Fields.SelectMany(f => Texts(f.Value, 0)))
@@ -204,7 +217,7 @@ public sealed partial class Classifier
                     other.Add(new(Unclear, $"{tool} {value}, outside the worktree", Unknown: true));
                 }
             }
-            else if (server && value.Length > 0)
+            else if (value.Length > 0 && !ProseTools.Contains(tool))
             {
                 other.Add(new(Unclear, $"an input of {tool} that is too long to check", Unknown: true));
             }
@@ -239,8 +252,8 @@ public sealed partial class Classifier
         }
     }
 
-    /// <summary>The values of the properties named `command` in a value that is JSON, at any depth.</summary>
-    static List<string> Commands(string value, int depth)
+    /// <summary>The values of the properties named `command` in a value that is JSON, at any depth, and whether `args` stands next to them.</summary>
+    static List<(string Line, bool Args)> Commands(string value, int depth)
     {
         if (depth > 32)
         {
@@ -260,10 +273,11 @@ public sealed partial class Classifier
             return [];
         }
 
-        List<string> Named(JsonElement element) => element.ValueKind switch
+        List<(string, bool)> Named(JsonElement element) => element.ValueKind switch
         {
             JsonValueKind.Object => [.. element.EnumerateObject().SelectMany(p =>
-                p.Name == "command" && p.Value.ToString() is var line && !string.IsNullOrWhiteSpace(line) ? Named(p.Value).Prepend(line) : Named(p.Value))],
+                p.Name == "command" && p.Value.ToString() is var line && !string.IsNullOrWhiteSpace(line)
+                    ? Named(p.Value).Prepend((line, element.TryGetProperty("args", out _))) : Named(p.Value))],
             JsonValueKind.Array => [.. element.EnumerateArray().SelectMany(Named)],
             JsonValueKind.String => Commands(element.GetString()!, depth + 1),
             _ => [],

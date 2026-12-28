@@ -246,11 +246,11 @@ public sealed partial class Classifier
         }
 
         /// <summary>A pattern the program expands itself, below <paramref name="folders"/>.</summary>
-        void Filter(string pattern, IEnumerable<string> folders, bool writes)
+        void Filter(string pattern, IEnumerable<string> folders, bool writes, bool settings = true)
         {
             foreach (var folder in folders.Distinct())
             {
-                if (owner._paths.Reached(pattern, folder) is not { } reached)
+                if (owner._paths.Reached(pattern, folder, writes) is not { } reached)
                 {
                     Add(Unclear, $"the files {pattern} matches");
                     continue;
@@ -263,7 +263,7 @@ public sealed partial class Classifier
                 {
                     Add(Wider, $"{_shown} ({pattern} can match settings or rules of agents)");
                 }
-                else if (reached.Settings)
+                else if (reached.Settings && settings)
                 {
                     AddUnknown($"{_shown} ({pattern} can match settings or rules of agents)");
                 }

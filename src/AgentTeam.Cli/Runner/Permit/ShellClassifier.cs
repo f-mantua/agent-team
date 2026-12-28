@@ -19,6 +19,9 @@ public sealed partial class Classifier
         "branch tag checkout switch restore reset rebase merge cherry-pick revert stash clean worktree rm mv init gc fsck prune notes bisect reflog " +
         "range-diff format-patch archive bundle remote config submodule lfs subtree sparse-checkout check-ignore rerere pack-refs");
 
+    /// <summary>They delete or overwrite files of the worktree, those a pattern matches included.</summary>
+    static readonly HashSet<string> GitOverwrites = Set("rm checkout restore reset clean stash sparse-checkout submodule");
+
     static readonly HashSet<string> GitPush = Set("push send-pack send-email svn p4 http-push");
     static readonly HashSet<string> GitNetwork = Set("fetch pull clone ls-remote fetch-pack request-pull");
 
@@ -719,8 +722,18 @@ public sealed partial class Classifier
                 foreach (var word in args[(i + 1)..].Where(a => !a.Text.StartsWith('-') && !_text.Contains(a)
                     && (a.Text.StartsWith(':') || a.Text.IndexOfAny(['*', '?', '[', '\\']) >= 0)))
                 {
-                    // git expands these itself: `git show ':(glob).env'`, `git diff -- '.e*'`.
-                    Filter(PathspecMagic().Replace(word.Text, ""), folders, writes: false);
+                    // git expands these itself: `git show ':(glob).env'`, `git diff -- '.e*'`. Nothing is written in the files, so
+                    // `git add '*.md'` is ordinary; a pattern that is one plain name counts as that name.
+                    var pattern = PathspecMagic().Replace(word.Text, "");
+                    Filter(pattern, folders, writes: false, settings: pattern.IndexOfAny(['*', '?', '[']) < 0);
+                }
+            }
+            if (verb == "stash" && first is not ("show" or "list") && rest.Exists(r => r is "--include-untracked" or "--all" || ShortOptions(r).Split('m')[0].IndexOfAny(['u', 'a']) >= 0))
+            {
+                // Later any `git log -p --all` shows what it takes, ignored files too, and names none of them.
+                foreach (var folder in folders.Select(f => owner._paths.IsInside(f) ? owner._paths.Root : f).Distinct())
+                {
+                    owner.Search(_found, folder, _shown, hidden: true, links: false, _ => false);
                 }
             }
             if ((verb == "stash" && first == "show" && rest.Exists(r => r == "--include-untracked" || ShortOptions(r).Contains('u')))
@@ -728,7 +741,8 @@ public sealed partial class Classifier
             {
                 Add(Unclear, "the untracked files of a stash");
             }
-            if (!reads && args[(i + 1)..].Exists(a => !a.Text.StartsWith('-') && !_text.Contains(a) && (a.Text.StartsWith(':') || a.Text.IndexOfAny(['*', '?', '[']) >= 0)))
+            if (!reads && GitOverwrites.Contains(verb)
+                && args[(i + 1)..].Exists(a => !a.Text.StartsWith('-') && !_text.Contains(a) && (a.Text.StartsWith(':') || a.Text.IndexOfAny(['*', '?', '[', '\\']) >= 0)))
             {
                 // git expands these itself, in all its folders: `git rm '*.md'`, `git restore ':(top)x'`.
                 Add(Unclear, $"the files git {verb} changes");

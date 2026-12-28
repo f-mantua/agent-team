@@ -113,7 +113,8 @@ public sealed partial class Classifier
                     Filter(target.Text.TrimStart('!'), _here, writes: true);
                     continue;
                 }
-                if (_here.SelectMany(h => owner._paths.Expand(target.Text, target.Glob, h) ?? []).Any(f => owner._paths.IsRootOrAbove(f) || SensitivePaths.HoldsSettings(f)))
+                if (_here.SelectMany(h => owner._paths.Expand(target.Text, target.Glob, h) ?? []).Any(f => owner._paths.IsRootOrAbove(f) || SensitivePaths.HoldsSettings(f)
+                    || owner._paths.SettingsIn(f) is null or { Count: > 0 }))
                 {
                     Add(Wider, $"{_shown} (it writes in a folder that holds settings of agents)");
                 }

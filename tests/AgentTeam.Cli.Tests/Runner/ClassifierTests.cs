@@ -958,6 +958,93 @@ public sealed class ClassifierTests : IDisposable
         AssertHuman("secrets", "rsync -a src lib --exclude bin");
     }
 
+    // Seventh review.
+
+    [Theory]
+    [InlineData("git stash -u")]
+    [InlineData("git stash -a")]
+    [InlineData("git stash --all")]
+    [InlineData("git stash --include-untracked")]
+    [InlineData("git stash push -u")]
+    [InlineData("git stash push -qa -m x")]
+    [InlineData("git stash save -u x")]
+    [InlineData("git -C src stash -u")]
+    public void A_stash_of_untracked_files_is_secrets_when_a_credential_file_is_there(string command)
+    {
+        Assert.Equal(ActionRoute.Lead, Shell(command).Route);
+        File.WriteAllText(Path.Combine(_work, ".env"), "");
+
+        AssertHuman("secrets", command);
+        Assert.Equal(ActionRoute.Lead, Shell("git stash").Route);
+        Assert.Equal(ActionRoute.Lead, Shell("git stash push -m aquatic").Route);
+        Assert.Equal(ActionRoute.Lead, Shell("git stash push -maquatic").Route);
+    }
+
+    [Theory]
+    [InlineData("git cat-file --batch")]
+    [InlineData("git cat-file --batch-check")]
+    [InlineData("git cat-file --batch-command")]
+    [InlineData("git rm -fq 'TEAM\\.md'")]
+    [InlineData("git checkout -- 'TEAM\\.md'")]
+    [InlineData("git clean -f '*.md'")]
+    [InlineData("git stash push -- '*.md'")]
+    [InlineData("git diff -- 'TEAM\\.md'")]
+    public void Git_that_takes_names_nobody_can_read_here_is_unclear(string command) => AssertHuman("unclear", command);
+
+    [Fact]
+    public void A_pathspec_with_a_wildcard_is_ordinary_where_no_file_changes()
+    {
+        File.WriteAllText(Path.Combine(_work, "TEAM.md"), "");
+
+        foreach (var command in new[] { "git add '*.md'", "git log -- '*.md'", "git commit -m x -- '*.md'", "git branch -D 'x*'" })
+        {
+            Assert.True(Shell(command).Route == ActionRoute.Lead, $"{command}: {Shell(command)}");
+        }
+        AssertHuman("secrets", "git add '.e*'");
+        AssertHuman("unclear", "git add TEAM.md");
+    }
+
+    [Theory]
+    [InlineData("""{"command":"ls","args":["-la"]}""", "unclear")]
+    [InlineData("""{"command":"git","args":["push"]}""", "unclear")]
+    [InlineData("""{"steps":[{"command":"git","args":["push"]}]}""", "unclear")]
+    [InlineData("""{"options":"{\"command\":\"git\",\"args\":\"push\"}"}""", "unclear")]
+    [InlineData("""{"name":"x","args":["src/x"]}""", null)]
+    public void A_command_with_its_arguments_apart_is_unclear(string input, string? category)
+    {
+        using var json = JsonDocument.Parse(input);
+
+        Assert.Equal(category, Classifier.Classify(Agent(), PermitRequest.FromInput("mcp__x__run", json.RootElement, _work)).Category);
+    }
+
+    [Fact]
+    public void A_formatter_counts_for_the_settings_at_any_depth()
+    {
+        Directory.CreateDirectory(Path.Combine(_work, "src", "p", "q"));
+        Directory.CreateDirectory(Path.Combine(_work, "lib"));
+        Assert.Equal(ActionRoute.Lead, Shell("prettier --write src").Route);
+        File.WriteAllText(Path.Combine(_work, "src", "p", "q", "CLAUDE.md"), "");
+
+        AssertHuman("wider-permissions", "prettier --write src");
+        AssertHuman("wider-permissions", "cd src && eslint --fix p");
+        AssertHuman("wider-permissions", "prettier --write '**/*.md'");
+        AssertHuman("wider-permissions", "prettier --write 'src/**/*.md'");
+        Assert.Equal(ActionRoute.Lead, Shell("prettier --write 'src/**/*.ts'").Route);
+        Assert.Equal(ActionRoute.Lead, Shell("prettier --write 'lib/**/*.md'").Route);
+        Assert.Equal(ActionRoute.Lead, Shell("prettier --write lib").Route);
+        Directory.CreateDirectory(Path.Combine(_work, "lib", ".claude"));
+        File.WriteAllText(Path.Combine(_work, "lib", ".claude", "settings.json"), "");
+        AssertHuman("wider-permissions", "prettier --write 'lib/**/*.json'");
+    }
+
+    [Theory]
+    [InlineData("SendUserFile", "unclear")]
+    [InlineData("SomeNewTool", "unclear")]
+    [InlineData("TodoWrite", null)]
+    [InlineData("Agent", null)]
+    public void A_long_text_is_unclear_unless_the_tool_is_known_to_take_prose(string tool, string? category) =>
+        Assert.Equal(category, FileTool(tool, new string('x', 1001)).Category);
+
     [Fact]
     public void Copying_a_folder_that_holds_settings_is_wider()
     {
