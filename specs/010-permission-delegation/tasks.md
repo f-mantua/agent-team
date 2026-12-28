@@ -34,6 +34,8 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
   question since slice 1. Both writers: `PermitDecision` (005) and `PermissionService.AskHumanAsync`. Update
   `specs/005-agent-autostart/contracts/permit.md` and `contracts/permissions-api.md`, and check what the console's "For you" box
   leaves out of the text
+- [ ] T019b Consider `allowIntegerValues: false` in `TeamJson`: today `route: 0` means `lead`. It affects every enum of the API, so
+  first check what clients and stored data send as numbers; then tests and code, and the protocol text if it changes
 - [ ] T020 Tests, then code: the turn clock pauses while the request is open; `permission (lead)` in `team runners`
 - [ ] T021 Tests, then code: `team permission list|approve|deny|escalate|block`
 - [ ] T022 `TEAM.md` template: text for leads
