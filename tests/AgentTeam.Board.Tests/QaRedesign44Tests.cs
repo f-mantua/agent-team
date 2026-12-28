@@ -212,6 +212,44 @@ public sealed class QaRedesign44Tests(BoardFixture board) : IClassFixture<BoardF
         Assert.True(problems.Count == 0, string.Join('\n', problems));
     }
 
+    [Theory]
+    [InlineData(ColorScheme.Light)]
+    [InlineData(ColorScheme.Dark)]
+    public async Task Offline_agents_and_failed_turns_use_the_error_colour(ColorScheme scheme)
+    {
+        var project = await board.SeedProjectAsync("badge-" + scheme);
+        await new ProjectSeed(board, project).JoinAsync("alice");
+        board.Time.Advance(TimeSpan.FromMinutes(11));
+        var page = await board.NewPageAsync();
+        await page.EmulateMediaAsync(new() { ColorScheme = scheme });
+        var log = new RunnerLogStub();
+        var now = DateTimeOffset.UtcNow;
+        log.Turns.Add(RunnerLogStub.Turn(1, now.AddMinutes(-3), now, "ok"));
+        log.Turns.Add(RunnerLogStub.Turn(2, now.AddMinutes(-2), now, "failed"));
+        log.Turns.Add(RunnerLogStub.Turn(3, now.AddMinutes(-1), now, "auth_failed"));
+        await log.InstallAsync(page);
+        await page.GotoAsync(project.AccessUrl);
+        await page.GetByTestId("nav-agents").ClickAsync();
+        await page.GetByTestId("agent-row-alice").ClickAsync();
+        await Expect(page.GetByTestId("av-status")).ToHaveTextAsync("offline");
+        await Expect(page.GetByTestId("av-turn-3")).ToContainTextAsync("auth_failed");
+
+        var colour = await page.EvaluateAsync<string>("""
+            () => {
+                const probe = document.createElement('span');
+                probe.style.color = 'var(--bad)';
+                document.body.append(probe);
+                const colour = getComputedStyle(probe).color;
+                probe.remove();
+                return colour;
+            }
+            """);
+        await Expect(page.GetByTestId("av-status")).ToHaveCSSAsync("color", colour);
+        foreach (var turn in new[] { 2, 3 })
+            await Expect(page.GetByTestId($"av-turn-{turn}").Locator(".turn-outcome")).ToHaveCSSAsync("color", colour);
+        await Expect(page.GetByTestId("av-turn-1").Locator(".turn-outcome")).Not.ToHaveCSSAsync("color", colour);
+    }
+
     [Fact]
     public async Task The_audit_itself_notices_a_broken_page()
     {
