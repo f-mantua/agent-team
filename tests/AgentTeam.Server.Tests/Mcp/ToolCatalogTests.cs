@@ -36,6 +36,8 @@ public class ToolCatalogTests
         { McpToolNames.ListReservations, [], [] },
         { McpToolNames.AddComment, ["task", "body"], ["task", "body"] },
         { McpToolNames.ListComments, ["task"], ["task"] },
+        { McpToolNames.ListPermissions, ["open"], [] },
+        { McpToolNames.AnswerPermission, ["permissionId", "verdict", "reason"], ["permissionId", "verdict", "reason"] },
     };
 
     [Fact]

@@ -106,7 +106,7 @@ public sealed class MigrationsTests : IDisposable
                 VALUES ('p1', 'm1', '1.1', 'human', '[]', '[]', 'question', 't', 'normal', 'b', '[]', 't');
             """);
 
-        Assert.Equal(3, MigrationRunner.Apply(c));
+        Assert.Equal(4, MigrationRunner.Apply(c));
 
         Assert.Equal(["board"], Strings(c, "SELECT kind FROM agent_tokens"));
         Assert.Equal([""], Strings(c, "SELECT COALESCE(expires_at, '') FROM agent_tokens"));
@@ -142,7 +142,7 @@ public sealed class MigrationsTests : IDisposable
             INSERT INTO agent_tokens (project_id, agent, token_hash, created_at) VALUES ('p1', 'human', 'h1', 't');
             """);
 
-        Assert.Equal(4, MigrationRunner.Apply(c));
+        Assert.Equal(5, MigrationRunner.Apply(c));
 
         Assert.Equal(["session"], Strings(c, "SELECT kind FROM agent_tokens"));
         Exec(c, "INSERT INTO agent_tokens (project_id, agent, token_hash, created_at) VALUES ('p1', 'human', 'h2', 't')");
@@ -166,7 +166,7 @@ public sealed class MigrationsTests : IDisposable
         Directory.CreateDirectory(_dir.Path);
         using var c = OpenRaw();
 
-        Assert.Equal(6, MigrationRunner.Apply(c));
+        Assert.Equal(7, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
         Assert.Equal(["1", "2", "3", "4", "5", "6", "7"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }

@@ -108,12 +108,15 @@ public static class McpToolNames
     public const string AddComment = "add_comment";
     public const string ListComments = "list_comments";
     public const string GetUsage = "get_usage";
+    // 010: permission requests.
+    public const string ListPermissions = "list_permissions";
+    public const string AnswerPermission = "answer_permission";
 
     public static IReadOnlyList<string> All { get; } =
     [
         Join, RenewSession, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
         GetThread, Ask, Answer, ListTasks, GetTask, CreateTask, ClaimTask, AssignTask, UpdateTaskStatus,
         PublishContract, GetContract, ListContracts, SubscribeContract, ReserveFiles, ReleaseFiles,
-        ListReservations, AddComment, ListComments, GetUsage,
+        ListReservations, AddComment, ListComments, GetUsage, ListPermissions, AnswerPermission,
     ];
 }

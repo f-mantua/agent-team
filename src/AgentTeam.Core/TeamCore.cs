@@ -29,7 +29,7 @@ public sealed class TeamCore
         Sessions = new SessionPolicy(store, Tokens, Time, messagesPerMinute);
         Messaging = new MessagingService(store, Time, Ids, Notifier, Events, Sessions);
         Questions = new QuestionService(store, Time, Notifier, Messaging, Events);
-        Permissions = new PermissionService();
+        Permissions = new PermissionService(store, Time, Ids, Agents, Messaging, Events);
         Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
