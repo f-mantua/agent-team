@@ -203,7 +203,7 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
                 }
                 return result;
             },
-            Dialogs = new TerminalDialogs(app, model, Run, services?.Actions.AgentProfiles),
+            Dialogs = new TerminalDialogs(app, model, Run, services?.Actions.AgentProfiles, services?.Time),
             AddAgent = services is null ? null : (request, progress) => services.Actions.AddAgentAsync(request, progress, CancellationToken.None),
         };
     }

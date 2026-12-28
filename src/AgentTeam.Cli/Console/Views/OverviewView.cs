@@ -95,9 +95,7 @@ public sealed class OverviewView : ConsoleScreen
             text.AppendLine(CultureInfo.InvariantCulture, $"Pending questions ({Model.Questions.Count})");
             foreach (var q in Model.Questions)
             {
-                var project = Model.Find(q.ProjectId)?.Known.Name ?? q.ProjectId;
-                text.AppendLine(CultureInfo.InvariantCulture,
-                    $"{(q.QuestionId == selected ? "> " : "  ")}{Safe(project)} · {Safe(q.Agent)} · {Safe(q.Tool)} · {(q.Request is null ? "…" : Safe(q.Request))} · {TimeLeft(q.ExpiresAt - now)}");
+                text.AppendLine((q.QuestionId == selected ? "> " : "  ") + Row(q, now));
             }
         }
         text.AppendLine();
@@ -137,7 +135,14 @@ public sealed class OverviewView : ConsoleScreen
     {
         if (Selected is { } question)
         {
-            AnswerQuestion(question, yes);
+            var rows = TextFit.Wrap(Row(question, Time.GetUtcNow()), TerminalSize.Width - 4, 2).Count; // inside the border, after "> "
+            AnswerQuestion(question, yes, cut: rows > 1);
         }
+    }
+
+    private string Row(PendingQuestion q, DateTimeOffset now)
+    {
+        var project = Model.Find(q.ProjectId)?.Known.Name ?? q.ProjectId;
+        return $"{Safe(project)} · {Safe(q.Agent)} · {Safe(q.Tool)} · {(q.Request is null ? "…" : Safe(q.Request))} · {TimeLeft(q.ExpiresAt - now)}";
     }
 }

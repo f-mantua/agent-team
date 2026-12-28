@@ -329,8 +329,8 @@ test results, permissions. The board is on the web (`team board --web`).
 |---|---|
 | `1`-`9` | overview: open a project; in a project: select an agent |
 | `Tab` `↑` `↓` | next agent; select an agent, a question, a message or a line |
-| `y` / `n` | answer the first question of **For you**, whichever agent is selected (overview: the selected question); ignored for a moment when the question is new |
-| `v` | open that question's whole request |
+| `y` / `n` | answer the first question of **For you**, whichever agent is selected (overview: the selected question); ignored for a moment when the question is new. When the request is cut, `y` first opens it whole: approve it there |
+| `v` | open that question's whole request; `y` / `n` answer it there |
 | `Enter` | open the message marked `[↵]` or the selected line, else the agent; it never attaches |
 | `l` / `r` | the agent's activity over the full width (last turn, estimated cost `≈$`, queued messages) / raw JSON lines |
 | `a` | attach to the agent's CLI (asks before interrupting a turn); the console comes back when you leave |

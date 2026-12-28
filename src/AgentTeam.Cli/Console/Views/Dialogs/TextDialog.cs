@@ -8,21 +8,31 @@ namespace AgentTeam.Cli.Console.Views.Dialogs;
 /// T-41: a whole message (or activity line) to read: escaped here, wrapped to the dialog, scrolled with ↑/↓, PgUp/PgDn,
 /// Home/End; Enter or Esc closes it.
 /// </summary>
-public sealed class TextDialog : Dialog
+public class TextDialog : Dialog
 {
-    private readonly StyledText body = new() { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
+    private readonly StyledText body;
     private readonly string text;
     private List<string> rows = [];
     private int top;
     private int wrappedAt;
 
-    public TextDialog(string title, string text)
+    /// <param name="footer">Rows left free below the text for a derived dialog.</param>
+    public TextDialog(string title, string text, string hint = "↑/↓ scroll, Enter or Esc closes", int footer = 0)
     {
         this.text = ConsoleText.Safe(text);
-        Title = ConsoleText.SafeOneLine(title) + " (↑/↓ scroll, Enter or Esc closes)";
+        body = new() { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(footer) };
+        Title = $"{ConsoleText.SafeOneLine(title)} ({hint})";
         Width = Dim.Percent(90);
         Height = Dim.Percent(80);
         Add(body);
+    }
+
+    /// <summary>True once the last row of the text has been on screen.</summary>
+    protected bool EndShown { get; private set; }
+
+    /// <summary>After the visible rows changed.</summary>
+    protected virtual void OnShown()
+    {
     }
 
     protected override void OnSubViewsLaidOut(LayoutEventArgs args)
@@ -69,5 +79,7 @@ public sealed class TextDialog : Dialog
         }
         top = Math.Clamp(top, 0, Math.Max(0, rows.Count - height));
         body.Lines = [.. rows.Skip(top).Take(height).Select(r => StyledLine.Of(r))];
+        EndShown |= top + height >= rows.Count;
+        OnShown();
     }
 }

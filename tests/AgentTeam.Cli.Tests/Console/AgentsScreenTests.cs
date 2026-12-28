@@ -469,8 +469,6 @@ public sealed class AgentsScreenTests : IDisposable
     {
         model.SetQuestions([Ask("q1", "be-dev", "Bash: ls", 4)]);
         using var screen = Show();
-        screen.HandleKey(Key.Y); // the screen has just opened: the first question is new too
-        Assert.Empty(answered);
 
         model.SetQuestions([]);
         screen.Refresh();
@@ -621,9 +619,50 @@ public sealed class AgentsScreenTests : IDisposable
         var (title, text) = Assert.Single(dialogs.Shown);
         Assert.Contains("be-dev", title, StringComparison.Ordinal);
         Assert.Equal(request, text);
-        time.Advance(ProjectView.NewQuestionPause);
-        screen.HandleKey(Key.Y); // a cut request can still be answered
+        Assert.Empty(answered); // closed without an answer
+    }
+
+    [Fact]
+    public void A_cut_request_is_approved_only_in_the_dialog_that_shows_it_whole()
+    {
+        var request = "Bash: " + string.Concat(Enumerable.Repeat("echo something long && ", 30)) + "rm -r THE-END";
+        model.SetQuestions([Ask("q1", "be-dev", request, 1)]);
+        using var screen = Show(80, 24);
+
+        screen.HandleKey(Key.Y); // opens it; closed with Esc
+        Assert.Equal(request, Assert.Single(dialogs.Shown).Text);
+        Assert.Empty(answered);
+        dialogs.RequestAnswers.Enqueue(true);
+        screen.HandleKey(Key.Y);
+
         Assert.Equal([("q1", true)], answered);
+    }
+
+    [Theory]
+    [InlineData('y', false)] // no in the dialog
+    [InlineData('v', false)]
+    [InlineData('v', true)]
+    public void The_request_dialog_answers_no_too_and_also_when_v_opened_it(char key, bool yes)
+    {
+        model.SetQuestions([Ask("q1", "be-dev", "Bash: " + new string('x', 500), 1)]);
+        dialogs.RequestAnswers.Enqueue(yes);
+        using var screen = Show(80, 24);
+
+        screen.HandleKey(new Key(key));
+
+        Assert.Equal([("q1", yes)], answered);
+    }
+
+    [Fact]
+    public void No_to_a_cut_request_is_direct()
+    {
+        model.SetQuestions([Ask("q1", "be-dev", "Bash: " + new string('x', 500), 1)]);
+        using var screen = Show(80, 24);
+
+        screen.HandleKey(Key.N);
+
+        Assert.Equal([("q1", false)], answered);
+        Assert.Empty(dialogs.Shown);
     }
 
     [Fact]

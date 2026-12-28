@@ -297,7 +297,7 @@ public abstract class ConsoleScreen : Window
 
     private const string LoadingRequest = "loading request: wait until it is shown.";
 
-    /// <summary>`v`: the whole request of a pending question in a dialog.</summary>
+    /// <summary>`v`, or `y` on a cut request: the whole request of a pending question in a dialog that can answer it.</summary>
     protected void ViewRequest(PendingQuestion? question)
     {
         if (question is null)
@@ -308,17 +308,18 @@ public abstract class ConsoleScreen : Window
         {
             ShowStatus($"{question.Agent}: {LoadingRequest}", result: false);
         }
-        else
+        else if (Actions.Dialogs?.ShowRequest($"{question.Agent}: permission request", request) is { } yes)
         {
-            Actions.Dialogs?.ShowText($"{question.Agent}: permission request", request);
+            AnswerQuestion(question, yes, cut: false);
         }
     }
 
     /// <summary>
     /// Sends y/n for a pending question. Not for an offline project, not while a command just started may still ask its
-    /// own question (the key may be meant for that one), and no yes to a request that is not on screen yet.
+    /// own question (the key may be meant for that one), and no yes to a request that is not on screen yet. A yes to one
+    /// that is <paramref name="cut"/> on screen opens it whole: only a yes there approves it.
     /// </summary>
-    protected void AnswerQuestion(PendingQuestion question, bool yes)
+    protected void AnswerQuestion(PendingQuestion question, bool yes, bool cut)
     {
         if (Model.Find(question.ProjectId) is { Snapshot.State: ProjectState.Offline } offline)
         {
@@ -333,6 +334,11 @@ public abstract class ConsoleScreen : Window
         if (yes && question.Request is null)
         {
             ShowStatus($"Not answered: {LoadingRequest}", result: false);
+            return;
+        }
+        if (yes && cut)
+        {
+            ViewRequest(question);
             return;
         }
         ShowWhenDone(Actions.Answer(question, yes), "Not answered: ");

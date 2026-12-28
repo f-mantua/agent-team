@@ -29,6 +29,15 @@ public sealed class ScriptedDialogs : IConsoleDialogs
 
     public void ShowText(string title, string text) => Shown.Add((title, text));
 
+    /// <summary>What is typed in the request dialog: yes, no, or null (closed), also when the queue is empty.</summary>
+    public Queue<bool?> RequestAnswers { get; } = new();
+
+    public bool? ShowRequest(string title, string request)
+    {
+        Shown.Add((title, request));
+        return RequestAnswers.Count > 0 ? RequestAnswers.Dequeue() : null;
+    }
+
     public Queue<AddAgentRequest?> AddAgentAnswers { get; } = new();
     public List<string> AddAgentAsked { get; } = [];
 

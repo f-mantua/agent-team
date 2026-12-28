@@ -250,6 +250,17 @@ public sealed class OverviewViewTests : IDisposable
         view.HandleKey(Key.CursorUp);
         view.HandleKey(new Key('v'));
         Assert.Equal("dotnet test", Assert.Single(dialogs.Shown).Text);
+
+        // A request wider than the screen: y opens it, and only a y there approves it.
+        var wide = "git status && " + new string('x', 100) + " && rm -rf important";
+        model.SetRequest("q1", wide);
+        view.Refresh();
+        view.HandleKey(Key.Y);
+        Assert.Equal(wide, dialogs.Shown[^1].Text);
+        Assert.Equal([("q2", false)], answered);
+        dialogs.RequestAnswers.Enqueue(true);
+        view.HandleKey(Key.Y);
+        Assert.Equal([("q2", false), ("q1", true)], answered);
     }
 
     [Fact]

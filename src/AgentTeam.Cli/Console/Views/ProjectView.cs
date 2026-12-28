@@ -27,8 +27,9 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
 
     private readonly Dictionary<string, AgentLog> logs = new(StringComparer.Ordinal);
     private Activity? marked;
-    private (string? Id, bool Loaded) firstQuestion;
-    private DateTimeOffset questionChanged;
+    private (string? Id, bool Loaded)? firstQuestion; // null until the first render
+    private DateTimeOffset? questionChanged;
+    private bool requestCut;
 
     /// <summary>The project this screen was built for (the model may already name the next view).</summary>
     private string ProjectId { get; } = ((ConsoleView.Project)model.View).ProjectId;
@@ -64,7 +65,7 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         var first = (question?.QuestionId, question?.Request is not null);
         if (first != firstQuestion)
         {
-            questionChanged = Time.GetUtcNow();
+            questionChanged = firstQuestion is null ? null : Time.GetUtcNow(); // not for what was there when the screen opened
             firstQuestion = first;
         }
     }
@@ -118,13 +119,13 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         {
             ShowStatus("No permission question to answer.", result: false);
         }
-        else if (question.QuestionId != firstQuestion.Id || Time.GetUtcNow() - questionChanged < NewQuestionPause)
+        else if (question.QuestionId != firstQuestion?.Id || Time.GetUtcNow() - questionChanged < NewQuestionPause)
         {
             ShowStatus("This question has just come up: read it, then answer.", result: false);
         }
         else
         {
-            AnswerQuestion(question, yes);
+            AnswerQuestion(question, yes, requestCut);
         }
     }
 
@@ -253,13 +254,14 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         var lines = new List<StyledLine> { StyledLine.Of(TextFit.Fit($"⚠ FOR YOU ({count})", width), Tone.Yellow) };
         var max = height < TallHeight - 4 ? 1 : 3;
         lines.AddRange(TextFit.Wrap(request, width, max).Select(l => StyledLine.Of(l)));
-        if (first.Request is not null && TextFit.Wrap(request, width, max + 1).Count > max)
-        {
-            lines.Add(StyledLine.Of(TextFit.Fit("[v] view request", width), Tone.Bold)); // cut: `v` has it whole
-        }
+        requestCut = first.Request is not null && TextFit.Wrap(request, width, max + 1).Count > max;
         var keys = StyledLine.Of("[y] yes  [n] no", Tone.Bold);
         var left = " · " + TimeLeft(first.ExpiresAt - Time.GetUtcNow());
         lines.Add(keys.Width + left.Length <= width ? keys.Add(left) : keys); // whole or not at all
+        if (requestCut)
+        {
+            lines.Add(StyledLine.Of(TextFit.Fit("[v] view request", width), Tone.Bold)); // `y` opens it too, before it can approve
+        }
         if (questions.Count > 1 && height >= TallHeight - 4)
         {
             lines.Add(new StyledLine().AddFit($"then: {string.Join(", ", questions.Skip(1).Select(q => Safe(q.Agent)))}", width, Tone.Dim));

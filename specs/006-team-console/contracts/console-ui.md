@@ -43,8 +43,11 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   first one with its request (up to 3 lines; when it is cut the box also shows `[v] view request`: `v` opens it
   whole, whichever agent is selected). `y`/`n` answer **that one**, whichever agent is selected.
 - **Keys meant for something else decide nothing** (a notice says why):
-  - `y`/`n` do nothing for 1 s after a question takes the first place (also after none, and when the screen
-    opens) or after its request text arrives;
+  - `y`/`n` do nothing for 1 s after a question takes the first place (also after none; not for the one already
+    there when the screen opens) or after its request text arrives;
+  - a request that is **cut** on screen (overview too) is not approved there: `y` opens it whole, like `v`, and
+    only `y` in that dialog approves, after 1 s and once the end of the text has been on screen. `n` denies at
+    once, on the screen; in the dialog it also waits 1 s. Esc or Enter closes the dialog without an answer;
   - `y` is refused while the request is not loaded (`loading request`), on the overview too; `n` is not;
   - after `s` `x` `X` `R` `m` `d` `t`, `y`/`n` answer no permission until the command has asked its own question
     or ended;
@@ -79,7 +82,7 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
 | Key | Where | Action (same rules as) |
 |---|---|---|
 | `y` / `n` | overview: the selected question; project: the first of "For you" | `team answer <id> yes|no` as human; no-op with a notice if no longer pending |
-| `v` | overview, project | the whole request of the question `y`/`n` would answer, in a dialog |
+| `v` | overview, project | the whole request of the question `y`/`n` would answer, in a dialog where `y`/`n` answer it |
 | `1`–`9` | overview | open that **project** |
 | `1`–`9` | project, agent | select that **agent** |
 | `Tab` / `Shift+Tab` | project, agent | next / previous agent (wraps around) |

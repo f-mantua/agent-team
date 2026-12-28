@@ -148,6 +148,46 @@ public sealed class DialogTests : IDisposable
         Assert.Contains("snake_case start", h.Render(), StringComparison.Ordinal);
     }
 
+    /// <summary>T-41: `yy` must not approve what nobody read, nor a y before the end of the request was on screen.</summary>
+    [Fact]
+    public void The_request_dialog_takes_y_only_after_a_moment_and_once_the_end_was_shown()
+    {
+        var time = new FakeTimeProvider(T0);
+        using var dialog = new RequestDialog("be-dev: permission request", new string('x', 6000) + " && rm -rf THE-END", time);
+        h.Begin(dialog);
+        Assert.DoesNotContain("THE-END", h.Render(), StringComparison.Ordinal);
+
+        h.Press(Key.Y); // the second half of a double press
+        Assert.Null(dialog.Answer);
+        time.Advance(RequestDialog.Pause);
+        h.Press(Key.Y);
+        Assert.Null(dialog.Answer);
+        h.Press(Key.End);
+        Assert.Contains("THE-END", h.Render(), StringComparison.Ordinal);
+        h.Press(Key.Y);
+
+        Assert.True(dialog.Answer);
+    }
+
+    [Fact]
+    public void The_request_dialog_takes_n_at_any_point_and_esc_answers_nothing()
+    {
+        var time = new FakeTimeProvider(T0);
+        using (var no = new RequestDialog("request", new string('x', 6000), time))
+        {
+            h.Begin(no);
+            h.Render();
+            time.Advance(RequestDialog.Pause);
+            h.Press(Key.N);
+            Assert.False(no.Answer);
+        }
+        using var closed = new RequestDialog("request", "short", time);
+        h.Begin(closed);
+        Assert.Contains("[y] yes  [n] no", h.Render(), StringComparison.Ordinal);
+        h.Press(Key.Esc);
+        Assert.Null(closed.Answer);
+    }
+
     [Fact]
     public void Shortcuts_are_inactive_while_a_text_field_has_focus()
     {
