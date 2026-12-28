@@ -28,6 +28,19 @@ public interface IStoreSession
     ICommentRepository Comments { get; }
     IUsageRepository Usage { get; }
     IRunnerLogRepository RunnerLog { get; }
+    IPermissionRepository Permissions { get; }
+}
+
+/// <summary>010: permission requests; closed ones are kept.</summary>
+public interface IPermissionRepository
+{
+    Task InsertAsync(Permission permission);
+    Task UpdateAsync(Permission permission);
+    Task<Permission?> GetAsync(string projectId, string id);
+    /// <summary>Newest first; null = no filter.</summary>
+    Task<IReadOnlyList<Permission>> ListAsync(string projectId, bool openOnly, string? team, string? agent, int limit);
+    /// <summary>For the sweep only: the open requests of every project.</summary>
+    Task<IReadOnlyList<Permission>> ListOpenAsync();
 }
 
 /// <summary>The only area without ProjectId in read methods: lists and looks up the instance's projects.</summary>

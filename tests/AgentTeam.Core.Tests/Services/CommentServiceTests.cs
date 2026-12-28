@@ -273,6 +273,7 @@ public class CommentServiceTests
             public ICommentRepository Comments => s.Comments;
             public IUsageRepository Usage => s.Usage;
             public IRunnerLogRepository RunnerLog => s.RunnerLog;
+            public IPermissionRepository Permissions => s.Permissions;
             public IEventRepository Events => this;
 
             public Task InsertAsync(TeamEvent teamEvent) =>

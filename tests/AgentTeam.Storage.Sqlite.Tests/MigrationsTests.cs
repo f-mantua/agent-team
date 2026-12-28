@@ -11,7 +11,7 @@ public sealed class MigrationsTests : IDisposable
     [
         "teams", "agents", "messages", "receipts", "tasks", "task_dependencies", "task_history",
         "contracts", "contract_versions", "contract_subscriptions", "file_reservations", "events", "agent_tokens",
-        "task_comments", "runner_log_lines", "runner_turns", "usage_attempts", "usage_sessions", "usage_policies", "usage_holds", "access_sessions", "invitations",
+        "task_comments", "runner_log_lines", "runner_turns", "usage_attempts", "usage_sessions", "usage_policies", "usage_holds", "access_sessions", "invitations", "permissions",
     ];
 
     public void Dispose() => _dir.Dispose();
@@ -47,7 +47,7 @@ public sealed class MigrationsTests : IDisposable
         Assert.True(File.Exists(_dir.DatabasePath));
         using var c = OpenRaw();
         Assert.Equal("wal", Strings(c, "PRAGMA journal_mode").Single());
-        Assert.Equal(["1", "2", "3", "4", "5", "6"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4", "5", "6", "7"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class MigrationsTests : IDisposable
         }
 
         using var c = OpenRaw();
-        Assert.Equal(["1", "2", "3", "4", "5", "6"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4", "5", "6", "7"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     /// <summary>007 T002: messages.expires_at, agent_tokens.expires_at, runner_log_lines and runner_turns; data of 0003 stays.</summary>
@@ -168,6 +168,6 @@ public sealed class MigrationsTests : IDisposable
 
         Assert.Equal(6, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
-        Assert.Equal(["1", "2", "3", "4", "5", "6"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(["1", "2", "3", "4", "5", "6", "7"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 }

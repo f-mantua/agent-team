@@ -29,6 +29,7 @@ public sealed class TeamCore
         Sessions = new SessionPolicy(store, Tokens, Time, messagesPerMinute);
         Messaging = new MessagingService(store, Time, Ids, Notifier, Events, Sessions);
         Questions = new QuestionService(store, Time, Notifier, Messaging, Events);
+        Permissions = new PermissionService();
         Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
@@ -53,6 +54,7 @@ public sealed class TeamCore
     public TeamService Teams { get; }
     public MessagingService Messaging { get; }
     public QuestionService Questions { get; }
+    public PermissionService Permissions { get; }
     public TaskService Tasks { get; }
     public ContractService Contracts { get; }
     public ReservationService Reservations { get; }

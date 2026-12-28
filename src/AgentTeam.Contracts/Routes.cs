@@ -31,6 +31,11 @@ public static class Routes
     public const string QuestionsOpen = Questions + "/open";
     /// <summary>007: POST, answers a question (human session token, answer token or the agent it was addressed to).</summary>
     public const string QuestionAnswer = Questions + "/{questionId}/answer";
+    /// <summary>010: permission requests of agents that may be answered by their lead.</summary>
+    public const string Permissions = Project + "/permissions";
+    public const string Permission = Permissions + "/{permissionId}";
+    public const string PermissionAnswer = Permission + "/answer";
+    public const string PermissionCancel = Permission + "/cancel";
     public const string Tasks = Project + "/tasks";
     public const string Task = Tasks + "/{taskId}";
     public const string TaskClaim = Task + "/claim";

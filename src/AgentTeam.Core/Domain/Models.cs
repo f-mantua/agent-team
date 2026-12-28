@@ -83,6 +83,36 @@ public sealed record Receipt(
     DateTimeOffset? DeliveredAt,
     DateTimeOffset? AckedAt, bool NoWake = false);
 
+/// <summary>010: one action an agent wants to run (specs/010-permission-delegation/data-model.md).</summary>
+public sealed record Permission(
+    string ProjectId,
+    string Id,
+    string Agent,
+    string Team,
+    string Tool,
+    string Request,
+    string? Category,
+    string RouteReason,
+    string? Task,
+    PermissionState State,
+    int LeadMinutes,
+    int UndoSeconds,
+    int HumanMinutes,
+    /// <summary>The server run that created it: another run denies it, so no approval survives a restart.</summary>
+    string ServerRun,
+    DateTimeOffset CreatedAt)
+{
+    public DateTimeOffset? LeadUntil { get; init; }
+    public DateTimeOffset? UndoUntil { get; init; }
+    public DateTimeOffset? HumanUntil { get; init; }
+    public string? QuestionId { get; init; }
+    public IReadOnlyList<PermissionAnswerDto> Answers { get; init; } = [];
+    public string? Message { get; init; }
+    public DateTimeOffset? ClosedAt { get; init; }
+
+    public bool IsOpen() => ClosedAt is null;
+}
+
 public sealed record BoardTask(
     string Id,
     string ProjectId,

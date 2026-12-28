@@ -16,6 +16,12 @@ public static class EventKinds
     public const string RunnerLog = "runner.log";
     /// <summary>007, transient: a turn of the runner started or ended. Data: { agent, turn }.</summary>
     public const string RunnerTurn = "runner.turn";
+    /// <summary>010: a permission request was created. Data: the <see cref="PermissionDto"/>.</summary>
+    public const string PermissionRequested = "permission.requested";
+    /// <summary>010: it changed state. Data: the <see cref="PermissionDto"/>.</summary>
+    public const string PermissionChanged = "permission.changed";
+    /// <summary>010: an answer that was not accepted. Data: { permissionId, by, verdict, code }.</summary>
+    public const string PermissionRefused = "permission.refused";
     public const string TaskCreated = "task.created";
     public const string TaskUpdated = "task.updated";
     public const string TaskCommented = "task.commented";
