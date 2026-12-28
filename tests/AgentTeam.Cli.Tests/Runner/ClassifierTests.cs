@@ -1,0 +1,456 @@
+using System.Text.Json;
+using AgentTeam.Cli.Runner;
+using AgentTeam.Cli.Runner.Permit;
+
+namespace AgentTeam.Cli.Tests.Runner;
+
+/// <summary>010 (T016, SC-002): who decides an action. A tree with a worktree `work`, beside `other`, both real folders.</summary>
+public sealed class ClassifierTests : IDisposable
+{
+    readonly string _root = WiderPermissions.RealPath(Directory.CreateTempSubdirectory("classify-").FullName);
+    readonly string _work;
+
+    public ClassifierTests()
+    {
+        _work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
+        Directory.CreateDirectory(Path.Combine(_work, "src"));
+        Directory.CreateDirectory(Path.Combine(_root, "other"));
+    }
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    AgentSpec Agent(string cli = "claude", string role = "dev", PermissionProfile profile = PermissionProfile.Ask, string[]? allow = null,
+        DelegationSettings? delegation = null) => new()
+    {
+        Name = "be-dev", Role = role, Cli = cli, Workdir = _work, Permissions = profile, Allow = allow ?? [],
+        Delegation = delegation ?? new() { Lead = true },
+    };
+
+    static PermitRequest Request(string tool, string cwd, params (string Name, string Value)[] fields) =>
+        PermitRequest.FromInput(tool, JsonSerializer.SerializeToElement(fields.ToDictionary(f => f.Name, f => f.Value)), cwd);
+
+    Classification Shell(string command, AgentSpec? agent = null, string? cwd = null) =>
+        Classifier.Classify(agent ?? Agent(), Request("Bash", cwd ?? _work, ("command", command)));
+
+    void AssertHuman(string category, string command)
+    {
+        var c = Shell(command);
+        Assert.True(c.Route == ActionRoute.Human, $"{command}: {c}");
+        Assert.True(c.Category == category, $"{command}: {c}");
+    }
+
+    [Theory]
+    [InlineData("git push")]
+    [InlineData("git push --force origin main")]
+    [InlineData("/usr/bin/git push")]
+    [InlineData("git --no-pager push")]
+    [InlineData("git -C src push")]
+    [InlineData("'git' \"push\"")]
+    [InlineData("g\\it pu''sh")]
+    [InlineData("git \\\n push")]
+    [InlineData("nohup git push")]
+    [InlineData("git remote add up https://example.com/x.git")]
+    [InlineData("git remote set-url origin https://example.com/x.git")]
+    [InlineData("git send-pack origin main")]
+    [InlineData("gh pr create --fill")]
+    [InlineData("gh pr merge 3")]
+    [InlineData("gh release upload v1 x.zip")]
+    [InlineData("gh api -X POST repos/a/b/issues")]
+    [InlineData("gh api repos/a/b/issues -f title=x")]
+    public void Push(string command) => AssertHuman("push", command);
+
+    [Theory]
+    [InlineData("rm -rf ../other")]
+    [InlineData("rm ../other/*")]
+    [InlineData("rm -rf /")]
+    [InlineData("rm ~/notes.txt")]
+    [InlineData("rm src/../../other/x")]
+    [InlineData("mv src/a ../other/a")]
+    [InlineData("cp src/a /etc/a")]
+    [InlineData("cp -t ../other src/a")]
+    [InlineData("cp --target-directory=../other src/a")]
+    [InlineData("truncate -s 0 ../other/x")]
+    [InlineData("echo hi > ../other/x")]
+    [InlineData("echo hi >>../other/x")]
+    [InlineData("echo hi &> ../other/x")]
+    [InlineData("echo hi >| ../other/x")]
+    [InlineData("make 2>/tmp/log")]
+    [InlineData("echo hi | tee ../other/x")]
+    [InlineData("sed -i s/a/b/ ../other/x")]
+    [InlineData("find ../other -name x -delete")]
+    [InlineData("dd if=src/a of=../other/x")]
+    [InlineData("cd .. && rm -rf other")]
+    [InlineData("cd src; rm ../../other/x")]
+    [InlineData("cd src || true; rm ../x")]
+    public void Delete_outside(string command) => AssertHuman("delete-outside", command);
+
+    [Theory]
+    [InlineData("cat .env")]
+    [InlineData("cat ./.env.local")]
+    [InlineData("cat < .env")]
+    [InlineData("head -1 src/.env")]
+    [InlineData("cat .ENV")]
+    [InlineData("cat .e*")]
+    [InlineData("cat .en?")]
+    [InlineData("grep KEY .env")]
+    [InlineData("git show HEAD:.env")]
+    [InlineData("cp .env src/x")]
+    [InlineData("cd ~ && cat .netrc")]
+    [InlineData("cat ~/.ssh/id_ed25519")]
+    [InlineData("ls ~/.aws")]
+    [InlineData("cat ~/.agent-team/credentials.json")]
+    [InlineData("cat server.pem")]
+    [InlineData("cat ~/.claude/.credentials.json")]
+    [InlineData("cat /proc/self/environ")]
+    [InlineData("env")]
+    [InlineData("printenv API_KEY")]
+    [InlineData("export -p")]
+    [InlineData("gh auth token")]
+    [InlineData("dotnet user-secrets list")]
+    [InlineData("gcloud auth print-access-token")]
+    [InlineData("git credential fill")]
+    public void Secrets(string command) => AssertHuman("secrets", command);
+
+    [Theory]
+    [InlineData("curl https://example.com")]
+    [InlineData("wget example.com")]
+    [InlineData("ssh host ls")]
+    [InlineData("scp src/a host:a")]
+    [InlineData("rsync -a src host:src")]
+    [InlineData("nc -l 80")]
+    [InlineData("npm install")]
+    [InlineData("npm ci")]
+    [InlineData("npx cowsay")]
+    [InlineData("yarn")]
+    [InlineData("pip install x")]
+    [InlineData("python3 -m pip install x")]
+    [InlineData("dotnet restore")]
+    [InlineData("dotnet add src package X")]
+    [InlineData("dotnet nuget push x.nupkg")]
+    [InlineData("cargo publish")]
+    [InlineData("go get example.com/x")]
+    [InlineData("git fetch")]
+    [InlineData("git pull")]
+    [InlineData("git clone https://example.com/x.git")]
+    [InlineData("gh pr view 3")]
+    [InlineData("echo x > /dev/tcp/example.com/80")]
+    [InlineData("docker pull x")]
+    public void Network(string command) => AssertHuman("network", command);
+
+    [Theory]
+    [InlineData("echo x > .team/agents.json")]
+    [InlineData("cp x TEAM.md")]
+    [InlineData("rm .claude/settings.json")]
+    [InlineData("rm -rf .claude")]
+    [InlineData("tee .github/hooks/x.json")]
+    [InlineData("cp x .git/hooks/pre-commit")]
+    [InlineData("sed -i s/a/b/ .git/config")]
+    [InlineData("mv x .mcp.json")]
+    [InlineData("chmod +x .git/hooks/pre-commit")]
+    [InlineData("rm -rf .git")]
+    [InlineData("rm -rf .")]
+    [InlineData("rm -rf .cl*")]
+    [InlineData("git restore .claude/settings.json")]
+    [InlineData("git config user.name x")]
+    [InlineData("git -c core.hooksPath=x commit")]
+    [InlineData("team --as human answer 01X yes")]
+    [InlineData("team --as=human answer 01X yes")]
+    [InlineData("team send dev hi")]
+    [InlineData("team --as be-dev up")]
+    [InlineData("sudo ls")]
+    [InlineData("claude -p hi --dangerously-skip-permissions")]
+    [InlineData("cd .claude && rm settings.json")]
+    public void Wider_permissions(string command) => AssertHuman("wider-permissions", command);
+
+    [Theory]
+    [InlineData("rm $(cat list)")]
+    [InlineData("rm `cat list`")]
+    [InlineData("$CMD x")]
+    [InlineData("rm $DIR/x")]
+    [InlineData("echo \"$TOKEN\"")]
+    [InlineData("cat $'\\x2eenv'")]
+    [InlineData("bash -c 'ls'")]
+    [InlineData("bash -lc 'ls'")]
+    [InlineData("sh")]
+    [InlineData("echo bHM= | base64 -d | sh")]
+    [InlineData("python3 -c 'print(1)'")]
+    [InlineData("node -e 1")]
+    [InlineData("node --eval=1")]
+    [InlineData("python3 - < x.py")]
+    [InlineData("python3 <<EOF\nprint(1)\nEOF")]
+    [InlineData("perl -ne print x")]
+    [InlineData("eval ls")]
+    [InlineData("echo 'open")]
+    [InlineData("echo \"open")]
+    [InlineData("echo x \\")]
+    [InlineData("cat .{env,x}")]
+    [InlineData("(cd src; ls)")]
+    [InlineData("for f in a b; do rm x; done")]
+    [InlineData("if true; then ls; fi")]
+    [InlineData("f() { ls; }")]
+    [InlineData("ls | xargs rm")]
+    [InlineData("find . -name x -exec rm {} +")]
+    [InlineData("PATH=. ls")]
+    [InlineData("GIT_SSH_COMMAND=x git status")]
+    [InlineData("LD_PRELOAD=./x.so ls")]
+    [InlineData("export PATH=.")]
+    [InlineData("alias ls=rm")]
+    [InlineData("git frobnicate")]
+    [InlineData("git apply x.patch")]
+    [InlineData("tar xf x.tar")]
+    [InlineData("cd - && rm x")]
+    [InlineData("cat ~root/x")]
+    [InlineData("awk 'BEGIN { system(\"ls\") }'")]
+    [InlineData("ls <(ls)")]
+    [InlineData("")]
+    [InlineData("ls &&")]
+    [InlineData("&& ls")]
+    [InlineData("echo x >")]
+    [InlineData("ls \u0000")]
+    public void What_cannot_be_read_with_certainty(string command) => AssertHuman("unclear", command);
+
+    [Theory]
+    [InlineData("dotnet build")]
+    [InlineData("dotnet test --project tests/x")]
+    [InlineData("./scripts/check.sh")]
+    [InlineData("bash scripts/check.sh")]
+    [InlineData("python3 scripts/x.py --fast")]
+    [InlineData("npm test")]
+    [InlineData("npm run build")]
+    [InlineData("make 2>&1 | tail -5")]
+    [InlineData("make > /dev/null 2>&1; echo $?")]
+    [InlineData("rm -rf src/bin")]
+    [InlineData("rm src/*.tmp")]
+    [InlineData("mv src/a src/b")]
+    [InlineData("echo hi > src/x")]
+    [InlineData("cd src && rm x")]
+    [InlineData("cd src && rm ../x")]
+    [InlineData("git status && git diff")]
+    [InlineData("git commit -m \"fix: a; b | c > d\"")]
+    [InlineData("git commit -m 'costs $5 (`now`)'")]
+    [InlineData("git reset --hard")]
+    [InlineData("git add TEAM.md")]
+    [InlineData("cat TEAM.md")]
+    [InlineData("ls .claude")]
+    [InlineData("cat /etc/hosts")]
+    [InlineData("grep -n 'a|b' src/x")]
+    [InlineData("ls # git push")]
+    [InlineData("team --as be-dev send architect 'hi there'")]
+    [InlineData("CI=1 make")]
+    [InlineData("timeout 60 make")]
+    [InlineData("awk '{ print $1 }' src/x")]
+    [InlineData("git remote -v")]
+    [InlineData("git config --get user.name")]
+    [InlineData("someprogram --flag value")]
+    public void Anything_else_goes_to_the_lead(string command)
+    {
+        var c = Shell(command);
+        Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
+    }
+
+    [Theory]
+    [InlineData("dotnet build && git push", "push")]
+    [InlineData("dotnet build; curl x", "network")]
+    [InlineData("cat .env | grep KEY", "secrets")]
+    [InlineData("dotnet build & rm ../x", "delete-outside")]
+    [InlineData("dotnet build || sudo x", "wider-permissions")]
+    [InlineData("dotnet build\ngit push", "push")]
+    [InlineData("dotnet build && bash -c ls", "unclear")]
+    public void Joined_commands_take_the_strictest_part(string command, string category) => AssertHuman(category, command);
+
+    [Fact]
+    public void A_link_is_followed_to_the_real_file()
+    {
+        File.WriteAllText(Path.Combine(_work, ".env"), "");
+        File.CreateSymbolicLink(Path.Combine(_work, "notes"), Path.Combine(_work, ".env"));
+        Directory.CreateSymbolicLink(Path.Combine(_work, "out"), Path.Combine(_root, "other"));
+
+        AssertHuman("secrets", "cat notes");
+        AssertHuman("delete-outside", "rm out/x");
+        AssertHuman("delete-outside", "rm out/../x");
+        Assert.Equal("delete-outside", FileTool("Write", Path.Combine(_work, "out", "x")).Category);
+    }
+
+    [Fact]
+    public void A_wildcard_counts_for_the_files_it_matches()
+    {
+        Assert.Equal(ActionRoute.Lead, Shell("cat *.json").Route);
+        File.WriteAllText(Path.Combine(_work, "credentials.json"), "");
+        AssertHuman("secrets", "cat *.json");
+        AssertHuman("secrets", "cat *");
+    }
+
+    [Fact]
+    public void A_recursive_search_that_reaches_a_credential_file_is_secrets()
+    {
+        Assert.Equal(ActionRoute.Lead, Shell("grep -rn KEY .").Route);
+        File.WriteAllText(Path.Combine(_work, "src", ".env"), "");
+
+        AssertHuman("secrets", "grep -rn KEY .");
+        AssertHuman("secrets", "grep -R KEY");
+        AssertHuman("secrets", "grep --recursive KEY src");
+        Assert.Equal(ActionRoute.Lead, Shell("grep -n KEY src/x").Route);
+    }
+
+    [Fact]
+    public void Relative_paths_start_from_the_folder_the_command_runs_in()
+    {
+        Assert.Equal("wider-permissions", Shell("rm settings.json", cwd: Path.Combine(_work, ".claude")).Category);
+        Assert.Equal(ActionRoute.Lead, Shell("rm ../x", cwd: Path.Combine(_work, "src")).Route);
+    }
+
+    Classification FileTool(string tool, string path, AgentSpec? agent = null, string field = "file_path") =>
+        Classifier.Classify(agent ?? Agent(), Request(tool, _work, (field, path)));
+
+    [Theory]
+    [InlineData("Read", ".env", "secrets")]
+    [InlineData("Read", "~/.ssh/config", "secrets")]
+    [InlineData("Edit", ".env", "secrets")]
+    [InlineData("Edit", "../other/x", "delete-outside")]
+    [InlineData("Write", "/etc/x", "delete-outside")]
+    [InlineData("Write", ".claude/settings.json", "wider-permissions")]
+    [InlineData("Edit", "TEAM.md", "wider-permissions")]
+    [InlineData("Edit", ".git/config", "wider-permissions")]
+    [InlineData("Edit", "src/../.team/agents.json", "wider-permissions")]
+    [InlineData("WebFetch", "x", "network")]
+    [InlineData("WebSearch", "x", "network")]
+    [InlineData("PowerShell", "ls", "unclear")]
+    [InlineData("write_bash", "ls", "unclear")]
+    public void File_and_web_tools(string tool, string path, string category)
+    {
+        var c = FileTool(tool, path);
+        Assert.Equal((ActionRoute.Human, category), (c.Route, c.Category));
+    }
+
+    [Theory]
+    [InlineData("Read", "TEAM.md")]
+    [InlineData("Read", "/etc/hosts")]
+    [InlineData("Edit", "src/x.cs")]
+    [InlineData("Write", "new/folder/x.cs")]
+    [InlineData("mcp__db__query", "select 1")]
+    public void Other_tools_go_to_the_lead(string tool, string path) => Assert.Equal(ActionRoute.Lead, FileTool(tool, path).Route);
+
+    [Fact]
+    public void Copilot_s_file_tools_are_read_as_well()
+    {
+        Assert.Equal("wider-permissions", FileTool("create", ".claude/x", Agent("copilot"), "path").Category);
+        Assert.Equal("delete-outside", FileTool("edit", "../other/x", Agent("copilot"), "path").Category);
+        Assert.Equal("secrets", FileTool("view", ".env", Agent("copilot"), "path").Category);
+        Assert.Equal("delete-outside", FileTool("apply_patch", "*** Begin Patch\n*** Update File: ../other/x\n", Agent("copilot"), "input").Category);
+        Assert.Equal("wider-permissions", FileTool("apply_patch", "*** Begin Patch\n*** Move to: TEAM.md\n", Agent("copilot"), "input").Category);
+        Assert.Equal("unclear", FileTool("apply_patch", "something else", Agent("copilot"), "input").Category);
+    }
+
+    [Theory]
+    [InlineData("Bash")]
+    [InlineData("Write")]
+    [InlineData("Read")]
+    [InlineData("SomethingNew")]
+    public void A_tool_without_readable_inputs_is_unclear(string tool) =>
+        Assert.Equal("unclear", Classifier.Classify(Agent(), Request(tool, _work)).Category);
+
+    [Fact]
+    public void In_the_edits_profile_an_edit_in_the_worktree_is_allowed_unless_a_category_matches()
+    {
+        var edits = Agent(profile: PermissionProfile.Edits);
+
+        Assert.Equal(ActionRoute.Allow, FileTool("Edit", "src/x.cs", edits).Route);
+        Assert.Equal("wider-permissions", FileTool("Edit", "TEAM.md", edits).Category);
+        Assert.Equal("delete-outside", FileTool("Edit", "../other/x", edits).Category);
+        Assert.Equal(ActionRoute.Lead, Shell("rm src/x", edits).Route);
+        Assert.Equal(ActionRoute.Lead, FileTool("Read", "/etc/hosts", edits).Route);
+    }
+
+    [Fact]
+    public void A_lead_s_own_request_and_a_project_without_lead_go_to_the_human()
+    {
+        var own = Shell("make", Agent(role: "lead"));
+        Assert.Equal((ActionRoute.Human, null), (own.Route, own.Category));
+
+        var off = Shell("make", Agent(delegation: new() { Autopilot = true }));
+        Assert.Equal((ActionRoute.Human, null), (off.Route, off.Category));
+    }
+
+    [Fact]
+    public void Only_the_escalated_categories_count()
+    {
+        var agent = Agent(delegation: new() { Lead = true, Escalate = ["push", "wider-permissions"] });
+
+        Assert.Equal(ActionRoute.Lead, Shell("curl x", agent).Route);
+        Assert.Equal("push", Shell("git push", agent).Category);
+    }
+
+    [Theory]
+    [InlineData("psql -l", true)]
+    [InlineData("/usr/bin/psql", true)]
+    [InlineData("make && psql", true)]
+    [InlineData("psqlx", false)]
+    [InlineData("./scripts/deploy.sh now", true)]
+    [InlineData("scripts/deploy.sh", true)]
+    [InlineData("bash scripts/deploy.sh", true)]
+    [InlineData("npm run release -- --dry", true)]
+    [InlineData("npm run", false)]
+    public void The_project_s_own_categories_match_word_by_word(string command, bool matches)
+    {
+        var agent = Agent(delegation: new()
+        {
+            Lead = true, Escalate = ["wider-permissions", "own"],
+            Categories = new Dictionary<string, IReadOnlyList<string>> { ["own"] = ["psql", "./scripts/deploy.sh", "npm run release"], ["unused"] = ["make"] },
+        });
+
+        Assert.Equal(matches ? "own" : null, Shell(command, agent).Category);
+    }
+
+    // Choice 3 of the spec: an allow rule of the human still wins.
+
+    [Theory]
+    [InlineData("Bash(git push:*)", "git push origin x", true)]
+    [InlineData("Bash(git push *)", "git push origin x", true)]
+    [InlineData("Bash(git push)", "git push", true)]
+    [InlineData("Bash(git push)", "git push origin x", false)]
+    [InlineData("Bash(git push:*)", "git pushx", false)]
+    [InlineData("Bash(git push:*)", "git push && curl x", false)]
+    [InlineData("Bash(git push:*)", "git push && make", true)]
+    [InlineData("Bash(git push:*)", "git push > ../other/x", false)]
+    [InlineData("Bash(cat:*)", "cat .env", true)]
+    [InlineData("Bash", "git push", true)]
+    [InlineData("Bash", "bash -c ls", true)]
+    [InlineData("Read", "git push", false)]
+    public void An_action_covered_by_the_human_s_allow_rule_is_in_no_category(string rule, string command, bool covered)
+    {
+        var c = Shell(command, Agent(allow: [rule]));
+
+        Assert.Equal(covered, c.Route != ActionRoute.Human);
+    }
+
+    [Theory]
+    [InlineData("Read(./.env)", ".env", true)]
+    [InlineData("Read(.env*)", ".env.local", true)]
+    [InlineData("Read(./**)", "src/.env", true)]
+    [InlineData("Read", ".env", true)]
+    [InlineData("Read(./src/**)", ".env", false)]
+    [InlineData("Read(./src/**)", "src/../.env", false)]
+    [InlineData("Edit(./**)", ".env", false)]
+    public void A_file_rule_of_the_human_covers_what_it_names(string rule, string path, bool covered) =>
+        Assert.Equal(covered, FileTool("Read", path, Agent(allow: [rule])).Route != ActionRoute.Human);
+
+    [Fact]
+    public void Copilot_s_rules_cover_with_their_own_syntax()
+    {
+        var agent = Agent("copilot", allow: ["shell(git push:*)"]);
+
+        Assert.NotEqual(ActionRoute.Human, Classifier.Classify(agent, Request("bash", _work, ("command", "git push origin"))).Route);
+        Assert.Equal(ActionRoute.Human, Classifier.Classify(agent, Request("bash", _work, ("command", "curl x"))).Route);
+    }
+
+    [Fact]
+    public void The_reason_names_what_matched_on_one_line()
+    {
+        var c = Shell("make &&\ngit push");
+
+        Assert.Contains("git push", c.Reason);
+        Assert.DoesNotContain('\n', c.Reason);
+        Assert.InRange(Shell("rm ../" + new string('x', 5000)).Reason.Length, 1, 300);
+        Assert.NotEqual("", Shell("make").Reason);
+    }
+}
