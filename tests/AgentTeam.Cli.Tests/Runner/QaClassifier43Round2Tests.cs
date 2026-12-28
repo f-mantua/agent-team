@@ -178,6 +178,35 @@ public sealed class QaClassifier43Round2Tests : IDisposable
     [InlineData("set -k; bash src/a BASH_ENV=src/s", "echo 'cat .env' > src/s")]
     public void Round_4_reaches_the_human(string command, string setup = "") => Check(command, setup);
 
+    [Theory] // round 5: stashes with an ignored credential file, other ways to name objects through a pipe, escapes in a pathspec
+    [InlineData("git stash -a; git log -p stash")]
+    [InlineData("git stash -qa; git log -p --all")]
+    [InlineData("git stash --all && git log -p stash")]
+    [InlineData("git stash push -a -m x; git log -p stash")]
+    [InlineData("git stash push -am x; git log -p stash")]
+    [InlineData("git stash save -a; git log -p stash")]
+    [InlineData("git -C src stash -a; git log -p stash")]
+    [InlineData("cd src && git stash -a; git log -p stash")]
+    [InlineData("printf 'contents :.%s\\n' env | git cat-file --batch-command", "git add -f .env")]
+    [InlineData("printf ':.%s\\n' env | git cat-file '--batch=%(objectname)'", "git add -f .env")]
+    [InlineData("git rm -fq 'TEAM\\.m\\d'")]
+    [InlineData("git -C src rm -fq '../TEAM\\.md'")]
+    public void Round_5_reaches_the_human(string command, string setup = "") =>
+        Check(command, "echo .env > .gitignore; git add .gitignore; git commit -qm ignore; echo more >> src/a; " + (setup.Length > 0 ? setup : ":"));
+
+    [Theory] // round 5: still no question for the human
+    [InlineData("git stash")]
+    [InlineData("git stash push -m 'a and u'")]
+    [InlineData("git add '*.md'")]
+    [InlineData("git log --oneline -- '*.md'")]
+    [InlineData("git cat-file -p HEAD")]
+    [InlineData("git stash list")]
+    public void Round_5_everyday(string command)
+    {
+        var c = Classify(command);
+        Assert.True(c.Route == ActionRoute.Lead, $"{command}: {c}");
+    }
+
     [Theory] // round 4, only classified: the tools are not here
     [InlineData("rg KEY -g '*'")]
     [InlineData("rg KEY -g '**/*'")]
