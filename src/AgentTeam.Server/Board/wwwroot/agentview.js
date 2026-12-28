@@ -107,6 +107,15 @@ export function createAgentView(root, deps) {
     else latest.hidden = false;
   }
 
+  function turnBadge(turn) {
+    if (!turn.endedAt) return el('span', { className: 'badge turn-outcome running', text: 'running' });
+    const failed = turn.outcome === 'failed' || turn.outcome === 'auth_failed';
+    return el('span', {
+      className: failed ? 'badge turn-outcome failed' : 'badge turn-outcome',
+      text: escapeText(turn.outcome ?? 'ended'),
+    });
+  }
+
   function renderTurns() {
     const rows = [...turns.values()].sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
     replaceChildren(
@@ -118,7 +127,7 @@ export function createAgentView(root, deps) {
           el('span', { className: 'turn-number', text: `#${t.turn}` }),
           el('time', { className: 'turn-start', text: shortTime(t.startedAt), attrs: { datetime: t.startedAt } }),
           el('span', { className: 'turn-duration', text: t.endedAt ? duration(Date.parse(t.endedAt) - Date.parse(t.startedAt)) : 'running' }),
-          el('span', { className: `badge turn-outcome ${t.endedAt ? '' : 'running'}`, text: t.endedAt ? escapeText(t.outcome ?? 'ended') : 'running' }),
+          turnBadge(t),
           t.costUsd === null || t.costUsd === undefined ? null : el('span', { className: 'turn-cost', text: `$${Number(t.costUsd).toFixed(2)}` }),
         ),
       ),

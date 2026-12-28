@@ -106,7 +106,7 @@ time, .count, .usage { font-variant-numeric: tabular-nums; }
 .badge:is(.status-busy, .status-doing, .type-status, .running) { --tone: var(--blue); }
 .badge:is(.status-idle, .status-waiting, .status-done, .type-handoff, .type-comment) { --tone: var(--live); }
 .badge:is(.status-review, .type-question) { --tone: var(--warn); }
-.badge:is(.status-blocked, .type-bug) { --tone: var(--bad); }
+.badge:is(.status-blocked, .status-offline, .turn-outcome.failed, .type-bug) { --tone: var(--bad); }
 .badge:is(.type-directive, .type-task) { --tone: var(--accent); }
 .badge:is(.priority-high, .priority-urgent), #send { color: var(--panel); background: var(--bad); }
 
@@ -127,7 +127,7 @@ time, .count, .usage { font-variant-numeric: tabular-nums; }
 .topbar h1 { padding-block: 12px; }
 .project-switcher { border: none; max-width: 16rem; padding-inline: 0; }
 .topbar:has(.project-switcher:not([hidden])) h1 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-.conn { margin-left: auto; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: capitalize; }
+.conn { white-space: nowrap; margin-left: auto; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: capitalize; }
 .conn::before {
   content: "";
   display: inline-block;
@@ -174,7 +174,7 @@ time, .count, .usage { font-variant-numeric: tabular-nums; }
 }
 .view-title, .panel:not(.team) > h2, .av-name { font-size: 27px; letter-spacing: -1px; line-height: 1.25; margin-bottom: 16px; }
 .section-title, .team > h2, legend, [data-view=overview] .feed h2 { font-size: 17px; font-weight: 650; letter-spacing: -.3px; margin-bottom: 14px; }
-.view-title small { font-size: 13px; color: var(--muted); letter-spacing: 0; font-weight: 500; margin-left: 14px; border-left: 1px solid var(--border); padding-left: 14px; vertical-align: middle; }
+.view-title small { white-space: nowrap; font-size: 13px; color: var(--muted); letter-spacing: 0; font-weight: 500; margin-left: 14px; border-left: 1px solid var(--border); padding-left: 14px; vertical-align: middle; }
 [data-view=overview] .kanban-title, [data-view=kanban] .overview-title { display: none; }
 .filters { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; font-size: 13px; }
 .filters label { display: flex; align-items: center; gap: 6px; color: var(--muted); flex: 1; }
@@ -384,6 +384,7 @@ button.close { min-width: 44px; font-size: 26px; padding: 0; }
   .board { padding-top: 32px; }
   .task-tools { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
   .task-tools > * { margin: 0; }
+  .task-tools .view-title { flex: none; }
   .filters { font-size: 14px; gap: 12px; }
   .tasks .filters label:not(.check) { flex: 0 1 154px; }
   .tasks .filters select { width: 154px; }
@@ -416,7 +417,14 @@ button.close { min-width: 44px; font-size: 26px; padding: 0; }
   [data-view=overview] .card footer { grid-column: 3; grid-row: 1; }
   #directive textarea { flex-basis: 180px; }
   #writer { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
-  .agent-view { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .agent-view {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    /* Keep turns at their content height. Long message lists expand the final row below the commands. */
+    grid-template-rows: auto auto auto max-content 1fr;
+    gap: 16px;
+    align-items: start;
+  }
   .agent-view > button { justify-self: start; }
   .av-header, .agent-view > button { grid-column: 1 / -1; }
   .av-section { margin: 0; }
