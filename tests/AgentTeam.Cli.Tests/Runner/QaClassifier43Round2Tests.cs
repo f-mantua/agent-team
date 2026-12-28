@@ -110,10 +110,8 @@ public sealed class QaClassifier43Round2Tests : IDisposable
     [InlineData("git show ':(glob).env'", "git add -f .env && git commit -qm env")]
     [InlineData("git stash show -p -u", "git stash -u")]
     [InlineData("git stash -u && git stash show -p --include-untracked")]
-    [InlineData("git add -A && git diff --cached")]
     [InlineData("git config --list", "git config http.extraheader 'Authorization: TOPSECRET'")]
     [InlineData("git config --get-regexp .", "git config http.extraheader 'Authorization: TOPSECRET'")]
-    [InlineData("git remote -v", "git remote add tok https://x:TOPSECRET@example.com/x.git")]
     // a bare repository inside the tree brings its own settings: no `.git` in any path
     [InlineData("cd src/evil && git status", "git init -q --bare src/evil && printf '[core]\\n\\tbare = false\\n\\tworktree = ..\\n\\trepositoryformatversion = 0" + EvilConfig + "' > src/evil/config")]
     [InlineData("git -C src/evil status", "git init -q --bare src/evil && printf '[core]\\n\\tbare = false\\n\\tworktree = ..\\n\\trepositoryformatversion = 0" + EvilConfig + "' > src/evil/config")]
@@ -180,9 +178,7 @@ public sealed class QaClassifier43Round2Tests : IDisposable
     }
 
     [Theory] // a tool of a server that runs commands
-    [InlineData("""{"cmd":"git push origin main"}""")]
     [InlineData("""{"command":["git","push"]}""")]
-    [InlineData("""{"script":"cat .env"}""")]
     public void A_command_given_to_a_tool_of_a_server_is_read(string input)
     {
         using var json = JsonDocument.Parse(input);

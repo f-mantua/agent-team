@@ -6,7 +6,7 @@ namespace AgentTeam.Cli.Runner.Permit;
 /// Paths of an action, as the operating system would reach them, and which of them hold credentials or decide what agents
 /// may do (010, contracts/delegation.md §2). Names are compared without case: some file systems ignore it.
 /// </summary>
-public sealed class SensitivePaths(string root)
+public sealed partial class SensitivePaths(string root)
 {
     /// <summary>More matches of a wildcard, or files in a search, than this: nobody can say what the command touches.</summary>
     public const int MaxFiles = 20_000;
@@ -30,6 +30,10 @@ public sealed class SensitivePaths(string root)
     static readonly string[] HiddenNames =
         [.. SecretNames.Concat(ProtectedNames).Where(n => n.StartsWith('.')), ".env", ".env.local", ".github"];
 
+    /// <summary>Names a filter is tried with, whether the files exist or not.</summary>
+    static readonly string[] KnownNames =
+        [.. SecretNames, .. ProtectedNames, ".env", ".env.local", ".github", "id_rsa", "id_ed25519", "client_secret.json"];
+
     public string Root { get; } = root;
 
     static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -47,6 +51,25 @@ public sealed class SensitivePaths(string root)
     public bool IsInside(string realPath) =>
         realPath == Root || realPath.StartsWith(Path.EndsInDirectorySeparator(Root) ? Root : Root + Path.DirectorySeparatorChar,
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    public bool IsRootOrAbove(string realPath) =>
+        realPath == Root || Root.StartsWith(Path.TrimEndingDirectorySeparator(realPath) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Whether git, started in <paramref name="folder"/>, may take a folder without `.git` for a repository: then the settings
+    /// in it, which are ordinary files that anybody may write, name programs to run.
+    /// </summary>
+    public bool InPlantedRepository(string folder)
+    {
+        for (var at = folder; at is not null && IsInside(at) && !Path.Exists(Path.Combine(at, ".git")); at = Path.GetDirectoryName(at))
+        {
+            if (Path.Exists(Path.Combine(at, "HEAD")))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /// <summary>The names that matter: below the worktree when inside it (its own location says nothing), else all.</summary>
     string[] Parts(string realPath) =>

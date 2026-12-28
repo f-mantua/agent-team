@@ -16,10 +16,10 @@ public sealed partial class Classifier
         "include= exclude= exclude-dir= exclude-from= label= binary-files=");
 
     static readonly ShellOptions RgOptions = new(
-        "# n N i s S l c w x v F P U o H I h q a b p u L z 0 . V e= f= g= t= T= m= A= B= C= M= d= j= r= E= files files-with-matches " +
+        "# n N i s S l c w x v F P U o H I h q a b p L z 0 V e= f= g= t= T= m= A= B= C= M= d= j= r= E= files files-with-matches " +
         "files-without-match count count-matches line-number no-line-number ignore-case case-sensitive smart-case fixed-strings word-regexp " +
-        "line-regexp invert-match multiline multiline-dotall pcre2 hidden no-ignore no-ignore-vcs heading no-heading json vimgrep with-filename " +
-        "no-filename only-matching quiet stats trim text column byte-offset follow null no-messages unrestricted pretty passthru no-config " +
+        "line-regexp invert-match multiline multiline-dotall pcre2 heading no-heading json vimgrep with-filename " +
+        "no-filename only-matching quiet stats trim text column byte-offset follow null no-messages pretty passthru no-config " +
         "type-list version help crlf regexp= file= glob= iglob= type= type-not= max-count= max-depth= max-columns= max-filesize= replace= " +
         "after-context= before-context= context= sort= sortr= color= colors= threads= encoding= engine=");
 
@@ -211,6 +211,7 @@ public sealed partial class Classifier
                 Search(targets, hidden: true, links: parsed.Has("R", "dereference-recursive"));
             }
             Read(targets.Concat(parsed.Values("f", "file", "exclude-from")));
+            Filters(parsed.Values("include", "exclude"), targets);
         }
 
         void Ripgrep(List<ShellWord> args)
@@ -221,12 +222,51 @@ public sealed partial class Classifier
             }
             var lists = parsed.Has("files", "type-list", "version", "V", "help", "h");
             var targets = lists ? parsed.Operands : Targets(parsed);
-            // Without a path it reads the pipe when there is one, else the folder.
+            // Without a path it reads the pipe when there is one, else the folder. A type also takes hidden files.
             if (!lists && (targets.Count > 0 || !_piped))
             {
-                Search(targets, hidden: parsed.Has(".", "hidden", "u", "unrestricted"), links: parsed.Has("L", "follow"));
+                Search(targets, hidden: parsed.Has("t", "type"), links: parsed.Has("L", "follow"));
             }
             Read(targets.Concat(parsed.Values("f", "file")));
+            Filters(parsed.Values("g", "glob", "iglob"), targets);
+        }
+
+        /// <summary>Filters by name of a search: for `rg` one that takes a file wins over "hidden" and `.gitignore`.</summary>
+        void Filters(IEnumerable<ShellWord> filters, List<ShellWord> targets)
+        {
+            foreach (var filter in filters)
+            {
+                foreach (var target in targets.DefaultIfEmpty(new ShellWord(".")))
+                {
+                    var folders = _here.SelectMany(h => owner._paths.Expand(target.Text, target.Glob, h) ?? []);
+                    Filter(filter.Text.TrimStart('!'), folders, writes: false);
+                }
+            }
+        }
+
+        /// <summary>A pattern the program expands itself, below <paramref name="folders"/>.</summary>
+        void Filter(string pattern, IEnumerable<string> folders, bool writes)
+        {
+            foreach (var folder in folders.Distinct())
+            {
+                if (owner._paths.Reached(pattern, folder) is not { } reached)
+                {
+                    Add(Unclear, $"the files {pattern} matches");
+                    continue;
+                }
+                if (reached.Secrets)
+                {
+                    Add(Secrets, $"{_shown} ({pattern} can match a credential file)");
+                }
+                if (reached.Settings && writes)
+                {
+                    Add(Wider, $"{_shown} ({pattern} can match settings or rules of agents)");
+                }
+                else if (reached.Settings)
+                {
+                    AddUnknown($"{_shown} ({pattern} can match settings or rules of agents)");
+                }
+            }
         }
 
         /// <summary>The words after the pattern, which is the first one unless an option gives it.</summary>

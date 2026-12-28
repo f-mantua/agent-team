@@ -73,7 +73,18 @@ The check lists what is safe, not what is dangerous. These are therefore also un
 - a `sed` program with more than addresses and `p`, `d`, `q`, `=` or `s` (flags `g`, `p`, `i` and a number), and an `awk`
   program with more than comparisons, names, fields, strings and sums; a program read from a file;
 - an option before the script file of a shell or interpreter that is not known to be harmless for that one;
-- anything after `ln` (or `cp -s`) in the same line: the link does not exist yet when the line is checked.
+- anything after `ln` (or `cp -s`) in the same line: the link does not exist yet when the line is checked;
+- `rg --hidden`, `-u`, `--no-ignore`: they reach files that `rg` leaves out; `jobs -x`, which runs its words;
+- `git` in a folder that has a `HEAD` file and no `.git`: git may take it for a repository, and ordinary files in it would name
+  programs to run; the untracked files of a stash (`git stash show -u`, `stash^3`).
+
+**Patterns a program expands itself** (`rg -g`, `grep --include` and `--exclude`, pathspecs of git, quoted patterns of
+formatters) are checked as paths, at any depth. One that can match a credential file is `secrets`; one that can match
+settings or rules of agents is for the human too. A name counts whether the file exists or not; `*`, `**` and `*.md` only for the
+files that are there. A name of a git object is checked after every colon (`:0:.env`).
+
+This reads names only. `git show <hash>` of a file, or a `git diff` or `git log -p` without paths, can show a credential file
+that was added to git, and no name says so.
 
 **What is not known is for the human** (decision after the review of slice 2), also reported as `unclear`:
 
@@ -91,7 +102,8 @@ This is about commands. Claude's Read tool on a path outside the worktree (`/etc
 
 **Other tools** (MCP): every text of the input counts, at any depth, names of properties included: as a path, and as an
 address when it holds `://` and no space. An input named `command` is also read as a command line. A text over 1000
-characters is `unclear`. A tool of an MCP server is never a known read.
+characters is `unclear`. A tool of an MCP server is never a known read. A command under another name (`cmd`, `script`) is not
+read as a command line: it goes to the lead, who sees all the inputs.
 
 **Default categories, as detected:**
 
@@ -99,9 +111,9 @@ characters is `unclear`. A tool of an MCP server is never a known read.
 |---|---|
 | `push` | `git push`, `git remote` changes, `gh` commands that change something |
 | `delete-outside` | `rm`, `mv`, `cp`, `truncate`, redirects, `sort -o` and file tools whose real path is outside the worktree; `git` commands that change something in a folder outside it (`git -C ../other clean`, `git worktree remove ../other`) |
-| `secrets` | known credential paths (`.env*`, `~/.ssh`, `~/.agent-team`, cloud and CLI credential folders), commands that print or use tokens, searches that reach such a file (`grep -r`, `rg`, the Grep tool) |
+| `secrets` | known credential paths (`.env*`, `~/.ssh`, `~/.agent-team`, cloud and CLI credential folders), commands that print or use tokens, searches that reach such a file (`grep -r`, `rg`, the Grep tool), `git config` that lists settings or shows `http.*` or `credential.*` |
 | `network` | `curl`, `wget`, `ssh`, `scp`, web tools, package install, restore and publish commands, any argument with `://` (not the message of a commit or tag, nor the pattern of `grep` and `rg`), a tool input that is an address |
-| `wider-permissions` | `.team/`, `TEAM.md`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`, `.claude/`, `.github/hooks`, `.git/hooks`, `.git/config`, `.mcp.json`, `git config`, `team` with another `--as`, `sudo` |
+| `wider-permissions` | `.team/`, `TEAM.md`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`, `.claude/`, `.github/hooks`, `.git/hooks`, `.git/config`, `.mcp.json`, changes with `git config`, `team` with another `--as`, `sudo`; a copy or a formatter that writes (`prettier --write`, `eslint --fix`, `black`, `ruff format`, `isort`, `gofmt -w`) over a folder that holds one of these |
 
 **Autopilot scope:**
 
@@ -126,7 +138,8 @@ An action covered by an allow rule written by the human still runs without a req
 
 - When it is silent, Claude may run the action without asking anybody. So it is silent only for:
   - known reading commands with known options, on paths that are neither protected nor outside the worktree, without variables,
-    wrappers or files written; a wildcard counts only if every name it can match is known. Recursive reads ask;
+    wrappers or files written; a wildcard counts only if every name it can match is known. Recursive reads ask, and so do `git remote` and any `git` outside the root of the
+    worktree (`git -C src status`, `cd src && git status`);
   - Claude's own reading tools inside the worktree, `TEAM.md` included, if no category matches (a search reaches no credential file);
   - the agent's own `team` protocol commands, edits the `edits` profile allows, and Claude's own tools without a path or
     command (its list of tasks).

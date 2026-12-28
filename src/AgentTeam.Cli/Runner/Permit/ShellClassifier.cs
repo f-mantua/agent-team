@@ -114,6 +114,14 @@ public sealed partial class Classifier
         "CONFIGURATION VERBOSE DEBUG V PORT NODE_ENV RUST_BACKTRACE RUST_LOG DOTNET_NOLOGO DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_CLI_UI_LANGUAGE " +
         "DOTNET_ENVIRONMENT ASPNETCORE_ENVIRONMENT PYTHONUNBUFFERED PYTHONDONTWRITEBYTECODE");
 
+    /// <summary>What stands before the path in a pathspec: `:(glob)`, `:!`, `:/`.</summary>
+    [GeneratedRegex(@"^:(?:\([^)]*\)|[/!^]+:?)?")]
+    private static partial Regex PathspecMagic();
+
+    /// <summary>A parent of a stash: the third one holds the untracked files.</summary>
+    [GeneratedRegex(@"\bstash(?:@\{[^}]*\})?[\^~]")]
+    private static partial Regex StashParent();
+
     /// <summary>`python3.12` is python, `pip3` is pip.</summary>
     [GeneratedRegex(@"^(python|ipython|pip|node|perl|ruby|php|lua)[0-9][0-9.]*\z")]
     private static partial Regex VersionedName();
@@ -385,6 +393,10 @@ public sealed partial class Classifier
             else if (name is "read" or "mapfile" or "readarray" || (name == "printf" && texts.Contains("-v")))
             {
                 Add(Unclear, "a variable with a value that cannot be read here");
+            }
+            if (name == "jobs" && texts.Exists(t => ShortOptions(t).Contains('x')))
+            {
+                Add(Unclear, "a command run by jobs");
             }
             if (name == "cd" && texts.TrueForAll(t => t.StartsWith('-')))
             {
@@ -663,7 +675,26 @@ public sealed partial class Classifier
             {
                 AddUnknown($"{_shown} (in a folder outside the worktree)");
             }
-            OnlyReads &= reads && verb is not ("add" or "commit" or "grep");
+            // Elsewhere than in the root, a repository that is not the project's may answer, with settings that run programs.
+            OnlyReads &= reads && verb is not ("add" or "commit" or "grep" or "remote") && folders.TrueForAll(f => f == owner._paths.Root);
+            if (folders.Exists(owner._paths.InPlantedRepository))
+            {
+                Add(Unclear, "a git repository in an ordinary folder, whose settings can run programs");
+            }
+            if (reads && verb is not ("branch" or "tag"))
+            {
+                foreach (var word in args[(i + 1)..].Where(a => !a.Text.StartsWith('-') && !_text.Contains(a)
+                    && (a.Text.StartsWith(':') || a.Text.IndexOfAny(['*', '?', '[', '\\']) >= 0)))
+                {
+                    // git expands these itself: `git show ':(glob).env'`, `git diff -- '.e*'`.
+                    Filter(PathspecMagic().Replace(word.Text, ""), folders, writes: false);
+                }
+            }
+            if ((verb == "stash" && first == "show" && rest.Exists(r => r == "--include-untracked" || ShortOptions(r).Contains('u')))
+                || (reads && rest.Exists(r => StashParent().IsMatch(r))))
+            {
+                Add(Unclear, "the untracked files of a stash");
+            }
             if (!reads && args[(i + 1)..].Exists(a => !a.Text.StartsWith('-') && !_text.Contains(a) && (a.Text.StartsWith(':') || a.Text.IndexOfAny(['*', '?', '[']) >= 0)))
             {
                 // git expands these itself, in all its folders: `git rm '*.md'`, `git restore ':(top)x'`.
@@ -684,15 +715,21 @@ public sealed partial class Classifier
             {
                 Add(Network);
             }
-            else if (verb.StartsWith("credential", StringComparison.Ordinal))
+            else if (verb.StartsWith("credential", StringComparison.Ordinal) || (verb == "var" && rest.Exists(r => ShortOptions(r).Contains('l'))))
             {
                 Add(Secrets);
             }
             else if (verb == "config")
             {
-                if (first is not ("get" or "list") && !rest.Any(r => r is "-l" or "--list" || r.StartsWith("--get", StringComparison.Ordinal)))
+                var lists = first == "list" || rest.Exists(r => r is "--list" or "--get-regexp" || ShortOptions(r).Contains('l'));
+                if (!lists && first != "get" && !rest.Exists(r => r.StartsWith("--get", StringComparison.Ordinal)))
                 {
                     Add(Wider);
+                }
+                else if (lists || rest.Exists(r => r.StartsWith("http.", StringComparison.OrdinalIgnoreCase) || r.StartsWith("credential.", StringComparison.OrdinalIgnoreCase)))
+                {
+                    // Headers with a token, helpers, addresses with a password.
+                    Add(Secrets);
                 }
             }
             else if (verb is "apply" or "am" or "filter-branch")
@@ -881,7 +918,7 @@ public sealed partial class Classifier
                             {
                                 Named(file, _shown, reads, deletes);
                             }
-                            if (whole && (file == owner._paths.Root || owner._paths.Root.StartsWith(Path.TrimEndingDirectorySeparator(file) + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
+                            if (whole && owner._paths.IsRootOrAbove(file))
                             {
                                 Add(Wider);
                             }
@@ -930,9 +967,11 @@ public sealed partial class Classifier
                     yield return text[start..];
                 }
             }
-            foreach (var mark in "=:")
+            // After the first `=`, and after every `:`: git has `:0:.env`.
+            var equals = text.IndexOf('=');
+            for (var at = 0; at + 1 < text.Length; at++)
             {
-                if (text.IndexOf(mark) is >= 0 and var at && at + 1 < text.Length)
+                if (at == equals || text[at] == ':')
                 {
                     yield return text[(at + 1)..].TrimStart('@') is { Length: > 0 } value ? value : "@";
                 }

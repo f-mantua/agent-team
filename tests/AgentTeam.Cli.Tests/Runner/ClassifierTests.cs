@@ -723,6 +723,171 @@ public sealed class ClassifierTests : IDisposable
         Assert.Null(FileTool("TodoWrite", text).Category);
     }
 
+    // Fifth review.
+
+    [Theory]
+    [InlineData("git show :0:.env", "secrets")]
+    [InlineData("git show ':(glob).env'", "secrets")]
+    [InlineData("git cat-file -p :2:src/.env", "secrets")]
+    [InlineData("git diff -- ':(top,icase).ENV'", "secrets")]
+    [InlineData("git diff -- ':/.env'", "secrets")]
+    [InlineData("git log -p -- '.e*'", "secrets")]
+    [InlineData("git log -p -- '\\.env'", "secrets")]
+    [InlineData("git diff -- '*.env'", "secrets")]
+    [InlineData("git diff -- ':(glob)**/.en?'", "secrets")]
+    [InlineData("git diff -- ':(top)TEAM.md'", "unclear")]
+    [InlineData("git show :0:TEAM.md", "unclear")]
+    [InlineData("git stash show -p -u", "unclear")]
+    [InlineData("git stash show -pu", "unclear")]
+    [InlineData("git stash show --include-untracked", "unclear")]
+    [InlineData("git show 'stash@{0}^3'", "unclear")]
+    [InlineData("git show 'stash^3'", "unclear")]
+    [InlineData("git config --list", "secrets")]
+    [InlineData("git config -l", "secrets")]
+    [InlineData("git config list", "secrets")]
+    [InlineData("git config --get-regexp .", "secrets")]
+    [InlineData("git config --get http.extraheader", "secrets")]
+    [InlineData("git config --get-all HTTP.x.extraheader", "secrets")]
+    [InlineData("git config get credential.helper", "secrets")]
+    [InlineData("git var -l", "secrets")]
+    [InlineData("git rm -f '*.md'", "unclear")]
+    [InlineData("git rm 'TEAM.m[d]'", "unclear")]
+    [InlineData("git rm -r ':(top)'", "unclear")]
+    [InlineData("git rm -r ':!src'", "unclear")]
+    [InlineData("git maintenance register", "unclear")]
+    public void Git_that_names_a_protected_file_or_shows_settings(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("PS4='$(ls)' make")]
+    [InlineData("XDG_CONFIG_HOME=src make")]
+    [InlineData("JAVA_TOOL_OPTIONS=-javaagent:x mvn test")]
+    [InlineData("GIT_EXTERNAL_DIFF=x git diff")]
+    [InlineData("GIT_DIR=src/x git status")]
+    [InlineData("x='a[$(ls)]'; let x")]
+    [InlineData("x='a[`ls`]'; export x; let x")]
+    [InlineData("CI='a[$(ls)]' make")]
+    [InlineData("declare -i n='a[$(ls)]'")]
+    [InlineData("RANDOM='a[$(ls)]'")]
+    [InlineData("OPTIND='a[$(ls)]'")]
+    [InlineData("jobs -x ls")]
+    [InlineData("jobs -lx ls")]
+    public void Variables_and_words_the_shell_runs_later_are_unclear(string command) => AssertHuman("unclear", command);
+
+    [Theory]
+    [InlineData("prettier --write .", "wider-permissions")]
+    [InlineData("prettier -w ./", "wider-permissions")]
+    [InlineData("eslint --fix", "wider-permissions")]
+    [InlineData("eslint --fix .", "wider-permissions")]
+    [InlineData("black .", "wider-permissions")]
+    [InlineData("ruff format", "wider-permissions")]
+    [InlineData("ruff check --fix .", "wider-permissions")]
+    [InlineData("isort .", "wider-permissions")]
+    [InlineData("gofmt -w .", "wider-permissions")]
+    [InlineData("node_modules/.bin/prettier --write .", "wider-permissions")]
+    [InlineData("prettier --write '**/CLAUDE.md'", "wider-permissions")]
+    [InlineData("prettier --write '{src,.claude}/**'", "wider-permissions")]
+    [InlineData("cd src && prettier --write ..", "wider-permissions")]
+    [InlineData("rg KEY -g .env", "secrets")]
+    [InlineData("rg --glob '.e*' KEY", "secrets")]
+    [InlineData("rg --iglob=.ENV KEY .", "secrets")]
+    [InlineData("rg -g '**/.en[v]' KEY", "secrets")]
+    [InlineData("rg -g '{x,.env}' KEY", "secrets")]
+    [InlineData("rg -g '\\.env' KEY", "secrets")]
+    [InlineData("rg -g '*.env' KEY", "secrets")]
+    [InlineData("rg -g '.[[:alpha:]]nv' KEY", "secrets")]
+    [InlineData("grep -r --include='.e*' KEY src", "secrets")]
+    [InlineData("grep -r --exclude=.env KEY src", "secrets")]
+    [InlineData("rg -g '.claude/**' KEY", "unclear")]
+    [InlineData("rg -g '{a' KEY", "unclear")]
+    [InlineData("rg --hidden KEY", "unclear")]
+    [InlineData("rg -. KEY", "unclear")]
+    [InlineData("rg -u KEY src", "unclear")]
+    [InlineData("rg -uu KEY src", "unclear")]
+    [InlineData("rg --no-ignore KEY", "unclear")]
+    [InlineData("rg --no-ignore-vcs KEY", "unclear")]
+    public void Writers_over_a_folder_and_filters_of_a_search(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("git add -A && git diff --cached")]
+    [InlineData("git -C src status")]
+    [InlineData("cd src && git status")]
+    [InlineData("git config get core.editor")]
+    [InlineData("prettier --check .")]
+    [InlineData("prettier --write src")]
+    [InlineData("prettier --write 'src/**/*.{ts,tsx}'")]
+    [InlineData("black --check .")]
+    [InlineData("ruff check .")]
+    [InlineData("ruff format src")]
+    [InlineData("rg -g '*.cs' KEY")]
+    [InlineData("rg -g '*.{ts,tsx}' KEY src")]
+    [InlineData("rg -g '!*.cs' KEY")]
+    [InlineData("rg -g 'src/**' KEY")]
+    [InlineData("grep -rn --exclude-dir=.git KEY .")]
+    [InlineData("grep -rn --include='*.[ch]' KEY src")]
+    public void The_same_tools_on_ordinary_files_stay_with_the_lead(string command)
+    {
+        var c = Shell(command);
+        Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
+    }
+
+    [Theory]
+    [InlineData("git show :0:src/x", true)]
+    [InlineData("git diff -- '*.cs'", true)]
+    [InlineData("git stash show -p", true)]
+    [InlineData("git log -3 -- ':(top)src'", true)]
+    [InlineData("git -C src/.. status", true)]
+    [InlineData("git remote -v", false)]
+    [InlineData("git -C src status", false)]
+    [InlineData("cd src && git status", false)]
+    [InlineData("cd src; git log", false)]
+    public void Git_is_a_known_read_only_in_the_root(string command, bool reads) =>
+        Assert.True(Shell(command).IsKnownRead == reads, $"{command}: {Shell(command)}");
+
+    [Fact]
+    public void Git_in_a_folder_that_looks_like_a_repository_is_unclear()
+    {
+        var evil = Path.Combine(_work, "src", "evil");
+        Directory.CreateDirectory(Path.Combine(evil, "sub"));
+        File.WriteAllText(Path.Combine(evil, "HEAD"), "ref: refs/heads/main");
+
+        AssertHuman("unclear", "git -C src/evil status");
+        AssertHuman("unclear", "cd src/evil && git status");
+        AssertHuman("unclear", "git -C src/evil/sub diff");
+        // The shell of Claude may be there already.
+        Assert.Equal("unclear", Classifier.Classify(Agent(), Request("Bash", evil, ("command", "git status"))).Category);
+        Assert.Equal(ActionRoute.Lead, Shell("git -C src status").Route);
+        File.WriteAllText(Path.Combine(_work, "HEAD"), "ref: refs/heads/main");
+        AssertHuman("unclear", "git status");
+        Directory.CreateDirectory(Path.Combine(_work, ".git"));
+        Assert.True(Shell("git status").IsKnownRead);
+    }
+
+    [Fact]
+    public void A_filter_or_a_writer_counts_for_the_files_that_are_there()
+    {
+        Assert.Equal(ActionRoute.Lead, Shell("rg -g '*.json' KEY").Route);
+        Assert.Equal(ActionRoute.Lead, Shell("rg -tjson KEY").Route);
+        File.WriteAllText(Path.Combine(_work, "src", "AGENTS.md"), "");
+        AssertHuman("wider-permissions", "prettier --write src");
+        AssertHuman("unclear", "rg -g '*.md' KEY src");
+        Assert.Equal(ActionRoute.Lead, Shell("rg -g '*.cs' KEY src").Route);
+        File.WriteAllText(Path.Combine(_work, "src", ".credentials.json"), "");
+        AssertHuman("secrets", "rg -g '*.json' KEY");
+        AssertHuman("secrets", "rg -g '*' KEY");
+        // A type takes hidden files as well.
+        AssertHuman("secrets", "rg -tjson KEY");
+    }
+
+    [Theory] // decided: under another name than `command` it stays with the lead, who sees all the inputs; never silent
+    [InlineData("cmd", "git push origin main")]
+    [InlineData("script", "cat src/x")]
+    public void A_command_under_another_name_is_for_the_lead(string field, string text)
+    {
+        var c = Classifier.Classify(Agent(), Request("mcp__shell__run", _work, (field, text)));
+
+        Assert.Equal((ActionRoute.Lead, false), (c.Route, c.IsKnownRead));
+    }
+
     [Fact]
     public void Copying_a_folder_that_holds_settings_is_wider()
     {
@@ -767,8 +932,6 @@ public sealed class ClassifierTests : IDisposable
         AssertHuman("secrets", "grep -r KEY *");
         AssertHuman("secrets", "grep -r -A 3 KEY");
         AssertHuman("secrets", "grep -d recurse KEY src");
-        AssertHuman("secrets", "rg --hidden KEY");
-        AssertHuman("secrets", "rg -uu KEY src");
         AssertHuman("secrets", "git grep --no-index KEY");
         Assert.Equal(ActionRoute.Lead, Shell("grep -n KEY src/x").Route);
         // rg leaves hidden files out by default, and reads the pipe when there is one.
@@ -788,7 +951,7 @@ public sealed class ClassifierTests : IDisposable
 
         Assert.Equal(ActionRoute.Lead, Shell("grep -r KEY src").Route);
         AssertHuman("secrets", "grep -R KEY src");
-        AssertHuman("secrets", "rg -L --hidden KEY src");
+        AssertHuman("secrets", "rg -L -g .env KEY src");
     }
 
     [Theory]

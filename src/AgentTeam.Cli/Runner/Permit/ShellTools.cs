@@ -59,7 +59,13 @@ public sealed partial class Classifier
         {
             // These pass what follows the name of a script to the script; the others read their options anywhere before `--`.
             var scripts = name is "pnpm" or "yarn" or "bun";
-            if (Check(name, options, args, scripts) is not { Operands: { Count: > 0 } operands })
+            if (Check(name, options, args, scripts) is not { } parsed)
+            {
+                return;
+            }
+            Formats(name, parsed);
+            var operands = parsed.Operands;
+            if (operands.Count == 0)
             {
                 return;
             }
@@ -80,6 +86,37 @@ public sealed partial class Classifier
             if (name is "make" or "gmake")
             {
                 operands.ForEach(o => MakeVariable(o.Text));
+            }
+        }
+
+        /// <summary>A tool that rewrites all the files of a folder: settings and rules of agents too, when it holds them.</summary>
+        void Formats(string name, ShellOptions.Parsed parsed)
+        {
+            var writes = name switch
+            {
+                "prettier" => parsed.Has("w", "write"),
+                "eslint" => parsed.Has("fix"),
+                "gofmt" => parsed.Has("w"),
+                "ruff" => parsed.Has("fix") || (parsed.Operands is [{ Text: "format" }, ..] && !parsed.Has("check", "diff")),
+                "black" or "isort" => !parsed.Has("check", "diff", "version", "help"),
+                _ => false,
+            };
+            if (!writes)
+            {
+                return;
+            }
+            foreach (var target in parsed.Operands.Skip(name == "ruff" ? 1 : 0).DefaultIfEmpty(new ShellWord(".")))
+            {
+                if (!target.Glob && target.Text.IndexOfAny(['*', '?', '[', '{', '!']) >= 0)
+                {
+                    // Quoted: the tool expands it.
+                    Filter(target.Text.TrimStart('!'), _here, writes: true);
+                    continue;
+                }
+                if (_here.SelectMany(h => owner._paths.Expand(target.Text, target.Glob, h) ?? []).Any(f => owner._paths.IsRootOrAbove(f) || SensitivePaths.HoldsSettings(f)))
+                {
+                    Add(Wider, $"{_shown} (it writes in a folder that holds settings of agents)");
+                }
             }
         }
 
