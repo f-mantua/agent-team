@@ -37,7 +37,9 @@ public sealed class PermissionRaceTests : IDisposable
         var dev = await JoinAsync("dev", "dev");
         var lead = await JoinAsync("tl", "lead");
 
-        for (var i = 0; i < 20; i++)
+        // At least 20 rounds, then on until each side has won once: else it would not be a race.
+        var outcomes = new HashSet<PermissionState>();
+        for (var i = 0; i < 20 || (i < 500 && outcomes.Count < 2); i++)
         {
             await core.Agents.SetStatusAsync(lead, AgentStatus.Busy);
             var p = await core.Permissions.CreateAsync(dev, new CreatePermissionRequest
@@ -47,6 +49,9 @@ public sealed class PermissionRaceTests : IDisposable
             await core.Permissions.AnswerAsync(lead, p.Id, PermissionVerdict.Approve, "needed");
             time.Now += TimeSpan.FromSeconds(30);
 
+            var pollFirst = i % 2 == 0;
+            async Task<PermissionState> PollAsync() => (await core.Permissions.GetAsync(dev, p.Id)).State;
+            var early = pollFirst ? Task.Run(PollAsync) : null;
             var block = Task.Run(async () =>
             {
                 try
@@ -58,12 +63,13 @@ public sealed class PermissionRaceTests : IDisposable
                     return PermissionState.Allowed;
                 }
             });
-            var poll = Task.Run(async () => (await core.Permissions.GetAsync(dev, p.Id)).State);
-            var states = await Task.WhenAll(block, poll);
+            var states = await Task.WhenAll(block, early ?? Task.Run(PollAsync));
 
             Assert.Contains(states[0], new[] { PermissionState.Allowed, PermissionState.Blocked });
             Assert.Equal(states[0], states[1]);
             Assert.Equal(states[0], (await core.Permissions.GetAsync(dev, p.Id)).State);
+            outcomes.Add(states[0]);
         }
+        Assert.Equal(2, outcomes.Count);
     }
 }
