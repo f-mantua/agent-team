@@ -111,12 +111,49 @@ public sealed class ActivityTests : IDisposable
     [InlineData("grep -rn pytest src", false)]
     [InlineData("dotnet build tests/A.Tests", false)]
     [InlineData("npm install vitest", false)]
+    [InlineData("cat > a.txt <<EOF\ndon't stop\nEOF\ndotnet test", true)]
+    [InlineData("dotnet \\\n  test", true)]
+    [InlineData("dotnet build\nls test", false)]
+    [InlineData("echo \\\"; pytest", true)]
     public void Only_a_test_runner_run_as_a_command_gives_a_test_result(string command, bool expected)
     {
         var files = Files("codex");
         Ran(files, command, 0, "109 passed");
 
         Assert.Equal(expected, Read(files).Any(a => a.Item1 == ActivityKind.Tests));
+    }
+
+    /// <summary>200 KB in the shapes that made the search quadratic (minutes there); generous, so a busy machine passes.</summary>
+    [Theory]
+    [InlineData("a=1;")]
+    [InlineData("function(a){return a.b(c)};")]
+    [InlineData("\\\"")]
+    [InlineData("'\"")]
+    [InlineData("\ndotnet -a")]
+    [InlineData("timeout -a ")]
+    [InlineData("\n")]
+    [InlineData("a/check")]
+    public void The_search_for_a_test_runner_does_not_slow_down_with_the_length(string part)
+    {
+        var files = Files("codex");
+        Ran(files, "dotnet x " + string.Concat(Enumerable.Repeat(part, 200_000 / part.Length)) + "\ntrue", 0, "ok");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        Read(files);
+
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), clock.Elapsed.ToString());
+    }
+
+    [Fact]
+    public void A_short_command_of_several_lines_opens_with_its_line_breaks()
+    {
+        var files = Files("claude");
+        files.LogCli(1, Use("Bash", "command", "dotnet build\ndotnet test"), stderr: false);
+
+        var line = Last(files);
+
+        Assert.Equal("dotnet build\ndotnet test", line.Full());
+        Assert.DoesNotContain('\n', line.Text);
     }
 
     // ---- the full text of a long line (T-41 round 2) --------------------------------------------------------------

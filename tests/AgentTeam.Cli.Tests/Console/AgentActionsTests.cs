@@ -27,7 +27,14 @@ public sealed class ScriptedDialogs : IConsoleDialogs
 
     public List<(string Title, string Text)> Shown { get; } = [];
 
-    public void ShowText(string title, string text) => Shown.Add((title, text));
+    /// <summary>What happens while a text or a request is open.</summary>
+    public Action? WhileOpen { get; set; }
+
+    public void ShowText(string title, string text)
+    {
+        Shown.Add((title, text));
+        WhileOpen?.Invoke();
+    }
 
     /// <summary>What is typed in the request dialog: yes, no, or null (closed), also when the queue is empty.</summary>
     public Queue<bool?> RequestAnswers { get; } = new();
@@ -35,6 +42,7 @@ public sealed class ScriptedDialogs : IConsoleDialogs
     public bool? ShowRequest(string title, string request)
     {
         Shown.Add((title, request));
+        WhileOpen?.Invoke();
         return RequestAnswers.Count > 0 ? RequestAnswers.Dequeue() : null;
     }
 
