@@ -239,14 +239,39 @@ public class PermitDelegationTests
         Assert.Empty(await f.PermissionsAsync());
     }
 
+    sealed class KnowsItsRequest : IPermitJournal
+    {
+        public TaskCompletionSource Known { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void PermissionPending(PermissionDto permission, DateTimeOffset since) => Known.TrySetResult();
+
+        public void QuestionPending(PendingQuestion pending)
+        {
+        }
+
+        public void QuestionExpired(string questionId)
+        {
+        }
+
+        public void QuestionClosed(string questionId)
+        {
+        }
+
+        public void Log(string name, IReadOnlyDictionary<string, string?> fields)
+        {
+        }
+    }
+
     [Fact]
     public async Task A_permit_that_is_stopped_cancels_its_request()
     {
         await using var f = await StartAsync();
         using var stop = new CancellationTokenSource();
-        var decision = new PermitDecision(f.Api("be-dev"), f.ProjectId, f.Agent(), NoJournal.Instance, TimeProvider.System, TimeSpan.FromMilliseconds(10))
+        var journal = new KnowsItsRequest();
+        var decision = new PermitDecision(f.Api("be-dev"), f.ProjectId, f.Agent(), journal, TimeProvider.System, TimeSpan.FromMilliseconds(10))
             .DecideAsync(new PermitRequest("bash", [new("command", "make")], f.H.Dirs.Project), stop.Token);
-        await f.RequestAsync(PermissionState.Lead);
+        // Not only on the server: stopped before the server's reply, permit has no id to cancel, and the server ends it after 30 s.
+        await journal.Known.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         await stop.CancelAsync();
 
