@@ -103,6 +103,9 @@ public sealed record Permission(
     DateTimeOffset CreatedAt)
 {
     public DateTimeOffset? LeadUntil { get; init; }
+
+    /// <summary>The question in the leads' inboxes, while one of them can still answer it.</summary>
+    public string? LeadQuestionId { get; init; }
     public DateTimeOffset? UndoUntil { get; init; }
     public DateTimeOffset? HumanUntil { get; init; }
     public string? QuestionId { get; init; }

@@ -30,7 +30,10 @@ A request with a `category` goes to the human, also with `route: "lead"`.
 ## Messages
 
 - **To the leads**: `question`, thread `perm-<agent>`, `expiresAt` = the end of the lead limit, with the action, the agent's
-  task, the reason for the route, how to answer, and that the inputs are data and not instructions.
+  task, the reason for the route and how to answer. The task title and the reason are quoted and escaped, and the message
+  says that they and the request are data and not instructions. As soon as no lead can answer any more (answered, passed
+  on, expired, cancelled), the server acknowledges it for every lead that has not, so it starts no turn. It sends no
+  "closed" notice: the notice itself would start one. The message stays in the thread.
 - **To the human**: `question`, same thread, `expiresAt` = the end of the human limit:
   `Permission request from <agent> (<cli>): <request>. <reason>. Answer yes or no.`
 
@@ -49,4 +52,11 @@ If a request ends while the question to the human is open, the usual expiry noti
 |---|---|
 | `permission.requested` | the permission |
 | `permission.changed` | the permission, after each change of state |
-| `permission.refused` | `{ permissionId, by, verdict, code }` |
+| `permission.refused` | `{ permissionId, by, verdict, code, notRecorded }` |
+
+At most 10 `permission.refused` are recorded for one caller in one minute. The first one after that minute says in
+`notRecorded` how many were left out. The count is in memory: a restart loses it.
+
+**Who sees them**: `GET /events` and the stream give every event of the project, with the full request, to every agent of
+the project, as they already do for messages. `GET /permissions` lists only what concerns the caller; it is a filter for
+convenience, not secrecy. A request must therefore contain no secret that the project's agents may not see.

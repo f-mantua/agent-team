@@ -938,6 +938,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var watcher = WatchAsync(cancel, CheckAsync, r => reason = r);
+        var heartbeat = HeartbeatAsync(cancel.Token);
         var clock = Stopwatch.StartNew();
         TurnReport report;
         int exitCode;
@@ -1008,6 +1009,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 report.LimitReset != null, report.LimitReset is string reset ? ClaudeAdapter.ResetAt(reset, completedAt) : null) } });
         }
         await watcher;
+        await heartbeat;
         ct.ThrowIfCancellationRequested();
         // T-14 (review 11): a canceled turn's group is already killed; one that ended by itself may have left children.
         if (endedByItself && turnProcess is { } ended && options.Host is IProcessGroupHost endedHost
@@ -1338,6 +1340,30 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         catch (OperationCanceledException)
         {
+        }
+    }
+
+    /// <summary>
+    /// 010 research R5: signs of life until the turn ends, apart from the turn clock so that a slow server delays neither.
+    /// It only reads: re-sending "busy" could overwrite the "idle" that follows the turn.
+    /// </summary>
+    async Task HeartbeatAsync(CancellationToken turn)
+    {
+        while (!turn.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(timings.Heartbeat, time, turn);
+                await api!.MeAsync(projectId, turn);
+            }
+            catch (Exception) when (turn.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception)
+            {
+                // The next one tries again; meanwhile the server only routes permission requests to the human.
+            }
         }
     }
 

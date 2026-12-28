@@ -36,13 +36,27 @@ Each request stores the id of the server run that created it; another run denies
 
 ## R5. Is a lead available?
 
-**Decision**: a lead is available when it is waiting for messages, or has a turn open, or is busy and not
-offline, or any of these was true in the last 10 s, or it was seen in the last 10 s; and when no usage hold stops it. This is checked when the request is created
-and at every sweep (2 s). With no available lead the request goes to the human.
+**Decision**: a lead is available when no usage hold stops it and one of these is true:
+
+- it is waiting for messages, or was in the last 10 s;
+- it was seen in the last 10 s;
+- it is busy or has a turn open, and was seen in the last 30 s. During a turn the runner shows a sign of life
+  every 10 s (`GET /agents/me`, which only updates "last seen").
+
+This is checked when the request is created and at every sweep (2 s). With no available lead the request goes to the
+human.
 
 **Rationale**: a stopped runner stays "idle" for 10 minutes in today's status, which is too long. The 10 s
-cover the gap between a wait that ends and the turn that starts. A runner stopped less than 10 s before a request
-can therefore delay the human by up to 10 s; after that the 5 s of SC-006 hold.
+cover the gap between a wait that ends and the turn that starts. After a crash (`kill -9`, reboot) during a turn, "busy"
+and the open turn stay behind; only the signs of life tell that from a long turn.
+
+**Limits**:
+
+- A runner stopped cleanly less than 10 s before a request can delay the human by up to 10 s, plus one sweep.
+- A runner that crashed during a turn can delay the human by up to 30 s, plus one sweep.
+- After that, the 5 s of SC-006 hold.
+- A lead that works without `team up` shows no signs of life: in a turn it counts only for 30 s after its last call to the
+  server. The request then goes to the human, never to nobody.
 
 ## R6. Where the action is classified
 

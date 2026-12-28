@@ -15,6 +15,7 @@ Table `permissions` (migration 0007), key `(project_id, id)`. Never deleted.
 | `state` | see below |
 | `leadMinutes`, `undoSeconds`, `humanMinutes` | limits: 1–60, 10–600, 1–120 |
 | `leadUntil`, `undoUntil`, `humanUntil` | end of each phase, once it has started |
+| `leadQuestionId` | the question to the leads, while one of them can answer; not shown |
 | `questionId` | the question to `human`, once asked |
 | `answers` | every accepted answer: `by`, `verdict`, `reason`, `at` |
 | `message` | what the agent is told when the action is denied or blocked |
@@ -49,4 +50,4 @@ Table `permissions` (migration 0007), key `(project_id, id)`. Never deleted.
 | approve, deny, escalate | a lead of the agent's team, not the agent itself, only in `lead`; reason required |
 | approve, deny, block | the human, also with an answer token; reason optional |
 
-A refused answer changes nothing and is recorded as an event.
+A refused answer changes nothing and is recorded as an event, at most 10 a minute for one caller.
