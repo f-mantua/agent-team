@@ -22,10 +22,10 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 ## Slice 2: runner side (US1, US2)
 
 - [x] T011 Check research R8.1–R8.3 with the real CLIs; record the results in `research.md`
-- [ ] T012 [P] Tests: `delegation` in `agents.json`: fields, ranges, unknown names, Codex refused
-- [ ] T013 `AgentsFile` and `AgentSpec`
-- [ ] T014 [P] Tests: `WiderPermissions` for each change that gives more freedom
-- [ ] T015 `WiderPermissions`, `GrantedPermissions`, fingerprint
+- [x] T012 [P] Tests: `delegation` in `agents.json`: fields, ranges, unknown names, Codex refused
+- [x] T013 `AgentsFile` and `AgentSpec`
+- [x] T014 [P] Tests: `WiderPermissions` for each change that gives more freedom
+- [x] T015 `WiderPermissions`, `GrantedPermissions`, fingerprint
 - [ ] T016 [US2] Tests: table of at least 10 actions per category, joined and unclear commands included (SC-002)
 - [ ] T017 [US2] `ShellReader`, `Classifier`
 - [ ] T018 [US1] Tests: `team permit` with delegation on (allow, deny, blocked, server down) and off (unchanged)

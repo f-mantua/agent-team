@@ -13,6 +13,33 @@ public enum PermissionProfile
     Trusted,
 }
 
+/// <summary>
+/// `delegation` of an agent (specs/010 contracts/delegation.md §1), project and agent settings already joined. The
+/// default is everything off, as before the feature.
+/// </summary>
+public sealed record DelegationSettings
+{
+    /// <summary>The category that is always escalated (FR-013).</summary>
+    public const string WiderPermissions = "wider-permissions";
+
+    /// <summary>The categories with built-in detection; all of them are escalated unless the project says otherwise.</summary>
+    public static readonly IReadOnlyList<string> DefaultCategories = ["push", "delete-outside", "secrets", "network", WiderPermissions];
+
+    public bool Lead { get; init; }
+    public bool Autopilot { get; init; }
+    public int LeadTimeoutMinutes { get; init; } = 5;
+    public int UndoSeconds { get; init; } = 30;
+
+    /// <summary>Command prefixes autopilot may approve, words separated by one space.</summary>
+    public IReadOnlyList<string> Commands { get; init; } = [];
+
+    /// <summary>The categories that go to the human for this agent: the project's list and the agent's additions.</summary>
+    public IReadOnlyList<string> Escalate { get; init; } = DefaultCategories;
+
+    /// <summary>The project's own categories: command prefixes by name.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Categories { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+}
+
 /// <summary>One agent of `.team/agents.json`, with the defaults already applied (contracts/agents-file.md).</summary>
 public sealed record AgentSpec
 {
@@ -42,6 +69,7 @@ public sealed record AgentSpec
     public int MaxTurnsPerHour { get; init; } = 20;
     public int PermissionTimeoutMinutes { get; init; } = 15;
     public int TurnTimeoutMinutes { get; init; } = 60;
+    public DelegationSettings Delegation { get; init; } = new();
 }
 
 /// <summary>How a turn ended (contracts/runner.md, state.json lastTurn.outcome).</summary>
@@ -79,6 +107,9 @@ public sealed record GrantedPermissions
     /// Resolved so that retargeting a link in the path later does not keep the same string for another folder.
     /// </summary>
     public string? Workdir { get; init; }
+
+    /// <summary>010: absent in a state written before the feature = off.</summary>
+    public DelegationSettings Delegation { get; init; } = new();
 }
 
 /// <summary>

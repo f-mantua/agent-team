@@ -86,11 +86,18 @@ A listed command is trusted with all it does, downloads included (`dotnet build`
 
 | CLI | Today | Needed |
 |---|---|---|
-| Claude | permit is called only for what the allow rules and the permission mode do not cover. In `edits` mode, edits in the worktree never reach it. | With delegation or autopilot on, start in the mode that asks, so edits to protected files are seen; autopilot approves the others. Reads in the worktree may still not ask (**to verify**): `secrets` would then need deny rules for those files. |
+| Claude | permit is called only for what the allow rules and the permission mode do not cover. In `edits` mode, edits in the worktree never reach it. | With delegation or autopilot on, start in the mode that asks, so edits to protected files are seen; autopilot approves the others. Reads in the worktree do not ask, `cat .env` included (verified, research "Results of T011"): the hook below makes them ask. |
 | Copilot | the hook runs for every action, also allowed ones | Classify in the hook. `edits` passes a general `write` rule, which must give way to the classification. |
 | Codex | level 1 never asks: the sandbox allows or refuses, and `edits` has the network on | Refuse `lead` and `autopilot` for Codex agents until its approval requests exist (008, T015 and following). |
 
 An action covered by an allow rule written by the human still runs without a request.
+
+**Claude hook** (`team permit --claude-hook`, a `PreToolUse` hook in `--settings`, only with delegation or autopilot on):
+
+- It answers `ask` when an escalation category matches or the action is unclear. Claude then calls `team permit`, which
+  classifies the action again and routes it. For any other action it says nothing, and Claude's own rules decide.
+- `ask` wins over Claude's allow rules. The hook therefore says nothing for an action covered by an allow rule of the human.
+- If it fails or runs out of time, the answer is `ask`, never allow.
 
 ## 4. The request and its states
 
@@ -109,7 +116,8 @@ lead ──yes──▶ undo window ──ends──▶ allowed
 - `allowed`, `denied` and `blocked` are final. If permit stops waiting, the request becomes `denied`.
 - The human's time limit is `permissionTimeoutMinutes`, counted from the moment the request reaches
   the human. Each CLI's own time limit must exceed the lead limit, the undo window and the human
-  limit together (**to verify** for each CLI).
+  limit together: at most 191 minutes. **Not tested**: a real wait that long, for either CLI. A CLI that gives up
+  earlier ends in a deny.
 - Any failure is a deny.
 
 **Meanwhile the agent sees nothing**: its action is waiting, as with today's questions. `team runners`

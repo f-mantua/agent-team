@@ -106,7 +106,7 @@ wrote down each call and allowed it.
 1. **Reads**: a read in the worktree never reaches the permission tool, and Claude also runs simple reading commands by
    itself. `ask` rules cover the file tools only. Two ways are left for `secrets`: deny rules, which nobody can approve, or a
    `PreToolUse` hook that classifies each action.
-   **Proposed**: the hook, as `team permit --claude-hook`, passed with `--settings` only when delegation or autopilot is on.
+   **Decision** (architect, 2026-12-28): the hook, as `team permit --claude-hook`, passed with `--settings` only when delegation or autopilot is on.
    It answers `ask` when a category matches or the command is unclear, and otherwise says nothing. `team permit` then
    classifies again and routes the request. It must also say nothing for an action that a human's allow rule covers, or those
    rules would no longer win. If the hook cannot decide, it answers `ask`.
