@@ -48,6 +48,12 @@ public sealed record RunnerTimings
 
     /// <summary>After a turn interrupted by `attach --now`: how long the runner leaves the session lock to attach.</summary>
     public TimeSpan AttachYield { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// 010 research R5: how often a turn shows the server a sign of life. Well under PermissionService.TurnSilence, after
+    /// which a lead in a turn no longer counts as there.
+    /// </summary>
+    public TimeSpan Heartbeat { get; init; } = TimeSpan.FromSeconds(10);
 }
 
 public sealed record RunnerLoopOptions

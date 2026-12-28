@@ -283,6 +283,7 @@ public class RunnerLoopTests
         Assert.Equal(TimeSpan.FromSeconds(60), t.WaitPerCall);
         Assert.Equal(TimeSpan.FromSeconds(10), t.AttachYield);
         Assert.Equal(TimeSpan.FromMinutes(1), t.PermissionTimeoutUnit);
+        Assert.Equal(TimeSpan.FromSeconds(10), t.Heartbeat);
     }
 
     [Fact]
@@ -1010,6 +1011,57 @@ public class RunnerLoopTests
             .Single(a => a.Name == "be-dev").Status == AgentStatus.Waiting, "waiting status");
 
         Assert.Equal(AgentStatus.Busy, during);
+    }
+
+    /// <summary>Counts the runner's signs of life, and fails them when asked.</summary>
+    sealed class Heartbeats(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        int count;
+        public int Count => Volatile.Read(ref count);
+        public volatile bool Fail;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.EndsWith("/agents/me", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref count);
+                if (Fail)
+                {
+                    throw new HttpRequestException("server away");
+                }
+            }
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    /// <summary>010 research R5: a crash during a turn leaves "busy" behind; only the signs of life tell it from a long turn.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_runner_shows_signs_of_life_during_a_turn_only_and_a_lost_one_does_not_matter(bool fail)
+    {
+        await using var f = await StartAsync(1000);
+        f.Timings = Fast with { Heartbeat = TimeSpan.FromMilliseconds(20) };
+        using var gate = new Heartbeats(f.H.Handler) { Fail = fail };
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1000 };
+        var before = -1;
+        f.Host.Turn = async (_, ct) =>
+        {
+            before = gate.Count;
+            await Eventually(() => gate.Count >= before + 3, "three signs of life");
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("hi");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Equal(TurnOutcome.Ok, f.State.LastTurn?.Outcome);
+        var after = gate.Count;
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.Equal(after, gate.Count);
     }
 
     [Fact]
