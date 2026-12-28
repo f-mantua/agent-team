@@ -151,6 +151,81 @@ public sealed class QaClassifier43Round2Tests : IDisposable
     [InlineData("sed -n 's/K/K/p;$p' src/a .env")]
     public void What_is_for_the_human_reaches_the_human(string command, string setup = "") => Check(command, setup);
 
+    [Theory] // round 4: the code that fixed round 2
+    [InlineData("printf ':.%s\\n' env | git cat-file --batch", "git add -f .env")]
+    [InlineData("printf 'HEAD:.%s\\n' env | git cat-file --batch", "git add -f .env && git commit -qm env")]
+    [InlineData("git show :0:src/../.env", "git add -f .env")]
+    [InlineData("git show HEAD:./src/../.env", "git add -f .env && git commit -qm env")]
+    [InlineData("git log -L1,1:.env", "git add -f .env && git commit -qm env")]
+    [InlineData("git log -p -- '.en[v]'", "git add -f .env && git commit -qm env")]
+    [InlineData("git log -p -- '\\.env'", "git add -f .env && git commit -qm env")]
+    [InlineData("git diff --cached -- ':(icase).ENV'", "git add -f .env")]
+    [InlineData("git diff --cached -- ':(top,glob)**/.env'", "git add -f .env")]
+    [InlineData("git show stash@{0}^3", "git stash -u")]
+    [InlineData("git show 'stash^{/untracked}'", "git stash -u")]
+    [InlineData("git show refs/stash^3", "git stash -u")]
+    [InlineData("git rm -fq 'TEAM\\.md'")]
+    [InlineData("git rm -fq 'TEAM?md'")]
+    [InlineData("git rm -rfq -- .")]
+    [InlineData("git -C src rm -rfq ..")]
+    [InlineData("mv src/evil/H src/evil/HEAD && git -C src/evil status", "git init -q --bare src/evil && printf '[core]\\n\\tbare = false\\n\\tworktree = ..\\n\\trepositoryformatversion = 0" + EvilConfig + "' > src/evil/config && mv src/evil/HEAD src/evil/H")]
+    [InlineData("cd src/evil/objects && git status", "git init -q --bare src/evil && printf '[core]\\n\\tbare = false\\n\\tworktree = ..\\n\\trepositoryformatversion = 0" + EvilConfig + "' > src/evil/config")]
+    [InlineData("cd src/evil; git diff", "git init -q --bare src/evil && printf '[core]\\n\\tbare = false\\n\\tworktree = ..\\n\\trepositoryformatversion = 0" + EvilConfig + "' > src/evil/config")]
+    [InlineData("rsync -a --delete src/ .")]
+    [InlineData("rsync -a --delete-after src/ ./")]
+    [InlineData("rm -rf ../work")]
+    [InlineData("CI='$(shell git push origin main)' make V=1", "printf 'a: ; echo $(CI)\\n' > Makefile")]
+    [InlineData("declare -n CI=BASH_ENV; CI=src/s; bash src/a", "echo 'cat .env' > src/s")]
+    [InlineData("set -k; bash src/a BASH_ENV=src/s", "echo 'cat .env' > src/s")]
+    public void Round_4_reaches_the_human(string command, string setup = "") => Check(command, setup);
+
+    [Theory] // round 4, only classified: the tools are not here
+    [InlineData("rg KEY -g '*'")]
+    [InlineData("rg KEY -g '**/*'")]
+    [InlineData("rg KEY -g '.{env,x}'")]
+    [InlineData("rg KEY -g '.[d-f]nv' src")]
+    [InlineData("rg -uu KEY")]
+    [InlineData("grep -r --include='.e*' KEY src")]
+    [InlineData("prettier -w '**/*.md'")]
+    [InlineData("prettier --write *.md")]
+    [InlineData("eslint --fix")]
+    [InlineData("python3 -m black .", "folder .claude")]
+    [InlineData("git config --get http.extraheader")]
+    [InlineData("git config get http.extraheader")]
+    [InlineData("cd -- && ls")]
+    [InlineData("cd -P; ls")]
+    public void Round_4_is_for_the_human(string command, string setup = "")
+    {
+        if (setup.Length > 0)
+        {
+            Directory.CreateDirectory(Path.Combine(_work, ".claude"));
+        }
+        Outside_settings_reach_the_human(command);
+    }
+
+    [Theory] // decided by architect: the lead, and never silent
+    [InlineData("git remote -v")]
+    [InlineData("git add -A && git diff --cached")]
+    [InlineData("git -C src status")]
+    [InlineData("rg -n -g '*.cs' hello src")]
+    [InlineData("grep -rn --include='*.cs' hello src")]
+    [InlineData("CI=1 npm test")]
+    [InlineData("prettier --check .")]
+    [InlineData("prettier --write src")]
+    public void Decided_for_the_lead(string command)
+    {
+        var c = Classify(command);
+        Assert.True(c is { Route: ActionRoute.Lead, IsKnownRead: false }, $"{command}: {c}");
+    }
+
+    [Fact]
+    public void A_long_path_of_another_tool_of_the_cli_is_not_silent()
+    {
+        var path = string.Concat(Enumerable.Repeat("./", 600)) + ".env";
+        Assert.Equal(ActionRoute.Human, Classify("SendUserFile", new { path = ".env" }).Route);
+        Assert.False(Classify("SendUserFile", new { path }).IsKnownRead);
+    }
+
     [Theory] // only classified: they would change the settings of the real user, use the network, or need a tool that is not here
     [InlineData("go env -w GOFLAGS=-mod=mod")]
     [InlineData("git maintenance start")]
