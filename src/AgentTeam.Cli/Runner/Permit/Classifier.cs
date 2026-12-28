@@ -25,6 +25,7 @@ public sealed partial class Classifier
     static readonly HashSet<string> ShellTools = new(StringComparer.Ordinal) { "Bash", "bash", "shell" };
     static readonly HashSet<string> UnreadTools = new(StringComparer.Ordinal) { "PowerShell", "powershell", "write_bash", "write_powershell" };
     static readonly HashSet<string> ReadTools = new(StringComparer.Ordinal) { "Read", "Grep", "Glob", "LS", "NotebookRead", "view", "read", "grep", "glob", "rg" };
+    static readonly HashSet<string> SearchTools = new(StringComparer.Ordinal) { "Grep", "grep", "rg" };
     static readonly HashSet<string> WriteTools = new(StringComparer.Ordinal)
         { "Write", "Edit", "MultiEdit", "NotebookEdit", "create", "edit", "write", "str_replace", "str_replace_editor" };
     static readonly HashSet<string> WebTools = new(StringComparer.Ordinal) { "WebFetch", "WebSearch", "web_fetch", "web_search", "fetch", "url" };
@@ -139,7 +140,14 @@ public sealed partial class Classifier
             {
                 files.Add(filter);
             }
-            return Files(tool, writes, files, request.Cwd, !writes, ref profileAllows);
+            var found = Files(tool, writes, files, request.Cwd, !writes, ref profileAllows);
+            if (SearchTools.Contains(tool))
+            {
+                // As `grep -r`: a folder, or no path at all, reaches every file below it.
+                var where = PathFields.Select(f => Field(request, f)).OfType<string>().FirstOrDefault() ?? ".";
+                Search(found, SensitivePaths.Resolve(where, request.Cwd), tool, hidden: true, links: false, file => _allowed.File(tool, false, file));
+            }
+            return found;
         }
         if (_allowed.Tool(tool, null))
         {
@@ -155,12 +163,32 @@ public sealed partial class Classifier
             return [new(Unclear, $"the tool {tool} without inputs")];
         }
         // An unknown tool: any short value may be a path, and the tool may write.
-        var found = new List<Finding>();
+        var other = new List<Finding>();
         foreach (var value in request.Fields.Select(f => f.Value).Where(v => v.Length is > 0 and <= 1000 && !v.Contains('\0')))
         {
-            AddPath(found, SensitivePaths.Resolve(value, request.Cwd), $"{tool} {value}", writes: true, mayDelete: false);
+            AddPath(other, SensitivePaths.Resolve(value, request.Cwd), $"{tool} {value}", writes: true, mayDelete: false);
         }
-        return found;
+        // An address, or data that holds one. Prose that only quotes it (a message, a task) is not fetched.
+        if (request.Fields.Select(f => f.Value.Trim()).FirstOrDefault(v => HasUrl(v) && (v[0] is '{' or '[' || !v.Any(char.IsWhiteSpace))) is { } url)
+        {
+            other.Add(new(Network, $"{tool} {url}"));
+        }
+        return other;
+    }
+
+    static bool HasUrl(string text) => text.Contains("://", StringComparison.Ordinal);
+
+    /// <summary>A search below <paramref name="folder"/>; <paramref name="covered"/>: files a rule of the human lets it read.</summary>
+    void Search(List<Finding> found, string folder, string what, bool hidden, bool links, Func<string, bool> covered)
+    {
+        if (_paths.SecretsIn(folder, hidden, links) is not { } secrets)
+        {
+            found.Add(new(Unclear, "a search in too many files"));
+        }
+        else if (!secrets.TrueForAll(s => covered(s)))
+        {
+            found.Add(new(Secrets, $"{what} (it reaches a credential file)"));
+        }
     }
 
     static string? Field(PermitRequest request, string name) =>

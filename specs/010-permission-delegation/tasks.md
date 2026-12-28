@@ -43,6 +43,8 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 - [x] T023 E2E: lead approves, denies, escalates; push reaches the human
 - [x] T023a After the rebase onto the main with T-41: `ProjectView.Wrapper` (console, "For you" box) strips the old words around
   the request; follow `PermissionQuestion.Body`, tests first
+- [x] T023b Review of the slice: the classifier lists what is safe (options, sed and awk programs, shell forms), looks at commands
+  inside commands, and protects `CLAUDE.md`, `AGENTS.md` and `.github/copilot-instructions.md`
 
 **Checkpoint**: delegation can be turned on; the human blocks with `team permission block`.
 

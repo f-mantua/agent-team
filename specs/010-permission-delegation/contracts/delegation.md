@@ -63,17 +63,30 @@ part is classified and the strictest result counts.
 argument), variables set for the command that change what it runs (`PATH`, `LD_*`, `GIT_*`), inline code
 (`bash -c`, `python -c`, `eval`, here-documents), code read from a pipe, blocks and subshells, commands that
 run others (`xargs`, `find -exec`), archives and patches that write unseen files, a git word that may be an
-alias, unbalanced quotes, an unknown tool with no readable inputs, a check that fails or takes over 10 seconds. A plain call to an unlisted program or script is clear, and goes to the lead.
+alias, unbalanced quotes, an unknown tool with no readable inputs, a check that fails or takes over 10 seconds.
+
+The check lists what is safe, not what is dangerous. These are therefore also unclear:
+
+- any shell form it does not know, every unquoted `{` included, except `{}` and one plain word (`HEAD@{1}`);
+- an option that is not in the list kept for the command, for programs that run the rest of the line (`timeout`, `nice`,
+  `time`, `env`…) and for readers that can also write or run something (`grep`, `rg`, `sort`, `uniq`, `tree`, `less`, `sed`, `awk`…);
+- a `sed` program with more than addresses and `p`, `d`, `q`, `=` or `s` (flags `g`, `p`, `i` and a number), and an `awk`
+  program with more than comparisons, names, fields, strings and sums; a program read from a file;
+- an option before the script file of a shell or interpreter that is not known to be harmless for that one;
+- anything after `ln` (or `cp -s`) in the same line: the link does not exist yet when the line is checked.
+
+A plain call to an unlisted program or script is clear, and goes to the lead. If a later word of it is a command known
+here, that command is classified too, and the strictest result counts: `flock x git push`, `uv run git push`.
 
 **Default categories, as detected:**
 
 | Category | Detected from |
 |---|---|
 | `push` | `git push`, `git remote` changes, `gh` commands that change something |
-| `delete-outside` | `rm`, `mv`, `cp`, `truncate`, redirects and file tools whose real path is outside the worktree |
-| `secrets` | known credential paths (`.env*`, `~/.ssh`, `~/.agent-team`, cloud and CLI credential folders), commands that print or use tokens |
-| `network` | `curl`, `wget`, `ssh`, `scp`, web tools, package install, restore and publish commands |
-| `wider-permissions` | `.team/`, `TEAM.md`, `.claude/`, `.github/hooks`, `.git/hooks`, `.git/config`, `.mcp.json`, `git config`, `team` with another `--as`, `sudo` |
+| `delete-outside` | `rm`, `mv`, `cp`, `truncate`, redirects, `sort -o` and file tools whose real path is outside the worktree; `git` commands that change something in a folder outside it (`git -C ../other clean`, `git worktree remove ../other`) |
+| `secrets` | known credential paths (`.env*`, `~/.ssh`, `~/.agent-team`, cloud and CLI credential folders), commands that print or use tokens, searches that reach such a file (`grep -r`, `rg`, the Grep tool) |
+| `network` | `curl`, `wget`, `ssh`, `scp`, web tools, package install, restore and publish commands, any argument with `://` (text of a commit included), a tool input that is an address |
+| `wider-permissions` | `.team/`, `TEAM.md`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`, `.claude/`, `.github/hooks`, `.git/hooks`, `.git/config`, `.mcp.json`, `git config`, `team` with another `--as`, `sudo` |
 
 **Autopilot scope:**
 

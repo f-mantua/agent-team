@@ -253,16 +253,18 @@ public sealed class ShellReader
         Append('$');
     }
 
-    /// <summary>`{a,b}` and `{1..3}` become several words when the command runs.</summary>
+    /// <summary>
+    /// `{a,b}` and `{1..3}` become several words when the command runs. Only `{}` and one plain word, as in `HEAD@{1}`, are
+    /// surely no expansion.
+    /// </summary>
     void RejectBraces()
     {
-        var end = _at;
-        while (end < _text.Length && !char.IsWhiteSpace(_text[end]))
+        var end = _at + 1;
+        while (end < _text.Length && char.IsAsciiLetterOrDigit(_text[end]))
         {
             end++;
         }
-        var rest = _text[_at..end];
-        if (rest.Contains('}') && (rest.Contains(',') || rest.Contains("..", StringComparison.Ordinal)))
+        if (end >= _text.Length || _text[end] != '}')
         {
             throw new Unreadable("a brace expansion");
         }

@@ -24,7 +24,7 @@ public sealed class SensitivePaths(string root)
         [(".config", "gh"), (".config", "gcloud"), (".docker", "config.json"), (".codex", "auth.json"), ("etc", "shadow")];
 
     static readonly HashSet<string> ProtectedNames = new(StringComparer.OrdinalIgnoreCase)
-        { ".team", "TEAM.md", ".claude", ".claude.json", ".mcp.json", ".git", ".gitconfig", ".copilot", ".codex" };
+        { ".team", "TEAM.md", "CLAUDE.md", "AGENTS.md", ".claude", ".claude.json", ".mcp.json", ".git", ".gitconfig", ".copilot", ".codex" };
 
     /// <summary>Hidden names a wildcard such as `.e*` could mean, whether the files exist or not.</summary>
     static readonly string[] HiddenNames =
@@ -77,11 +77,11 @@ public sealed class SensitivePaths(string root)
             || (parts.Length > 2 && parts[0] == "proc" && parts[^1] == "environ");
     }
 
-    /// <summary>Settings, hooks and `TEAM.md`, or a folder that holds them: what must not change unseen.</summary>
+    /// <summary>Settings, hooks and the instructions of agents, or a folder that holds them: what must not change unseen.</summary>
     public bool IsProtected(string realPath)
     {
         var parts = Parts(realPath);
-        return parts.Any(ProtectedNames.Contains) || HasPair(parts, ".github", "hooks")
+        return parts.Any(ProtectedNames.Contains) || HasPair(parts, ".github", "hooks") || HasPair(parts, ".github", "copilot-instructions.md")
             || (parts.Length > 0 && parts[^1].Equals(".github", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -137,16 +137,18 @@ public sealed class SensitivePaths(string root)
     }
 
     /// <summary>
-    /// Whether a recursive search of <paramref name="folder"/> would read a credential file; null when it is too large to
-    /// tell. Links are not followed, and generated folders are skipped.
+    /// The credential files and folders a recursive search of <paramref name="folder"/> would read; null when it is too large
+    /// to tell. Generated folders are skipped, and so are hidden names and links unless the search takes them.
     /// </summary>
-    public bool? HoldsSecret(string folder)
+    public List<string>? SecretsIn(string folder, bool hidden, bool links)
     {
+        var found = new List<string>();
         if (!Directory.Exists(folder))
         {
-            return false;
+            return found;
         }
         var pending = new Stack<string>([folder]);
+        var visited = new HashSet<string>(StringComparer.Ordinal) { folder };
         var seen = 0;
         while (pending.TryPop(out var current))
         {
@@ -158,17 +160,20 @@ public sealed class SensitivePaths(string root)
                     {
                         return null;
                     }
-                    if (entry.LinkTarget is not null)
+                    var link = entry.LinkTarget is not null;
+                    if ((link && !links) || (!hidden && entry.Name.StartsWith('.')))
                     {
                         continue;
                     }
-                    if (IsSecretName(entry.Name))
+                    var path = link ? WiderPermissions.RealPath(entry.FullName) : entry.FullName;
+                    if (IsSecretName(entry.Name) || (link && IsSecret(path)))
                     {
-                        return true;
+                        found.Add(path);
                     }
-                    if (entry is DirectoryInfo && entry.Name is not (".git" or "node_modules" or "bin" or "obj"))
+                    else if (entry.Name is not (".git" or "node_modules" or "bin" or "obj") && (link ? Directory.Exists(path) : entry is DirectoryInfo)
+                        && visited.Add(path))
                     {
-                        pending.Push(entry.FullName);
+                        pending.Push(path);
                     }
                 }
             }
@@ -177,6 +182,6 @@ public sealed class SensitivePaths(string root)
                 // The search cannot read it either.
             }
         }
-        return false;
+        return found;
     }
 }

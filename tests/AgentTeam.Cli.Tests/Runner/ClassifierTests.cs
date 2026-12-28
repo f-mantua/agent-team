@@ -298,6 +298,218 @@ public sealed class ClassifierTests : IDisposable
         Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
     }
 
+    // Second review: only known forms are clear, anything else is for the human.
+
+    [Theory]
+    [InlineData("cat {\"a b\",.env}")]
+    [InlineData("rm -rf {\"a b\",../other}")]
+    [InlineData("cat {a,b}")]
+    [InlineData("cat {a,b")]
+    [InlineData("cat x{1..3}")]
+    [InlineData("bash -O extglob -c \"git push\"")]
+    [InlineData("base64 -d x | bash -s arg")]
+    [InlineData("bash -o pipefail x.sh")]
+    [InlineData("zsh -V -c x")]
+    [InlineData("cmd /c x")]
+    [InlineData("powershell x")]
+    [InlineData("perl -E x y")]
+    [InlineData("ruby -E utf8 -e x")]
+    [InlineData("php -B x y")]
+    [InlineData("node inspect -e x")]
+    [InlineData("python3 -m timeit x")]
+    [InlineData("echo x | . /dev/stdin")]
+    [InlineData("source /dev/stdin")]
+    [InlineData("test -v 'x[$(ls)]'")]
+    [InlineData("mapfile -C ls -c 1 x")]
+    [InlineData("compgen -C ls")]
+    public void Unknown_shell_forms_are_unclear(string command) => AssertHuman("unclear", command);
+
+    [Theory]
+    [InlineData("timeout --signal KILL 60 git push", "push")]
+    [InlineData("timeout -sKILL 60 git push", "push")]
+    [InlineData("timeout --signal=KILL -k 5 60 git push", "push")]
+    [InlineData("nice --adjustment 5 git push", "push")]
+    [InlineData("nice -n5 git push", "push")]
+    [InlineData("nice -5 git push", "push")]
+    [InlineData("/usr/bin/time -o t git push", "push")]
+    [InlineData("/usr/bin/time -o .claude/settings.json ls", "wider-permissions")]
+    [InlineData("/usr/bin/time --output=../other/x ls", "delete-outside")]
+    [InlineData("env - git push", "push")]
+    [InlineData("time ! git push", "push")]
+    [InlineData("timeout --sig KILL 60 ls", "unclear")]
+    [InlineData("nice --new-option ls", "unclear")]
+    [InlineData("nohup --x ls", "unclear")]
+    [InlineData("timeout x 60 ls", "unclear")]
+    [InlineData("stdbuf -z L ls", "unclear")]
+    [InlineData("ionice -p 5", "unclear")]
+    [InlineData("env -S 'git push'", "unclear")]
+    public void Wrappers_are_removed_with_known_options_only(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("sed -n \"1egit push\" f")]
+    [InlineData("sed \"s:.*:git push:e\" f")]
+    [InlineData("sed s/a/b/e f")]
+    [InlineData("sed 's/a/b/;s/c/d/e' f")]
+    [InlineData("sed -n -e\"1e git push\" f")]
+    [InlineData("sed -ne\"1e git push\" f")]
+    [InlineData("sed -n p -e e f")]
+    [InlineData("sed --expression=e f")]
+    [InlineData("sed --expr e f")]
+    [InlineData("sed -n \"w.claude/settings.json\" f")]
+    [InlineData("sed 's/a/b/w x' f")]
+    [InlineData("sed 'r .env' f")]
+    [InlineData("sed -f x f")]
+    [InlineData("sed --file=x f")]
+    [InlineData("sed -i../../x/* s/a/b/ f")]
+    [InlineData("sed 's/[/]/;e;/' f")]
+    [InlineData("awk --assign x=1 \"BEGIN{system(1)}\"")]
+    [InlineData("awk -v x=1 'BEGIN{system(1)}'")]
+    [InlineData("gawk -i inplace \"BEGIN{system(1)}\" f")]
+    [InlineData("gawk -i inplace \"{print}\" .claude/settings.json")]
+    [InlineData("awk -f x f")]
+    [InlineData("awk '{print > \"x\"}' f")]
+    [InlineData("awk '{print | \"sh\"}' f")]
+    [InlineData("awk '/\"/ {print /\"/; system(1); \"/\"}' f")]
+    [InlineData("awk '/[/]/ {print}' f")]
+    [InlineData("awk 'NR /\"/ {print \"{system(1)}\"}' f")]
+    [InlineData("sed '/a/w x' f")]
+    [InlineData("sed '1!e ls' f")]
+    [InlineData("sed 'p\ne ls' f")]
+    [InlineData("awk '{print ENVIRON[\"X\"]}' f")]
+    [InlineData("awk '{getline x; print x}' f")]
+    public void Only_a_few_sed_and_awk_programs_are_clear(string command) => AssertHuman("unclear", command);
+
+    [Theory]
+    [InlineData("uniq f .claude/settings.json", "wider-permissions")]
+    [InlineData("uniq -f 1 f ../other/x", "delete-outside")]
+    [InlineData("uniq --out x", "unclear")]
+    [InlineData("tree -o .claude/settings.json", "unclear")]
+    [InlineData("rg --pre ./x KEY src", "unclear")]
+    [InlineData("rg --pre=./x KEY src", "unclear")]
+    [InlineData("rg --hostname-bin ./x KEY src", "unclear")]
+    [InlineData("grep --new-option KEY src", "unclear")]
+    [InlineData("less +!ls f", "unclear")]
+    [InlineData("less -o x f", "unclear")]
+    [InlineData("file -C -m x", "unclear")]
+    [InlineData("jq -n env", "secrets")]
+    [InlineData("jq -n '$ENV.X'", "secrets")]
+    [InlineData("sort -o ../other/x f", "delete-outside")]
+    [InlineData("sort -uo../other/x f", "delete-outside")]
+    [InlineData("sort f --output=../other/x", "delete-outside")]
+    [InlineData("sort -o .claude/settings.json f", "wider-permissions")]
+    [InlineData("sort --compress-program=./x f", "unclear")]
+    [InlineData("sort .env", "secrets")]
+    [InlineData("tar cf x --checkpoint-action=exec=ls src", "unclear")]
+    [InlineData("tar -I ./x -cf x src", "unclear")]
+    [InlineData("mv -ft../other src/a", "delete-outside")]
+    [InlineData("cp -rt ../other src/a", "delete-outside")]
+    [InlineData("cp --target=../other src/a", "delete-outside")]
+    [InlineData("dd if=x of=~root/x", "unclear")]
+    public void Readers_that_can_write_or_run(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("git rebase -x\"git push\" HEAD~1", "unclear")]
+    [InlineData("git rebase -ix ls HEAD~1", "unclear")]
+    [InlineData("git rebase --ex ls HEAD~1", "unclear")]
+    [InlineData("git grep --open-files-in-pager=./x a", "unclear")]
+    [InlineData("git grep --op a", "unclear")]
+    [InlineData("git grep -nO./x a", "unclear")]
+    [InlineData("git -C ../other clean -fdx", "delete-outside")]
+    [InlineData("git -C ../other reset --hard", "delete-outside")]
+    [InlineData("git -C ../other commit -am x", "delete-outside")]
+    [InlineData("git -C .. -C other checkout .", "delete-outside")]
+    [InlineData("cd ../other && git clean -fdx", "delete-outside")]
+    [InlineData("git worktree remove --force ../other", "delete-outside")]
+    [InlineData("git worktree remove -f ../other", "delete-outside")]
+    [InlineData("git archive -o ../other/x HEAD", "delete-outside")]
+    [InlineData("git diff --outp=../other/x", "delete-outside")]
+    [InlineData("git -C ~root status", "unclear")]
+    [InlineData("git -C ../o* reset --hard", "unclear")]
+    public void Git_that_runs_commands_or_changes_another_folder(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("flock /tmp/l git push", "push")]
+    [InlineData("flock test git push", "push")]
+    [InlineData("flock git git push", "unclear")]
+    [InlineData("flock /tmp/l -c 'cd .. && rm x'", "delete-outside")]
+    [InlineData("flock /tmp/l -c 'if true; then git push; fi'", "unclear")]
+    [InlineData("flock /tmp/l -c 'cat .env'", "secrets")]
+    [InlineData("git commit -m 'see https://example.com'", "network")]
+    [InlineData("flock /tmp/l -c 'git push'", "push")]
+    [InlineData("strace /usr/bin/git push", "push")]
+    [InlineData("strace -f timeout --signal KILL 5 git push", "push")]
+    [InlineData("strace rm ../other/x", "delete-outside")]
+    [InlineData("strace bash -c ls", "unclear")]
+    [InlineData("uv run git push", "push")]
+    [InlineData("uv run python -c x", "unclear")]
+    [InlineData("poetry run git push", "push")]
+    [InlineData("bundle exec git push", "push")]
+    [InlineData("bash scripts/x.sh git push", "push")]
+    [InlineData("dotnet run -- git push", "push")]
+    [InlineData("someprogram --url https://example.com", "network")]
+    [InlineData("go run https://example.com/x", "network")]
+    [InlineData("go run example.com/x@latest", "network")]
+    [InlineData("deno run https://example.com/x.ts", "network")]
+    [InlineData("deno run --from=https://example.com/x.ts", "network")]
+    [InlineData("rclone ls x", "network")]
+    [InlineData("nix run x", "network")]
+    [InlineData("ln -s ../other o && rm -rf o/x", "unclear")]
+    [InlineData("cp -s ../other/x o; echo x > o", "unclear")]
+    [InlineData("LESSOPEN='|ls' less x", "unclear")]
+    [InlineData("RIPGREP_CONFIG_PATH=x rg KEY src", "unclear")]
+    [InlineData("echo x > CLAUDE.md", "wider-permissions")]
+    [InlineData("rm src/AGENTS.md", "wider-permissions")]
+    [InlineData("tee .github/copilot-instructions.md", "wider-permissions")]
+    public void Commands_inside_commands_urls_links_and_instructions(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("sed s/a/b/ src/x")]
+    [InlineData("sed -i 's|a/b|c|g' src/x")]
+    [InlineData("sed -i.bak -E 's/(a)\\/b/\\1/g; s/c/d/' src/x")]
+    [InlineData("sed -n -e 1p -e '$p' src/x")]
+    [InlineData("sed '/^#/d' src/x")]
+    [InlineData("sed -n '/a/,/b/p' src/x")]
+    [InlineData("awk -F: '{print $1, $NF}' src/x")]
+    [InlineData("awk 'NR>1 {print $2 \" \" $3}' src/x")]
+    [InlineData("awk '{sum += $1} END {print sum}' src/x")]
+    [InlineData("awk '/[0-9]+/' src/x")]
+    [InlineData("awk 'length($0) > 120' src/x")]
+    [InlineData("ls src | sort | uniq -c | sort -rn -k 2 | head -5")]
+    [InlineData("uniq -f 1 src/x")]
+    [InlineData("rg -n -A 3 KEY src")]
+    [InlineData("rg -tcs --glob '*.cs' KEY")]
+    [InlineData("grep -rn -A3 --include='*.cs' KEY src")]
+    [InlineData("tree -L 2 src")]
+    [InlineData("sed -n '10,20p;21q' src/x")]
+    [InlineData("git log --format='%h %s' | awk '{print $1}'")]
+    [InlineData("source .venv/bin/activate && pytest")]
+    [InlineData("sleep 5; exit 0")]
+    [InlineData("mytool '' \"some text\"")]
+    [InlineData("dotnet test --project tests/x --filter-class '*Tests'")]
+    [InlineData("time make")]
+    [InlineData("nice -n 5 timeout -k 5 60s make")]
+    [InlineData("git show HEAD@{1}")]
+    [InlineData("git log --oneline -5")]
+    [InlineData("git -C ../other status")]
+    [InlineData("git -C ../other branch --show-current")]
+    [InlineData("git worktree list")]
+    [InlineData("git checkout -b feat/x origin/main")]
+    [InlineData("git rebase origin/main")]
+    [InlineData("uv run pytest tests")]
+    [InlineData("poetry run python scripts/x.py")]
+    [InlineData("dotnet watch test")]
+    [InlineData("npm run watch")]
+    [InlineData("make test install")]
+    [InlineData("bash -eu scripts/check.sh")]
+    [InlineData("ln -s a src/b")]
+    [InlineData("tar czf src/x.tgz src/a")]
+    [InlineData("cat CLAUDE.md AGENTS.md .github/copilot-instructions.md")]
+    public void Known_forms_stay_with_the_lead(string command)
+    {
+        var c = Shell(command);
+        Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
+    }
+
     [Fact]
     public void Copying_a_folder_that_holds_settings_is_wider()
     {
@@ -339,7 +551,58 @@ public sealed class ClassifierTests : IDisposable
         AssertHuman("secrets", "grep -rn KEY .");
         AssertHuman("secrets", "grep -R KEY");
         AssertHuman("secrets", "grep --recursive KEY src");
+        AssertHuman("secrets", "grep -r KEY *");
+        AssertHuman("secrets", "grep -r -A 3 KEY");
+        AssertHuman("secrets", "grep -d recurse KEY src");
+        AssertHuman("secrets", "rg --hidden KEY");
+        AssertHuman("secrets", "rg -uu KEY src");
+        AssertHuman("secrets", "git grep --no-index KEY");
         Assert.Equal(ActionRoute.Lead, Shell("grep -n KEY src/x").Route);
+        // rg leaves hidden files out by default, and reads the pipe when there is one.
+        Assert.Equal(ActionRoute.Lead, Shell("rg KEY").Route);
+        File.WriteAllText(Path.Combine(_work, "server.pem"), "");
+        AssertHuman("secrets", "rg KEY .");
+        AssertHuman("secrets", "rg -A 3 KEY");
+        Assert.Equal(ActionRoute.Lead, Shell("ls | rg KEY").Route);
+        Assert.Equal(ActionRoute.Lead, Shell("rg --files").Route);
+    }
+
+    [Fact]
+    public void A_recursive_search_that_follows_links_reads_what_they_point_to()
+    {
+        File.WriteAllText(Path.Combine(_root, "other", ".env"), "");
+        Directory.CreateSymbolicLink(Path.Combine(_work, "src", "out"), Path.Combine(_root, "other"));
+
+        Assert.Equal(ActionRoute.Lead, Shell("grep -r KEY src").Route);
+        AssertHuman("secrets", "grep -R KEY src");
+        AssertHuman("secrets", "rg -L --hidden KEY src");
+    }
+
+    [Theory]
+    [InlineData("Grep")]
+    [InlineData("grep")]
+    [InlineData("rg")]
+    public void The_search_tools_get_the_same_check(string tool)
+    {
+        Classification Search(AgentSpec? agent, params (string, string)[] fields) =>
+            Classifier.Classify(agent ?? Agent(), Request(tool, _work, [("pattern", "S"), .. fields]));
+
+        Assert.Equal(ActionRoute.Lead, Search(null).Route);
+        File.WriteAllText(Path.Combine(_work, "src", ".env"), "");
+
+        Assert.Equal((ActionRoute.Human, "secrets"), (Search(null).Route, Search(null).Category));
+        Assert.Equal("secrets", Search(null, ("path", ".")).Category);
+        Assert.Equal("secrets", Search(null, ("path", "src")).Category);
+        Assert.Equal(ActionRoute.Lead, Search(null, ("path", "src/x.cs")).Route);
+        Assert.Equal(tool == "Grep" ? ActionRoute.Lead : ActionRoute.Human, Search(Agent(allow: ["Read(./**)"])).Route);
+        Assert.Equal(ActionRoute.Human, Search(Agent(allow: ["Read(./docs/**)"])).Route);
+    }
+
+    [Fact]
+    public void A_url_given_to_another_tool_is_network()
+    {
+        Assert.Equal("network", FileTool("mcp__browser__open", "https://example.com").Category);
+        Assert.Equal(ActionRoute.Lead, FileTool("mcp__team__send_message", "see https://example.com").Route);
     }
 
     [Fact]
@@ -360,6 +623,9 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("Write", "/etc/x", "delete-outside")]
     [InlineData("Write", ".claude/settings.json", "wider-permissions")]
     [InlineData("Edit", "TEAM.md", "wider-permissions")]
+    [InlineData("Edit", "CLAUDE.md", "wider-permissions")]
+    [InlineData("Write", "src/AGENTS.md", "wider-permissions")]
+    [InlineData("Edit", ".github/copilot-instructions.md", "wider-permissions")]
     [InlineData("Edit", ".git/config", "wider-permissions")]
     [InlineData("Edit", "src/../.team/agents.json", "wider-permissions")]
     [InlineData("WebFetch", "x", "network")]

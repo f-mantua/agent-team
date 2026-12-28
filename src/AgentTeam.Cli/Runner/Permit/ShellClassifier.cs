@@ -9,7 +9,7 @@ public sealed partial class Classifier
     /// <summary>Commands that only read: naming `TEAM.md` or `.claude` in them changes nothing.</summary>
     static readonly HashSet<string> Readers = Set(
         "cat less more head tail ls grep egrep fgrep rg wc diff cmp stat file find tree echo printf cd pwd test [ true false basename dirname " +
-        "realpath readlink cut tr uniq jq which type du md5sum sha1sum sha256sum awk gawk mawk sed nl od hexdump strings column team");
+        "realpath readlink cut tr uniq jq which type du md5sum sha1sum sha256sum awk gawk mawk sed sort nl od hexdump strings column team");
 
     static readonly HashSet<string> GitReaders = Set(
         "status diff log show add commit blame annotate ls-files ls-tree grep rev-parse rev-list describe cat-file shortlog whatchanged show-ref for-each-ref merge-base name-rev var help version");
@@ -33,7 +33,7 @@ public sealed partial class Classifier
 
     static readonly HashSet<string> NetworkCommands = Set(
         "curl wget ssh scp sftp nc ncat netcat telnet ftp socat ping dig nslookup host http https httpie aria2c lynx w3m ssh-copy-id " +
-        "npx bunx uvx pipx nuget gem composer apt apt-get dnf yum pacman brew snap apk choco winget " +
+        "rclone lftp skopeo nix nix-shell nix-build npx bunx uvx pipx nuget gem composer apt apt-get dnf yum pacman brew snap apk choco winget " +
         "docker podman kubectl helm terraform aws az gcloud heroku vercel netlify fly flyctl ansible ansible-playbook");
 
     static readonly HashSet<string> PackageVerbs = Set(
@@ -47,35 +47,73 @@ public sealed partial class Classifier
     static readonly HashSet<string> OtherIdentities = Set("sudo su doas pkexec runas claude copilot codex");
     static readonly HashSet<string> Shells = Set("bash sh zsh dash ksh fish pwsh powershell cmd");
     static readonly HashSet<string> Interpreters = Set("python ipython node nodejs ts-node tsx ruby irb perl php osascript lua tclsh Rscript");
-    static readonly HashSet<string> PlainOptions = Set("-e -u -x -eu -ex -ux -eux -B -O -OO -s -S -E -I -v -q --test --watch");
+
+    /// <summary>
+    /// The options, by interpreter, before the name of a script file that change nothing about where the code comes from. An
+    /// interpreter that is not here takes none. The same option can mean another thing elsewhere: `-s`, `-O`, `-E`.
+    /// </summary>
+    static readonly Dictionary<string, HashSet<string>> ScriptOptions = new(StringComparer.Ordinal)
+    {
+        ["bash"] = ShellFlags, ["sh"] = ShellFlags, ["zsh"] = ShellFlags, ["dash"] = ShellFlags, ["ksh"] = ShellFlags,
+        ["python"] = Set("-u -x -B -O -OO -s -S -E -I -v -q"),
+        ["node"] = Set("--test --watch --enable-source-maps"), ["nodejs"] = Set("--test --watch --enable-source-maps"), ["tsx"] = Set("--test --watch"),
+        ["ruby"] = Set("-w"), ["perl"] = Set("-w"),
+    };
+
+    static HashSet<string> ShellFlags => Set("-e -u -x -v -eu -ex -ux -eux");
+
+    /// <summary>What follows is no file, or commands of their own.</summary>
+    static readonly HashSet<string> UnreadShells = Set("cmd powershell");
+
+    /// <summary>Modules of python that run code from their arguments.</summary>
+    static readonly HashSet<string> CodeModules = Set("timeit pdb code cProfile profile trace runpy");
 
     /// <summary>They build or run commands that are not on the line, or change what a later word means.</summary>
     static readonly HashSet<string> UnreadCommands = Set(
-        "eval xargs parallel watch alias unalias trap enable shopt pushd popd unzip patch cpio script expect screen tmux at batch crontab doskey hash fc vi vim nvim ex ed emacs gdb lldb");
+        "eval compgen complete bind xargs parallel watch alias unalias trap enable shopt pushd popd unzip patch cpio script expect screen tmux at batch crontab doskey hash fc vi vim nvim ex ed emacs gdb lldb");
 
-    /// <summary>Their options that take a value, by wrapper: `nice -n 5 make` runs `make`.</summary>
-    static readonly Dictionary<string, HashSet<string>> Wrappers = new(StringComparer.Ordinal)
+    /// <summary>They run the rest of the line: `nice -n 5 make` runs `make`. Only with these options.</summary>
+    static readonly Dictionary<string, ShellOptions> Wrappers = new(StringComparer.Ordinal)
     {
-        ["nohup"] = [], ["busybox"] = [], ["toybox"] = [], ["setsid"] = [], ["builtin"] = [], ["command"] = [], ["exec"] = Set("-a"), ["time"] = [],
-        ["nice"] = Set("-n"), ["ionice"] = Set("-c -n"), ["timeout"] = Set("-s -k"), ["stdbuf"] = Set("-i -o -e"), ["env"] = Set("-u"),
+        ["nohup"] = new(""), ["busybox"] = new(""), ["toybox"] = new(""), ["builtin"] = new(""),
+        ["command"] = new("p v V"), ["exec"] = new("c l a="), ["setsid"] = new("w f c wait fork ctty"),
+        ["time"] = new("p a v q append verbose portability quiet f= format= o= output="),
+        ["nice"] = new("# n= adjustment="), ["ionice"] = new("c= n= t class= classdata= ignore"),
+        ["timeout"] = new("s= k= v signal= kill-after= verbose foreground preserve-status"),
+        ["stdbuf"] = new("i= o= e= input= output= error="), ["env"] = new("i u= ignore-environment unset="),
     };
 
-    static readonly HashSet<string> RiskyVariables = Set("PATH IFS ENV BASH_ENV SHELL HOME CDPATH EDITOR VISUAL PAGER NODE_OPTIONS PROMPT_COMMAND PERL5OPT RUBYOPT");
-    static readonly string[] RiskyPrefixes = ["LD_", "DYLD_", "GIT_", "PYTHON", "AGENT_TEAM", "BASH_FUNC", "DOTNET_STARTUP", "NPM_CONFIG", "npm_config"];
+    [GeneratedRegex(@"^[0-9]+(\.[0-9]+)?[smhd]?\z")]
+    private static partial Regex Duration();
+
+    /// <summary>Known, and part of the shell: another program cannot run them, and their words are data.</summary>
+    static readonly HashSet<string> Builtins = Set(
+        "eval compgen complete bind trap enable shopt alias unalias pushd popd fc hash builtin command exec export declare typeset set read mapfile " +
+        "readarray local readonly unset source . cd let getopts exit return wait kill sleep : ulimit umask jobs shift");
+
+    /// <summary>They evaluate `a[$(command)]` even when it is quoted.</summary>
+    static readonly HashSet<string> Evaluators = Set("test [ read printf unset let declare typeset local readonly export mapfile readarray getopts wait");
+
+    /// <summary>Commands known here that another program could run: `strace git push`.</summary>
+    static readonly HashSet<string> Runnable =
+    [
+        .. Readers.Concat(Deleters).Concat(Copiers).Concat(NetworkCommands).Concat(PackageTools).Concat(SecretCommands).Concat(OtherIdentities)
+            .Concat(Shells).Concat(Interpreters).Concat(UnreadCommands).Concat(Wrappers.Keys)
+            .Concat(["git", "gh", "tar", "bsdtar", "rsync", "openssl", "dotnet", "deno"]).Except(Builtins),
+    ];
+
+    /// <summary>Their first word is a verb or a target of their own, not a command.</summary>
+    static readonly HashSet<string> VerbTools = Set("dotnet cargo go npm pnpm yarn bun make gmake mvn gradle gradlew just");
+
+    static readonly HashSet<string> RiskyVariables = Set("RIPGREP_CONFIG_PATH TAR_OPTIONS MAKEFLAGS SHELLOPTS BASHOPTS ZDOTDIR PATH IFS ENV BASH_ENV SHELL HOME CDPATH EDITOR VISUAL PAGER NODE_OPTIONS PROMPT_COMMAND PERL5OPT RUBYOPT");
+    static readonly string[] RiskyPrefixes = ["LESS", "AWK", "LD_", "DYLD_", "GIT_", "PYTHON", "AGENT_TEAM", "BASH_FUNC", "DOTNET_STARTUP", "NPM_CONFIG", "npm_config"];
 
     /// <summary>`python3.12` is python, `pip3` is pip.</summary>
     [GeneratedRegex(@"^(python|ipython|pip|node|perl|ruby|php|lua)[0-9][0-9.]*\z")]
     private static partial Regex VersionedName();
 
-    [GeneratedRegex(@"system\s*\(|getline|[|>@]")]
-    private static partial Regex AwkRuns();
-
-    /// <summary>The sed commands e (run), r (read) and w (write), and the same flags of `s`.</summary>
-    [GeneratedRegex(@"(^|[;{}0-9$/!\s])[erRwW]\s+\S|(^|[;{}0-9$])e\s*($|;)|[/|#,][gpIiMm0-9]*[ew][gpIiMm0-9]*\s*(;|}|$|\s)")]
-    private static partial Regex SedRuns();
-
     /// <summary>One command line: every command in it is checked in each folder it could run in.</summary>
-    sealed class ShellClassifier(Classifier owner, string cwd)
+    sealed partial class ShellClassifier(Classifier owner, string cwd)
     {
         const int MaxFolders = 32;
 
@@ -84,6 +122,7 @@ public sealed partial class Classifier
         List<string> _here = [cwd];
         string _shown = "";
         string? _raw;
+        bool _piped, _linked, _nested;
 
         public List<Finding> Run(string text)
         {
@@ -103,6 +142,12 @@ public sealed partial class Classifier
                 var next = i + 1 < commands.Count ? commands[i + 1].Before : "";
                 _shown = string.Join(' ', command.Assignments.Select(a => $"{a.Key}={a.Value}").Concat(command.Words.Select(w => w.Text)));
                 _raw = command.Words.Count > 0 ? command.Words[0].Text : null;
+                _piped = command.Before == "|";
+                if (_linked)
+                {
+                    // The link is not there yet, so nobody can say where its name leads.
+                    Add(Unclear, "a link made in the same line");
+                }
                 Command(command);
                 if (command.Words.Count > 0 && command.Words[0].Text == "cd")
                 {
@@ -153,6 +198,10 @@ public sealed partial class Classifier
                 return;
             }
             Program(Name(words[0].Text), words);
+            if (words.Skip(1).FirstOrDefault(w => HasUrl(w.Text)) is not null)
+            {
+                Add(Network);
+            }
         }
 
         void Variable(string name)
@@ -173,34 +222,33 @@ public sealed partial class Classifier
         /// <summary>Removes `nohup`, `env X=1`, `timeout 60` and the like. False when nothing is left to look at.</summary>
         bool Unwrap(List<ShellWord> words)
         {
-            while (words.Count > 0 && Wrappers.TryGetValue(Name(words[0].Text), out var valued))
+            while (words.Count > 0 && Wrappers.TryGetValue(Name(words[0].Text), out var options))
             {
                 var wrapper = Name(words[0].Text);
-                words.RemoveAt(0);
-                while (words.Count > 0 && words[0].Text.StartsWith('-') && words[0].Text.Length > 1)
+                if (options.Parse(words[1..], leading: true) is not { } parsed || parsed.Options.Exists(o => o.Value is { Glob: true }))
                 {
-                    var option = words[0].Text;
-                    words.RemoveAt(0);
-                    if (option == "--")
+                    Add(Unclear, $"an option of {wrapper}");
+                    return false;
+                }
+                if (wrapper == "command" && parsed.Has("v", "V"))
+                {
+                    return false;
+                }
+                if (wrapper == "time")
+                {
+                    foreach (var output in parsed.Values("o", "output"))
                     {
-                        break;
+                        Write(output);
                     }
-                    if (wrapper == "command" && option is "-v" or "-V")
-                    {
-                        return false;
-                    }
-                    if (wrapper == "env" && !(option is "-i" or "-u" || option.StartsWith("--unset=", StringComparison.Ordinal)))
-                    {
-                        Add(Unclear, $"env {option}");
-                        return false;
-                    }
-                    if (valued.Contains(option) && words.Count > 0)
+                }
+                words.Clear();
+                words.AddRange(parsed.Operands);
+                if (wrapper == "env")
+                {
+                    if (words is [{ Text: "-" }, ..])
                     {
                         words.RemoveAt(0);
                     }
-                }
-                if (wrapper == "env")
-                {
                     while (words.Count > 0 && ShellReader.Assignment(words[0].Text) is { } set)
                     {
                         Variable(set.Key);
@@ -214,6 +262,11 @@ public sealed partial class Classifier
                 }
                 if (wrapper == "timeout" && words.Count > 0)
                 {
+                    if (!Duration().IsMatch(words[0].Text))
+                    {
+                        Add(Unclear, "the time limit of timeout");
+                        return false;
+                    }
                     words.RemoveAt(0);
                 }
             }
@@ -268,7 +321,6 @@ public sealed partial class Classifier
             {
                 texts.ForEach(t => Variable(t.Split('=')[0].TrimEnd('+')));
             }
-
             else if (name is "read" or "mapfile" or "readarray" || (name == "printf" && texts.Contains("-v")))
             {
                 texts.ForEach(Variable);
@@ -279,13 +331,23 @@ public sealed partial class Classifier
                 Add(Unclear, "the folder it runs in");
             }
 
+            if ((Evaluators.Contains(name) && texts.Exists(t => t.Contains('`') || t.Contains("$(", StringComparison.Ordinal)))
+                || (name is "mapfile" or "readarray" && texts.Exists(t => t.StartsWith('-') && t.Contains('C'))))
+            {
+                Add(Unclear, $"a command inside an argument of {name}");
+            }
+            if (Reader(name, args))
+            {
+                return;
+            }
+
             var reads = Readers.Contains(name);
             var deletes = Deleters.Contains(name);
             switch (name)
             {
                 case "git":
                     Git(args, out reads, out var folders);
-                    Paths(args, reads, deletes: false, folders);
+                    Paths(args, reads, deletes: !reads, folders);
                     Other(name, texts);
                     return;
                 case "gh":
@@ -306,21 +368,13 @@ public sealed partial class Classifier
                         args.Insert(0, new ShellWord("."));
                     }
                     break;
-                case "awk" or "gawk" or "mawk":
-                    TakeProgram(args, "-f", "-e", AwkRuns());
-                    break;
-                case "sed":
-                    deletes = texts.Any(t => t.StartsWith("--in-place", StringComparison.Ordinal) || ShortOptions(t).Contains('i'));
-                    reads = !deletes;
-                    TakeProgram(args, "-f", "-e", SedRuns());
-                    break;
                 case "tar" or "bsdtar" when texts.Count > 0
                     && ((texts[0].StartsWith('-') ? "" : texts[0]).Contains('x') || texts.Any(t => t is "--extract" or "--get" || ShortOptions(t).Contains('x'))):
                     Add(Unclear, "the files an archive writes");
                     break;
-                case "grep" or "egrep" or "fgrep" when texts.Any(t => t is "--recursive" or "--dereference-recursive" || ShortOptions(t).IndexOfAny(['r', 'R']) >= 0):
-                case "rg" when texts.Any(t => t is "--hidden" or "--unrestricted" or "--no-ignore" || ShortOptions(t).IndexOfAny(['u', '.']) >= 0):
-                    Search(args);
+                case "tar" or "bsdtar" when texts.Any(t => ShortOptions(t).IndexOfAny(['I', 'F']) >= 0 || (t.StartsWith("--", StringComparison.Ordinal)
+                    && t.Split('=')[0] is not ("--create" or "--list" or "--file" or "--gzip" or "--verbose" or "--directory" or "--exclude"))):
+                    Add(Unclear, "an option of tar");
                     break;
                 case "rsync":
                     if (texts.Any(t => t.Contains(':')))
@@ -330,11 +384,19 @@ public sealed partial class Classifier
                     deletes = true;
                     break;
             }
-            if (Shells.Contains(name) || Interpreters.Contains(name))
+            _linked |= name == "ln" || (name == "cp" && texts.Exists(t => t.StartsWith("--s", StringComparison.Ordinal) || ShortOptions(t).Contains('s')));
+            if (Shells.Contains(name) || Interpreters.Contains(name) || name is "source" or ".")
             {
                 Script(name, args);
             }
+            var before = _found.Count;
             Other(name, texts);
+            // A package manager that fetches takes names of packages; with `run` or `exec` it takes a command.
+            if (!(Runnable.Contains(name) || Builtins.Contains(name)) || VerbTools.Contains(name)
+                || (PackageTools.Contains(name) && (_found.Count == before || texts.Exists(t => t is "run" or "exec" or "x" or "dlx"))))
+            {
+                Later(args, VerbTools.Contains(name) ? AfterVerb(name, args) : 0);
+            }
             if (Copiers.Contains(name) || name is "rsync" or "mv")
             {
                 Contents(args);
@@ -363,85 +425,94 @@ public sealed partial class Classifier
         /// <summary>The letters of `-abc`; empty for anything else.</summary>
         static string ShortOptions(string text) => text.Length > 1 && text[0] == '-' && text[1] != '-' ? text[1..] : "";
 
-        /// <summary>The program text of awk and sed is no path: it is checked for commands and removed.</summary>
-        void TakeProgram(List<ShellWord> args, string fileOption, string textOption, Regex runs)
+        static int AfterVerb(string name, List<ShellWord> args)
         {
-            var programs = new List<ShellWord>();
-            for (var i = 0; i + 1 < args.Count; i++)
+            var verb = args.FindIndex(a => !a.Text.StartsWith('-'));
+            if (verb >= 0 && name is "npm" or "pnpm" or "yarn" or "bun" && args[verb].Text is "run" or "run-script")
             {
-                if (args[i].Text == textOption || args[i].Text == "--expression")
-                {
-                    programs.Add(args[i + 1]);
-                }
+                verb = args.FindIndex(verb + 1, a => !a.Text.StartsWith('-'));
             }
-            if (programs.Count == 0 && !args.Any(a => a.Text.StartsWith(fileOption, StringComparison.Ordinal) || a.Text.StartsWith("--file", StringComparison.Ordinal)))
-            {
-                var first = 0;
-                while (first < args.Count && args[first].Text.StartsWith('-'))
-                {
-                    // awk -F: and -v x=1 take a value.
-                    first += args[first].Text is "-F" or "-v" ? 2 : 1;
-                }
-                if (first < args.Count)
-                {
-                    programs.Add(args[first]);
-                }
-            }
-            if (programs.Any(p => runs.IsMatch(p.Text)) || args.Any(a => a.Text.StartsWith("--expression=", StringComparison.Ordinal)))
-            {
-                Add(Unclear, "a program that can run commands or write files");
-            }
-            args.RemoveAll(a => programs.Any(p => ReferenceEquals(p, a)));
+            return verb < 0 ? args.Count : verb + 1;
         }
 
-        void Search(List<ShellWord> args)
+        /// <summary>
+        /// The words given to a program that is not known here: any of them may start a command it runs (`flock x git push`),
+        /// or be a whole one (`flock x -c 'git push'`). Every known command among them counts, not only the first.
+        /// </summary>
+        void Later(List<ShellWord> args, int from)
         {
-            var named = args.Where(a => !a.Text.StartsWith('-')).Skip(args.Any(a => a.Text is "-e" or "-f") ? 0 : 1).Select(a => a.Text).ToList();
-            foreach (var folder in _here)
+            if (_nested)
             {
-                foreach (var target in named.DefaultIfEmpty("."))
+                return;
+            }
+            _nested = true;
+            for (var i = from; i < args.Count; i++)
+            {
+                var text = args[i].Text;
+                Own(args[i..], Name(text));
+                var first = text.Split([' ', '\t', '\n'], 2, StringSplitOptions.RemoveEmptyEntries);
+                if (first.Length == 2)
                 {
-                    switch (owner._paths.HoldsSecret(SensitivePaths.Resolve(target, folder)))
+                    // Prose starts with other words; after `-c` it is a command line whatever it starts with.
+                    if (Runs(first[0]) || Builtins.Contains(first[0]) || ShellReader.Assignment(first[0]) is not null
+                        || (i > 0 && args[i - 1].Text is "-c" or "--command"))
                     {
-                        case true:
-                            Add(Secrets, $"{_shown} (it reaches a credential file)");
-                            break;
-                        case null:
-                            Add(Unclear, "a search in too many files");
-                            break;
+                        foreach (var folder in _here)
+                        {
+                            var inner = new ShellClassifier(owner, folder);
+                            _found.AddRange(inner.Run(text));
+                            _linked |= inner._linked;
+                        }
+                    }
+                }
+                else if (Runs(text))
+                {
+                    var words = args[i..];
+                    if (Unwrap(words) && words.Count > 0)
+                    {
+                        Program(Name(words[0].Text), words);
                     }
                 }
             }
+            _nested = false;
         }
+
+        /// <summary>A known command by its name or whole path; `tests/node` is just a folder.</summary>
+        static bool Runs(string word) => (word.IndexOfAny(['/', '\\']) < 0 || Path.IsPathRooted(word)) && Runnable.Contains(Name(word));
 
         /// <summary>Clear only when it runs a script file: inline code and code read from a pipe are not.</summary>
         void Script(string name, List<ShellWord> args)
         {
-            for (var i = 0; i < args.Count; i++)
+            if (args.Count == 1 && !UnreadShells.Contains(name) && (args[0].Text is "--version" or "--help" || (name == "python" && args[0].Text == "-V")))
+            {
+                return;
+            }
+            for (var i = 0; i < args.Count && !UnreadShells.Contains(name); i++)
             {
                 var arg = args[i].Text;
-                if (name.StartsWith("python", StringComparison.Ordinal) && arg == "-m" && i + 1 < args.Count)
+                if (name == "python" && arg == "-m" && i + 1 < args.Count)
                 {
                     var module = args[(i + 1)..];
+                    if (module[0].Glob || CodeModules.Contains(module[0].Text))
+                    {
+                        break;
+                    }
                     Program(Name(module[0].Text), module);
-                    return;
-                }
-                if (arg is "--version" or "--help" or "-V")
-                {
                     return;
                 }
                 if (!arg.StartsWith('-'))
                 {
                     // /dev/stdin and /proc/self/fd/0: the script is whatever the pipe brings.
-                    if (args[i].Glob || arg.StartsWith("/dev/", StringComparison.Ordinal) || arg.StartsWith("/proc/", StringComparison.Ordinal))
+                    if (args[i].Glob || arg.StartsWith("/dev/", StringComparison.Ordinal) || arg.StartsWith("/proc/", StringComparison.Ordinal)
+                        || (name is "node" or "nodejs" && arg == "inspect"))
                     {
                         break;
                     }
                     Own(args[i..], Name(arg));
+                    Later(args, i + 1);
                     return;
                 }
-                // -e runs text everywhere but in a shell, where it only stops at the first error.
-                if (!PlainOptions.Contains(arg) || (arg.Contains('e') && !arg.StartsWith("--", StringComparison.Ordinal) && !Shells.Contains(name)))
+                if (!ScriptOptions.TryGetValue(name, out var known) || !known.Contains(arg))
                 {
                     break;
                 }
@@ -479,6 +550,10 @@ public sealed partial class Classifier
                     case "-C" when i + 1 < args.Count:
                         i++;
                         var to = args[i].Text;
+                        if (args[i].Glob || UnknownHome(args[i]))
+                        {
+                            Add(Unclear, "the folder git runs in");
+                        }
                         folders = [.. folders.Select(f => SensitivePaths.Resolve(to, f))];
                         break;
                     case "-c" or "--config-env":
@@ -499,7 +574,12 @@ public sealed partial class Classifier
             var verb = args[i].Text;
             var rest = args[(i + 1)..].Select(a => a.Text).ToList();
             var first = rest.FirstOrDefault(r => !r.StartsWith('-'));
-            reads = GitReaders.Contains(verb) && !rest.Any(r => r.StartsWith("--output", StringComparison.Ordinal));
+            // git takes long options cut short: `--outp=x`.
+            reads = (GitReaders.Contains(verb) && !rest.Any(r => r.StartsWith("--ou", StringComparison.Ordinal))) || GitLists(verb, rest);
+            if ((!reads || verb is "add" or "commit") && folders.Exists(f => !owner._paths.IsInside(f)))
+            {
+                Add(DeleteOutside);
+            }
             if (GitPush.Contains(verb) || (verb is "lfs" or "subtree" && first == "push")
                 || (verb == "remote" && first is not (null or "show" or "get-url")))
             {
@@ -529,12 +609,28 @@ public sealed partial class Classifier
             {
                 Add(Unclear, $"git {verb}, which may be an alias");
             }
-            if (verb is "rebase" or "bisect" && rest.Any(r => r is "run" or "-x" || r.StartsWith("--exec", StringComparison.Ordinal))
-                || (verb == "submodule" && first == "foreach") || (verb == "grep" && rest.Any(r => r.StartsWith("-O", StringComparison.Ordinal))))
+            if (verb == "grep" && rest.Any(r => r.StartsWith("--no-index", StringComparison.Ordinal) || r.StartsWith("--unt", StringComparison.Ordinal)))
+            {
+                folders.ForEach(f => owner.Search(_found, f, _shown, hidden: true, links: false, _ => false));
+            }
+            if ((verb == "rebase" && rest.Any(r => ShortOptions(r).Contains('x') || r.StartsWith("--ex", StringComparison.Ordinal)))
+                || (verb == "bisect" && first == "run") || (verb == "submodule" && first == "foreach")
+                || (verb == "grep" && rest.Any(r => ShortOptions(r).Contains('O') || r.StartsWith("--op", StringComparison.Ordinal))))
             {
                 Add(Unclear, $"commands run by git {verb}");
             }
         }
+
+        /// <summary>Commands that can change things, in the forms that only list them.</summary>
+        static bool GitLists(string verb, List<string> rest) => (verb, rest) switch
+        {
+            ("branch", _) => rest.TrueForAll(r => r is "--show-current" or "--list" or "-l" or "-a" or "--all" or "-r" or "--remotes" or "-v" or "-vv"),
+            ("tag", _) => rest.TrueForAll(r => r is "-l" or "--list" or "-n"),
+            ("remote", _) => rest.TrueForAll(r => r is "-v" or "--verbose"),
+            ("worktree" or "stash", ["list", ..]) => true,
+            ("stash", ["show", ..]) => true,
+            _ => false,
+        };
 
         void Gh(List<string> args)
         {
@@ -614,7 +710,7 @@ public sealed partial class Classifier
             if (NetworkCommands.Contains(name)
                 || (PackageTools.Contains(name) && args.TakeWhile(a => !ScriptVerbs.Contains(a) && !(name == "bundle" && a == "exec")).Any(PackageVerbs.Contains))
                 || (name == "yarn" && first is null)
-                || (name == "go" && first == "mod")
+                || (name == "go" && (first == "mod" || (first == "run" && args.Exists(a => a.Contains('@')))))
                 || (name == "dotnet" && (first is "restore" or "nuget" or "tool" or "workload" or "package" || (first is "add" or "new" && (args.Contains("package") || args.Contains("install")))))
                 || (name is "mvn" or "gradle" or "gradlew" && args.Any(a => a.Contains("deploy", StringComparison.Ordinal) || a.Contains("publish", StringComparison.OrdinalIgnoreCase)))
                 || (name == "openssl" && first == "s_client"))
@@ -630,11 +726,21 @@ public sealed partial class Classifier
         /// <summary>`cp a b dir`: only the last one is written, or the folder of `-t`.</summary>
         void Destination(List<ShellWord> args)
         {
-            var i = args.FindIndex(a => a.Text == "-t" || a.Text.StartsWith("--target-directory", StringComparison.Ordinal)
+            // `-rt dir`: the letters may also be the value of another option, so the last word counts too.
+            foreach (var (cluster, at) in args.Select((a, n) => (ShortOptions(a.Text), n)).Where(a => a.Item1.IndexOf('t') > 0).ToList())
+            {
+                var joined = cluster[(cluster.IndexOf('t') + 1)..];
+                var given = joined.Length > 0 ? args[at] with { Text = joined } : args.ElementAtOrDefault(at + 1);
+                if (given is { } folder)
+                {
+                    Write(folder);
+                }
+            }
+            var i = args.FindIndex(a => a.Text == "-t" || a.Text.StartsWith("--t", StringComparison.Ordinal)
                 || (a.Text.StartsWith("-t", StringComparison.Ordinal) && a.Text.Length > 2));
             var target = i < 0 ? args.LastOrDefault(a => !a.Text.StartsWith('-'))
                 : args[i].Text.Contains('=') ? new ShellWord(args[i].Text[(args[i].Text.IndexOf('=') + 1)..], args[i].Glob)
-                : args[i].Text is "-t" or "--target-directory" ? args.ElementAtOrDefault(i + 1)
+                : args[i].Text == "-t" || args[i].Text.StartsWith("--", StringComparison.Ordinal) ? args.ElementAtOrDefault(i + 1)
                 : new ShellWord(args[i].Text[2..], args[i].Glob);
             if (target is not null)
             {
@@ -654,6 +760,12 @@ public sealed partial class Classifier
                 }
                 foreach (var candidate in Candidates(arg.Text))
                 {
+                    if (candidate != arg.Text && candidate is ['~', not '/', ..])
+                    {
+                        // `of=~name/x`: the shell may read it as a home folder.
+                        Add(Unclear, $"the folder {candidate}");
+                        continue;
+                    }
                     foreach (var folder in folders)
                     {
                         if (owner._paths.Expand(candidate, arg.Glob, folder) is not { } files)
@@ -690,6 +802,11 @@ public sealed partial class Classifier
             else if (text.Length > 2 && text[1] != '-')
             {
                 yield return text[2..];
+                if (text.IndexOfAny(['/', '.', '~'], 2) is > 2 and var start)
+                {
+                    // `-ft../x`: letters before the value.
+                    yield return text[start..];
+                }
             }
             foreach (var mark in "=:")
             {
