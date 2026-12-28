@@ -343,6 +343,7 @@ public sealed class QaPermissions43Tests : IAsyncLifetime
         var p = await CreateAsync(Good with { LeadMinutes = 1, HumanMinutes = 1 });
         foreach (var _ in Enumerable.Range(0, 3))
         {
+            await BusyAsync("tl"); // alive, only silent (round 2: 30 s without a sign of life is a crash)
             await PollAsync(p.Id);
             clock.Advance(20.5);
             await BusyAsync("tl"); // at work, only silent: its runner shows a sign of life every 10 s
@@ -357,6 +358,7 @@ public sealed class QaPermissions43Tests : IAsyncLifetime
 
         foreach (var _ in Enumerable.Range(0, 3))
         {
+            await BusyAsync("tl"); // alive, only silent (round 2: 30 s without a sign of life is a crash)
             await PollAsync(p.Id);
             clock.Advance(20.5);
         }
@@ -420,6 +422,76 @@ public sealed class QaPermissions43Tests : IAsyncLifetime
 
         Assert.Equal(PermissionState.Denied, (await SweptAsync(left.Id, PermissionState.Human)).Permission.State);
         Assert.Equal(PermissionState.Human, (await PollAsync(other.Id, "dev-2")).State);
+    }
+
+    // ---- 4b. round 2: the leads' question is acknowledged when no lead can answer --------------------------------------
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("deny")]
+    [InlineData("escalate")]
+    [InlineData("human")]
+    [InlineData("cancel")]
+    [InlineData("restart")]
+    public async Task The_leads_question_and_only_that_one_leaves_every_leads_inbox(string how)
+    {
+        await JoinAsync("tl-2", "lead");
+        await BusyAsync("tl-2");
+        var other = await CreateAsync(who: "dev-2");
+        var p = await CreateAsync();
+        using (var http = Http("dev"))
+            (await http.PostAsJsonAsync(P(Routes.Messages), new SendMessageRequest { To = ["tl", "tl-2"], Type = MessageType.Info, Body = "same thread", Thread = "perm-dev" }, TeamJson.Options)).EnsureSuccessStatusCode();
+        async Task<List<MessageDto>> UnackedAsync(string who)
+        {
+            using var http = Http(who);
+            return (await http.GetFromJsonAsync<List<MessageDto>>(P(Routes.Inbox) + "?unackedOnly=true", TeamJson.Options))!;
+        }
+        var question = (await UnackedAsync("tl")).Single(m => m.Type == MessageType.Question && m.Thread == "perm-dev");
+
+        switch (how)
+        {
+            case "human":
+                Assert.Equal("Denied", await AnswerAsync("human", p.Id, "deny"));
+                break;
+            case "cancel":
+                using (var http = Http("dev")) (await http.PostAsync(P(Routes.PermissionCancel, ("permissionId", p.Id)), null)).EnsureSuccessStatusCode();
+                break;
+            case "restart":
+                await StopAsync();
+                await StartAsync();
+                Assert.Equal(PermissionState.Denied, (await PollAsync(p.Id)).State);
+                break;
+            default:
+                await AnswerAsync("tl", p.Id, how);
+                break;
+        }
+
+        foreach (var lead in new[] { "tl", "tl-2" })
+        {
+            var left = await UnackedAsync(lead);
+            Assert.DoesNotContain(left, m => m.Id == question.Id);
+            Assert.Contains(left, m => m.Body == "same thread");
+            if (how != "restart") Assert.Contains(left, m => m.Body.Contains(other.Id, StringComparison.Ordinal));
+            Assert.Contains(await InboxAsync(lead), m => m.Id == question.Id); // still readable
+            using var http = Http(lead); // a lead that had already read it acknowledges it later: no error
+            (await http.PostAsJsonAsync(P(Routes.MessagesAck), new AckRequest([question.Id]), TeamJson.Options)).EnsureSuccessStatusCode();
+        }
+        Assert.Equal(2, (await EventsAsync(EventKinds.MessageAcked)).Count(e => e.SubjectId == question.Id));
+    }
+
+    [Fact]
+    public async Task One_of_two_leads_that_crashed_does_not_take_the_request_from_the_other()
+    {
+        await JoinAsync("tl-2", "lead");
+        await BusyAsync("tl-2");
+        var p = await CreateAsync();
+        for (var i = 0; i < 4; i++)
+        {
+            clock.Advance(10);
+            await BusyAsync("tl-2"); // tl is silent
+            Assert.Equal(PermissionState.Lead, (await PollAsync(p.Id)).State);
+        }
+        Assert.Equal("Undo", await AnswerAsync("tl-2", p.Id, "approve"));
     }
 
     // ---- 5. what is accepted ------------------------------------------------------------------------------------
