@@ -969,6 +969,11 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("git stash push -qa -m x")]
     [InlineData("git stash save -u x")]
     [InlineData("git -C src stash -u")]
+    [InlineData("git stash -a -m list")] // the message is no subcommand
+    [InlineData("git stash -u -m list")]
+    [InlineData("git stash --all -m list")]
+    [InlineData("git stash -a -m show")]
+    [InlineData("git stash -a -- list .")]
     public void A_stash_of_untracked_files_is_secrets_when_a_credential_file_is_there(string command)
     {
         Assert.Equal(ActionRoute.Lead, Shell(command).Route);
@@ -1001,6 +1006,9 @@ public sealed class ClassifierTests : IDisposable
             Assert.True(Shell(command).Route == ActionRoute.Lead, $"{command}: {Shell(command)}");
         }
         AssertHuman("secrets", "git add '.e*'");
+        AssertHuman("secrets", "git archive HEAD '.e*'");
+        AssertHuman("secrets", "git archive -o src/x.tar HEAD ':(glob)**/.en?'");
+        Assert.Equal(ActionRoute.Lead, Shell("git archive HEAD '*.md'").Route);
         AssertHuman("unclear", "git add TEAM.md");
     }
 

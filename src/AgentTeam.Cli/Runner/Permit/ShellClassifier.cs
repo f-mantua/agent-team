@@ -717,7 +717,7 @@ public sealed partial class Classifier
             {
                 Add(Unclear, "a git repository in an ordinary folder, whose settings can run programs");
             }
-            if (reads && verb is not ("branch" or "tag"))
+            if ((reads && verb is not ("branch" or "tag")) || verb == "archive")
             {
                 foreach (var word in args[(i + 1)..].Where(a => !a.Text.StartsWith('-') && !_text.Contains(a)
                     && (a.Text.StartsWith(':') || a.Text.IndexOfAny(['*', '?', '[', '\\']) >= 0)))
@@ -728,7 +728,8 @@ public sealed partial class Classifier
                     Filter(pattern, folders, writes: false, settings: pattern.IndexOfAny(['*', '?', '[']) < 0);
                 }
             }
-            if (verb == "stash" && first is not ("show" or "list") && rest.Exists(r => r is "--include-untracked" or "--all" || ShortOptions(r).Split('m')[0].IndexOfAny(['u', 'a']) >= 0))
+            // Only the first word is a subcommand: in `git stash -a -m list` it is the message.
+            if (verb == "stash" && rest is not ["show" or "list", ..] && rest.Exists(r => r is "--include-untracked" or "--all" || ShortOptions(r).Split('m')[0].IndexOfAny(['u', 'a']) >= 0))
             {
                 // Later any `git log -p --all` shows what it takes, ignored files too, and names none of them.
                 foreach (var folder in folders.Select(f => owner._paths.IsInside(f) ? owner._paths.Root : f).Distinct())
