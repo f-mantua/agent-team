@@ -189,6 +189,19 @@ public class ClaudeAdapterTests
         Assert.Equal("960000", inv.Environment["MCP_TOOL_TIMEOUT"]);
     }
 
+    [Fact]
+    public void A_silent_wait_may_last_as_long_as_the_whole_one()
+    {
+        // Seen for real: "sent no response or progress for 1800s", while the question was still with the human.
+        var agent = Agent(permissionTimeoutMinutes: 120) with { Delegation = new() { Lead = true, LeadTimeoutMinutes = 60 } };
+
+        foreach (var inv in new[] { _adapter.BuildTurn(Request(agent)), _adapter.BuildAttach(Request(agent, create: true)) })
+        {
+            Assert.True(long.Parse(inv.Environment["MCP_TOOL_TIMEOUT"]) > 180 * 60_000);
+            Assert.Equal(inv.Environment["MCP_TOOL_TIMEOUT"], inv.Environment["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"]);
+        }
+    }
+
     [Theory]
     [InlineData(PermissionProfile.Ask)]
     [InlineData(PermissionProfile.Edits)]

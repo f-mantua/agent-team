@@ -24,7 +24,7 @@ in `tests/AgentTeam.Cli.Tests/Runner/Recorded/` (captured in the spike, see rese
   the id from `SessionIdFrom(stdoutLine)` while the turn streams, stores it in state.json at once
   (`sessionCreated: true`) and resumes it afterwards; a resume that reports another id replaces it (`session_changed`
   in the runner log). Other adapters leave both members at their defaults (false / null).
-- `ExtraEnvironment`: Claude `MCP_TOOL_TIMEOUT` = (permissionTimeoutMinutes + 1) × 60 000 ms.
+- `ExtraEnvironment`: Claude `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` = (permissionTimeoutMinutes + 1) × 60 000 ms.
 
 ## Claude Code (minimum version 2.1.0)
 

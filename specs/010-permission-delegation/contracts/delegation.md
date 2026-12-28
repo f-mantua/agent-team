@@ -175,8 +175,9 @@ lead ──yes──▶ undo window ──ends──▶ allowed
 - `allowed`, `denied` and `blocked` are final. If permit stops waiting, the request becomes `denied`.
 - The human's time limit is `permissionTimeoutMinutes`, counted from the moment the request reaches
   the human. Each CLI's own time limit must exceed the lead limit, the undo window and the human
-  limit together: at most 191 minutes. **Not tested**: a real wait that long, for either CLI. A CLI that gives up
-  earlier ends in a deny.
+  limit together: at most 191 minutes. Claude has two, both set to it: `MCP_TOOL_TIMEOUT`, and
+  `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` for a tool that says nothing (30 minutes by default, seen for real). **Not tested**: a
+  real wait that long, for either CLI. A CLI that gives up earlier ends in a deny.
 - Any failure is a deny.
 
 **Meanwhile the agent sees nothing**: its action is waiting, as with today's questions. `team runners`

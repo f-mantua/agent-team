@@ -121,9 +121,10 @@ public sealed class ClaudeAdapter : ICliAdapter
 
     static CliInvocation Invocation(TurnRequest request, List<string> args)
     {
-        // Claude waits for an MCP tool at most MCP_TOOL_TIMEOUT ms: permit must be able to wait for the human.
-        var timeoutMs = (request.Agent.LongestPermissionMinutes + 1L) * 60_000;
-        var env = new Dictionary<string, string> { ["MCP_TOOL_TIMEOUT"] = timeoutMs.ToString(CultureInfo.InvariantCulture) };
+        // Claude waits for an MCP tool at most MCP_TOOL_TIMEOUT ms, and by default gives up after 30 minutes without a word
+        // from it (the second limit): permit, which says nothing until the answer, must be able to wait for the human.
+        var timeoutMs = ((request.Agent.LongestPermissionMinutes + 1L) * 60_000).ToString(CultureInfo.InvariantCulture);
+        var env = new Dictionary<string, string> { ["MCP_TOOL_TIMEOUT"] = timeoutMs, ["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"] = timeoutMs };
         // 010: permit reads relative paths from the working folder, so Claude's shell must start every command there.
         if (request.Agent.Delegation.IsOn)
             env["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"] = "1";
