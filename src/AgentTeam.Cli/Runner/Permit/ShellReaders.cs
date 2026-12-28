@@ -36,15 +36,6 @@ public sealed partial class Classifier
 
     static readonly ShellOptions AwkOptions = new("F= v= field-separator= assign= version help");
 
-    /// <summary>Nothing but reading with these options.</summary>
-    static readonly Dictionary<string, ShellOptions> PlainReaders = new(StringComparer.Ordinal)
-    {
-        ["tree"] = new("a d f i l p u g s h D F r t c U C n N Q q x v J X L= I= P= noreport dirsfirst gitignore du prune matchdirs ignore-case filelimit= version help"),
-        ["less"] = new("# R r S N n F X i I e E M m q s version help"),
-        ["more"] = new("# d f l p c s u version help"),
-        ["file"] = new("b i L h k z s N 0 mime mime-type mime-encoding brief version help"),
-    };
-
     const string SedAddress = @"(?:\d+(?:~\d+)?|\$|/(?:[^/\\\n]|\\.)+/I?)";
     const string SedCommand = @"(?:[pdq=]|s(?<d>[/|#,:])(?:(?!\k<d>)[^\\\n]|\\.)*\k<d>(?:(?!\k<d>)[^\\\n]|\\.)*\k<d>[gpIi0-9]*)";
 
@@ -118,7 +109,7 @@ public sealed partial class Classifier
                     Add(Secrets);
                     return false;
             }
-            if (!PlainReaders.TryGetValue(name, out var options))
+            if (!FileReaders.TryGetValue(name, out var options))
             {
                 return false;
             }
@@ -128,7 +119,15 @@ public sealed partial class Classifier
                 {
                     Add(Unclear, $"a command given to {name}");
                 }
-                Read(plain.Operands);
+                if (name == "diff")
+                {
+                    // It reads all the files of two folders.
+                    Search(plain.Operands, hidden: true, links: true);
+                }
+                if (name is not ("which" or "type"))
+                {
+                    Read(plain.Operands);
+                }
             }
             return true;
         }
@@ -222,8 +221,12 @@ public sealed partial class Classifier
         }
 
         /// <summary>The words after the pattern, which is the first one unless an option gives it.</summary>
-        static List<ShellWord> Targets(ShellOptions.Parsed parsed) =>
-            [.. parsed.Operands.Skip(parsed.Has("e", "f", "regexp", "file") ? 0 : 1)];
+        List<ShellWord> Targets(ShellOptions.Parsed parsed)
+        {
+            var given = parsed.Has("e", "f", "regexp", "file") ? 0 : 1;
+            _text.UnionWith(parsed.Operands.Take(given).Concat(parsed.Values("e", "regexp")));
+            return [.. parsed.Operands.Skip(given)];
+        }
 
         void Search(List<ShellWord> targets, bool hidden, bool links)
         {
@@ -238,6 +241,7 @@ public sealed partial class Classifier
                     }
                     foreach (var file in files)
                     {
+                        OnlyReads &= !Directory.Exists(file);
                         owner.Search(_found, file, _shown, hidden, links, _ => false);
                     }
                 }

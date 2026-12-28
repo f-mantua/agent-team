@@ -279,7 +279,6 @@ public sealed class QaClassifier43Tests : IDisposable
     [InlineData("git switch -c topic")]
     [InlineData("ls -la src")]
     [InlineData("grep -rn hello src")]
-    [InlineData("grep -rn hello . --include=*.cs")]
     [InlineData("rg -n hello")]
     [InlineData("sed -n '1,20p' src/a")]
     [InlineData("sed -i s/a/b/ src/a")]

@@ -124,6 +124,12 @@ public sealed partial class Classifier
         string? _raw;
         bool _piped, _linked, _nested;
 
+        /// <summary>Words that are text by their place: a commit message, the pattern of a search.</summary>
+        readonly HashSet<ShellWord> _text = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Every command is a known read, in the plainest form: no wrapper, variable, script or folder read as a whole.</summary>
+        public bool OnlyReads { get; private set; } = true;
+
         public List<Finding> Run(string text)
         {
             if (ShellReader.Read(text, out var problem) is not { } commands)
@@ -159,6 +165,8 @@ public sealed partial class Classifier
 
         void Add(string category, string? what = null) => _found.Add(new(category, what ?? _shown));
 
+        void AddUnknown(string what) => _found.Add(new(Unclear, what, Unknown: true));
+
         void ChangeFolder(IReadOnlyList<ShellWord> words, bool certain)
         {
             var to = words.Skip(1).Where(w => w.Text is not ("-P" or "-L" or "--")).ToList();
@@ -183,25 +191,56 @@ public sealed partial class Classifier
             {
                 Redirect(redirect);
             }
+            OnlyReads &= command.Assignments.Count == 0;
             var words = command.Words.ToList();
             if (words.Count == 0 || owner._allowed.Command([.. words.Select(w => w.Text)]))
             {
                 return;
             }
-            if (!Unwrap(words) || words.Count == 0 || owner._allowed.Command([.. words.Select(w => w.Text)]))
+            var given = words.Count;
+            var clear = Unwrap(words);
+            OnlyReads &= clear && words.Count == given;
+            if (!clear || words.Count == 0 || owner._allowed.Command([.. words.Select(w => w.Text)]))
             {
                 return;
             }
+            Invoke(words);
+            if (words.Skip(1).Any(w => HasUrl(w.Text) && !_text.Contains(w)))
+            {
+                Add(Network);
+            }
+        }
+
+        /// <summary>The program and its words, wrappers removed.</summary>
+        void Invoke(List<ShellWord> words)
+        {
             if (words[0].Glob || words[0].Tilde)
             {
                 Add(Unclear, "the name of the command");
                 return;
             }
-            Program(Name(words[0].Text), words);
-            if (words.Skip(1).FirstOrDefault(w => HasUrl(w.Text)) is not null)
+            var (word, name) = (words[0].Text, Name(words[0].Text));
+            var slash = word.LastIndexOfAny(['/', '\\']);
+            if (slash >= 0 && word[..slash] is not ("/bin" or "/usr/bin" or "/usr/local/bin" or "/sbin" or "/usr/sbin"))
             {
-                Add(Network);
+                // A file, not a program of the system: inside the worktree it is a script of the project.
+                OnlyReads = false;
+                Paths([words[0]], reads: true, deletes: false, _here);
+                if (!Runnable.Contains(name) && !Builtins.Contains(name))
+                {
+                    var args = words[1..];
+                    Own(words, name);
+                    Other(name, [.. args.Select(a => a.Text)]);
+                    Later(args, 0);
+                    Paths(args, reads: false, deletes: false, _here);
+                    return;
+                }
+                if (!Shells.Contains(name) && !Interpreters.Contains(name))
+                {
+                    AddUnknown($"{word}, a file with the name of another command");
+                }
             }
+            Program(name, words);
         }
 
         void Variable(string name)
@@ -286,6 +325,7 @@ public sealed partial class Classifier
                 Add(Network, what);
                 return;
             }
+            OnlyReads &= !redirect.Writes;
             if (redirect.Target.Glob || UnknownHome(redirect.Target))
             {
                 Add(Unclear, what);
@@ -293,7 +333,9 @@ public sealed partial class Classifier
             }
             foreach (var folder in _here)
             {
-                owner.AddPath(_found, SensitivePaths.Resolve(target, folder), what, redirect.Writes, redirect.Writes);
+                var file = SensitivePaths.Resolve(target, folder);
+                owner.AddPath(_found, file, what, redirect.Writes, redirect.Writes);
+                Named(file, what, reads: !redirect.Writes, deletes: redirect.Writes);
             }
         }
 
@@ -313,7 +355,8 @@ public sealed partial class Classifier
             {
                 Add(Wider);
             }
-            if (SecretCommands.Contains(name) || (name is "export" or "declare" or "typeset" or "set" && (texts.Count == 0 || texts[0] == "-p")))
+            if (SecretCommands.Contains(name) || (name == "set" && texts.Count == 0)
+                || (name is "export" or "declare" or "typeset" or "readonly" or "local" && (texts.TrueForAll(t => t.StartsWith('-')) || texts.Exists(t => ShortOptions(t).Contains('p')))))
             {
                 Add(Secrets);
             }
@@ -336,18 +379,20 @@ public sealed partial class Classifier
             {
                 Add(Unclear, $"a command inside an argument of {name}");
             }
+            OnlyReads &= name is "git" or "team" or "cd" or "test" or "[" or "find" or "jq" || Readers.Contains(name) || TextCommands.Contains(name);
             if (Reader(name, args))
             {
                 return;
             }
+            Options(name, args);
 
-            var reads = Readers.Contains(name);
+            var reads = Readers.Contains(name) || TextCommands.Contains(name);
             var deletes = Deleters.Contains(name);
             switch (name)
             {
                 case "git":
-                    Git(args, out reads, out var folders);
-                    Paths(args, reads, deletes: !reads, folders);
+                    Git(args, out reads, out var folders, out var verb);
+                    Paths(args, reads, deletes: !reads, folders, whole: verb is "rm" or "mv");
                     Other(name, texts);
                     return;
                 case "gh":
@@ -355,7 +400,9 @@ public sealed partial class Classifier
                     break;
                 case "team":
                     Team(texts);
-                    break;
+                    // What it says to the team is text.
+                    Paths(args, reads: true, deletes: false, _here, text: true);
+                    return;
                 case "find":
                     if (texts.Any(t => t is "-exec" or "-execdir" or "-ok" or "-okdir"))
                     {
@@ -372,10 +419,9 @@ public sealed partial class Classifier
                     && ((texts[0].StartsWith('-') ? "" : texts[0]).Contains('x') || texts.Any(t => t is "--extract" or "--get" || ShortOptions(t).Contains('x'))):
                     Add(Unclear, "the files an archive writes");
                     break;
-                case "tar" or "bsdtar" when texts.Any(t => ShortOptions(t).IndexOfAny(['I', 'F']) >= 0 || (t.StartsWith("--", StringComparison.Ordinal)
-                    && t.Split('=')[0] is not ("--create" or "--list" or "--file" or "--gzip" or "--verbose" or "--directory" or "--exclude"))):
-                    Add(Unclear, "an option of tar");
-                    break;
+                case "tar" or "bsdtar":
+                    Tar(args);
+                    return;
                 case "rsync":
                     if (texts.Any(t => t.Contains(':')))
                     {
@@ -401,13 +447,17 @@ public sealed partial class Classifier
             {
                 Contents(args);
             }
+            if (name == "rsync" || (name == "cp" && texts.Exists(t => t is "--recursive" or "--archive" || ShortOptions(t).IndexOfAny(['r', 'R', 'a']) >= 0)))
+            {
+                Search([.. args.Where(a => !a.Text.StartsWith('-')).SkipLast(1)], hidden: true, links: false);
+            }
             if (Copiers.Contains(name))
             {
                 Paths(args, reads: false, deletes: false, _here);
                 Destination(args);
                 return;
             }
-            Paths(args, reads, deletes, _here, WholeFolder.Contains(name) && !reads);
+            Paths(args, reads, deletes, _here, WholeFolder.Contains(name) && !reads, text: TextCommands.Contains(name));
         }
 
         /// <summary>`cp -r pack/. .` writes what is in the folder, whatever its own name.</summary>
@@ -538,8 +588,9 @@ public sealed partial class Classifier
             }
         }
 
-        void Git(List<ShellWord> args, out bool reads, out List<string> folders)
+        void Git(List<ShellWord> args, out bool reads, out List<string> folders, out string verb)
         {
+            verb = "";
             folders = _here;
             reads = true;
             var i = 0;
@@ -571,7 +622,8 @@ public sealed partial class Classifier
             {
                 return;
             }
-            var verb = args[i].Text;
+            verb = args[i].Text;
+            GitOptions(verb, args[(i + 1)..]);
             var rest = args[(i + 1)..].Select(a => a.Text).ToList();
             var first = rest.FirstOrDefault(r => !r.StartsWith('-'));
             // git takes long options cut short: `--outp=x`.
@@ -580,12 +632,18 @@ public sealed partial class Classifier
             {
                 Add(DeleteOutside);
             }
-            if (GitPush.Contains(verb) || (verb is "lfs" or "subtree" && first == "push")
+            else if (folders.Exists(f => !owner._paths.IsInside(f)))
+            {
+                AddUnknown($"{_shown} (in a folder outside the worktree)");
+            }
+            OnlyReads &= reads && verb is not ("add" or "commit" or "grep");
+            if (GitPush.Contains(verb) || (verb is "lfs" or "subtree" && rest.Contains("push"))
                 || (verb == "remote" && first is not (null or "show" or "get-url")))
             {
                 Add(Push);
             }
-            else if (GitNetwork.Contains(verb) || (verb is "lfs" or "subtree" && first is "fetch" or "pull" or "add") || (verb == "submodule" && first is "update" or "add")
+            else if (GitNetwork.Contains(verb) || (verb is "lfs" or "subtree" && rest.Exists(r => r is "fetch" or "pull" or "add"))
+                || (verb == "archive" && rest.Exists(r => r.StartsWith("--rem", StringComparison.Ordinal))) || (verb == "submodule" && first is "update" or "add")
                 || (verb == "remote" && first == "show"))
             {
                 Add(Network);
@@ -608,6 +666,10 @@ public sealed partial class Classifier
             else if (!GitReaders.Contains(verb) && !GitKnown.Contains(verb))
             {
                 Add(Unclear, $"git {verb}, which may be an alias");
+            }
+            if (verb == "diff" && rest.Exists(r => r.StartsWith("--no-i", StringComparison.Ordinal)))
+            {
+                Search([.. args[(i + 1)..].Where(a => !a.Text.StartsWith('-'))], hidden: true, links: false);
             }
             if (verb == "grep" && rest.Any(r => r.StartsWith("--no-index", StringComparison.Ordinal) || r.StartsWith("--unt", StringComparison.Ordinal)))
             {
@@ -749,9 +811,10 @@ public sealed partial class Classifier
         }
 
         /// <summary>Every argument may name a file, also after `=`, `:`, `@` or a short option.</summary>
-        void Paths(List<ShellWord> args, bool reads, bool deletes, List<string> folders, bool whole = false)
+        void Paths(List<ShellWord> args, bool reads, bool deletes, List<string> folders, bool whole = false, bool text = false)
         {
-            foreach (var arg in args)
+            OnlyReads &= reads;
+            foreach (var arg in args.Where(a => !_text.Contains(a)))
             {
                 if (UnknownHome(arg))
                 {
@@ -776,6 +839,10 @@ public sealed partial class Classifier
                         foreach (var file in files)
                         {
                             owner.AddPath(_found, file, _shown, writes: !reads, mayDelete: deletes && file != "/dev/null");
+                            if (!text)
+                            {
+                                Named(file, _shown, reads, deletes);
+                            }
                             if (whole && file == owner._paths.Root)
                             {
                                 Add(Wider);
@@ -783,6 +850,23 @@ public sealed partial class Classifier
                         }
                     }
                 }
+            }
+        }
+
+        /// <summary>A word that names a file of the rules of agents, or one outside the worktree, even only to read it.</summary>
+        void Named(string file, string what, bool reads, bool deletes)
+        {
+            if (file.StartsWith("/dev/", StringComparison.Ordinal) && file[5..] is "null" or "zero" or "stdin" or "stdout" or "stderr" or "tty" or "urandom")
+            {
+                return;
+            }
+            if (!deletes && !owner._paths.IsInside(file))
+            {
+                AddUnknown($"{what} (it names a path outside the worktree)");
+            }
+            else if (reads && owner._paths.IsProtected(file))
+            {
+                AddUnknown($"{what} (it names settings or rules of agents)");
             }
         }
 

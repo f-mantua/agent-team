@@ -75,8 +75,19 @@ The check lists what is safe, not what is dangerous. These are therefore also un
 - an option before the script file of a shell or interpreter that is not known to be harmless for that one;
 - anything after `ln` (or `cp -s`) in the same line: the link does not exist yet when the line is checked.
 
-A plain call to an unlisted program or script is clear, and goes to the lead. If a later word of it is a command known
-here, that command is classified too, and the strictest result counts: `flock x git push`, `uv run git push`.
+**What is not known is for the human** (decision after the review of slice 2), also reported as `unclear`:
+
+- a program that is not in the lists of the runner (`ShellPrograms.cs`), and an option of a listed program that is not listed;
+- any word that names a protected path or one outside the worktree, even only to read it (`cat TEAM.md`, `cat /etc/hosts`);
+- a command of a tool that may start another program (`dotnet x`, `yarn x`), a python module that is not a listed program.
+
+A listed tool that builds or tests the project (`make`, `dotnet`, `npm test`, `pytest`…) and a script file inside the worktree
+(`./scripts/x.sh`, `bash scripts/x.sh`, `python3 scripts/x.py`) go to the lead: they run the project's own code, and can do more
+than their line says. If a later word of a program or script is a command known here, that command is classified too, and
+gives the category: `flock x git push` is `push`.
+
+**Other tools** (MCP): every text of the input counts, at any depth, names of properties included: as a path, and as an
+address when it holds `://` and no space.
 
 **Default categories, as detected:**
 
@@ -85,7 +96,7 @@ here, that command is classified too, and the strictest result counts: `flock x 
 | `push` | `git push`, `git remote` changes, `gh` commands that change something |
 | `delete-outside` | `rm`, `mv`, `cp`, `truncate`, redirects, `sort -o` and file tools whose real path is outside the worktree; `git` commands that change something in a folder outside it (`git -C ../other clean`, `git worktree remove ../other`) |
 | `secrets` | known credential paths (`.env*`, `~/.ssh`, `~/.agent-team`, cloud and CLI credential folders), commands that print or use tokens, searches that reach such a file (`grep -r`, `rg`, the Grep tool) |
-| `network` | `curl`, `wget`, `ssh`, `scp`, web tools, package install, restore and publish commands, any argument with `://` (text of a commit included), a tool input that is an address |
+| `network` | `curl`, `wget`, `ssh`, `scp`, web tools, package install, restore and publish commands, any argument with `://` (not the message of a commit or tag, nor the pattern of `grep` and `rg`), a tool input that is an address |
 | `wider-permissions` | `.team/`, `TEAM.md`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`, `.claude/`, `.github/hooks`, `.git/hooks`, `.git/config`, `.mcp.json`, `git config`, `team` with another `--as`, `sudo` |
 
 **Autopilot scope:**
@@ -109,8 +120,14 @@ An action covered by an allow rule written by the human still runs without a req
 
 **Claude hook** (`team permit --claude-hook`, a `PreToolUse` hook in `--settings`, only with delegation or autopilot on):
 
-- It answers `ask` when an escalation category matches or the action is unclear. Claude then calls `team permit`, which
-  classifies the action again and routes it. For any other action it says nothing, and Claude's own rules decide.
+- When it is silent, Claude may run the action without asking anybody. So it is silent only for:
+  - known reading commands with known options, on paths that are neither protected nor outside the worktree, without variables,
+    wrappers or files written; a wildcard counts only if every name it can match is known. Recursive reads ask;
+  - Claude's own reading tools inside the worktree, `TEAM.md` included, if no category matches (a search reaches no credential file);
+  - the agent's own `team` protocol commands, edits the `edits` profile allows, and Claude's own tools without a path or
+    command (its list of tasks).
+- For everything else, tools of MCP servers included, it answers `ask`. Claude then calls `team permit`, which classifies the
+  action again and routes it.
 - `ask` wins over Claude's allow rules. The hook therefore says nothing for an action covered by an allow rule of the human.
 - If it fails or runs out of time, the answer is `ask`, never allow.
 

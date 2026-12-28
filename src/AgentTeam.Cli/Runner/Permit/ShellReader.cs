@@ -175,6 +175,11 @@ public sealed class ShellReader
                     RejectBraces();
                     Append(c);
                     break;
+                case '[' when _inWord || !(Peek() is '\0' or ' ' or '\t' or '\n' or ';'):
+                    RejectSets();
+                    _glob = true;
+                    Append(c);
+                    break;
                 case '~' when !_inWord:
                     _tilde = true;
                     Append(c);
@@ -267,6 +272,21 @@ public sealed class ShellReader
         if (end >= _text.Length || _text[end] != '}')
         {
             throw new Unreadable("a brace expansion");
+        }
+    }
+
+    /// <summary>`[a-z]` is read; a class (`[[:alpha:]]`), a `]` inside the set or a quote is not.</summary>
+    void RejectSets()
+    {
+        var end = _at + (Peek() is '!' or '^' ? 2 : 1);
+        var start = end;
+        while (end < _text.Length && (char.IsAsciiLetterOrDigit(_text[end]) || _text[end] is '_' or '.' or '-'))
+        {
+            end++;
+        }
+        if (end == start || end >= _text.Length || _text[end] != ']')
+        {
+            throw new Unreadable("a wildcard set");
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace AgentTeam.Cli.Runner.Permit;
@@ -9,7 +10,11 @@ public enum ActionRoute { Allow, Lead, Human }
 /// The route of an action and why, on one line. <c>Category</c>: the escalation category, or `unclear`; null when neither
 /// is the reason.
 /// </summary>
-public sealed record Classification(ActionRoute Route, string? Category, string Reason);
+public sealed record Classification(ActionRoute Route, string? Category, string Reason)
+{
+    /// <summary>A plain read of the worktree, or an action a rule of the human allows: Claude may do it without a question.</summary>
+    public bool IsKnownRead { get; init; }
+}
 
 /// <summary>
 /// Who decides what an agent wants to do (010, contracts/delegation.md §2). It reads the action, it does not run it, and it
@@ -68,30 +73,35 @@ public sealed partial class Classifier
         ShellTools.Contains(tool) || UnreadTools.Contains(tool) || ReadTools.Contains(tool) || WriteTools.Contains(tool)
         || WebTools.Contains(tool) || tool == "apply_patch";
 
-    /// <summary>A category (or `unclear`) and what matched it.</summary>
-    readonly record struct Finding(string Category, string What);
+    /// <summary>
+    /// A category (or `unclear`) and what matched it. <c>Unknown</c>: only something that is not in a list, named after any
+    /// category, which says more.
+    /// </summary>
+    readonly record struct Finding(string Category, string What, bool Unknown = false);
 
     Classification Run(PermitRequest request)
     {
         var profileAllows = false;
         // An unclear action comes before every category; then the first category that is escalated for this agent.
-        var findings = Findings(request, ref profileAllows).Where(f => f.Category == Unclear || _agent.Delegation.Escalate.Contains(f.Category)).ToList();
+        var reads = false;
+        var findings = Findings(request, ref profileAllows, ref reads).Where(f => f.Category == Unclear || _agent.Delegation.Escalate.Contains(f.Category)).ToList();
         if (findings.Count > 0)
         {
-            var first = findings.FindIndex(f => f.Category == Unclear) is >= 0 and var i ? findings[i] : findings[0];
+            var first = findings.FindIndex(f => f.Category == Unclear && !f.Unknown) is >= 0 and var i ? findings[i]
+                : findings.FindIndex(f => !f.Unknown) is >= 0 and var j ? findings[j] : findings[0];
             return new(ActionRoute.Human, first.Category, Line(first.Category == Unclear ? $"it cannot be read with certainty: {first.What}" : first.What));
         }
         if (profileAllows)
         {
-            return new(ActionRoute.Allow, null, "an edit in the agent's folder, allowed by the profile edits");
+            return new(ActionRoute.Allow, null, "an edit in the agent's folder, allowed by the profile edits") { IsKnownRead = reads };
         }
         if (_agent.Role == "lead")
         {
-            return new(ActionRoute.Human, null, "the request comes from a lead");
+            return new(ActionRoute.Human, null, "the request comes from a lead") { IsKnownRead = reads };
         }
-        return _agent.Delegation.Lead
-            ? new(ActionRoute.Lead, null, "in no category that is always for the human")
-            : new(ActionRoute.Human, null, "leads do not answer for this agent");
+        return (_agent.Delegation.Lead
+            ? new Classification(ActionRoute.Lead, null, "in no category that is always for the human")
+            : new(ActionRoute.Human, null, "leads do not answer for this agent")) with { IsKnownRead = reads };
     }
 
     static string Line(string text)
@@ -100,29 +110,32 @@ public sealed partial class Classifier
         return flat.Length <= MaxReason ? flat : string.Concat(flat.AsSpan(0, MaxReason - 1), "…");
     }
 
-    List<Finding> Findings(PermitRequest request, ref bool profileAllows)
+    List<Finding> Findings(PermitRequest request, ref bool profileAllows, ref bool reads)
     {
         var tool = request.Tool;
         if (UnreadTools.Contains(tool))
         {
-            return _allowed.Tool(tool, null) ? [] : [new(Unclear, $"the tool {tool}")];
+            reads = _allowed.Tool(tool, null);
+            return reads ? [] : [new(Unclear, $"the tool {tool}")];
         }
         if (ShellTools.Contains(tool))
         {
             if (_allowed.AnyCommand)
             {
+                reads = true;
                 return [];
             }
-            return Field(request, "command") is { } command ? new ShellClassifier(this, request.Cwd).Run(command) : [new(Unclear, "no command")];
+            return Field(request, "command") is { } command ? Shell(command, request.Cwd, ref reads) : [new(Unclear, "no command")];
         }
         if (WebTools.Contains(tool))
         {
-            return _allowed.Tool(tool, Field(request, "url")) ? [] : [new(Network, $"the tool {tool}")];
+            reads = _allowed.Tool(tool, Field(request, "url"));
+            return reads ? [] : [new(Network, $"the tool {tool}")];
         }
         if (tool == "apply_patch")
         {
             var files = request.Fields.SelectMany(f => PatchFile().Matches(f.Value)).Select(m => m.Groups["path"].Value).ToList();
-            return files.Count == 0 ? [new(Unclear, "a patch without file names")] : Files(tool, true, files, request.Cwd, false, ref profileAllows);
+            return files.Count == 0 ? [new(Unclear, "a patch without file names")] : Files(tool, true, files, request.Cwd, false, ref profileAllows, ref reads);
         }
         var writes = WriteTools.Contains(tool);
         if (writes || ReadTools.Contains(tool))
@@ -140,40 +153,92 @@ public sealed partial class Classifier
             {
                 files.Add(filter);
             }
-            var found = Files(tool, writes, files, request.Cwd, !writes, ref profileAllows);
+            var found = Files(tool, writes, files, request.Cwd, !writes, ref profileAllows, ref reads);
             if (SearchTools.Contains(tool))
             {
                 // As `grep -r`: a folder, or no path at all, reaches every file below it.
                 var where = PathFields.Select(f => Field(request, f)).OfType<string>().FirstOrDefault() ?? ".";
-                Search(found, SensitivePaths.Resolve(where, request.Cwd), tool, hidden: true, links: false, file => _allowed.File(tool, false, file));
+                var folder = SensitivePaths.Resolve(where, request.Cwd);
+                reads &= _paths.IsInside(folder) || _allowed.File(tool, false, folder);
+                Search(found, folder, tool, hidden: true, links: false, file => _allowed.File(tool, false, file));
             }
             return found;
         }
         if (_allowed.Tool(tool, null))
         {
+            reads = true;
             return [];
         }
         if (Field(request, "command") is { } line)
         {
             // Another tool that runs a command line (Claude's Monitor).
-            return new ShellClassifier(this, request.Cwd).Run(line);
+            return Shell(line, request.Cwd, ref reads);
         }
         if (request.Fields.Count == 0)
         {
             return [new(Unclear, $"the tool {tool} without inputs")];
         }
-        // An unknown tool: any short value may be a path, and the tool may write.
+        // An unknown tool: any short text in its inputs, at any depth, may be a path, and the tool may write. What Claude's own
+        // tools (a list of tasks) do is left to Claude; another server's tool always asks.
         var other = new List<Finding>();
-        foreach (var value in request.Fields.Select(f => f.Value).Where(v => v.Length is > 0 and <= 1000 && !v.Contains('\0')))
+        var server = tool.StartsWith("mcp__", StringComparison.Ordinal);
+        reads = !server;
+        foreach (var value in request.Fields.SelectMany(f => Texts(f.Value, 0)))
         {
-            AddPath(other, SensitivePaths.Resolve(value, request.Cwd), $"{tool} {value}", writes: true, mayDelete: false);
-        }
-        // An address, or data that holds one. Prose that only quotes it (a message, a task) is not fetched.
-        if (request.Fields.Select(f => f.Value.Trim()).FirstOrDefault(v => HasUrl(v) && (v[0] is '{' or '[' || !v.Any(char.IsWhiteSpace))) is { } url)
-        {
-            other.Add(new(Network, $"{tool} {url}"));
+            if (value.Length is > 0 and <= 1000 && !value.Contains('\0'))
+            {
+                var path = SensitivePaths.Resolve(value, request.Cwd);
+                AddPath(other, path, $"{tool} {value}", writes: true, mayDelete: false);
+                if (server && !_paths.IsInside(path))
+                {
+                    other.Add(new(Unclear, $"{tool} {value}, outside the worktree", Unknown: true));
+                }
+            }
+            // An address. Prose that only quotes one (a message, a task) is not fetched.
+            if (HasUrl(value) && !value.Trim().Any(char.IsWhiteSpace))
+            {
+                other.Add(new(Network, $"{tool} {value}"));
+            }
         }
         return other;
+    }
+
+    /// <summary>The texts of a value, names of properties included: itself, or those inside when it is JSON.</summary>
+    static IEnumerable<string> Texts(string value, int depth)
+    {
+        if (depth > 32)
+        {
+            throw new InvalidOperationException("The input of the tool is too deep.");
+        }
+        if (value.AsSpan().TrimStart() is not (['{', ..] or ['[', ..]))
+        {
+            return [value];
+        }
+        try
+        {
+            using var json = JsonDocument.Parse(value);
+            return [value, .. Inside(json.RootElement, depth + 1)];
+        }
+        catch (JsonException)
+        {
+            return [value];
+        }
+    }
+
+    static List<string> Inside(JsonElement element, int depth) => element.ValueKind switch
+    {
+        JsonValueKind.Object => [.. element.EnumerateObject().SelectMany(p => Inside(p.Value, depth).Prepend(p.Name))],
+        JsonValueKind.Array => [.. element.EnumerateArray().SelectMany(e => Inside(e, depth))],
+        JsonValueKind.String => [.. Texts(element.GetString()!, depth)],
+        _ => [],
+    };
+
+    List<Finding> Shell(string command, string cwd, ref bool reads)
+    {
+        var shell = new ShellClassifier(this, cwd);
+        var found = shell.Run(command);
+        reads = shell.OnlyReads;
+        return found;
     }
 
     static bool HasUrl(string text) => text.Contains("://", StringComparison.Ordinal);
@@ -194,10 +259,11 @@ public sealed partial class Classifier
     static string? Field(PermitRequest request, string name) =>
         request.Fields.FirstOrDefault(f => f.Key == name).Value is { } value && !string.IsNullOrWhiteSpace(value) ? value : null;
 
-    List<Finding> Files(string tool, bool writes, List<string> files, string cwd, bool glob, ref bool profileAllows)
+    List<Finding> Files(string tool, bool writes, List<string> files, string cwd, bool glob, ref bool profileAllows, ref bool reads)
     {
         var found = new List<Finding>();
         var inside = true;
+        reads = true;
         foreach (var file in files)
         {
             if (file.Contains('\0') || _paths.Expand(file, glob, cwd) is not { } real)
@@ -210,6 +276,7 @@ public sealed partial class Classifier
                 inside &= _paths.IsInside(path);
                 if (!_allowed.File(tool, writes, path))
                 {
+                    reads &= !writes && _paths.IsInside(path);
                     AddPath(found, path, $"{tool} {file}", writes, mayDelete: writes);
                 }
             }

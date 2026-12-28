@@ -7,7 +7,7 @@ namespace AgentTeam.Cli.Runner.Permit;
 /// </summary>
 /// <param name="spec">
 /// Names without dashes: `n` takes nothing, `n=` takes a value (joined or the next word), `n?` takes only a joined one,
-/// `#` stands for a number (`-5`).
+/// `#` stands for a number (`-5`), and `-name` for a word with a single dash (`find -name`).
 /// </param>
 public sealed class ShellOptions(string spec)
 {
@@ -80,6 +80,13 @@ public sealed class ShellOptions(string spec)
         if (letters.All(char.IsAsciiDigit) && _known.ContainsKey("#"))
         {
             return true;
+        }
+        // `-name x`, `-v:quiet`, `-run=x`: one word, not a group of letters.
+        var end = letters.IndexOfAny([':', '=']);
+        var word = "-" + (end < 0 ? letters : letters[..end]);
+        if (_known.TryGetValue(word, out var whole) && (end < 0 || whole != ' '))
+        {
+            return Add(word, whole, end < 0 ? null : letters[(end + 1)..], args, ref i, parsed);
         }
         for (var j = 0; j < letters.Length; j++)
         {

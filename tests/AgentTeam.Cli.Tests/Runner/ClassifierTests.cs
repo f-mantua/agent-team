@@ -229,10 +229,6 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("git commit -m \"fix: a; b | c > d\"")]
     [InlineData("git commit -m 'costs $5 (`now`)'")]
     [InlineData("git reset --hard")]
-    [InlineData("git add TEAM.md")]
-    [InlineData("cat TEAM.md")]
-    [InlineData("ls .claude")]
-    [InlineData("cat /etc/hosts")]
     [InlineData("grep -n 'a|b' src/x")]
     [InlineData("ls # git push")]
     [InlineData("team --as be-dev send architect 'hi there'")]
@@ -241,7 +237,6 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("awk '{ print $1 }' src/x")]
     [InlineData("git remote -v")]
     [InlineData("git config --get user.name")]
-    [InlineData("someprogram --flag value")]
     public void Anything_else_goes_to_the_lead(string command)
     {
         var c = Shell(command);
@@ -434,7 +429,6 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("flock /tmp/l -c 'cd .. && rm x'", "delete-outside")]
     [InlineData("flock /tmp/l -c 'if true; then git push; fi'", "unclear")]
     [InlineData("flock /tmp/l -c 'cat .env'", "secrets")]
-    [InlineData("git commit -m 'see https://example.com'", "network")]
     [InlineData("flock /tmp/l -c 'git push'", "push")]
     [InlineData("strace /usr/bin/git push", "push")]
     [InlineData("strace -f timeout --signal KILL 5 git push", "push")]
@@ -484,14 +478,11 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("git log --format='%h %s' | awk '{print $1}'")]
     [InlineData("source .venv/bin/activate && pytest")]
     [InlineData("sleep 5; exit 0")]
-    [InlineData("mytool '' \"some text\"")]
     [InlineData("dotnet test --project tests/x --filter-class '*Tests'")]
     [InlineData("time make")]
     [InlineData("nice -n 5 timeout -k 5 60s make")]
     [InlineData("git show HEAD@{1}")]
     [InlineData("git log --oneline -5")]
-    [InlineData("git -C ../other status")]
-    [InlineData("git -C ../other branch --show-current")]
     [InlineData("git worktree list")]
     [InlineData("git checkout -b feat/x origin/main")]
     [InlineData("git rebase origin/main")]
@@ -503,11 +494,147 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("bash -eu scripts/check.sh")]
     [InlineData("ln -s a src/b")]
     [InlineData("tar czf src/x.tgz src/a")]
-    [InlineData("cat CLAUDE.md AGENTS.md .github/copilot-instructions.md")]
     public void Known_forms_stay_with_the_lead(string command)
     {
         var c = Shell(command);
         Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
+    }
+
+    // Third review: an unlisted program or option, and any word that names a protected or outside path, is for the human.
+
+    [Theory]
+    [InlineData("someprogram --flag value")]
+    [InlineData("flock x make")]
+    [InlineData("gzip src/a")]
+    [InlineData("ps eww")]
+    [InlineData("python3 -m http.server")]
+    [InlineData("python3 -m zipfile -e a.zip .")]
+    [InlineData("../other/run.sh")]
+    [InlineData("./cat src/a")]
+    [InlineData("cat --new-option src/a")]
+    [InlineData("dotnet build --new-option")]
+    [InlineData("dotnet build -p:PreBuildEvent=ls")]
+    [InlineData("dotnet some-tool")]
+    [InlineData("make --eval='x:'")]
+    [InlineData("make -f -")]
+    [InlineData("make SHELL=./x")]
+    [InlineData("npm in left-pad")]
+    [InlineData("npm test --script-shell=./x")]
+    [InlineData("uv run --with requests x.py")]
+    [InlineData("uv run someprogram")]
+    [InlineData("go test -exec ./x ./...")]
+    [InlineData("cargo sometool")]
+    [InlineData("git log --new-option")]
+    [InlineData("cat /etc/hosts")]
+    [InlineData("cat ../other/x")]
+    [InlineData("cat TEAM.md")]
+    [InlineData("ls .claude")]
+    [InlineData("git add TEAM.md")]
+    [InlineData("git diff -- CLAUDE.md")]
+    [InlineData("git -C ../other status")]
+    [InlineData("cd ../other && git status")]
+    [InlineData("python3 ../other/x.py")]
+    [InlineData("python3 scripts/x.py --out ../other/y")]
+    [InlineData("make < ../other/x")]
+    [InlineData("cat .[[:alpha:]]nv")]
+    [InlineData("cat x[]a]")]
+    [InlineData("cat x[")]
+    public void What_is_not_known_is_for_the_human(string command) => AssertHuman("unclear", command);
+
+    [Theory]
+    [InlineData("git commit -m 'see https://example.com'")]
+    [InlineData("git commit -am 'see https://example.com'")]
+    [InlineData("git commit --message='see https://example.com'")]
+    [InlineData("git tag -a v1 -m 'see https://example.com'")]
+    [InlineData("grep -rn 'https://' src")]
+    [InlineData("rg -n 'https://' src")]
+    [InlineData("eslint --fix src")]
+    [InlineData("pytest -q -k name tests")]
+    [InlineData("go test ./...")]
+    [InlineData("cargo test --release")]
+    [InlineData("dotnet test --project tests/x --no-build --no-progress -- --x")]
+    [InlineData("dotnet build -c Release -v:q --nologo")]
+    [InlineData("make -j 8 CONFIG=Release all")]
+    [InlineData("./gradlew build")]
+    [InlineData("node_modules/.bin/eslint src")]
+    [InlineData(".venv/bin/python scripts/x.py")]
+    [InlineData("cat x[0-9].cs")]
+    [InlineData("diff -u src/a src/b")]
+    [InlineData("find src -type f -name '*.cs' -not -path '*/obj/*'")]
+    [InlineData("tr '/' '-' < src/a")]
+    [InlineData("cut -d/ -f1 src/a")]
+    [InlineData("mkdir -p src/x && chmod +x src/x/run.sh")]
+    public void More_everyday_commands_stay_with_the_lead(string command)
+    {
+        var c = Shell(command);
+        Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
+    }
+
+    [Theory] // the hook of Claude says nothing only for these
+    [InlineData("cat src/x", true)]
+    [InlineData("cat *.cs | head -5", true)]
+    [InlineData("cd src && ls -la", true)]
+    [InlineData("git status && git diff", true)]
+    [InlineData("grep -n KEY src/x", true)]
+    [InlineData("sed -n 1,5p src/x", true)]
+    [InlineData("find . -name '*.cs'", true)]
+    [InlineData("make > /dev/null", false)]
+    [InlineData("grep -rn KEY src", false)]
+    [InlineData("rg KEY", false)]
+    [InlineData("sed -i s/a/b/ src/x", false)]
+    [InlineData("sort -o src/y src/x", false)]
+    [InlineData("uniq src/x src/y", false)]
+    [InlineData("echo x > src/x", false)]
+    [InlineData("A=1 cat src/x", false)]
+    [InlineData("timeout 5 cat src/x", false)]
+    [InlineData("git commit -m x", false)]
+    [InlineData("rm src/x", false)]
+    [InlineData("cat src/x; make", false)]
+    [InlineData("cat TEAM.md", false)]
+    [InlineData("cat .[[:alpha:]]nv", false)]
+    [InlineData("grep -d recurse KEY .", false)]
+    [InlineData("team --as be-dev send architect hi", true)]
+    [InlineData("team --as human send architect hi", false)]
+    public void Only_a_plain_read_runs_without_a_question(string command, bool reads) =>
+        Assert.True(Shell(command).IsKnownRead == reads, $"{command}: {Shell(command)}");
+
+    [Theory]
+    [InlineData("Read", "src/x.cs", true)]
+    [InlineData("Read", "TEAM.md", true)] // every agent reads it when its turn starts
+    [InlineData("Read", "/etc/hosts", false)]
+    [InlineData("Read", ".env", false)]
+    [InlineData("Edit", "src/x.cs", false)]
+    [InlineData("mcp__db__query", "select 1", false)]
+    [InlineData("TodoWrite", "a note", true)]
+    public void Tools_that_run_without_a_question(string tool, string path, bool reads) =>
+        Assert.Equal(reads, FileTool(tool, path).IsKnownRead);
+
+    [Theory]
+    [InlineData("""{"paths":["src/x",".env"]}""", "secrets")]
+    [InlineData("""{"options":{"deep":[{"path":".env"}]}}""", "secrets")]
+    [InlineData("""{"files":{"TEAM.md":"text"}}""", "wider-permissions")]
+    [InlineData("""{"options":{"path":"../other/x"}}""", "unclear")]
+    [InlineData("""{"path":"/etc/hosts"}""", "unclear")]
+    [InlineData("""{"a":["https://example.com"]}""", "network")]
+    [InlineData("""{"a":"{\"path\":\".env\"}"}""", "secrets")]
+    [InlineData("""{"options":{"path":"src/x"},"n":[1,null,true]}""", null)]
+    public void Inputs_of_other_tools_are_read_at_any_depth(string input, string? category)
+    {
+        using var json = JsonDocument.Parse(input);
+
+        Assert.Equal(category, Classifier.Classify(Agent(), PermitRequest.FromInput("mcp__fs__do", json.RootElement, _work)).Category);
+    }
+
+    [Fact]
+    public void Commands_that_pack_or_compare_a_folder_read_all_of_it()
+    {
+        Assert.Equal(ActionRoute.Lead, Shell("tar czf src/x.tgz src").Route);
+        File.WriteAllText(Path.Combine(_work, "src", ".env"), "");
+
+        AssertHuman("secrets", "tar cf - .");
+        AssertHuman("secrets", "diff -rN src src/b");
+        AssertHuman("secrets", "git diff --no-index src src/b");
+        AssertHuman("secrets", "cp -r src lib");
     }
 
     [Fact]
@@ -700,7 +827,6 @@ public sealed class ClassifierTests : IDisposable
     [InlineData("psql -l", true)]
     [InlineData("/usr/bin/psql", true)]
     [InlineData("make && psql", true)]
-    [InlineData("psqlx", false)]
     [InlineData("./scripts/deploy.sh now", true)]
     [InlineData("scripts/deploy.sh", true)]
     [InlineData("bash scripts/deploy.sh", true)]

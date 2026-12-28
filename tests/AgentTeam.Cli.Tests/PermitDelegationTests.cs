@@ -278,7 +278,13 @@ public class PermitDelegationTests
     [InlineData("Grep", "path", ".env")]
     [InlineData("Edit", "file_path", "TEAM.md")]
     [InlineData("WebFetch", "url", "https://example.com")]
-    public async Task Claude_hook_asks_for_what_is_always_for_the_human(string tool, string field, string value)
+    [InlineData("Bash", "command", "cat .[[:alpha:]]nv")]
+    [InlineData("Bash", "command", "grep -d recurse KEY .")]
+    [InlineData("Bash", "command", "make")]
+    [InlineData("Bash", "command", "someprogram")]
+    [InlineData("Edit", "file_path", "src/x.cs")]
+    [InlineData("mcp__db__query", "sql", "select 1")]
+    public async Task Claude_hook_asks_for_all_but_known_reads(string tool, string field, string value)
     {
         await using var f = await StartAsync();
         f.WriteAgent(f.Agent("claude"));
@@ -289,9 +295,8 @@ public class PermitDelegationTests
 
     [Theory]
     [InlineData("Bash", "command", "cat README.md")]
-    [InlineData("Bash", "command", "make")]
+    [InlineData("Bash", "command", "team --as be-dev inbox")]
     [InlineData("Read", "file_path", "src/x.cs")]
-    [InlineData("Edit", "file_path", "src/x.cs")]
     [InlineData("Bash", "command", "git push origin x")] // the human's allow rule
     [InlineData("Read", "file_path", ".env.test")] // the human's allow rule
     public async Task Claude_hook_is_silent_for_the_rest_and_for_the_human_s_allow_rules(string tool, string field, string value)

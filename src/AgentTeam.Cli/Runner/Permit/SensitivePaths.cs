@@ -14,7 +14,7 @@ public sealed class SensitivePaths(string root)
     static readonly HashSet<string> SecretNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".agent-team", ".netrc", "_netrc", ".npmrc", ".pypirc", ".pgpass", ".git-credentials",
-        ".credentials.json", "credentials", "credentials.json", "secrets.json",
+        ".credentials.json", "credentials", "credentials.json", "credentials.toml", "secrets.json",
     };
 
     static readonly string[] SecretSuffixes = [".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".kdbx"];

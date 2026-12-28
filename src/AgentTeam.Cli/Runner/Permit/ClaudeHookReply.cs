@@ -5,8 +5,8 @@ namespace AgentTeam.Cli.Runner.Permit;
 
 /// <summary>
 /// `team permit --claude-hook` (010, contracts/delegation.md §3): Claude's `PreToolUse` hook. Claude runs reads, and some
-/// shell commands, without asking anybody; for the actions that are always for the human the hook answers `ask`, and Claude
-/// then calls `team permit --mcp`, which routes them. It is silent for the rest, and asks when it cannot tell.
+/// shell commands, without asking anybody. The hook is silent only for reads it knows, for what a rule of the human allows and
+/// for edits the profile allows. For the rest it answers `ask`, and Claude then calls `team permit --mcp`, which routes it.
 /// </summary>
 public static class ClaudeHookReply
 {
@@ -61,9 +61,9 @@ public static class ClaudeHookReply
         var request = PermitRequest.FromInput(tool, root.Prop("tool_input") ?? default, root.Str("cwd") ?? spec.Workdir);
         var c = Classifier.Classify(spec, request);
         // A tool without inputs (a list of tasks) is left to Claude's own rules: only what it does could be unclear, not what it reads.
-        return c.Category is null || (c.Category == Classifier.Unclear && request.Fields.Count == 0 && !Classifier.NeedsInputs(tool))
+        return c.Route == ActionRoute.Allow || c.IsKnownRead || (c.Category == Classifier.Unclear && request.Fields.Count == 0 && !Classifier.NeedsInputs(tool))
             ? null
-            : Ask($"{c.Category}: {c.Reason}");
+            : Ask(c.Category is null ? "a permission question" : $"{c.Category}: {c.Reason}");
     }
 
     static readonly JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
