@@ -21,7 +21,7 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 
 ## Slice 2: runner side (US1, US2)
 
-- [ ] T011 Check research R8.1–R8.3 with the real CLIs; record the results in `research.md`
+- [x] T011 Check research R8.1–R8.3 with the real CLIs; record the results in `research.md`
 - [ ] T012 [P] Tests: `delegation` in `agents.json`: fields, ranges, unknown names, Codex refused
 - [ ] T013 `AgentsFile` and `AgentSpec`
 - [ ] T014 [P] Tests: `WiderPermissions` for each change that gives more freedom
