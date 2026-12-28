@@ -13,6 +13,7 @@ public sealed class ClaudeAdapter : ICliAdapter
     [
         "status", "members", "busy", "idle", "send", "inbox", "ack", "thread", "ask", "answer", "board", "task",
         "contract show", "contract list", "contract subscribe", "reserve", "release", "reservations",
+        "permission list", "permission approve", "permission deny", "permission escalate", // 010: not block, the human's
     ];
 
     /// <summary>

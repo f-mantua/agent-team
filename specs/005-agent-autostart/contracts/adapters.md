@@ -13,7 +13,7 @@ in `tests/AgentTeam.Cli.Tests/Runner/Recorded/` (captured in the spike, see rese
 - Base allow rules always added (agents talk to the team through the `team` CLI):
   Claude: `Bash(team --as <name> <sub>:*)` for each protocol subcommand (status, members, busy,
   idle, send, inbox, ack, thread, ask, answer, board, task, contract show/list/subscribe, reserve,
-  release, reservations; any other `team` command asks) and `Read(./**)` (reading inside the working
+  release, reservations, permission list/approve/deny/escalate (010; `block` is the human's); any other `team` command asks) and `Read(./**)` (reading inside the working
   folder; Claude applies Read rules to Glob and Grep, `Glob(path)`/`Grep(path)` rules are not
   matched, so reading elsewhere asks); Copilot `shell(team:*)` (Copilot's
   shell rules name a command and at most its first subcommand, so they cannot be narrowed to
