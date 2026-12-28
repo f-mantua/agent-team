@@ -169,11 +169,6 @@ public sealed partial class Classifier
             reads = true;
             return [];
         }
-        if (Field(request, "command") is { } line)
-        {
-            // Another tool that runs a command line (Claude's Monitor).
-            return Shell(line, request.Cwd, ref reads);
-        }
         if (request.Fields.Count == 0)
         {
             return [new(Unclear, $"the tool {tool} without inputs")];
@@ -182,7 +177,16 @@ public sealed partial class Classifier
         // tools (a list of tasks) do is left to Claude; another server's tool always asks.
         var other = new List<Finding>();
         var server = tool.StartsWith("mcp__", StringComparison.Ordinal);
-        reads = !server;
+        if (Field(request, "command") is { } line)
+        {
+            // Another tool that runs a command line (Claude's Monitor). Its other inputs count too.
+            other.AddRange(Shell(line, request.Cwd, ref reads));
+        }
+        else
+        {
+            reads = true;
+        }
+        reads &= !server;
         foreach (var value in request.Fields.SelectMany(f => Texts(f.Value, 0)))
         {
             if (value.Length is > 0 and <= 1000 && !value.Contains('\0'))
@@ -193,6 +197,10 @@ public sealed partial class Classifier
                 {
                     other.Add(new(Unclear, $"{tool} {value}, outside the worktree", Unknown: true));
                 }
+            }
+            else if (server && value.Length > 0)
+            {
+                other.Add(new(Unclear, $"an input of {tool} that is too long to check", Unknown: true));
             }
             // An address. Prose that only quotes one (a message, a task) is not fetched.
             if (HasUrl(value) && !value.Trim().Any(char.IsWhiteSpace))
@@ -217,7 +225,7 @@ public sealed partial class Classifier
         try
         {
             using var json = JsonDocument.Parse(value);
-            return [value, .. Inside(json.RootElement, depth + 1)];
+            return Inside(json.RootElement, depth + 1);
         }
         catch (JsonException)
         {

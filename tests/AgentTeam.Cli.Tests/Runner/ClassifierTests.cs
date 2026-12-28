@@ -637,6 +637,92 @@ public sealed class ClassifierTests : IDisposable
         AssertHuman("secrets", "cp -r src lib");
     }
 
+    // Fourth review.
+
+    [Theory]
+    [InlineData("sed -n 's,[,]h,;s,e;1ecat .env #,,' src/x", "unclear")]
+    [InlineData("sed '/[/]x/d;1e ls #/d' src/x", "unclear")]
+    [InlineData("sed 's/[[:space:]]//' src/x", "unclear")]
+    [InlineData("sed 's/[]x]//' src/x", "unclear")]
+    [InlineData("jq 'import \"a\" as $a; .' src/x", "unclear")]
+    [InlineData("jq 'include \"a\"; .' src/x", "unclear")]
+    [InlineData("GNUMAKEFLAGS='--eval=x:' make", "unclear")]
+    [InlineData("CC='git push;' make t", "unclear")]
+    [InlineData("CI='$(shell ls)' make", "unclear")]
+    [InlineData("RUSTC_WRAPPER=./x cargo build", "unclear")]
+    [InlineData("GOFLAGS=-toolexec=./x go build", "unclear")]
+    [InlineData("PYTEST_ADDOPTS='-p x' pytest", "unclear")]
+    [InlineData("env GOFLAGS=-toolexec=./x go build", "unclear")]
+    [InlineData("export CC=./x && make", "unclear")]
+    [InlineData("CC=./x; make", "unclear")]
+    [InlineData("read CI < src/x; make", "unclear")]
+    [InlineData("rsync -a --delete src/ .", "wider-permissions")]
+    [InlineData("rsync -a --delete-after src/ ./", "wider-permissions")]
+    [InlineData("rsync -a src/ . --delete", "wider-permissions")]
+    [InlineData("rsync -a --delete src/ ..", "delete-outside")]
+    [InlineData("git rm 'T*.md'", "unclear")]
+    [InlineData("git rm -r ':/'", "unclear")]
+    [InlineData("git checkout HEAD~1 -- '*.md'", "unclear")]
+    [InlineData("git restore ':(top)CLAUDE.md'", "unclear")]
+    [InlineData("git restore 'CLAUDE.m[d]'", "unclear")]
+    [InlineData("git restore --pathspec-from-file=src/x", "unclear")]
+    [InlineData("go env -w GOFLAGS=-toolexec=./x", "unclear")]
+    [InlineData("cd", "unclear")]
+    [InlineData("cd && ls", "unclear")]
+    [InlineData("mvn exec:exec", "unclear")]
+    [InlineData("mvn clean org.codehaus.mojo:exec-maven-plugin:3.0.0:java", "unclear")]
+    [InlineData("./mvnw test exec:java", "unclear")]
+    [InlineData("./gradlew --init-script x build", "unclear")]
+    [InlineData("git lfs install", "unclear")]
+    [InlineData("git maintenance start", "unclear")]
+    public void Forms_that_hide_a_command_or_a_file(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("sed -E 's/[0-9]+/N/g; s,[a-z/],x,' src/x")]
+    [InlineData("sed 's/a/[b]/' src/x")]
+    [InlineData("jq '.include' src/x")]
+    [InlineData("NO_COLOR=1 CONFIGURATION=Release make")]
+    [InlineData("TZ=Europe/Rome make")]
+    [InlineData("env CI=true make")]
+    [InlineData("export CI=1 && make")]
+    [InlineData("rsync -a --delete src/a/ src/b")]
+    [InlineData("git tag -l 'v*'")]
+    [InlineData("git branch --list 'feat/*'")]
+    [InlineData("git stash push -m 'why?'")]
+    [InlineData("git lfs ls-files")]
+    [InlineData("mvn -q clean verify")]
+    [InlineData("./mvnw test")]
+    [InlineData("go env GOFLAGS")]
+    public void Their_plain_forms_stay_with_the_lead(string command)
+    {
+        var c = Shell(command);
+        Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
+    }
+
+    [Theory]
+    [InlineData("mcp__x__run", "ls", "src/x", null, false)]
+    [InlineData("mcp__x__run", "ls", ".env", "secrets", false)]
+    [InlineData("mcp__x__run", "git push", "src/x", "push", false)]
+    [InlineData("Monitor", "ls", "src/x", null, true)]
+    [InlineData("Monitor", "ls", ".env", "secrets", false)]
+    public void A_command_is_read_together_with_the_other_inputs(string tool, string command, string path, string? category, bool reads)
+    {
+        var c = Classifier.Classify(Agent(), Request(tool, _work, ("command", command), ("path", path)));
+
+        Assert.Equal((category, reads), (c.Category, c.IsKnownRead));
+    }
+
+    [Fact]
+    public void A_text_too_long_to_check_is_unclear_for_a_server_s_tool()
+    {
+        var text = new string('x', 1001);
+
+        Assert.Equal("unclear", FileTool("mcp__fs__do", text).Category);
+        Assert.Equal("unclear", FileTool("mcp__fs__do", $$"""{"a":["{{text}}"]}""").Category);
+        Assert.Null(FileTool("mcp__fs__do", "[" + string.Join(',', Enumerable.Repeat("\"src/x\"", 300)) + "]").Category);
+        Assert.Null(FileTool("TodoWrite", text).Category);
+    }
+
     [Fact]
     public void Copying_a_folder_that_holds_settings_is_wider()
     {

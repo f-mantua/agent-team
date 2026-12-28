@@ -15,7 +15,7 @@ public sealed partial class Classifier
         "diff-filter unified ignore-all-space ignore-space-change ignore-blank-lines minimal patience histogram diff-algorithm raw binary full-index " +
         "text find-renames check exit-code no-index no-renames function-context dry-run prune expire line-porcelain show-email line-number " +
         "files-with-matches ignore-case word-regexp extended-regexp fixed-strings perl-regexp and or max-depth heading break untracked no-ext-diff " +
-        "no-textconv get get-all get-regexp local global show-origin show-scope intent-to-add pathspec-from-file recursive ignore-unmatch lock reason " +
+        "no-textconv get get-all get-regexp local global show-origin show-scope intent-to-add recursive ignore-unmatch lock reason " +
         "guess no-guess merge-base walk-reflogs no-walk objects boundary dereference heads hash batch end-of-options version help");
 
     /// <summary>The same for options of one letter; `x` only for `clean`, since it runs a command for `rebase`.</summary>

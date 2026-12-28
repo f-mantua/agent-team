@@ -4,6 +4,8 @@ public sealed partial class Classifier
 {
     static readonly ShellOptions TarOptions = new("c t z j J v p h a f= create list file= gzip bzip2 xz verbose exclude= totals");
 
+    static readonly HashSet<string> MavenGoals = Set("clean validate compile test-compile test package integration-test verify");
+
     sealed partial class ShellClassifier
     {
         /// <summary>The options of a program that is not only a reader, and whether it is known at all.</summary>
@@ -65,6 +67,11 @@ public sealed partial class Classifier
             if (ToolVerbs.TryGetValue(name, out var verbs) && !verbs.Contains(verb))
             {
                 AddUnknown($"{name} {verb}, which is not a known command");
+            }
+            if (name == "mvn")
+            {
+                // `exec:java`, and any plugin by its name, can run a program.
+                operands.FindAll(o => !MavenGoals.Contains(o.Text)).ForEach(o => AddUnknown($"mvn {o.Text}, which is not a known goal"));
             }
             if (scripts && verb == "run")
             {

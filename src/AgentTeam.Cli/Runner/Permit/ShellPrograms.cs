@@ -79,7 +79,7 @@ public sealed partial class Classifier
             "blame-hang-timeout= minimum-expected-tests= max-parallel-test-modules= report-trx verify-no-changes include= exclude= severity= no-hot-reload info list-sdks list-runtimes version help"),
         ["cargo"] = new("q v p= j= F= release all workspace all-targets all-features no-default-features features= package= bin= example= test= lib bins tests " +
             "examples doc no-deps no-run no-fail-fast verbose quiet offline locked frozen message-format= check target= profile= manifest-path= version help"),
-        ["go"] = new("-v -race -cover -short -json -failfast -run= -bench= -benchmem -count= -timeout= -tags= -parallel= -coverprofile= -covermode= -coverpkg= -o= -x -n -a -l -w -s"),
+        ["go"] = new("-v -race -cover -short -json -failfast -run= -bench= -benchmem -count= -timeout= -tags= -parallel= -coverprofile= -covermode= -coverpkg= -o= -x -n -a -l -s"),
         ["npm"] = new("s w= silent prefix= workspace= workspaces if-present all depth= json version help"),
         ["pnpm"] = Yarn, ["yarn"] = Yarn, ["bun"] = Yarn,
         ["pytest"] = new("q v s x l k= m= n= r= verbose quiet exitfirst maxfail= tb= durations= lf ff last-failed failed-first cov? cov-report= capture= collect-only co no-header timeout= version help"),

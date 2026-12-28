@@ -17,7 +17,7 @@ public sealed partial class Classifier
     /// <summary>Known git commands that are in no list below. Any other word may be an alias, which can run anything.</summary>
     static readonly HashSet<string> GitKnown = Set(
         "branch tag checkout switch restore reset rebase merge cherry-pick revert stash clean worktree rm mv init gc fsck prune notes bisect reflog " +
-        "range-diff format-patch archive bundle remote config submodule lfs subtree sparse-checkout check-ignore rerere pack-refs maintenance");
+        "range-diff format-patch archive bundle remote config submodule lfs subtree sparse-checkout check-ignore rerere pack-refs");
 
     static readonly HashSet<string> GitPush = Set("push send-pack send-email svn p4 http-push");
     static readonly HashSet<string> GitNetwork = Set("fetch pull clone ls-remote fetch-pack request-pull");
@@ -105,8 +105,14 @@ public sealed partial class Classifier
     /// <summary>Their first word is a verb or a target of their own, not a command.</summary>
     static readonly HashSet<string> VerbTools = Set("dotnet cargo go npm pnpm yarn bun make gmake mvn gradle gradlew just");
 
-    static readonly HashSet<string> RiskyVariables = Set("RIPGREP_CONFIG_PATH TAR_OPTIONS MAKEFLAGS SHELLOPTS BASHOPTS ZDOTDIR PATH IFS ENV BASH_ENV SHELL HOME CDPATH EDITOR VISUAL PAGER NODE_OPTIONS PROMPT_COMMAND PERL5OPT RUBYOPT");
-    static readonly string[] RiskyPrefixes = ["LESS", "AWK", "LD_", "DYLD_", "GIT_", "PYTHON", "AGENT_TEAM", "BASH_FUNC", "DOTNET_STARTUP", "NPM_CONFIG", "npm_config"];
+    /// <summary>
+    /// Variables that only change how a command talks or which of its own settings it takes. Any other may name a program or
+    /// options (`CC`, `GOFLAGS`, `RUSTC_WRAPPER`), so it is unclear.
+    /// </summary>
+    static readonly HashSet<string> PlainVariables = Set(
+        "CI NO_COLOR FORCE_COLOR CLICOLOR CLICOLOR_FORCE TERM COLUMNS LINES LANG LANGUAGE LC_ALL LC_CTYPE LC_MESSAGES LC_NUMERIC LC_COLLATE LC_TIME TZ " +
+        "CONFIGURATION VERBOSE DEBUG V PORT NODE_ENV RUST_BACKTRACE RUST_LOG DOTNET_NOLOGO DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_CLI_UI_LANGUAGE " +
+        "DOTNET_ENVIRONMENT ASPNETCORE_ENVIRONMENT PYTHONUNBUFFERED PYTHONDONTWRITEBYTECODE");
 
     /// <summary>`python3.12` is python, `pip3` is pip.</summary>
     [GeneratedRegex(@"^(python|ipython|pip|node|perl|ruby|php|lua)[0-9][0-9.]*\z")]
@@ -183,9 +189,9 @@ public sealed partial class Classifier
 
         void Command(ShellCommand command)
         {
-            foreach (var (name, _) in command.Assignments)
+            foreach (var (name, value) in command.Assignments)
             {
-                Variable(name);
+                Variable(name, value);
             }
             foreach (var redirect in command.Redirects)
             {
@@ -231,6 +237,11 @@ public sealed partial class Classifier
                     var args = words[1..];
                     Own(words, name);
                     Other(name, [.. args.Select(a => a.Text)]);
+                    var tool = name == "mvnw" ? "mvn" : name;
+                    if (ProjectTools.TryGetValue(tool, out var known))
+                    {
+                        Tool(tool, known, args);
+                    }
                     Later(args, 0);
                     Paths(args, reads: false, deletes: false, _here);
                     return;
@@ -243,11 +254,14 @@ public sealed partial class Classifier
             Program(name, words);
         }
 
-        void Variable(string name)
+        /// <summary>A variable set for a command; <paramref name="value"/> null when nobody can read it here.</summary>
+        void Variable(string name, string? value)
         {
-            if (RiskyVariables.Contains(name) || RiskyPrefixes.Any(p => name.StartsWith(p, StringComparison.Ordinal)))
+            // make expands what the environment gives it: `CI='$(shell x)'` runs x.
+            if (!PlainVariables.Contains(name) || value is null
+                || !value.All(c => char.IsAsciiLetterOrDigit(c) || "._-:,+@=".Contains(c) || (c == '/' && name == "TZ")))
             {
-                Add(Unclear, $"it sets {name}, which changes what commands do");
+                Add(Unclear, $"it sets {name}, which may change what commands do");
             }
         }
 
@@ -290,7 +304,7 @@ public sealed partial class Classifier
                     }
                     while (words.Count > 0 && ShellReader.Assignment(words[0].Text) is { } set)
                     {
-                        Variable(set.Key);
+                        Variable(set.Key, set.Value);
                         words.RemoveAt(0);
                     }
                     if (words.Count == 0)
@@ -362,11 +376,19 @@ public sealed partial class Classifier
             }
             if (name is "export" or "declare" or "typeset" or "readonly" or "local" or "unset")
             {
-                texts.ForEach(t => Variable(t.Split('=')[0].TrimEnd('+')));
+                foreach (var text in texts.Where(t => !t.StartsWith('-')))
+                {
+                    var set = text.Split('=', 2);
+                    Variable(set[0].TrimEnd('+'), set.ElementAtOrDefault(1) ?? "");
+                }
             }
             else if (name is "read" or "mapfile" or "readarray" || (name == "printf" && texts.Contains("-v")))
             {
-                texts.ForEach(Variable);
+                Add(Unclear, "a variable with a value that cannot be read here");
+            }
+            if (name == "cd" && texts.TrueForAll(t => t.StartsWith('-')))
+            {
+                Named(SensitivePaths.Resolve("~", cwd), "the home folder", reads: true, deletes: false);
             }
             if (name == "cd" && _raw != "cd")
             {
@@ -428,6 +450,11 @@ public sealed partial class Classifier
                         Add(Network);
                     }
                     deletes = true;
+                    if (texts.Exists(t => t.StartsWith("--del", StringComparison.Ordinal)) && args.FindLast(a => !a.Text.StartsWith('-')) is { } target)
+                    {
+                        // It empties the target of all that is not in the source.
+                        Paths([target], reads: false, deletes: true, _here, whole: true);
+                    }
                     break;
             }
             _linked |= name == "ln" || (name == "cp" && texts.Exists(t => t.StartsWith("--s", StringComparison.Ordinal) || ShortOptions(t).Contains('s')));
@@ -637,6 +664,15 @@ public sealed partial class Classifier
                 AddUnknown($"{_shown} (in a folder outside the worktree)");
             }
             OnlyReads &= reads && verb is not ("add" or "commit" or "grep");
+            if (!reads && args[(i + 1)..].Exists(a => !a.Text.StartsWith('-') && !_text.Contains(a) && (a.Text.StartsWith(':') || a.Text.IndexOfAny(['*', '?', '[']) >= 0)))
+            {
+                // git expands these itself, in all its folders: `git rm '*.md'`, `git restore ':(top)x'`.
+                Add(Unclear, $"the files git {verb} changes");
+            }
+            if (verb == "lfs" && !rest.Contains("push") && first is not ("ls-files" or "status" or "env" or "version"))
+            {
+                Add(Unclear, "what git lfs changes");
+            }
             if (GitPush.Contains(verb) || (verb is "lfs" or "subtree" && rest.Contains("push"))
                 || (verb == "remote" && first is not (null or "show" or "get-url")))
             {
@@ -686,6 +722,8 @@ public sealed partial class Classifier
         /// <summary>Commands that can change things, in the forms that only list them.</summary>
         static bool GitLists(string verb, List<string> rest) => (verb, rest) switch
         {
+            // With --list the other words are patterns.
+            ("branch" or "tag", _) when rest.Exists(r => r is "-l" or "--list") => rest.TrueForAll(r => !r.StartsWith('-') || r is "-l" or "--list" or "-a" or "-r" or "-n"),
             ("branch", _) => rest.TrueForAll(r => r is "--show-current" or "--list" or "-l" or "-a" or "--all" or "-r" or "--remotes" or "-v" or "-vv"),
             ("tag", _) => rest.TrueForAll(r => r is "-l" or "--list" or "-n"),
             ("remote", _) => rest.TrueForAll(r => r is "-v" or "--verbose"),
@@ -843,7 +881,7 @@ public sealed partial class Classifier
                             {
                                 Named(file, _shown, reads, deletes);
                             }
-                            if (whole && file == owner._paths.Root)
+                            if (whole && (file == owner._paths.Root || owner._paths.Root.StartsWith(Path.TrimEndingDirectorySeparator(file) + Path.DirectorySeparatorChar, StringComparison.Ordinal)))
                             {
                                 Add(Wider);
                             }

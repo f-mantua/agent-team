@@ -60,7 +60,7 @@ part is classified and the strictest result counts.
 | 6 | anything else | lead; human if `lead` is off or no lead is available |
 
 **Unclear** means: command substitution, any variable except `$?` (nobody can tell a path from another
-argument), variables set for the command that change what it runs (`PATH`, `LD_*`, `GIT_*`), inline code
+argument), any variable set for a command, or exported, that is not in a short list of harmless ones with a plain value (`CI`, `NO_COLOR`, `CONFIGURATION`, `TZ`…), inline code
 (`bash -c`, `python -c`, `eval`, here-documents), code read from a pipe, blocks and subshells, commands that
 run others (`xargs`, `find -exec`), archives and patches that write unseen files, a git word that may be an
 alias, unbalanced quotes, an unknown tool with no readable inputs, a check that fails or takes over 10 seconds.
@@ -86,8 +86,12 @@ A listed tool that builds or tests the project (`make`, `dotnet`, `npm test`, `p
 than their line says. If a later word of a program or script is a command known here, that command is classified too, and
 gives the category: `flock x git push` is `push`.
 
+This is about commands. Claude's Read tool on a path outside the worktree (`/etc/hosts`) goes to the lead, on purpose, while
+`cat /etc/hosts` goes to the human: the tool only reads the one file it names.
+
 **Other tools** (MCP): every text of the input counts, at any depth, names of properties included: as a path, and as an
-address when it holds `://` and no space.
+address when it holds `://` and no space. An input named `command` is also read as a command line. A text over 1000
+characters is `unclear`. A tool of an MCP server is never a known read.
 
 **Default categories, as detected:**
 

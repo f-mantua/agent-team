@@ -36,8 +36,9 @@ public sealed partial class Classifier
 
     static readonly ShellOptions AwkOptions = new("F= v= field-separator= assign= version help");
 
-    const string SedAddress = @"(?:\d+(?:~\d+)?|\$|/(?:[^/\\\n]|\\.)+/I?)";
-    const string SedCommand = @"(?:[pdq=]|s(?<d>[/|#,:])(?:(?!\k<d>)[^\\\n]|\\.)*\k<d>(?:(?!\k<d>)[^\\\n]|\\.)*\k<d>[gpIi0-9]*)";
+    // In a set the delimiter does not end the expression: only plain sets without it are read (`[a-z]`, no `[]x]`, no class).
+    const string SedAddress = @"(?:\d+(?:~\d+)?|\$|/(?:[^/\\\n\[]|\\.|\[\^?[^\]\[/\\\n]+\])+/I?)";
+    const string SedCommand = @"(?:[pdq=]|s(?<d>[/|#,:])(?:(?!\k<d>)[^\\\n\[]|\\.|\[\^?(?:(?!\k<d>)[^\]\[\\\n])+\])*\k<d>(?:(?!\k<d>)[^\\\n]|\\.)*\k<d>[gpIi0-9]*)";
 
     /// <summary>Only print, delete, quit and `s` without the flags that run or write, each with its lines.</summary>
     [GeneratedRegex($@"^(?:\s*(?:{SedAddress}(?:,(?:{SedAddress}|\+\d+))?\s*!?\s*)?{SedCommand}\s*(?:;|\n|\z))+\s*\z", RegexOptions.ExplicitCapture, 1000)]
@@ -66,11 +67,19 @@ public sealed partial class Classifier
     [GeneratedRegex(@"(?<![.\w""])env\b|\$ENV\b")]
     private static partial Regex JqEnvironment();
 
+    /// <summary>jq reads the files these name, wherever they are.</summary>
+    [GeneratedRegex(@"(?<![.\w])(import|include)\b")]
+    private static partial Regex JqModules();
+
     sealed partial class ShellClassifier
     {
         /// <summary>False when the command is none of these, or needs the general checks too.</summary>
         bool Reader(string name, List<ShellWord> args)
         {
+            if (name == "jq" && args.Exists(a => JqModules().IsMatch(a.Text)))
+            {
+                Add(Unclear, "a file that jq loads");
+            }
             switch (name)
             {
                 case "awk" or "gawk" or "mawk":
