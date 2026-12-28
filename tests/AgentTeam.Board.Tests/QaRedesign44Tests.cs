@@ -171,6 +171,14 @@ public sealed class QaRedesign44Tests(BoardFixture board) : IClassFixture<BoardF
         await page.GetByTestId("agent-row-alice").ClickAsync();
         await Expect(page.GetByTestId("av-log-lines")).ToContainTextAsync("turn 1 started");
         await Look("agent");
+        if (width >= 960)
+        {
+            var turns = await page.GetByTestId("av-turns").BoundingBoxAsync();
+            var commands = await page.GetByTestId("av-commands").BoundingBoxAsync();
+            Assert.NotNull(turns);
+            Assert.NotNull(commands);
+            Assert.InRange(commands.Y - turns.Y - turns.Height, 0, 32);
+        }
         await page.GetByTestId("directive-to").Locator("summary").ClickAsync();
         await page.GetByTestId($"to-{LongAgent}@{LongTeam}").CheckAsync();
         await page.GetByTestId("to-alice@default").CheckAsync();
@@ -200,7 +208,14 @@ public sealed class QaRedesign44Tests(BoardFixture board) : IClassFixture<BoardF
         await page.SetViewportSizeAsync(width, 860);
         await page.GotoAsync(a.AccessUrl);
         await Expect(page.GetByTestId("project-name")).ToHaveTextAsync(name);
+        await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live");
         var problems = (await page.EvaluateAsync<string[]>(Audit)).Select(x => "name: " + x).ToList();
+        if (width >= 960)
+        {
+            foreach (var selector in new[] { ".conn", "#task-count" })
+                if (await page.Locator(selector).EvaluateAsync<bool>("el => el.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(el).lineHeight)"))
+                    problems.Add($"Wrapped {selector} at {width}px");
+        }
         var folder = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "t44-shots")).FullName;
         await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"header-name-{width}.png") });
         var two = await board.NewPageAsync();
