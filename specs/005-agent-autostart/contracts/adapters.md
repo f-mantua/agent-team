@@ -92,10 +92,11 @@ Hook file (installed by `team up`, FR-025) — `$COPILOT_HOME/hooks/agent-team.j
 { "version": 1,
   "hooks": { "permissionRequest": [
     { "type": "command", "bash": "'<path of team>' permit --copilot-hook",
-      "powershell": "& '<path of team>' permit --copilot-hook", "timeoutSec": 7260 } ] } }
+      "powershell": "& '<path of team>' permit --copilot-hook", "timeoutSec": 11460 } ] } }
 ```
 
-`timeoutSec` = 7260 fixed ((120 + 1) × 60, 120 = the maximum `permissionTimeoutMinutes`), so the
+`timeoutSec` = 11460 fixed ((60 + 10 + 120 + 1) × 60: the maximum lead limit and undo window of
+feature 010, and the maximum `permissionTimeoutMinutes`), so the
 file is the same for every project; permit answers at each agent's own timeout. The hook runs for
 every session of the user: permit does nothing unless `AGENT_TEAM_RUNNER=1`.
 

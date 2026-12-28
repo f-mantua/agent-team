@@ -187,6 +187,50 @@ public class ClaudeAdapterTests
         Assert.Equal("960000", inv.Environment["MCP_TOOL_TIMEOUT"]);
     }
 
+    [Theory]
+    [InlineData(PermissionProfile.Ask)]
+    [InlineData(PermissionProfile.Edits)]
+    public void With_delegation_every_edit_asks_the_hook_is_set_and_the_time_limit_covers_all_the_phases(PermissionProfile profile)
+    {
+        var agent = Agent(profile) with { Delegation = new() { Lead = true, LeadTimeoutMinutes = 60, UndoSeconds = 61 } };
+
+        var inv = _adapter.BuildTurn(Request(agent));
+
+        var args = inv.Arguments.ToList();
+        Assert.Equal("default", args[args.IndexOf("--permission-mode") + 1]);
+        var hook = System.Text.Json.Nodes.JsonNode.Parse(args[args.IndexOf("--settings") + 1])!["hooks"]!["PreToolUse"]![0]!;
+        Assert.Equal("*", (string?)hook["matcher"]);
+        Assert.StartsWith("'/opt/team/team' permit --claude-hook || printf ", (string?)hook["hooks"]![0]!["command"]);
+        Assert.Equal(((60 + 2 + 15 + 1) * 60_000).ToString(), inv.Environment["MCP_TOOL_TIMEOUT"]);
+        Assert.Equal("1", inv.Environment["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"]);
+    }
+
+    [Theory]
+    [InlineData(PermissionProfile.ReadOnly)]
+    [InlineData(PermissionProfile.Trusted)]
+    public void Profiles_without_permit_get_no_hook(PermissionProfile profile) =>
+        Assert.DoesNotContain("--settings", _adapter.BuildTurn(Request(Agent(profile, acceptRisk: true) with { Delegation = new() { Lead = true } })).Arguments);
+
+    [Fact]
+    public void If_the_hook_cannot_run_the_shell_answers_ask()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var command = (string)System.Text.Json.Nodes.JsonNode.Parse(AgentTeam.Cli.Runner.Permit.ClaudeHookReply.Settings("/no/such/o'team"))!
+            ["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!["command"]!;
+        var info = new System.Diagnostics.ProcessStartInfo("sh") { RedirectStandardOutput = true, RedirectStandardError = true };
+        info.ArgumentList.Add("-c");
+        info.ArgumentList.Add(command);
+        using var process = System.Diagnostics.Process.Start(info)!;
+        var output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+
+        Assert.Equal(0, process.ExitCode);
+        Assert.Equal("ask", (string?)System.Text.Json.Nodes.JsonNode.Parse(output)!["hookSpecificOutput"]!["permissionDecision"]);
+    }
+
     [Fact]
     public void Attach_resumes_the_session_interactively_with_the_same_flags()
     {

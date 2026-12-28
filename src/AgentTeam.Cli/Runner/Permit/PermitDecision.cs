@@ -57,6 +57,16 @@ public interface IPermitJournal
     /// <summary>That question is closed (delete `permission.json`, only if it still names it: a newer one may be waiting).</summary>
     void QuestionClosed(string questionId);
 
+    /// <summary>010: a delegated request waits for the lead, the undo window or the human (write `permission.json`).</summary>
+    void PermissionPending(PermissionDto permission, DateTimeOffset since)
+    {
+    }
+
+    /// <summary>010: that request is final (delete `permission.json`, only if it still names it).</summary>
+    void PermissionClosed(string permissionId)
+    {
+    }
+
     /// <summary>A runner log event: <c>{"kind":"runner","event":name,...fields}</c>.</summary>
     void Log(string name, IReadOnlyDictionary<string, string?> fields);
 }
@@ -118,6 +128,10 @@ public sealed partial class PermitDecision(
         {
             journal.Log("permission", new Dictionary<string, string?> { ["questionId"] = null, ["verdict"] = "deny", ["by"] = "too_long" });
             return new PermitVerdict(false, TooLong, null);
+        }
+        if (agent.Delegation.IsOn)
+        {
+            return await new DelegatedDecision(api, projectId, agent, journal, time, poll).DecideAsync(request, Action(request).Text, ct);
         }
         var timeout = TimeSpan.FromMinutes(agent.PermissionTimeoutMinutes);
         var start = time.GetTimestamp();
@@ -280,6 +294,14 @@ public sealed partial class PermitDecision(
     /// <summary>The question for <paramref name="request"/>, and whether it shows the request whole.</summary>
     (string Body, bool Complete) Describe(PermitRequest request)
     {
+        var (text, complete) = Action(request);
+        var body = $"Permission request from {agent.Name} ({agent.Cli}): {text}. Answer yes or no.";
+        return (body, complete && body.Length <= MaxQuestion);
+    }
+
+    /// <summary>The whole action on one line: tool, every input, folder.</summary>
+    static (string Text, bool Complete) Action(PermitRequest request)
+    {
         var complete = true;
         string Shown(string text, int max)
         {
@@ -292,9 +314,9 @@ public sealed partial class PermitDecision(
             var name = PlainName().IsMatch(f.Key) ? f.Key : Shown(f.Key, 64);
             return $"{name}={Shown(f.Value, MaxQuestion)}";
         }).ToList();
-        var body = $"Permission request from {agent.Name} ({agent.Cli}): tool {Shown(request.Tool, MaxTool)}, " +
-                   $"input {(parts.Count == 0 ? "(none)" : string.Join(", ", parts))}, in {Shown(request.Cwd, MaxQuestion)}. Answer yes or no.";
-        return (body, complete && body.Length <= MaxQuestion);
+        var text = $"tool {Shown(request.Tool, MaxTool)}, " +
+                   $"input {(parts.Count == 0 ? "(none)" : string.Join(", ", parts))}, in {Shown(request.Cwd, MaxQuestion)}";
+        return (text, complete);
     }
 
     /// <summary>

@@ -59,9 +59,11 @@ part is classified and the strictest result counts.
 | 5 | it is inside the autopilot scope, and autopilot is on | allowed (rule name) |
 | 6 | anything else | lead; human if `lead` is off or no lead is available |
 
-**Unclear** means: command substitution, variables in the command name or in a path, inline code
-(`bash -c`, `python -c`, `eval`), input decoded into a shell, unbalanced quotes, an unknown tool
-with no readable inputs. A plain call to an unlisted program or script is clear, and goes to the lead.
+**Unclear** means: command substitution, any variable except `$?` (nobody can tell a path from another
+argument), variables set for the command that change what it runs (`PATH`, `LD_*`, `GIT_*`), inline code
+(`bash -c`, `python -c`, `eval`, here-documents), code read from a pipe, blocks and subshells, commands that
+run others (`xargs`, `find -exec`), archives and patches that write unseen files, a git word that may be an
+alias, unbalanced quotes, an unknown tool with no readable inputs, a check that fails or takes over 10 seconds. A plain call to an unlisted program or script is clear, and goes to the lead.
 
 **Default categories, as detected:**
 

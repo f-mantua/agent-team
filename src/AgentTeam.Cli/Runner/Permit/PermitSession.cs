@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AgentTeam.Cli.Client;
+using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Runner.Permit;
 
@@ -53,12 +54,25 @@ public sealed class RunnerJournal(RunnerFiles files) : IPermitJournal
             : current with { Expired = expired });
     }
 
+    // 010: QuestionId only while the human is asked: the console answers that question.
+    public void PermissionPending(PermissionDto permission, DateTimeOffset since) =>
+        Save(new PendingPermission(permission.State == PermissionState.Human ? permission.QuestionId : null, permission.Tool, since,
+            Current()?.Expired, permission.Id, permission.State.ToString().ToLowerInvariant()));
+
+    public void PermissionClosed(string permissionId)
+    {
+        if (Current() is { } current && current.PermissionId == permissionId)
+        {
+            Save(new PendingPermission(null, null, null, current.Expired));
+        }
+    }
+
     /// <summary>permission.json; an unreadable file is not ours to keep or close.</summary>
     PendingPermission? Current() => files.TryReadPermission();
 
     void Save(PendingPermission permission)
     {
-        if (permission.QuestionId is null && permission.Expired is not { Count: > 0 })
+        if (permission.QuestionId is null && permission.PermissionId is null && permission.Expired is not { Count: > 0 })
         {
             files.ClearPermission();
         }

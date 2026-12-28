@@ -19,14 +19,27 @@ public static class PermitCommand
     {
         var mcp = new Option<bool>("--mcp") { Description = "MCP stdio server with the approve tool (Claude Code --permission-prompt-tool)" };
         var hook = new Option<bool>("--copilot-hook") { Description = "Copilot CLI permissionRequest hook: request on stdin, verdict on stdout" };
+        var claude = new Option<bool>("--claude-hook") { Description = "Claude Code PreToolUse hook: action on stdin, `ask` on stdout when it is for the human" };
         var command = f.Create("permit", "Permission requests of agent CLIs started by `team up` (used by the CLIs, not by people)", async (ctx, ct) =>
         {
             var asMcp = ctx.Parse.GetValue(mcp);
-            if (asMcp == ctx.Parse.GetValue(hook))
+            var asClaudeHook = ctx.Parse.GetValue(claude);
+            if (new[] { asMcp, asClaudeHook, ctx.Parse.GetValue(hook) }.Count(m => m) != 1)
             {
-                throw new CliException(ErrorCodes.ValidationError, "Use exactly one of --mcp or --copilot-hook.", new() { ["field"] = "mode" });
+                throw new CliException(ErrorCodes.ValidationError, "Use exactly one of --mcp, --copilot-hook or --claude-hook.", new() { ["field"] = "mode" });
             }
             var env = ctx.Env;
+            if (asClaudeHook)
+            {
+                using var stdin = new StreamReader(env.OpenStandardInput());
+                var reply = await ClaudeHookReply.RunAsync(await stdin.ReadToEndAsync(ct),
+                    () => env.Variable(RunnerDirVariable) is { Length: > 0 } dir ? RunnerFiles.At(dir, env.Time).ReadAgent()?.Agent : null, Classifier.Limit);
+                if (reply is not null)
+                {
+                    await env.Out.WriteLineAsync(reply);
+                }
+                return 0;
+            }
             if (asMcp)
             {
                 await PermitMcpServer.RunAsync(env.OpenStandardInput(), env.OpenStandardOutput(),
@@ -53,6 +66,7 @@ public static class PermitCommand
         });
         command.Add(mcp);
         command.Add(hook);
+        command.Add(claude);
         return command;
     }
 

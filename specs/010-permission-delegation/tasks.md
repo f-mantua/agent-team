@@ -26,10 +26,10 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 - [x] T013 `AgentsFile` and `AgentSpec`
 - [x] T014 [P] Tests: `WiderPermissions` for each change that gives more freedom
 - [x] T015 `WiderPermissions`, `GrantedPermissions`, fingerprint
-- [ ] T016 [US2] Tests: table of at least 10 actions per category, joined and unclear commands included (SC-002)
-- [ ] T017 [US2] `ShellReader`, `Classifier`
-- [ ] T018 [US1] Tests: `team permit` with delegation on (allow, deny, blocked, server down) and off (unchanged)
-- [ ] T019 [US1] `PermitDecision`, `CopilotHook` (the `write` rule gives way), `ClaudeAdapter` mode and time limits
+- [x] T016 [US2] Tests: table of at least 10 actions per category, joined and unclear commands included (SC-002)
+- [x] T017 [US2] `ShellReader`, `Classifier`
+- [x] T018 [US1] Tests: `team permit` with delegation on (allow, deny, blocked, server down) and off (unchanged)
+- [x] T019 [US1] `PermitDecision`, `CopilotHook` (the `write` rule gives way), `ClaudeAdapter` mode and time limits
 - [ ] T019a Tests, then code: in the question to the human the request cannot imitate the words around it, as in the leads'
   question since slice 1. Both writers: `PermitDecision` (005) and `PermissionService.AskHumanAsync`. Update
   `specs/005-agent-autostart/contracts/permit.md` and `contracts/permissions-api.md`, and check what the console's "For you" box

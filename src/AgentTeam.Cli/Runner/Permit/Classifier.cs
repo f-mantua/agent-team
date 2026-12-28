@@ -46,6 +46,27 @@ public sealed partial class Classifier
 
     public static Classification Classify(AgentSpec agent, PermitRequest request) => new Classifier(agent).Run(request);
 
+    /// <summary>It takes milliseconds, except for a wildcard over a huge tree.</summary>
+    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+
+    /// <summary>As <see cref="Classify"/>, within <see cref="Limit"/>: what takes longer, or fails, is unclear.</summary>
+    public static async Task<Classification> ClassifyAsync(AgentSpec agent, PermitRequest request, CancellationToken ct)
+    {
+        try
+        {
+            return await Task.Run(() => Classify(agent, request), ct).WaitAsync(Limit, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new(ActionRoute.Human, Unclear, "the check of the action failed or took too long");
+        }
+    }
+
+    /// <summary>A tool that must name what it acts on.</summary>
+    public static bool NeedsInputs(string tool) =>
+        ShellTools.Contains(tool) || UnreadTools.Contains(tool) || ReadTools.Contains(tool) || WriteTools.Contains(tool)
+        || WebTools.Contains(tool) || tool == "apply_patch";
+
     /// <summary>A category (or `unclear`) and what matched it.</summary>
     readonly record struct Finding(string Category, string What);
 
@@ -123,6 +144,11 @@ public sealed partial class Classifier
         if (_allowed.Tool(tool, null))
         {
             return [];
+        }
+        if (Field(request, "command") is { } line)
+        {
+            // Another tool that runs a command line (Claude's Monitor).
+            return new ShellClassifier(this, request.Cwd).Run(line);
         }
         if (request.Fields.Count == 0)
         {

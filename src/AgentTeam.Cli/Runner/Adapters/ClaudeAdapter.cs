@@ -61,12 +61,16 @@ public sealed class ClaudeAdapter : ICliAdapter
         switch (agent.Permissions)
         {
             case PermissionProfile.Ask or PermissionProfile.Edits:
-                args.AddRange(["--permission-mode", agent.Permissions == PermissionProfile.Edits ? "acceptEdits" : "default"]);
+                args.AddRange(["--permission-mode", agent.Permissions == PermissionProfile.Edits && !agent.Delegation.IsOn ? "acceptEdits" : "default"]);
                 args.Add("--allowedTools");
                 args.AddRange(BaseRules(agent.Name));
                 args.AddRange(agent.Allow);
                 AddDeny(args, agent);
                 args.AddRange(["--permission-prompt-tool", PermitTool]);
+                // 010: every edit reaches permit (default mode), and the hook makes Claude ask for reads and commands that
+                // it would run by itself although they are always for the human.
+                if (agent.Delegation.IsOn)
+                    args.AddRange(["--settings", Permit.ClaudeHookReply.Settings(request.TeamExecutable)]);
                 break;
             case PermissionProfile.ReadOnly:
                 args.AddRange(["--permission-mode", "dontAsk", "--allowedTools"]);
@@ -117,8 +121,11 @@ public sealed class ClaudeAdapter : ICliAdapter
     static CliInvocation Invocation(TurnRequest request, List<string> args)
     {
         // Claude waits for an MCP tool at most MCP_TOOL_TIMEOUT ms: permit must be able to wait for the human.
-        var timeoutMs = (request.Agent.PermissionTimeoutMinutes + 1L) * 60_000;
+        var timeoutMs = (request.Agent.LongestPermissionMinutes + 1L) * 60_000;
         var env = new Dictionary<string, string> { ["MCP_TOOL_TIMEOUT"] = timeoutMs.ToString(CultureInfo.InvariantCulture) };
+        // 010: permit reads relative paths from the working folder, so Claude's shell must start every command there.
+        if (request.Agent.Delegation.IsOn)
+            env["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"] = "1";
         return new CliInvocation(request.CliExecutable, args, request.Agent.Workdir, env);
     }
 

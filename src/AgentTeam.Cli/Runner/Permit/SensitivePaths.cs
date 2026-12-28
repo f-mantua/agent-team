@@ -121,7 +121,7 @@ public sealed class SensitivePaths(string root)
             {
                 names = names.Concat(new DirectoryInfo(folder).EnumerateFileSystemInfos().Select(e => e.Name));
             }
-            foreach (var name in names.Where(n => (hidden || !n.StartsWith('.')) && Regex.IsMatch(n, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)))
+            foreach (var name in names.Where(n => (hidden || !n.StartsWith('.')) && Regex.IsMatch(n, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)))
             {
                 if (!ExpandInto(found, rest.Length > 0 ? $"{name}/{rest}" : name, folder))
                 {

@@ -27,6 +27,10 @@ public sealed record DelegationSettings
 
     public bool Lead { get; init; }
     public bool Autopilot { get; init; }
+
+    /// <summary>One of the routes is on: `team permit` classifies the agent's actions.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsOn => Lead || Autopilot;
     public int LeadTimeoutMinutes { get; init; } = 5;
     public int UndoSeconds { get; init; } = 30;
 
@@ -70,6 +74,11 @@ public sealed record AgentSpec
     public int PermissionTimeoutMinutes { get; init; } = 15;
     public int TurnTimeoutMinutes { get; init; } = 60;
     public DelegationSettings Delegation { get; init; } = new();
+
+    /// <summary>The longest `team permit` waits for an answer: the human's limit and, with delegation, the lead's and the undo window.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int LongestPermissionMinutes =>
+        PermissionTimeoutMinutes + (Delegation.IsOn ? Delegation.LeadTimeoutMinutes + (Delegation.UndoSeconds + 59) / 60 : 0);
 }
 
 /// <summary>How a turn ended (contracts/runner.md, state.json lastTurn.outcome).</summary>
@@ -195,8 +204,11 @@ public sealed record RunnerAgent(string ProjectId, string ServerUrl, AgentSpec A
 /// `permission.json`. <c>QuestionId</c>/<c>Tool</c>/<c>Since</c>: the question `team permit` is waiting on (pauses the
 /// turn clock). <c>Expired</c>: questions denied on timeout whose notice to human is not sent yet (T-14, pr-t14
 /// review 2); they never pause the clock and a new question never drops them. No question and no expired: no file.
+/// 010: with delegation on, <c>PermissionId</c> names the open request instead of a question, and <c>Phase</c> who it waits
+/// for: `lead`, `undo` or `human`.
 /// </summary>
-public sealed record PendingPermission(string? QuestionId, string? Tool, DateTimeOffset? Since, IReadOnlyList<string>? Expired = null);
+public sealed record PendingPermission(string? QuestionId, string? Tool, DateTimeOffset? Since, IReadOnlyList<string>? Expired = null,
+    string? PermissionId = null, string? Phase = null);
 
 /// <summary>An exclusive OS lock on a file, held until disposed (or until the process dies).</summary>
 public sealed class FileLock(FileStream stream) : IDisposable

@@ -136,6 +136,25 @@ public sealed class TeamApiClient : IDisposable
         GetAsync<List<MessageDto>>(Routes.Fill(Routes.Thread, ("projectId", projectId), ("thread", thread))
             + (replyTo is null ? "" : "?replyTo=" + Uri.EscapeDataString(replyTo)), ct);
 
+    // 010: permission requests.
+
+    public Task<PermissionDto> CreatePermissionAsync(string projectId, CreatePermissionRequest request, CancellationToken ct) =>
+        PostAsync<PermissionDto>(P(Routes.Permissions, projectId), request, ct);
+
+    public Task<List<PermissionDto>> PermissionsAsync(string projectId, bool open, CancellationToken ct) =>
+        GetAsync<List<PermissionDto>>(P(Routes.Permissions, projectId) + $"?open={(open ? "true" : "false")}", ct);
+
+    /// <summary>One request. From the agent that made it, this is also the poll that keeps it alive.</summary>
+    public Task<PermissionDto> PermissionAsync(string projectId, string id, CancellationToken ct) =>
+        GetAsync<PermissionDto>(Routes.Fill(Routes.Permission, ("projectId", projectId), ("permissionId", id)), ct);
+
+    public Task<PermissionDto> AnswerPermissionAsync(string projectId, string id, PermissionVerdict verdict, string? reason, CancellationToken ct) =>
+        PostAsync<PermissionDto>(Routes.Fill(Routes.PermissionAnswer, ("projectId", projectId), ("permissionId", id)),
+            new AnswerPermissionRequest { Verdict = verdict, Reason = reason }, ct);
+
+    public Task<PermissionDto> CancelPermissionAsync(string projectId, string id, CancellationToken ct) =>
+        PostAsync<PermissionDto>(Routes.Fill(Routes.PermissionCancel, ("projectId", projectId), ("permissionId", id)), new { }, ct);
+
     public async Task<TeamDto> SetTeamLeadAsync(string projectId, string team, string? lead, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Put, Routes.Fill(Routes.TeamLead, ("projectId", projectId), ("team", team)))
