@@ -41,7 +41,9 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   paused, red `●` failed (also runner gone, state unreadable), dim `○` stopped.
 - **For you (N)**: always visible, also with 0. The project's pending permission questions, oldest first; the
   first one with its request (up to 3 lines; when it is cut the box also shows `[v] view request`: `v` opens it
-  whole, whichever agent is selected). `y`/`n` answer **that one**, whichever agent is selected.
+  whole, whichever agent is selected). `y`/`n` answer **that one**, whichever agent is selected. The box leaves out
+  only the fixed words around the request (`Permission request from <agent> (<cli>): tool`, `Answer yes or no.`):
+  tool, whole input and folder stay. The dialog has the text as sent.
 - **Keys meant for something else decide nothing** (a notice says why):
   - `y`/`n` do nothing for 1 s after a question takes the first place (also after none; not for the one already
     there when the screen opens) or after its request text arrives;
@@ -51,7 +53,8 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   - `y` is refused while the request is not loaded (`loading request`), on the overview too; `n` is not;
   - after `s` `x` `X` `R` `m` `d` `t`, `y`/`n` answer no permission until the command has asked its own question
     or ended;
-  - a confirmation ignores `y`/`n` for its first 0.5 s (`Esc` cancels at once). Several come one after the other.
+  - a confirmation, in the palette too, ignores `y`/`n` for its first 0.5 s (`Esc` cancels at
+    once). Several come one after the other.
 - **Activity header**: agent · cli · state and for how long · task.
 - **Activity**: oldest first, the newest lines that fit. One line each, cut with `…` to the width; line breaks
   in a message show as `⏎`.

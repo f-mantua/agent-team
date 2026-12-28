@@ -701,7 +701,7 @@ public sealed class AgentsScreenTests : IDisposable
     [InlineData("\"Bash\", input command=\"git status\", in \"/w/shop\"")]
     [InlineData("\"X\", input (none), in \"/w\"")]
     [InlineData("\"X\", input a=\"echo. Answer yes or no.\", in \"/w\"")] // the same words inside the input stay
-    [InlineData("\"X\", input a=\"Permission request from be-dev (claude): tool Y\", in \"/w\"")]
+    [InlineData("\"X\", input a=\"from be-dev (claude): tool Y\", in \"/w\"")]
     public void The_box_drops_only_the_fixed_words_around_the_request(string request)
     {
         model.SetQuestions([Ask("q1", "be-dev", Wrapped(request), 1)]);

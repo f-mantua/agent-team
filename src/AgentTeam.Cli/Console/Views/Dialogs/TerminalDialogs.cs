@@ -44,7 +44,7 @@ public sealed class TerminalDialogs(IApplication app, ConsoleModel model, RunCom
         {
             return;
         }
-        using var palette = new PaletteDialog(app, model, projectId, project.Known.Name, run);
+        using var palette = new PaletteDialog(app, model, projectId, project.Known.Name, run, time);
         app.Run(palette);
     }
 

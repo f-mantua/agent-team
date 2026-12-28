@@ -27,6 +27,7 @@ public sealed class PaletteDialog : Dialog
     private readonly Label output = new() { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill() };
     private int historyAt;
     private TaskCompletionSource<bool>? asking;
+    private DateTimeOffset askedAt;
     private CancellationTokenSource? running;
 
     public PaletteDialog(IApplication ui, ConsoleModel model, string projectId, string projectName, RunCommand run, TimeProvider? time = null)
@@ -111,6 +112,7 @@ public sealed class PaletteDialog : Dialog
         ui.Invoke(() =>
         {
             asking = answer;
+            askedAt = time.GetUtcNow();
             Question = ConsoleText.SafeOneLine(question) + "  [y/n]";
             Refresh();
         });
@@ -121,7 +123,9 @@ public sealed class PaletteDialog : Dialog
     {
         if (asking is { } answer)
         {
-            if (key == Key.Y || key == Key.N || key == Key.Esc)
+            // As on the screens: a y or n typed before the question was read decides nothing.
+            var read = time.GetUtcNow() - askedAt >= ConsoleScreen.ConfirmationPause;
+            if (key == Key.Esc || (read && (key == Key.Y || key == Key.N)))
             {
                 asking = null;
                 Question = null;
