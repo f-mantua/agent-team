@@ -33,5 +33,5 @@ project (R5). Rejected before running, with `"<x> is not available in the consol
 | `--project`, `--server`, `--as` (also `--opt=value`) | "switch project with `p`; commands run as human" |
 | `serve`, `run-agent`, `permit` | "run it in a terminal of its own" |
 | `console` | "you are in it" |
-| `attach` | "select the agent and press Enter" |
+| `attach` | "select the agent and press a" |
 | empty line, unbalanced quotes | parse error text from System.CommandLine |

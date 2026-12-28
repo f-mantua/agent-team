@@ -59,6 +59,7 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
     private ConsoleScreen? screen;
     private Action? handOff;
     private bool navigating;
+    private bool askedToQuit;
     private string? statusOnReturn;
 
     /// <summary>The real console: a Terminal.Gui application on this process's terminal.</summary>
@@ -124,8 +125,14 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
                 key.Handled = true;
                 if (model.AddAgentRunning && screen is not null)
                 {
+                    if (askedToQuit)
+                    {
+                        return; // the question is on screen, or comes after the one that is
+                    }
+                    askedToQuit = true;
                     screen.Ask("An add-agent run is in progress: quit anyway? (it keeps running as far as it got)", a =>
                     {
+                        askedToQuit = false;
                         if (a == true)
                         {
                             app.RequestStop();
@@ -165,6 +172,7 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
         finally
         {
             stop.Cancel();
+            model.Prompts.Close();
             // Background work only queues on the UI loop, so it ends promptly; it never touches a disposed app.
             Task.WaitAll(background, BackgroundStopWait);
         }
@@ -203,7 +211,7 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
                 }
                 return result;
             },
-            Dialogs = new TerminalDialogs(app, model, Run, services?.Actions.AgentProfiles),
+            Dialogs = new TerminalDialogs(app, model, Run, services?.Actions.AgentProfiles, services?.Time),
             AddAgent = services is null ? null : (request, progress) => services.Actions.AddAgentAsync(request, progress, CancellationToken.None),
         };
     }

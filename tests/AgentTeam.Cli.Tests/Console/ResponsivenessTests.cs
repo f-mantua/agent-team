@@ -87,6 +87,50 @@ public sealed class ResponsivenessTests : IDisposable
         Assert.True(median < Budget, $"median {median.TotalMilliseconds:0} ms for a key press and redraw (budget {Budget.TotalMilliseconds:0} ms)");
     }
 
+    /// <summary>T-41: the live log is on the project screen, so a full one must not slow the keys down.</summary>
+    [Fact]
+    public void Switching_agents_with_full_logs_stays_within_the_budget()
+    {
+        using var dirs = new TempDirs();
+        using (Busy())
+        {
+        }
+        var opened = 0;
+        using var screen = ConsoleScreen.For(h.App, model, time, new ScreenActions
+        {
+            Navigate = v => model.View = v,
+            OpenLog = (pid, agent) =>
+            {
+                opened++;
+                var files = RunnerFiles.For(dirs.DataDir, pid, agent, time);
+                files.EnsureDirectory();
+                for (var i = 0; i < AgentLog.MaxLines; i++)
+                {
+                    files.LogCli(1, $"{{\"type\":\"text\",\"text\":\"{i} {new string('x', 2000)}\"}}", stderr: false);
+                }
+                return new AgentLog(files);
+            },
+        });
+        h.Begin(screen);
+        var times = new List<TimeSpan>();
+
+        for (var i = 0; i < 40; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            screen.HandleKey(new Key(i % 2 == 0 ? '2' : '1'));
+            h.Render();
+            watch.Stop();
+            if (i >= 10)
+            {
+                times.Add(watch.Elapsed);
+            }
+        }
+
+        Assert.Equal(2, opened); // an agent's log is opened once, then followed
+        var median = times.Order().ElementAt(times.Count / 2);
+        Assert.True(median < Budget, $"median {median.TotalMilliseconds:0} ms (budget {Budget.TotalMilliseconds:0} ms)");
+    }
+
     [Fact]
     public void The_overview_of_three_busy_projects_redraws_within_the_budget()
     {

@@ -67,7 +67,7 @@ public sealed class PaletteTests : IAsyncLifetime
     [InlineData("run-agent be-dev", "run it in a terminal of its own")]
     [InlineData("permit", "run it in a terminal of its own")]
     [InlineData("console", "you are in it")]
-    [InlineData("attach be-dev --now", "select the agent and press Enter")]
+    [InlineData("attach be-dev --now", "select the agent and press a")]
     public void Commands_that_make_no_sense_in_the_console_are_rejected_with_their_hint(string line, string hint)
     {
         var why = Palette.Rejection(Palette.SplitCommandLine(line));

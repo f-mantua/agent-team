@@ -7,12 +7,13 @@ using Terminal.Gui.Input;
 
 namespace AgentTeam.Cli.Tests.Console;
 
-/// <summary>006 T058: `f` on the overview forgets projects whose folder is gone; credentials stay (FR-016).</summary>
+/// <summary>006 T058: capital F on the overview forgets projects whose folder is gone; credentials stay (FR-016).</summary>
 public sealed class ForgetProjectTests : IDisposable
 {
     static readonly DateTimeOffset T0 = new(2026, 12, 17, 9, 0, 0, TimeSpan.Zero);
 
     readonly ConsoleHarness h = ConsoleHarness.Create(120, 30);
+    readonly FakeTimeProvider time = new(T0);
     readonly TempDirs dirs = new();
     readonly ConsoleModel model = new();
     readonly KnownProject gone;
@@ -49,19 +50,20 @@ public sealed class ForgetProjectTests : IDisposable
                 return result;
             },
         };
-        var screen = ConsoleScreen.For(h.App, model, new FakeTimeProvider(T0), screenActions);
+        var screen = ConsoleScreen.For(h.App, model, time, screenActions);
         h.Begin(screen);
         return screen;
     }
 
     [Fact]
-    public void F_asks_then_forgets_only_the_project_whose_folder_is_gone_and_keeps_the_credentials()
+    public void Capital_f_asks_then_forgets_only_the_project_whose_folder_is_gone_and_keeps_the_credentials()
     {
         new CredentialStore(dirs.DataDir).Save("p-gone", "human", "tok");
         using var screen = Show();
 
-        Assert.True(screen.HandleKey(new Key('f')));
+        Assert.True(screen.HandleKey(new Key('F')));
         Assert.Contains("Forget old (folder not found)?", h.Render(), StringComparison.Ordinal);
+        time.Advance(ConsoleScreen.ConfirmationPause);
         screen.HandleKey(Key.Y);
 
         Assert.Equal(["p-here"], model.Projects.Select(p => p.Known.ProjectId));
@@ -75,21 +77,22 @@ public sealed class ForgetProjectTests : IDisposable
     {
         using var screen = Show();
 
-        screen.HandleKey(new Key('f'));
+        screen.HandleKey(new Key('F'));
+        time.Advance(ConsoleScreen.ConfirmationPause);
         screen.HandleKey(Key.N);
-        screen.HandleKey(new Key('f'));
+        screen.HandleKey(new Key('F'));
         screen.HandleKey(Key.Esc);
 
         Assert.Equal(2, model.Projects.Count);
     }
 
     [Fact]
-    public void With_no_project_in_that_state_f_says_so()
+    public void With_no_project_in_that_state_it_says_so()
     {
         model.UpdateSnapshot("p-gone", s => s with { State = ProjectState.Online });
         using var screen = Show();
 
-        screen.HandleKey(new Key('f'));
+        screen.HandleKey(new Key('F'));
 
         Assert.Contains("No project to forget", h.Render(), StringComparison.Ordinal);
         Assert.Equal(2, model.Projects.Count);

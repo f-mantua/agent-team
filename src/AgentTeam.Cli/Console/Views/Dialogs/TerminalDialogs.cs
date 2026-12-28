@@ -14,6 +14,12 @@ public interface IConsoleDialogs
     /// <summary>Opens the command palette for a project and waits until it is closed.</summary>
     void Palette(string projectId);
 
+    /// <summary>Shows a whole text (a message, an activity line) until it is closed.</summary>
+    void ShowText(string title, string text);
+
+    /// <summary>Shows a whole permission request: yes, no, or null when it was closed without an answer.</summary>
+    bool? ShowRequest(string title, string request);
+
     /// <summary>Picks a profile, a name, a folder and a base ref, then asks the confirmation (FR-015); null when cancelled.</summary>
     AddAgentRequest? AskAddAgent(KnownProject project);
 
@@ -22,7 +28,8 @@ public interface IConsoleDialogs
 }
 
 /// <summary>The real dialogs: each one runs modally in the console's application, on the UI thread.</summary>
-public sealed class TerminalDialogs(IApplication app, ConsoleModel model, RunCommand run, ProfileStore? profiles = null) : IConsoleDialogs
+public sealed class TerminalDialogs(IApplication app, ConsoleModel model, RunCommand run, ProfileStore? profiles = null,
+    TimeProvider? time = null) : IConsoleDialogs
 {
     public IReadOnlyDictionary<string, string>? Ask(string title, IReadOnlyList<FormField> fields)
     {
@@ -37,8 +44,21 @@ public sealed class TerminalDialogs(IApplication app, ConsoleModel model, RunCom
         {
             return;
         }
-        using var palette = new PaletteDialog(app, model, projectId, project.Known.Name, run);
+        using var palette = new PaletteDialog(app, model, projectId, project.Known.Name, run, time);
         app.Run(palette);
+    }
+
+    public void ShowText(string title, string text)
+    {
+        using var dialog = new TextDialog(title, text);
+        app.Run(dialog);
+    }
+
+    public bool? ShowRequest(string title, string request)
+    {
+        using var dialog = new RequestDialog(title, request, time ?? TimeProvider.System);
+        app.Run(dialog);
+        return dialog.Answer;
     }
 
     public AddAgentRequest? AskAddAgent(KnownProject project)

@@ -52,7 +52,7 @@ ConsoleModel
   projects: KnownProject → ProjectSnapshot { state, board: BoardViewDto?, feed: MessageDto[≤200],
                                              runners: RunnerView[], error? }
   questions: PendingQuestion[]            (all projects)
-  view: Overview | Project(pid, pane: Agents|Board|Feed) | Agent(pid, agent, raw: bool)
+  view: Overview | Project(pid, pane: Agents) | Agent(pid, agent, raw: bool) | Feed(pid)
   selection: per view (agent name, task id, question id) — by key, never by index
   paletteHistory: string[≤100]            (session only, never written to disk)
 ```

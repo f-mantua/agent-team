@@ -70,7 +70,9 @@ public sealed class ConsoleOverviewTests : IAsyncLifetime
         TestContext.Current.SendDiagnosticMessage($"first paint (3 projects) {firstPaint}, questions listed {listed}");
         Assert.True(firstPaint < GenerousBound, $"T025: first paint with 3 projects after {firstPaint} (goal 1 s)");
         Assert.True(listed < GenerousBound, $"Q1: both projects' questions listed after {listed} (goal 2 s):\n{screen}");
-        // The oldest question (shop) is selected first.
+        // The oldest question (shop) is selected first; yes needs its request on screen.
+        await PaneWhenAsync(s => s.Contains("npm test", StringComparison.Ordinal));
+        await Task.Delay(TimeSpan.FromSeconds(1.5), TestContext.Current.CancellationToken); // y does nothing for 1 s after the request comes up
         await TmuxAsync("send-keys", "-t", "console", "y");
         await PaneWhenAsync(s => s.Contains("Answered yes to dev-1 (Bash).", StringComparison.Ordinal));
 

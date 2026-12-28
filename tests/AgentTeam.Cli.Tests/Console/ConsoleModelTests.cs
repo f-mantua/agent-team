@@ -105,7 +105,7 @@ public class ConsoleModelTests
         var model = new ConsoleModel();
 
         Assert.Equal(ConsoleView.Overview, model.View);
-        Assert.Equal(new ConsoleView.Project("p1", ProjectPane.Board), new ConsoleView.Project("p1", ProjectPane.Board));
+        Assert.Equal(new ConsoleView.Project("p1", ProjectPane.Agents), new ConsoleView.Project("p1", ProjectPane.Agents));
         Assert.NotEqual<ConsoleView>(new ConsoleView.Agent("p1", "be-dev", Raw: false), new ConsoleView.Agent("p1", "be-dev", Raw: true));
     }
 

@@ -16,15 +16,13 @@ public enum ProjectState
     Mismatch,
 }
 
-/// <summary>The panes of a project view.</summary>
+/// <summary>The panes of a project view (T-41: the board is on the web, the feed is a view of its own).</summary>
 public enum ProjectPane
 {
     Agents,
-    Board,
-    Feed,
 }
 
-/// <summary>What the console shows: Overview | Project(pid, pane) | Agent(pid, agent, raw).</summary>
+/// <summary>What the console shows: Overview | Project(pid, pane) | Agent(pid, agent, raw) | Feed(pid).</summary>
 public abstract record ConsoleView
 {
     private ConsoleView()
@@ -38,12 +36,20 @@ public abstract record ConsoleView
     public sealed record Project(string ProjectId, ProjectPane Pane) : ConsoleView;
 
     public sealed record Agent(string ProjectId, string AgentName, bool Raw) : ConsoleView;
+
+    public sealed record Feed(string ProjectId) : ConsoleView;
 }
 
 /// <summary>One runner as the console lists it: the same status `team runners` derives (T-17 RunnerStatusReader).</summary>
 public sealed record RunnerView(string ProjectId, string Agent, RunnerStatusView Status)
 {
     public DateTimeOffset? Since => Status.State?.Since;
+
+    /// <summary>The CLI agents.json asks for.</summary>
+    public string? DeclaredCli { get; init; }
+
+    /// <summary>claude, codex, copilot: what the runner was started with, else what it would start with.</summary>
+    public string? Cli => Status.State?.Cli ?? DeclaredCli;
 
     public LastTurn? LastTurn => Status.State?.LastTurn;
 
@@ -96,6 +102,15 @@ public sealed class ConsoleModel
     public ConsoleView View { get; set; } = ConsoleView.Overview;
 
     public Selection Selection { get; } = new();
+
+    /// <summary>The <see cref="Selection"/> list of a project's agents.</summary>
+    public static string AgentList(string projectId) => $"project:{projectId}:agents";
+
+    /// <summary>The live activity shows the recorded JSON lines (`r`).</summary>
+    public bool RawActivity { get; set; }
+
+    /// <summary>What `y`/`n` wait for, whichever screen is open.</summary>
+    public ConsolePrompts Prompts { get; } = new();
 
     public PaletteHistory PaletteHistory { get; } = new();
 

@@ -25,6 +25,27 @@ public sealed class ScriptedDialogs : IConsoleDialogs
 
     public void Palette(string projectId) => Palettes.Add(projectId);
 
+    public List<(string Title, string Text)> Shown { get; } = [];
+
+    /// <summary>What happens while a text or a request is open.</summary>
+    public Action? WhileOpen { get; set; }
+
+    public void ShowText(string title, string text)
+    {
+        Shown.Add((title, text));
+        WhileOpen?.Invoke();
+    }
+
+    /// <summary>What is typed in the request dialog: yes, no, or null (closed), also when the queue is empty.</summary>
+    public Queue<bool?> RequestAnswers { get; } = new();
+
+    public bool? ShowRequest(string title, string request)
+    {
+        Shown.Add((title, request));
+        WhileOpen?.Invoke();
+        return RequestAnswers.Count > 0 ? RequestAnswers.Dequeue() : null;
+    }
+
     public Queue<AddAgentRequest?> AddAgentAnswers { get; } = new();
     public List<string> AddAgentAsked { get; } = [];
 
@@ -205,6 +226,7 @@ public sealed class AgentActionsTests : IDisposable
         screen.Ask("Really?", a => answered = a?.ToString());
 
         screen.HandleKey(new Key('s'));
+        time.Advance(ConsoleScreen.ConfirmationPause);
         screen.HandleKey(new Key('y'));
 
         Assert.Empty(ran);

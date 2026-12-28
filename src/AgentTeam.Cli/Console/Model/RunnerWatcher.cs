@@ -78,7 +78,7 @@ public sealed class RunnerWatcher(string dataDirectory, TimeProvider? time = nul
         {
             var files = byAgent.TryGetValue(name, out var found) ? found : RunnerFiles.For(dataDirectory, project.ProjectId, name);
             var status = RunnerStatusReader.Read(files);
-            rows.Add(new RunnerView(project.ProjectId, name, status));
+            rows.Add(new RunnerView(project.ProjectId, name, status) { DeclaredCli = agents.FirstOrDefault(a => a.Name == name)?.Cli });
             if (status.PermissionQuestionId is { } questionId && Question(project, name, files, questionId, agents) is { } question)
             {
                 questions.Add(question);

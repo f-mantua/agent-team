@@ -16,6 +16,9 @@ public sealed class OverviewView : ConsoleScreen
     public const string QuestionList = "overview.questions";
     public const string NoProjects = "No projects yet.";
 
+    private readonly HashSet<(string Id, string? Request)> whole = []; // the questions drawn last, those not cut
+    private (int Width, int Height) drawnFor;
+
     public OverviewView(IApplication app, ConsoleModel model, TimeProvider time, Func<PendingQuestion, bool, Task<ActionResult>> answer)
         : this(app, model, time, new ScreenActions { Answer = answer, Navigate = v => model.View = v })
     {
@@ -27,7 +30,12 @@ public sealed class OverviewView : ConsoleScreen
     {
     }
 
-    protected override string Hints => "y/n answer · ↑/↓ select · 1-9 project · : palette · ? help · q quit";
+    protected override string Hints => "y/n answer · v view request · ↑/↓ select · 1-9 project · : palette · ? help · q quit";
+
+    protected override bool AnswersQuestions => true;
+
+    protected override PendingQuestion? Answerable =>
+        Model.Questions.FirstOrDefault(q => q.QuestionId == Model.Selection.Get(QuestionList));
 
     protected override void BeforeRender() =>
         Model.Selection.Reconcile(QuestionList, [.. Model.Questions.Select(q => q.QuestionId)]);
@@ -44,7 +52,12 @@ public sealed class OverviewView : ConsoleScreen
             Answer(key == Key.Y);
             return true;
         }
-        if (key.AsRune.Value == 'f')
+        if (key == new Key('v'))
+        {
+            ViewRequest(Answerable);
+            return true;
+        }
+        if (key.AsRune.Value == 'F')
         {
             Forget();
             return true;
@@ -52,7 +65,7 @@ public sealed class OverviewView : ConsoleScreen
         return false;
     }
 
-    /// <summary>`f`: forgets the projects whose folder is gone, after a y/n (their credentials stay).</summary>
+    /// <summary>`F`: forgets the projects whose folder is gone, after a y/n (their credentials stay).</summary>
     private void Forget()
     {
         var gone = Model.Projects.Where(p => p.Snapshot.State == ProjectState.FolderNotFound).ToList();
@@ -81,6 +94,8 @@ public sealed class OverviewView : ConsoleScreen
         var text = new StringBuilder();
         var selected = Model.Selection.Get(QuestionList);
         var now = Time.GetUtcNow();
+        whole.Clear();
+        drawnFor = TerminalSize;
         if (Model.Questions.Count == 0)
         {
             text.AppendLine("No pending questions.");
@@ -88,11 +103,16 @@ public sealed class OverviewView : ConsoleScreen
         else
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"Pending questions ({Model.Questions.Count})");
-            foreach (var q in Model.Questions)
+            foreach (var q in QuestionsOnScreen(selected))
             {
-                var project = Model.Find(q.ProjectId)?.Known.Name ?? q.ProjectId;
-                text.AppendLine(CultureInfo.InvariantCulture,
-                    $"{(q.QuestionId == selected ? "> " : "  ")}{Safe(project)} · {Safe(q.Agent)} · {Safe(q.Tool)} · {(q.Request is null ? "…" : Safe(q.Request))} · {TimeLeft(q.ExpiresAt - now)}");
+                // One line each: a row that wrapped would push the ones below it off the screen.
+                var row = (q.QuestionId == selected ? "> " : "  ") + Row(q, now);
+                var line = TextFit.Fit(row, TerminalSize.Width - 2);
+                if (line == row)
+                {
+                    whole.Add((q.QuestionId, q.Request));
+                }
+                text.AppendLine(line);
             }
         }
         text.AppendLine();
@@ -115,6 +135,21 @@ public sealed class OverviewView : ConsoleScreen
         return text.ToString().TrimEnd();
     }
 
+    /// <summary>All of them, or as many as leave the projects up to half the screen, scrolled with the selection.</summary>
+    private IEnumerable<PendingQuestion> QuestionsOnScreen(string? selected)
+    {
+        var count = Model.Questions.Count;
+        var rows = ContentRows - 1; // below the title
+        var projects = 1 + Math.Max(2, Model.Projects.Count * 2);
+        var room = Math.Max(1, rows - Math.Min(projects, rows / 2));
+        if (count <= room)
+        {
+            return Model.Questions;
+        }
+        var at = Math.Max(0, Model.Questions.ToList().FindIndex(q => q.QuestionId == selected));
+        return Model.Questions.Skip(Math.Clamp(at - (room / 2), 0, count - room)).Take(room);
+    }
+
     private void Move(int step)
     {
         var ids = Model.Questions.Select(q => q.QuestionId).ToList();
@@ -122,27 +157,26 @@ public sealed class OverviewView : ConsoleScreen
         {
             return;
         }
-        var at = Math.Max(0, ids.IndexOf(Model.Selection.Get(QuestionList) ?? ids[0]));
+        var at = ids.IndexOf(Model.Selection.Get(QuestionList) ?? ids[0]);
+        if (at < 0)
+        {
+            return; // it went away since it was drawn: the refresh after this key selects its neighbour, with the pause
+        }
         Model.Selection.Set(QuestionList, ids[Math.Clamp(at + step, 0, ids.Count - 1)]);
+        QuestionSelected();
     }
 
     private void Answer(bool yes)
     {
-        var id = Model.Selection.Get(QuestionList);
-        if (Model.Questions.FirstOrDefault(q => q.QuestionId == id) is not { } question)
+        if (Answerable is { } question)
         {
-            return;
+            AnswerKey(question, yes, cut: drawnFor != TerminalSize || !whole.Contains((question.QuestionId, question.Request)));
         }
-        if (Model.Find(question.ProjectId) is { Snapshot.State: ProjectState.Offline } offline)
-        {
-            ShowStatus($"Cannot answer: the server of {offline.Known.Name} is offline (server offline).");
-            return;
-        }
-        ShowWhenDone(Actions.Answer(question, yes), "Not answered: ");
     }
 
-    private static string TimeLeft(TimeSpan left) =>
-        left <= TimeSpan.Zero ? "expired"
-        : left < TimeSpan.FromMinutes(1) ? "<1m left"
-        : $"{((int)left.TotalMinutes).ToString(CultureInfo.InvariantCulture)}m left";
+    private string Row(PendingQuestion q, DateTimeOffset now)
+    {
+        var project = Model.Find(q.ProjectId)?.Known.Name ?? q.ProjectId;
+        return $"{Safe(project)} · {Safe(q.Agent)} · {Safe(q.Tool)} · {(q.Request is null ? "…" : Safe(q.Request))} · {TimeLeft(q.ExpiresAt - now)}";
+    }
 }

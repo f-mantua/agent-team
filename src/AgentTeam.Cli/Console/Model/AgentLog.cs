@@ -15,13 +15,24 @@ public sealed class AgentLog(RunnerFiles files, int turns = 1)
 
     private readonly RunnerLog log = new(files);
     private readonly List<string> lines = [];
+    private readonly List<Activity> activities = [];
+    private ActivityReader reader = new();
     private Func<string, string?>? describeCli;
     private bool started;
+
+    /// <summary>The lines as the project screen shows them (T-41). Each line is read once, when it arrives.</summary>
+    public IReadOnlyList<Activity> Activities => activities;
 
     /// <summary>Reads what is new (the last turns the first time); true if lines were added.</summary>
     public bool Poll()
     {
-        describeCli ??= DescribeCli();
+        if (describeCli is null && (describeCli = DescribeCli()) is not null)
+        {
+            // The CLI is known only now: what was read before gets its wording too.
+            reader = new ActivityReader();
+            activities.Clear();
+            Read(lines);
+        }
         var added = started ? log.ReadNew() : log.ReadLastTurns(turns);
         started = true;
         lines.AddRange(added);
@@ -29,8 +40,20 @@ public sealed class AgentLog(RunnerFiles files, int turns = 1)
         {
             lines.RemoveRange(0, lines.Count - MaxLines);
         }
+        Read(added.Count > MaxLines ? added.Skip(added.Count - MaxLines) : added);
+        if (activities.Count > MaxLines)
+        {
+            activities.RemoveRange(0, activities.Count - MaxLines);
+        }
         return added.Count > 0;
     }
+
+    /// <summary>The newest <paramref name="count"/> recorded JSON lines, escaped, each cut to <paramref name="width"/> characters.</summary>
+    public IReadOnlyList<string> RawTail(int count, int width) =>
+        [.. lines.TakeLast(count).Select(l => ConsoleText.SafeOneLine(l.Length > width ? l[..width] : l))];
+
+    private void Read(IEnumerable<string> added) =>
+        activities.AddRange(added.Select(l => reader.Read(l, describeCli)).OfType<Activity>());
 
     /// <summary>Readable lines (as `team logs`), or with <paramref name="raw"/> the recorded JSON lines; all escaped.</summary>
     public IReadOnlyList<string> Lines(bool raw) => raw

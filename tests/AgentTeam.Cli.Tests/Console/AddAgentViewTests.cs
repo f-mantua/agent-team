@@ -42,7 +42,7 @@ public sealed class AddAgentViewTests : IDisposable
     // ---- the keys -----------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task A_asks_the_dialogs_then_runs_the_add_in_the_background_and_reports_every_step()
+    public async Task Capital_a_asks_the_dialogs_then_runs_the_add_in_the_background_and_reports_every_step()
     {
         var request = new AddAgentRequest(project, Profile(), "dev-2", "/w/shop-dev-2");
         dialogs.AddAgentAnswers.Enqueue(request);
@@ -63,15 +63,15 @@ public sealed class AddAgentViewTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var host = Task.Run(() => new ConsoleHost(model, apps.Create, (app, m) => ConsoleScreen.For(app, m, new FakeTimeProvider(T0), actions)).Run(ct), ct);
         var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
-        await ScreenWhen(app, s => s.Contains("Board", StringComparison.Ordinal), ct);
+        await ScreenWhen(app, s => s.Contains("AGENTS", StringComparison.Ordinal), ct);
 
-        Press(app, new Key('a'));
+        Press(app, new Key('A'));
         await ScreenWhen(app, s => s.Contains("Worktree /w/shop-dev-2", StringComparison.Ordinal), ct);
         Assert.True(model.AddAgentRunning);
         Assert.Equal(["p1"], dialogs.AddAgentAsked);
         Assert.Same(request, run);
 
-        Press(app, new Key('a')); // a second run is refused while one is going
+        Press(app, new Key('A')); // a second run is refused while one is going
         await ScreenWhen(app, s => s.Contains("already in progress", StringComparison.Ordinal), ct);
         Assert.Single(dialogs.AddAgentAsked.Where(_ => true).Take(1));
 
@@ -92,15 +92,17 @@ public sealed class AddAgentViewTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var host = Task.Run(() => new ConsoleHost(model, apps.Create).Run(ct), ct);
         var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
-        await ScreenWhen(app, s => s.Contains("Board", StringComparison.Ordinal), ct);
+        await ScreenWhen(app, s => s.Contains("AGENTS", StringComparison.Ordinal), ct);
 
         Press(app, Key.Q);
         await ScreenWhen(app, s => s.Contains("add-agent run is in progress: quit anyway?", StringComparison.Ordinal), ct);
         Assert.False(host.IsCompleted);
+        await Task.Delay(ConsoleScreen.ConfirmationPause + TimeSpan.FromMilliseconds(50), ct); // a new confirmation ignores y/n at first
         Press(app, Key.N);
         await ScreenWhen(app, s => !s.Contains("quit anyway?", StringComparison.Ordinal), ct);
         Assert.False(host.IsCompleted);
         Press(app, Key.Q);
+        await Task.Delay(ConsoleScreen.ConfirmationPause + TimeSpan.FromMilliseconds(50), ct); // a new confirmation ignores y/n at first
         Press(app, Key.Y);
 
         Assert.Equal(0, await host.WaitAsync(TimeSpan.FromSeconds(10), ct));
@@ -115,7 +117,7 @@ public sealed class AddAgentViewTests : IDisposable
         using var screen = ConsoleScreen.For(h.App, model, new FakeTimeProvider(T0), actions);
         h.Begin(screen);
 
-        Assert.True(screen.HandleKey(new Key('a')));
+        Assert.True(screen.HandleKey(new Key('A')));
         Assert.True(screen.HandleKey(new Key('P')));
 
         Assert.False(ran);
@@ -133,7 +135,7 @@ public sealed class AddAgentViewTests : IDisposable
         var actions = new FakeTimeProvider(T0);
         var host = Task.Run(() => new ConsoleHost(model, apps.Create).Run(ct), ct);
         var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
-        await ScreenWhen(app, s => s.Contains("Board", StringComparison.Ordinal), ct);
+        await ScreenWhen(app, s => s.Contains("AGENTS", StringComparison.Ordinal), ct);
 
         Press(app, new Key('m'));
         await ScreenWhen(app, s => s.Contains("Send a message", StringComparison.Ordinal), ct);
@@ -143,7 +145,7 @@ public sealed class AddAgentViewTests : IDisposable
         Assert.False(host.IsCompleted);
         Assert.Contains("Send a message", typed, StringComparison.Ordinal);
         Press(app, Key.Esc);
-        await ScreenWhen(app, s => !s.Contains("Send a message", StringComparison.Ordinal) && s.Contains("Board", StringComparison.Ordinal), ct);
+        await ScreenWhen(app, s => !s.Contains("Send a message", StringComparison.Ordinal) && s.Contains("AGENTS", StringComparison.Ordinal), ct);
         Assert.False(host.IsCompleted);
         Press(app, Key.Q);
 

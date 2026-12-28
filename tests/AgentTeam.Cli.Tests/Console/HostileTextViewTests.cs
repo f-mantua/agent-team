@@ -74,6 +74,22 @@ public sealed class HostileTextViewTests : IDisposable
             State = ProjectState.Online,
             Feed = [new MessageDto { Id = "m1", ProjectId = "p1", From = "be-dev", To = ["human"], Type = MessageType.Info, Thread = "t", Body = Hostile, CreatedAt = T0 }],
         });
+        using var screen = Show(new ConsoleView.Feed("p1"));
+
+        AssertEscaped(h.Render());
+    }
+
+    [Fact]
+    public void The_project_screen_shows_hostile_messages_requests_and_names_as_escapes()
+    {
+        model.SetProjects([new KnownProject("p1", "shop" + Hostile, "/w/shop", "http://s", T0)]);
+        model.UpdateSnapshot("p1", s => s with
+        {
+            State = ProjectState.Online,
+            Runners = [new RunnerView("p1", "be-dev", new RunnerStatusView(null, DisplayState.Running, null))],
+            Feed = [new MessageDto { Id = "m1", ProjectId = "p1", From = "evil" + Hostile, To = ["be-dev"], Type = MessageType.Info, Thread = "t", Body = Hostile, CreatedAt = T0 }],
+        });
+        model.SetQuestions([new PendingQuestion("p1", "be-dev", "q1", "Bash" + Hostile, Hostile, T0, T0.AddMinutes(15))]);
         using var screen = Show(new ConsoleView.Project("p1", ProjectPane.Agents));
 
         AssertEscaped(h.Render());

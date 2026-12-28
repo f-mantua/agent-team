@@ -39,19 +39,35 @@ public sealed class ScreenActions
 
 /// <summary>
 /// A console screen (contracts/console-ui.md): text built from <see cref="ConsoleModel"/> on each <see cref="Refresh"/>,
-/// a status line (results for 5 s), and the keys every view shares: `o` overview, `p` next project, `1`–`9` a project,
-/// `Esc` back, `?` help. Keys come from the application-level handler (<see cref="HandleKey"/>, research R1) and are
+/// a footer (the main keys, or a result for 5 s), and the keys every view shares: `o` overview, `p` next project,
+/// `1`–`9` a project on the overview, `Esc` back, `?` help. Keys come from the application-level handler (<see cref="HandleKey"/>, research R1) and are
 /// ignored while a text field has focus. UI thread only.
 /// </summary>
-public abstract class ConsoleScreen : Window
+public abstract class ConsoleScreen : Window, IOpenScreen
 {
     public static readonly TimeSpan StatusDuration = TimeSpan.FromSeconds(5);
 
-    private readonly Label content = new() { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(1) };
-    private readonly Label status = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
+    /// <inheritdoc cref="ConsolePrompts.ConfirmationPause"/>
+    public static readonly TimeSpan ConfirmationPause = ConsolePrompts.ConfirmationPause;
+
+    /// <summary>The most rows the footer takes; one on a low terminal.</summary>
+    private const int MaxFooter = 3;
+
+    // Labels take "_x" for a hot key: turned off, an underscore in a name or a command is text.
+    private readonly Label content = new() { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(1), HotKeySpecifier = NoHotKey };
+    private readonly StyledText styled = new() { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(1), Visible = false };
+    private readonly Label status = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, HotKeySpecifier = NoHotKey };
+    private int footerRows = 1;
     private (string Text, DateTimeOffset Until)? shown;
-    private (string Question, Action<bool?> Answered)? asking;
     private bool help;
+
+    private ConsolePrompts Prompts => Model.Prompts;
+
+    /// <summary>The confirmation on screen.</summary>
+    private string? Asking => Prompts.Asking;
+
+    /// <summary>The screen to tell when work started here ends: another one may be open by then.</summary>
+    private IOpenScreen Open => Prompts.Screen ?? this;
 
     protected ConsoleScreen(IApplication app, ConsoleModel model, TimeProvider time, ScreenActions actions)
     {
@@ -59,9 +75,14 @@ public abstract class ConsoleScreen : Window
         Model = model;
         Time = time;
         Actions = actions;
-        Title = "team console";
-        Add(content, status);
+        Title = DefaultTitle;
+        model.Prompts.Screen = this;
+        Add(content, styled, status);
     }
+
+    private const string DefaultTitle = "team console";
+
+    private static System.Text.Rune NoHotKey => (System.Text.Rune)0xffff;
 
     /// <summary>The screen for <see cref="ConsoleModel.View"/>.</summary>
     public static ConsoleScreen For(IApplication app, ConsoleModel model, TimeProvider time, ScreenActions actions)
@@ -70,6 +91,7 @@ public abstract class ConsoleScreen : Window
         {
             ConsoleView.Project p when model.Find(p.ProjectId) is not null => new ProjectView(app, model, time, actions),
             ConsoleView.Agent a when model.Find(a.ProjectId) is not null => new AgentView(app, model, time, actions),
+            ConsoleView.Feed f when model.Find(f.ProjectId) is not null => new FeedView(app, model, time, actions),
             _ => new OverviewView(app, model, time, actions),
         };
         screen.Refresh();
@@ -86,8 +108,10 @@ public abstract class ConsoleScreen : Window
     public const int MinWidth = 40;
     public const int MinHeight = 10;
 
-    /// <summary>Below this the panes stack in one column.</summary>
+    /// <summary>Below this width the panes stack in one column.</summary>
     public const int WideWidth = 80;
+
+    /// <summary>Below this height the footer and the "For you" box take fewer rows.</summary>
     public const int TallHeight = 20;
 
     public const string TooSmallText = "terminal too small";
@@ -97,17 +121,32 @@ public abstract class ConsoleScreen : Window
 
     protected bool TooSmall => TerminalSize is { Width: < MinWidth } or { Height: < MinHeight };
 
-    /// <summary>True below 80×20: the panes stack in one column.</summary>
-    protected bool SingleColumn => TerminalSize is { Width: < WideWidth } or { Height: < TallHeight };
+    /// <summary>True below 80 columns: the panes stack in one column.</summary>
+    protected bool SingleColumn => TerminalSize.Width < WideWidth;
 
-    /// <summary>The agent the agent keys (s x X R m d) act on: the selected one in a list, the open one in its view.</summary>
-    protected virtual string? SelectedAgent => Model.View is ConsoleView.Agent a ? a.AgentName : null;
+    /// <summary>The agent the agent keys (a s x X R m d) act on: the selected one in a list, the open one in its view.</summary>
+    protected virtual string? SelectedAgent => null;
 
-    /// <summary>The default status line text.</summary>
+    /// <summary>True on a screen where `y`/`n` answer a permission question.</summary>
+    protected virtual bool AnswersQuestions => false;
+
+    /// <summary>The permission question they answer now.</summary>
+    protected virtual PendingQuestion? Answerable => null;
+
+    /// <summary>The rows of the screen above the footer, inside the border.</summary>
+    protected int ContentRows => Math.Max(0, TerminalSize.Height - 2 - footerRows);
+
+    /// <summary>The footer: the main keys, separated by " · ".</summary>
     protected abstract string Hints { get; }
 
-    /// <summary>The screen's text from the model.</summary>
+    /// <summary>The window's title (escaped).</summary>
+    protected virtual string ScreenTitle => DefaultTitle;
+
+    /// <summary>The screen's text from the model (unless it has <see cref="RenderLines"/>).</summary>
     protected abstract string Render();
+
+    /// <summary>The screen as rows with colours, laid out for the given size; null for a plain text screen.</summary>
+    protected virtual IReadOnlyList<StyledLine>? RenderLines(int width, int height) => null;
 
     /// <summary>This screen's own keys; true if used.</summary>
     protected abstract bool OnKey(Key key);
@@ -116,23 +155,93 @@ public abstract class ConsoleScreen : Window
     public void Refresh()
     {
         BeforeRender();
+        Observe();
         if (shown is { } s && Time.GetUtcNow() >= s.Until)
         {
             shown = null;
         }
-        content.Text = TooSmall ? TooSmallText : help ? HelpView.Text : Render();
-        status.Text = asking?.Question ?? shown?.Text ?? Hints;
+        var (width, height) = (TerminalSize.Width - 2, TerminalSize.Height - 2); // inside the border
+        var footer = Footer(width);
+        if (footer.Count != footerRows)
+        {
+            footerRows = footer.Count;
+            status.Y = Pos.AnchorEnd(footerRows);
+            status.Height = footerRows;
+            content.Height = Dim.Fill(footerRows);
+            styled.Height = Dim.Fill(footerRows);
+        }
+        status.Text = string.Join('\n', footer);
+        Title = TooSmall ? DefaultTitle : ScreenTitle;
+        var rows = TooSmall || help ? null : RenderLines(width, Math.Max(0, height - footerRows));
+        styled.Visible = rows is not null;
+        content.Visible = rows is null;
+        styled.Lines = rows ?? [];
+        content.Text = TooSmall ? TooSmallText : help ? HelpView.Text : rows is null ? Render() : "";
         SetNeedsDraw();
+    }
+
+    /// <summary>A question or a result wrapped, else the keys, whole ones on each row; fewer rows on a low terminal.</summary>
+    private List<string> Footer(int width)
+    {
+        var max = TerminalSize.Height < TallHeight ? 1 : MaxFooter;
+        if (TooSmall)
+        {
+            return [Asking ?? shown?.Text ?? ""];
+        }
+        if ((Asking ?? shown?.Text) is { } text)
+        {
+            return TextFit.Wrap(text, width, max);
+        }
+        var rows = new List<string> { "" };
+        foreach (var hint in Hints.Split(" · "))
+        {
+            var longer = rows[^1].Length == 0 ? hint : rows[^1] + " · " + hint;
+            if (longer.Length <= width || rows[^1].Length == 0)
+            {
+                rows[^1] = longer;
+            }
+            else if (rows.Count < max)
+            {
+                rows.Add(hint);
+            }
+            else
+            {
+                break; // the least important ones are last; `?` has them all
+            }
+        }
+        return rows;
     }
 
     /// <summary>
     /// Asks a yes/no question in the status line: `y` → true, `n` → false, `Esc` → null (cancelled); other keys wait.
+    /// `y` and `n` count only after <see cref="ConfirmationPause"/>. One asked while another is shown comes after it.
     /// </summary>
     public void Ask(string question, Action<bool?> answered)
     {
-        asking = (ConsoleText.SafeOneLine(question) + "  [y/n, Esc cancels]", answered);
-        Refresh();
+        Prompts.Ask(ConsoleText.SafeOneLine(question) + "  [y/n, Esc cancels]", answered);
+        Open.Refresh();
     }
+
+    /// <summary>Tells the prompts what can be read now: their pauses run only for what is on screen.</summary>
+    private void Observe()
+    {
+        var now = Time.GetUtcNow();
+        var covered = TooSmall || Ui.TopRunnableView is not (null or ConsoleScreen); // a dialog is open
+        Prompts.ShowConfirmation(!covered, now); // the help leaves the status line on screen
+        Prompts.ShowList(Model.Questions.Select(q => ((string?)q.QuestionId, q.Request is not null)), AnswersQuestions && !covered && !help, now);
+        if (AnswersQuestions)
+        {
+            Prompts.ShowQuestion(Answerable?.QuestionId, Answerable?.Request is not null, !covered && !help, now);
+        }
+        else
+        {
+            Prompts.ShowNoQuestions();
+        }
+    }
+
+    /// <summary>The user selected the question to answer: it needs no pause, unless what was there before was too new.</summary>
+    protected void QuestionSelected() =>
+        Prompts.ShowQuestion(Answerable?.QuestionId, Answerable?.Request is not null, visible: true, Time.GetUtcNow(), selected: true);
 
     /// <summary>A key from the application-level handler; true if used. Nothing is used while a text field has focus.</summary>
     public bool HandleKey(Key key)
@@ -141,7 +250,8 @@ public abstract class ConsoleScreen : Window
         {
             return false;
         }
-        if (asking is { } question)
+        Observe();
+        if (Asking is not null)
         {
             // A question the screen is too small to show (resized after it was asked) cannot be answered yes or no: only Esc.
             if (TooSmall && key != Key.Esc)
@@ -149,11 +259,10 @@ public abstract class ConsoleScreen : Window
                 return true;
             }
             bool? answer = key == Key.Y ? true : key == Key.N ? false : null;
-            if (answer is not null || key == Key.Esc)
+            if (Prompts.Answer(answer, cancel: key == Key.Esc, Time.GetUtcNow()) is { } answered)
             {
-                asking = null;
                 Refresh();
-                question.Answered(answer);
+                answered();
             }
             return true;
         }
@@ -197,18 +306,90 @@ public abstract class ConsoleScreen : Window
 
     protected void Go(ConsoleView view) => Actions.Navigate(view);
 
-    /// <summary>Shows an action's result when it completes (on the UI thread).</summary>
-    protected void ShowWhenDone(Task<ActionResult> task, string failurePrefix)
+    /// <summary>Shows an action's result when it completes (on the UI thread), after <paramref name="ended"/>.</summary>
+    protected void ShowWhenDone(Task<ActionResult> task, string failurePrefix, Action? ended = null)
     {
+        void Done(Task<ActionResult> t)
+        {
+            ended?.Invoke();
+            Open.ShowStatus(Outcome(t, failurePrefix));
+        }
         if (task.IsCompleted)
         {
-            ShowStatus(Outcome(task, failurePrefix));
+            Done(task);
         }
         else
         {
-            task.ContinueWith(t => Ui.Invoke(() => ShowStatus(Outcome(t, failurePrefix))), TaskScheduler.Default);
+            task.ContinueWith(t => Ui.Invoke(() => Done(t)), TaskScheduler.Default);
         }
     }
+
+    private const string LoadingRequest = "loading request: wait until it is shown.";
+
+    /// <summary>`v`, or `y` on a cut request: the whole request of a pending question in a dialog that can answer it.</summary>
+    protected void ViewRequest(PendingQuestion? question)
+    {
+        if (question is null)
+        {
+            ShowStatus("No permission question to view.", result: false);
+        }
+        else if (question.Request is not { } request)
+        {
+            ShowStatus($"{question.Agent}: {LoadingRequest}", result: false);
+        }
+        else if (Actions.Dialogs?.ShowRequest($"{question.Agent}: permission request", request) is { } yes)
+        {
+            AnswerQuestion(question, yes, cut: false);
+        }
+    }
+
+    /// <summary>`y` or `n` on the screen: nothing while the question has just come up, the key may be meant for the one before.</summary>
+    protected void AnswerKey(PendingQuestion question, bool yes, bool cut)
+    {
+        if (Prompts.JustCameUp(Time.GetUtcNow()))
+        {
+            ShowStatus("This question has just come up: read it, then answer.", result: false);
+        }
+        else
+        {
+            AnswerQuestion(question, yes, cut);
+        }
+    }
+
+    /// <summary>
+    /// Sends y/n for a pending question. Not for an offline project, not while a command just started may still ask its
+    /// own question (the key may be meant for that one), and no yes to a request that is not on screen yet. A yes to one
+    /// that is <paramref name="cut"/> on screen opens it whole: only a yes there approves it.
+    /// </summary>
+    private void AnswerQuestion(PendingQuestion question, bool yes, bool cut)
+    {
+        if (Model.Find(question.ProjectId) is { Snapshot.State: ProjectState.Offline } offline)
+        {
+            ShowStatus($"Cannot answer: the server of {offline.Known.Name} is offline (server offline).");
+            return;
+        }
+        if (Prompts.CommandMayAsk)
+        {
+            ShowStatus("Not answered: the command just started may still ask its own question. Try again when it is done.", result: false);
+            return;
+        }
+        if (yes && question.Request is null)
+        {
+            ShowStatus($"Not answered: {LoadingRequest}", result: false);
+            return;
+        }
+        if (yes && cut)
+        {
+            ViewRequest(question);
+            return;
+        }
+        ShowWhenDone(Actions.Answer(question, yes), "Not answered: ");
+    }
+
+    protected static string TimeLeft(TimeSpan left) =>
+        left <= TimeSpan.Zero ? "expired"
+        : left < TimeSpan.FromMinutes(1) ? "<1m left"
+        : $"{((int)left.TotalMinutes).ToString(System.Globalization.CultureInfo.InvariantCulture)}m left";
 
     protected static string Safe(string text) => ConsoleText.SafeOneLine(text);
 
@@ -222,8 +403,9 @@ public abstract class ConsoleScreen : Window
     };
 
     /// <summary>
-    /// The action keys (contracts/console-ui.md): `s` `x` `X` `R` on the selected agent, `m` `d` on the agent or the
-    /// project, `t` on the project. Each runs the same `team` command as the palette would.
+    /// The action keys (contracts/console-ui.md): `a` `s` `x` `X` `R` on the selected agent, `m` `d` on the agent or the
+    /// project, `t` and `A` on the project, `f` its feed. Each runs the same `team` command as the palette would; `a`
+    /// is the only key that attaches.
     /// </summary>
     private bool ActionKey(Key key)
     {
@@ -234,6 +416,9 @@ public abstract class ConsoleScreen : Window
         var agent = SelectedAgent;
         switch (key.AsRune.Value)
         {
+            case 'a' when agent is not null:
+                Actions.Attach?.Invoke(projectId, agent); // the host asks before interrupting a turn
+                return true;
             case 's' when agent is not null:
                 RunAction(projectId, ["up", agent]);
                 return true;
@@ -253,15 +438,18 @@ public abstract class ConsoleScreen : Window
             case 't' when Model.View is ConsoleView.Project:
                 AddTask(projectId);
                 return true;
-            case 'a' when Model.View is ConsoleView.Project:
+            case 'A' when Model.View is ConsoleView.Project:
                 AddAgent(projectId);
+                return true;
+            case 'f':
+                Go(new ConsoleView.Feed(projectId));
                 return true;
             default:
                 return false;
         }
     }
 
-    /// <summary>`a`: profile, name, folder and confirmation in dialogs, then the run in the background with its steps reported.</summary>
+    /// <summary>`A`: profile, name, folder and confirmation in dialogs, then the run in the background with its steps reported.</summary>
     private void AddAgent(string projectId)
     {
         if (Model.Find(projectId) is not { } project || Actions.Dialogs is not { } dialogs || Actions.AddAgent is not { } add)
@@ -279,11 +467,11 @@ public abstract class ConsoleScreen : Window
         }
         Model.AddAgentRunning = true;
         ShowStatus($"Adding {request.AgentName} from profile {request.Profile.Name}…");
-        var task = add(request, line => Ui.Invoke(() => ShowStatus(line)));
+        var task = add(request, line => Ui.Invoke(() => Open.ShowStatus(line)));
         task.ContinueWith(t => Ui.Invoke(() =>
         {
             Model.AddAgentRunning = false;
-            ShowStatus(t.IsCompletedSuccessfully ? t.Result.Text(request.AgentName) : $"Adding {request.AgentName} failed: {t.Exception?.GetBaseException().Message}");
+            Open.ShowStatus(t.IsCompletedSuccessfully ? t.Result.Text(request.AgentName) : $"Adding {request.AgentName} failed: {t.Exception?.GetBaseException().Message}");
         }), TaskScheduler.Default);
     }
 
@@ -322,16 +510,32 @@ public abstract class ConsoleScreen : Window
     private void RunAction(string projectId, IReadOnlyList<string> args)
     {
         ShowStatus($"Running team {string.Join(' ', args.Take(2).Where(a => a != "--"))}…", result: false);
-        var task = Actions.Run(projectId, args, ConfirmAsync, CancellationToken.None);
-        ShowWhenDone(ToAction(task), "Failed: ");
+        var command = new object();
+        var closing = Prompts.Closing;
+        Prompts.Started(command);
+        var task = Actions.Run(projectId, args, question => ConfirmAsync(question, command, closing), CancellationToken.None);
+        ShowWhenDone(ToAction(task), "Failed: ", () => Prompts.Settled(command));
     }
 
     private static async Task<ActionResult> ToAction(Task<PaletteResult> task) => (await task).ToAction();
 
-    private Task<bool> ConfirmAsync(string question)
+    /// <summary>
+    /// A command's question, from its background task, on the screen that is open by then. A command asks once: then
+    /// `y`/`n` are free again. No when the application is gone: nobody can answer.
+    /// </summary>
+    private Task<bool> ConfirmAsync(string question, object command, CancellationToken closing)
     {
+        if (closing.IsCancellationRequested)
+        {
+            return Task.FromResult(false);
+        }
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Ui.Invoke(() => Ask(question, a => answer.TrySetResult(a == true)));
+        closing.Register(() => answer.TrySetResult(false));
+        Ui.Invoke(() => Ask(question, a =>
+        {
+            Prompts.Settled(command);
+            answer.TrySetResult(a == true);
+        }));
         return answer.Task;
     }
 
@@ -380,8 +584,9 @@ public abstract class ConsoleScreen : Window
         }
         if (key.AsRune.Value is >= '1' and <= '9')
         {
+            // Projects are numbered on the overview only; inside a project the numbers are its agents'.
             var index = key.AsRune.Value - '1';
-            if (index < Model.Projects.Count)
+            if (CurrentProject() is null && index < Model.Projects.Count)
             {
                 Go(new ConsoleView.Project(Model.Projects[index].Known.ProjectId, ProjectPane.Agents));
             }
@@ -393,6 +598,9 @@ public abstract class ConsoleScreen : Window
             {
                 case ConsoleView.Agent a:
                     Go(new ConsoleView.Project(a.ProjectId, ProjectPane.Agents));
+                    break;
+                case ConsoleView.Feed f:
+                    Go(new ConsoleView.Project(f.ProjectId, ProjectPane.Agents));
                     break;
                 case ConsoleView.Project:
                     Go(ConsoleView.Overview);
@@ -407,6 +615,7 @@ public abstract class ConsoleScreen : Window
     {
         ConsoleView.Project p => p.ProjectId,
         ConsoleView.Agent a => a.ProjectId,
+        ConsoleView.Feed f => f.ProjectId,
         _ => null,
     };
 

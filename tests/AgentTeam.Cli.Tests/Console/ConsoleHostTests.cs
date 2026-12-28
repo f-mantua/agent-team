@@ -66,14 +66,49 @@ public class ConsoleHostTests
         await ScreenWhen(app, s => s.Contains("Pending", StringComparison.Ordinal) || s.Contains("No pending", StringComparison.Ordinal), ct);
 
         Press(app, new Key('1'));
-        var project = await ScreenWhen(app, s => s.Contains("Board", StringComparison.Ordinal), ct);
+        var project = await ScreenWhen(app, s => s.Contains("AGENTS", StringComparison.Ordinal), ct);
         Press(app, Key.Esc);
         await ScreenWhen(app, s => s.Contains("No pending questions.", StringComparison.Ordinal), ct);
         Press(app, Key.Q);
 
         Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
-        Assert.Contains("Agents", project, StringComparison.Ordinal);
+        Assert.Contains("FOR YOU (0)", project, StringComparison.Ordinal);
         Assert.Single(apps.Created);
+    }
+
+    /// <summary>T-41: the real dialog over the running console: it gets every key, and Enter or Esc only close it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Enter_opens_a_message_in_a_dialog_and_enter_or_esc_closes_it(bool esc)
+    {
+        var model = new ConsoleModel();
+        model.SetProjects([new KnownProject("p1", "shop", "/work/shop", "http://127.0.0.1:5199", T0)]);
+        model.UpdateSnapshot("p1", s => s with
+        {
+            Feed = [new AgentTeam.Contracts.MessageDto
+            {
+                Id = "m1", ProjectId = "p1", From = "architect", To = ["human"], Type = AgentTeam.Contracts.MessageType.Info, Thread = "t",
+                Body = "first line\nsecond line", CreatedAt = T0,
+            }],
+        });
+        var feed = new ConsoleView.Feed("p1");
+        model.View = feed;
+        var apps = new HeadlessApps();
+        var ct = TestContext.Current.CancellationToken;
+        var run = Task.Run(() => new ConsoleHost(model, apps.Create).Run(ct), ct);
+        var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
+        await ScreenWhen(app, s => s.Contains("first line ⏎ second line", StringComparison.Ordinal), ct);
+
+        Press(app, Key.Enter);
+        await ScreenWhen(app, s => s.Contains("Enter or Esc closes", StringComparison.Ordinal), ct);
+        Press(app, new Key('o')); // not the console's overview key here
+        Press(app, esc ? Key.Esc : Key.Enter);
+        await ScreenWhen(app, s => !s.Contains("Enter or Esc closes", StringComparison.Ordinal) && s.Contains("FEED", StringComparison.Ordinal), ct);
+        Assert.Equal(feed, model.View);
+        Press(app, Key.Q);
+
+        Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(10), ct));
     }
 
     [Fact]
@@ -140,6 +175,7 @@ public class ConsoleHostTests
         var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
         var screen = await ScreenWhen(app, s => s.Contains("be-dev [permission]", StringComparison.Ordinal)
             && s.Contains("offline", StringComparison.Ordinal), ct);
+        await Task.Delay(ConsolePrompts.NewQuestionPause + TimeSpan.FromMilliseconds(100), ct); // a question that has just come up ignores y/n
         Press(app, Key.Y);
         var answered = await ScreenWhen(app, s => s.Contains("server offline", StringComparison.Ordinal), ct);
         Press(app, Key.Q);

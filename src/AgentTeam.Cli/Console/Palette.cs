@@ -35,7 +35,7 @@ public sealed class Palette(CliEnvironment env)
         ["run-agent"] = "run it in a terminal of its own",
         ["permit"] = "run it in a terminal of its own",
         ["console"] = "you are in it",
-        ["attach"] = "select the agent and press Enter",
+        ["attach"] = "select the agent and press a",
     };
 
     private static readonly string[] SessionVariables =

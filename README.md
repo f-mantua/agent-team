@@ -321,25 +321,31 @@ team console --add ~/work/shop  # register a project without opening the UI
 A terminal UI for you (never for an agent: it is refused inside an agent session). The overview lists
 every project you used on this machine, its agents and their states, and on top the **permission
 questions** waiting for you, oldest first: `y` / `n` answers the selected one. Open a project with `1`-`9`
-or `p`: agents (last turn, estimated cost `≈$`, queued messages), the board columns and the live feed.
+or `p`: on the left its agents (state, current task, CLI) and the **For you** box with the permission
+questions; on the right what the selected agent is doing, live: messages it got, commands, edited files,
+test results, permissions. The board is on the web (`team board --web`).
 
 | Key | Action |
 |---|---|
-| `y` / `n` | answer the selected permission question |
-| `↑` `↓` | select a question or an agent |
-| `Enter` | attach to the agent's CLI (asks before interrupting a turn); the console comes back when you leave |
-| `l` / `r` | the agent's log / raw JSON lines |
+| `1`-`9` | overview: open a project; in a project: select an agent |
+| `Tab` `↑` `↓` | next agent; select an agent, a question, a message or a line |
+| `y` / `n` | answer the first question of **For you**, whichever agent is selected (overview: the selected question); ignored for a moment when the question is new. When the request is cut, `y` first opens it whole: approve it there |
+| `v` | open that question's whole request; `y` / `n` answer it there |
+| `Enter` | open the message marked `[↵]` or the selected line, else the agent; it never attaches |
+| `l` / `r` | the agent's activity over the full width (last turn, estimated cost `≈$`, queued messages) / raw JSON lines |
+| `a` | attach to the agent's CLI (asks before interrupting a turn); the console comes back when you leave |
 | `s` `x` `X` `R` | start, stop, stop now (asks), restart the selected agent |
 | `m` `d` `t` | send a message, a directive, add a task (forms) |
-| `a` | add an agent from a profile: git worktree, `agents.json` entry, runner, starting prompt (you confirm what it gets; `edits` and `trusted` need an explicit grant) |
+| `f` | the project's message feed, and back |
+| `A` | add an agent from a profile: git worktree, `agents.json` entry, runner, starting prompt (you confirm what it gets; `edits` and `trusted` need an explicit grant) |
 | `P` | manage your own agent profiles (`dev`, `tester`, `reviewer`, `lead` are built in) |
-| `f` | forget a project whose folder is gone (credentials are kept) |
+| `F` | overview: forget a project whose folder is gone (credentials are kept) |
 | `:` | palette: any `team` command, as you, in the selected project |
 | `o` `p` `Esc` `?` `q` | overview, next project, back, help, quit |
 
-Every action runs the same code as the `team` command of the same name. Below 80×20 the panes stack in
-one column; below 40×10 the console only says the terminal is too small. Text from agents, logs and
-permission files is shown escaped. Details: [`specs/006-team-console/`](specs/006-team-console/).
+Every action runs the same code as the `team` command of the same name. Below 100 columns the agents
+shrink to number, dot and name; below 80 the panes stack in one column; below 40×10 the console only
+says the terminal is too small. Text from agents, logs and permission files is shown escaped. Details: [`specs/006-team-console/`](specs/006-team-console/).
 
 ## Web board
 
