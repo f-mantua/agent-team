@@ -10,7 +10,7 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
 
 | View | Content |
 |---|---|
-| **Overview** (`o`) | one block per known project: name, state, agents with state badges; on top, the **pending questions** of all projects (project · agent · tool · one-line request · time left) |
+| **Overview** (`o`) | one block per known project: name, state, agents with state badges; on top, the **pending questions** of all projects (project · agent · tool · one-line request · time left); more than fit scroll with the selection |
 | **Project** (`p` next; `1`–`9` on the overview) | left: the agents and the "For you" box; right: the selected agent's live activity (below) |
 | **Agent** (`l`, or Enter when no message is marked) | the same activity over the whole width, with the last turn (outcome, time, estimated cost labelled `≈$`) and queued messages under the header; `↑`/`↓` select a line, Enter opens its full text |
 | **Feed** (`f`) | the project's messages, one line each, newest last, "N more" when trimmed; `↑`/`↓` select, Enter opens the full text |
@@ -45,14 +45,20 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   only the fixed words around the request (`Permission request from <agent> (<cli>): tool`, `Answer yes or no.`):
   tool, whole input and folder stay. The dialog has the text as sent.
 - **Keys meant for something else decide nothing** (a notice says why):
-  - `y`/`n` do nothing for 1 s after a question takes the first place (also after none; not for the one already
-    there when the screen opens) or after its request text arrives;
-  - a request that is **cut** on screen (overview too) is not approved there: `y` opens it whole, like `v`, and
+  - `y`/`n` do nothing for 1 s after another question becomes the one they answer, or after its request text
+    arrives: on the project screen when it takes the first place (also after none), on the overview when the
+    selection moves to it because the selected one went away, and when the next screen answers another question
+    than the last one seen. Not for the one already there when the console opens, nor for one selected with `↑`/`↓`;
+  - these pauses count only while the question can be read: one that came, or whose pause was running, under a
+    dialog, the help or "terminal too small" starts its pause when that goes away. The same for a confirmation
+    (the help does not cover it: it is in the status line);
+  - a request that is **cut** on screen, or whose row is not on screen (overview too), is not approved there: `y` opens it whole, like `v`, and
     only `y` in that dialog approves, after 1 s and once the end of the text has been on screen. `n` denies at
     once, on the screen; in the dialog it also waits 1 s. Esc or Enter closes the dialog without an answer;
   - `y` is refused while the request is not loaded (`loading request`), on the overview too; `n` is not;
   - after `s` `x` `X` `R` `m` `d` `t`, `y`/`n` answer no permission until the command has asked its own question
-    or ended;
+    or ended, whichever screen is open by then: the question and the result show on that one. When the console
+    closes or hands the terminal to an attach first, the question counts as answered no;
   - a confirmation, in the palette too, ignores `y`/`n` for its first 0.5 s (`Esc` cancels at
     once). Several come one after the other.
 - **Activity header**: agent · cli · state and for how long · task.

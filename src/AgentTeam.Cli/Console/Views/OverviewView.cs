@@ -16,6 +16,8 @@ public sealed class OverviewView : ConsoleScreen
     public const string QuestionList = "overview.questions";
     public const string NoProjects = "No projects yet.";
 
+    private readonly HashSet<string> onScreen = new(StringComparer.Ordinal); // the questions drawn last
+
     public OverviewView(IApplication app, ConsoleModel model, TimeProvider time, Func<PendingQuestion, bool, Task<ActionResult>> answer)
         : this(app, model, time, new ScreenActions { Answer = answer, Navigate = v => model.View = v })
     {
@@ -28,6 +30,11 @@ public sealed class OverviewView : ConsoleScreen
     }
 
     protected override string Hints => "y/n answer · v view request · ↑/↓ select · 1-9 project · : palette · ? help · q quit";
+
+    protected override bool AnswersQuestions => true;
+
+    protected override PendingQuestion? Answerable =>
+        Model.Questions.FirstOrDefault(q => q.QuestionId == Model.Selection.Get(QuestionList));
 
     protected override void BeforeRender() =>
         Model.Selection.Reconcile(QuestionList, [.. Model.Questions.Select(q => q.QuestionId)]);
@@ -46,7 +53,7 @@ public sealed class OverviewView : ConsoleScreen
         }
         if (key == new Key('v'))
         {
-            ViewRequest(Selected);
+            ViewRequest(Answerable);
             return true;
         }
         if (key.AsRune.Value == 'F')
@@ -86,6 +93,7 @@ public sealed class OverviewView : ConsoleScreen
         var text = new StringBuilder();
         var selected = Model.Selection.Get(QuestionList);
         var now = Time.GetUtcNow();
+        onScreen.Clear();
         if (Model.Questions.Count == 0)
         {
             text.AppendLine("No pending questions.");
@@ -93,8 +101,9 @@ public sealed class OverviewView : ConsoleScreen
         else
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"Pending questions ({Model.Questions.Count})");
-            foreach (var q in Model.Questions)
+            foreach (var q in QuestionsOnScreen(selected))
             {
+                onScreen.Add(q.QuestionId);
                 text.AppendLine((q.QuestionId == selected ? "> " : "  ") + Row(q, now));
             }
         }
@@ -118,6 +127,21 @@ public sealed class OverviewView : ConsoleScreen
         return text.ToString().TrimEnd();
     }
 
+    /// <summary>All of them, or as many as leave the projects up to half the screen, scrolled with the selection.</summary>
+    private IEnumerable<PendingQuestion> QuestionsOnScreen(string? selected)
+    {
+        var count = Model.Questions.Count;
+        var rows = ContentRows - 1; // below the title
+        var projects = 1 + Math.Max(2, Model.Projects.Count * 2);
+        var room = Math.Max(1, rows - Math.Min(projects, rows / 2));
+        if (count <= room)
+        {
+            return Model.Questions;
+        }
+        var at = Math.Max(0, Model.Questions.ToList().FindIndex(q => q.QuestionId == selected));
+        return Model.Questions.Skip(Math.Clamp(at - (room / 2), 0, count - room)).Take(room);
+    }
+
     private void Move(int step)
     {
         var ids = Model.Questions.Select(q => q.QuestionId).ToList();
@@ -127,16 +151,15 @@ public sealed class OverviewView : ConsoleScreen
         }
         var at = Math.Max(0, ids.IndexOf(Model.Selection.Get(QuestionList) ?? ids[0]));
         Model.Selection.Set(QuestionList, ids[Math.Clamp(at + step, 0, ids.Count - 1)]);
+        QuestionSelected();
     }
-
-    private PendingQuestion? Selected => Model.Questions.FirstOrDefault(q => q.QuestionId == Model.Selection.Get(QuestionList));
 
     private void Answer(bool yes)
     {
-        if (Selected is { } question)
+        if (Answerable is { } question)
         {
             var rows = TextFit.Wrap(Row(question, Time.GetUtcNow()), TerminalSize.Width - 4, 2).Count; // inside the border, after "> "
-            AnswerQuestion(question, yes, cut: rows > 1);
+            AnswerKey(question, yes, cut: rows > 1 || !onScreen.Contains(question.QuestionId));
         }
     }
 

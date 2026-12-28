@@ -18,8 +18,8 @@ public sealed partial class ProjectView(IApplication app, ConsoleModel model, Ti
     /// <summary>From this width the left pane has states, tasks and CLIs; below it number, dot and name.</summary>
     public const int FullWidth = 100;
 
-    /// <summary>How long `y`/`n` do nothing after a question took the first place, or its request came on screen.</summary>
-    public static readonly TimeSpan NewQuestionPause = TimeSpan.FromSeconds(1);
+    /// <inheritdoc cref="ConsolePrompts.NewQuestionPause"/>
+    public static readonly TimeSpan NewQuestionPause = ConsolePrompts.NewQuestionPause;
 
     private const int FullPane = 30;
     private const int NarrowPane = 20;
@@ -28,8 +28,6 @@ public sealed partial class ProjectView(IApplication app, ConsoleModel model, Ti
 
     private readonly Dictionary<string, AgentLog> logs = new(StringComparer.Ordinal);
     private Activity? marked;
-    private (string? Id, bool Loaded)? firstQuestion; // null until the first render
-    private DateTimeOffset? questionChanged;
     private bool requestCut;
 
     /// <summary>The project this screen was built for (the model may already name the next view).</summary>
@@ -46,6 +44,10 @@ public sealed partial class ProjectView(IApplication app, ConsoleModel model, Ti
 
     private List<PendingQuestion> Questions => [.. Model.Questions.Where(q => q.ProjectId == ProjectId)];
 
+    protected override bool AnswersQuestions => true;
+
+    protected override PendingQuestion? Answerable => Questions.FirstOrDefault();
+
     private AgentLog? Log => SelectedAgent is { } agent && logs.TryGetValue(agent, out var log) ? log : null;
 
     protected override void BeforeRender()
@@ -61,13 +63,6 @@ public sealed partial class ProjectView(IApplication app, ConsoleModel model, Ti
                 logs[agent] = opened;
             }
             Log?.Poll();
-        }
-        var question = Questions.FirstOrDefault();
-        var first = (question?.QuestionId, question?.Request is not null);
-        if (first != firstQuestion)
-        {
-            questionChanged = firstQuestion is null ? null : Time.GetUtcNow(); // not for what was there when the screen opened
-            firstQuestion = first;
         }
     }
 
@@ -93,7 +88,7 @@ public sealed partial class ProjectView(IApplication app, ConsoleModel model, Ti
         }
         if (key == new Key('v'))
         {
-            ViewRequest(Questions.FirstOrDefault());
+            ViewRequest(Answerable);
             return true;
         }
         if (key == new Key('r'))
@@ -116,17 +111,13 @@ public sealed partial class ProjectView(IApplication app, ConsoleModel model, Ti
 
     private void AnswerFirst(bool yes)
     {
-        if (Questions.FirstOrDefault() is not { } question)
+        if (Answerable is not { } question)
         {
             ShowStatus("No permission question to answer.", result: false);
         }
-        else if (question.QuestionId != firstQuestion?.Id || Time.GetUtcNow() - questionChanged < NewQuestionPause)
-        {
-            ShowStatus("This question has just come up: read it, then answer.", result: false);
-        }
         else
         {
-            AnswerQuestion(question, yes, requestCut);
+            AnswerKey(question, yes, requestCut);
         }
     }
 

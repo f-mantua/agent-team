@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AgentTeam.Cli.Runner;
@@ -172,7 +173,7 @@ public sealed partial class ActivityReader
         }
         if (After(text, "run: ") is { } run)
         {
-            return Command(run);
+            return Command(FullText.Command(run, line));
         }
         var toolFailed = text == "tool error" || text.StartsWith("tool error: ", StringComparison.Ordinal);
         if (!toolFailed && ToolCall().Match(text) is { Success: true } call)
@@ -180,7 +181,7 @@ public sealed partial class ActivityReader
             var (tool, argument) = (call.Groups[1].Value, call.Groups[2].Value);
             if (Shells.Contains(tool, StringComparer.OrdinalIgnoreCase))
             {
-                return Command(argument);
+                return Command(FullText.Command(argument, line));
             }
             return Editors.Contains(tool, StringComparer.OrdinalIgnoreCase)
                 ? (ActivityKind.Edit, argument[(argument.LastIndexOfAny(['/', '\\']) + 1)..], argument)
@@ -204,8 +205,55 @@ public sealed partial class ActivityReader
     private (ActivityKind Kind, string Text, string? Full)? Command(string command)
     {
         var inner = ShellWrapper().Match(command) is { Success: true } wrapped ? wrapped.Groups[2].Value : command;
-        testing = TestCommand().IsMatch(Quoted().Replace(inner, "''"));
+        testing = TestCommand().IsMatch(WithoutQuotes(inner));
         return (ActivityKind.Command, inner, command);
+    }
+
+    /// <summary>
+    /// The command with each quoted text as '' (it holds arguments, such as a commit message, not commands), escaped
+    /// characters left out and continued lines joined. One pass: a long command does not hold the screen.
+    /// </summary>
+    private static string WithoutQuotes(string command)
+    {
+        var text = new StringBuilder(command.Length);
+        var (noSingle, noDouble) = (false, false); // no closing quote ahead: the quote is a plain character (an apostrophe)
+        for (var i = 0; i < command.Length; i++)
+        {
+            var c = command[i];
+            if (c == '\\')
+            {
+                i++;
+                text.Append(i < command.Length && command[i] is '\n' or '\r' ? ' ' : '_');
+                continue;
+            }
+            var end = c == '\'' && !noSingle ? command.IndexOf('\'', i + 1) : c == '"' && !noDouble ? ClosingQuote(command, i + 1) : 0;
+            if (end > 0)
+            {
+                text.Append("''");
+                i = end;
+                continue;
+            }
+            noSingle |= c == '\'';
+            noDouble |= c == '"';
+            text.Append(c);
+        }
+        return text.ToString();
+    }
+
+    private static int ClosingQuote(string text, int from)
+    {
+        for (var i = from; i < text.Length; i++)
+        {
+            if (text[i] == '"')
+            {
+                return i;
+            }
+            if (text[i] == '\\')
+            {
+                i++;
+            }
+        }
+        return -1;
     }
 
     /// <summary>
@@ -259,23 +307,25 @@ public sealed partial class ActivityReader
     [GeneratedRegex(@"^(?:/usr)?(?:/bin/)?(?:ba|z)?sh -l?c (['""])(.*)\1$", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex ShellWrapper();
 
-    /// <summary>Quoted text holds arguments (a commit message), not commands.</summary>
-    [GeneratedRegex(@"'[^']*'|""(?:\\.|[^""\\])*""", RegexOptions.CultureInvariant | RegexOptions.Singleline)]
-    private static partial Regex Quoted();
-
     /// <summary>
     /// A test runner where a command starts: at the beginning or after a separator, behind variables (`CI=1`) and
-    /// launchers (`npx`, `timeout 60`, `python -m`), with or without a folder.
+    /// launchers (`npx`, `timeout 60`, `python -m`), with or without a folder. Nothing in it crosses a separator and the
+    /// launchers never backtrack, so the time grows with the length only.
     /// </summary>
     [GeneratedRegex("""
-        (?:^|[;&|(\n])\s*
-        (?:(?:\w+=\S*|sudo|env|time|npx|bunx|timeout\s+(?:-\S+\s+)*\S+|(?:uv|poetry|pipenv)\s+run|(?:pnpm|yarn|npm|bundle)\s+exec|\S*python[\d.]*\s+-m)\s+)*
+        (?:^|[;&|(\n])[ \t\r]*
+        (?>(?:(?:
+            \w+=[^\s;&|()]* | sudo | env | time | npx | bunx
+          | timeout[ \t]+(?:-[^\s;&|()]+[ \t]+)*[^\s;&|()]+
+          | (?:uv|poetry|pipenv)[ \t]+run | (?:pnpm|yarn|npm|bundle)[ \t]+exec
+          | (?:[^\s;&|()]*/)?python[\d.]*[ \t]+-m
+        )[ \t]+)*)
         (?:[^\s;&|()]*/)?
         (?:
             pytest | py\.test | unittest | tox | vitest | jest | mocha | rspec | phpunit | ctest
           | [\w.-]*(?:tests?|check)\.(?:sh|ps1)
           | (?:dotnet|go|cargo|npm|pnpm|yarn|bun|deno|mvnw?|gradlew?|make|mix|swift|playwright)
-            (?:\s+-\S+(?:\s+[^\s-]\S*)?)*? (?:\s+run)? \s+(?:test|vstest|nextest|verify)
+            (?:[ \t]+-[^\s;&|()]+(?:[ \t]+[^\s;&|()-][^\s;&|()]*)?)*? (?:[ \t]+run)? [ \t]+(?:test|vstest|nextest|verify)
         )
         (?!\w)
         """, RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace)]

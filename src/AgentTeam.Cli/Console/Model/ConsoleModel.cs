@@ -109,6 +109,9 @@ public sealed class ConsoleModel
     /// <summary>The live activity shows the recorded JSON lines (`r`).</summary>
     public bool RawActivity { get; set; }
 
+    /// <summary>What `y`/`n` wait for, whichever screen is open.</summary>
+    public ConsolePrompts Prompts { get; } = new();
+
     public PaletteHistory PaletteHistory { get; } = new();
 
     /// <summary>What the palette's output pane shows: typed commands, their output, and every action's result.</summary>

@@ -175,6 +175,7 @@ public class ConsoleHostTests
         var app = await Eventually(() => apps.Created.FirstOrDefault(), ct);
         var screen = await ScreenWhen(app, s => s.Contains("be-dev [permission]", StringComparison.Ordinal)
             && s.Contains("offline", StringComparison.Ordinal), ct);
+        await Task.Delay(ConsolePrompts.NewQuestionPause + TimeSpan.FromMilliseconds(100), ct); // a question that has just come up ignores y/n
         Press(app, Key.Y);
         var answered = await ScreenWhen(app, s => s.Contains("server offline", StringComparison.Ordinal), ct);
         Press(app, Key.Q);

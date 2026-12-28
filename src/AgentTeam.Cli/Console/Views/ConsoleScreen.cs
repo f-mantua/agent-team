@@ -43,12 +43,12 @@ public sealed class ScreenActions
 /// `1`–`9` a project on the overview, `Esc` back, `?` help. Keys come from the application-level handler (<see cref="HandleKey"/>, research R1) and are
 /// ignored while a text field has focus. UI thread only.
 /// </summary>
-public abstract class ConsoleScreen : Window
+public abstract class ConsoleScreen : Window, IOpenScreen
 {
     public static readonly TimeSpan StatusDuration = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long a confirmation that has just come up ignores `y`/`n`: the key may be meant for something else.</summary>
-    public static readonly TimeSpan ConfirmationPause = TimeSpan.FromMilliseconds(500);
+    /// <inheritdoc cref="ConsolePrompts.ConfirmationPause"/>
+    public static readonly TimeSpan ConfirmationPause = ConsolePrompts.ConfirmationPause;
 
     /// <summary>The most rows the footer takes; one on a low terminal.</summary>
     private const int MaxFooter = 3;
@@ -59,13 +59,15 @@ public abstract class ConsoleScreen : Window
     private readonly Label status = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, HotKeySpecifier = NoHotKey };
     private int footerRows = 1;
     private (string Text, DateTimeOffset Until)? shown;
-    private readonly Queue<(string Question, Action<bool?> Answered)> confirmations = new(); // the first one is on screen
-    private readonly HashSet<object> mayAsk = []; // commands started that have not asked their question, nor ended
-    private DateTimeOffset confirmShown;
     private bool help;
 
+    private ConsolePrompts Prompts => Model.Prompts;
+
     /// <summary>The confirmation on screen.</summary>
-    private string? Asking => confirmations.TryPeek(out var first) ? first.Question : null;
+    private string? Asking => Prompts.Asking;
+
+    /// <summary>The screen to tell when work started here ends: another one may be open by then.</summary>
+    private IOpenScreen Open => Prompts.Screen ?? this;
 
     protected ConsoleScreen(IApplication app, ConsoleModel model, TimeProvider time, ScreenActions actions)
     {
@@ -74,6 +76,7 @@ public abstract class ConsoleScreen : Window
         Time = time;
         Actions = actions;
         Title = DefaultTitle;
+        model.Prompts.Screen = this;
         Add(content, styled, status);
     }
 
@@ -124,6 +127,15 @@ public abstract class ConsoleScreen : Window
     /// <summary>The agent the agent keys (a s x X R m d) act on: the selected one in a list, the open one in its view.</summary>
     protected virtual string? SelectedAgent => null;
 
+    /// <summary>True on a screen where `y`/`n` answer a permission question.</summary>
+    protected virtual bool AnswersQuestions => false;
+
+    /// <summary>The permission question they answer now.</summary>
+    protected virtual PendingQuestion? Answerable => null;
+
+    /// <summary>The rows of the screen above the footer, inside the border.</summary>
+    protected int ContentRows => Math.Max(0, TerminalSize.Height - 2 - footerRows);
+
     /// <summary>The footer: the main keys, separated by " · ".</summary>
     protected abstract string Hints { get; }
 
@@ -143,6 +155,7 @@ public abstract class ConsoleScreen : Window
     public void Refresh()
     {
         BeforeRender();
+        Observe();
         if (shown is { } s && Time.GetUtcNow() >= s.Until)
         {
             shown = null;
@@ -205,13 +218,29 @@ public abstract class ConsoleScreen : Window
     /// </summary>
     public void Ask(string question, Action<bool?> answered)
     {
-        if (confirmations.Count == 0)
-        {
-            confirmShown = Time.GetUtcNow();
-        }
-        confirmations.Enqueue((ConsoleText.SafeOneLine(question) + "  [y/n, Esc cancels]", answered));
-        Refresh();
+        Prompts.Ask(ConsoleText.SafeOneLine(question) + "  [y/n, Esc cancels]", answered);
+        Open.Refresh();
     }
+
+    /// <summary>Tells the prompts what can be read now: their pauses run only for what is on screen.</summary>
+    private void Observe()
+    {
+        var now = Time.GetUtcNow();
+        var covered = TooSmall || Ui.TopRunnableView is not (null or ConsoleScreen); // a dialog is open
+        Prompts.ShowConfirmation(!covered, now); // the help leaves the status line on screen
+        if (AnswersQuestions)
+        {
+            Prompts.ShowQuestion(Answerable?.QuestionId, Answerable?.Request is not null, !covered && !help, now);
+        }
+        else
+        {
+            Prompts.ShowNoQuestions();
+        }
+    }
+
+    /// <summary>The user selected the question to answer: it needs no pause.</summary>
+    protected void QuestionSelected() =>
+        Prompts.ShowQuestion(Answerable?.QuestionId, Answerable?.Request is not null, visible: true, Time.GetUtcNow(), selected: true);
 
     /// <summary>A key from the application-level handler; true if used. Nothing is used while a text field has focus.</summary>
     public bool HandleKey(Key key)
@@ -220,7 +249,8 @@ public abstract class ConsoleScreen : Window
         {
             return false;
         }
-        if (confirmations.TryPeek(out var question))
+        Observe();
+        if (Asking is not null)
         {
             // A question the screen is too small to show (resized after it was asked) cannot be answered yes or no: only Esc.
             if (TooSmall && key != Key.Esc)
@@ -228,12 +258,10 @@ public abstract class ConsoleScreen : Window
                 return true;
             }
             bool? answer = key == Key.Y ? true : key == Key.N ? false : null;
-            if ((answer is not null && Time.GetUtcNow() - confirmShown >= ConfirmationPause) || key == Key.Esc)
+            if (Prompts.Answer(answer, cancel: key == Key.Esc, Time.GetUtcNow()) is { } answered)
             {
-                confirmations.Dequeue();
-                confirmShown = Time.GetUtcNow(); // of the next one, if any
                 Refresh();
-                question.Answered(answer);
+                answered();
             }
             return true;
         }
@@ -283,7 +311,7 @@ public abstract class ConsoleScreen : Window
         void Done(Task<ActionResult> t)
         {
             ended?.Invoke();
-            ShowStatus(Outcome(t, failurePrefix));
+            Open.ShowStatus(Outcome(t, failurePrefix));
         }
         if (task.IsCompleted)
         {
@@ -314,19 +342,32 @@ public abstract class ConsoleScreen : Window
         }
     }
 
+    /// <summary>`y` or `n` on the screen: nothing while the question has just come up, the key may be meant for the one before.</summary>
+    protected void AnswerKey(PendingQuestion question, bool yes, bool cut)
+    {
+        if (Prompts.JustCameUp(Time.GetUtcNow()))
+        {
+            ShowStatus("This question has just come up: read it, then answer.", result: false);
+        }
+        else
+        {
+            AnswerQuestion(question, yes, cut);
+        }
+    }
+
     /// <summary>
     /// Sends y/n for a pending question. Not for an offline project, not while a command just started may still ask its
     /// own question (the key may be meant for that one), and no yes to a request that is not on screen yet. A yes to one
     /// that is <paramref name="cut"/> on screen opens it whole: only a yes there approves it.
     /// </summary>
-    protected void AnswerQuestion(PendingQuestion question, bool yes, bool cut)
+    private void AnswerQuestion(PendingQuestion question, bool yes, bool cut)
     {
         if (Model.Find(question.ProjectId) is { Snapshot.State: ProjectState.Offline } offline)
         {
             ShowStatus($"Cannot answer: the server of {offline.Known.Name} is offline (server offline).");
             return;
         }
-        if (mayAsk.Count > 0)
+        if (Prompts.CommandMayAsk)
         {
             ShowStatus("Not answered: the command just started may still ask its own question. Try again when it is done.", result: false);
             return;
@@ -425,11 +466,11 @@ public abstract class ConsoleScreen : Window
         }
         Model.AddAgentRunning = true;
         ShowStatus($"Adding {request.AgentName} from profile {request.Profile.Name}…");
-        var task = add(request, line => Ui.Invoke(() => ShowStatus(line)));
+        var task = add(request, line => Ui.Invoke(() => Open.ShowStatus(line)));
         task.ContinueWith(t => Ui.Invoke(() =>
         {
             Model.AddAgentRunning = false;
-            ShowStatus(t.IsCompletedSuccessfully ? t.Result.Text(request.AgentName) : $"Adding {request.AgentName} failed: {t.Exception?.GetBaseException().Message}");
+            Open.ShowStatus(t.IsCompletedSuccessfully ? t.Result.Text(request.AgentName) : $"Adding {request.AgentName} failed: {t.Exception?.GetBaseException().Message}");
         }), TaskScheduler.Default);
     }
 
@@ -469,20 +510,29 @@ public abstract class ConsoleScreen : Window
     {
         ShowStatus($"Running team {string.Join(' ', args.Take(2).Where(a => a != "--"))}…", result: false);
         var command = new object();
-        mayAsk.Add(command);
-        var task = Actions.Run(projectId, args, question => ConfirmAsync(question, command), CancellationToken.None);
-        ShowWhenDone(ToAction(task), "Failed: ", () => mayAsk.Remove(command));
+        var closing = Prompts.Closing;
+        Prompts.Started(command);
+        var task = Actions.Run(projectId, args, question => ConfirmAsync(question, command, closing), CancellationToken.None);
+        ShowWhenDone(ToAction(task), "Failed: ", () => Prompts.Settled(command));
     }
 
     private static async Task<ActionResult> ToAction(Task<PaletteResult> task) => (await task).ToAction();
 
-    /// <summary>A command's question, from its background task. A command asks once: then `y`/`n` are free again.</summary>
-    private Task<bool> ConfirmAsync(string question, object command)
+    /// <summary>
+    /// A command's question, from its background task, on the screen that is open by then. A command asks once: then
+    /// `y`/`n` are free again. No when the application is gone: nobody can answer.
+    /// </summary>
+    private Task<bool> ConfirmAsync(string question, object command, CancellationToken closing)
     {
+        if (closing.IsCancellationRequested)
+        {
+            return Task.FromResult(false);
+        }
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        closing.Register(() => answer.TrySetResult(false));
         Ui.Invoke(() => Ask(question, a =>
         {
-            mayAsk.Remove(command);
+            Prompts.Settled(command);
             answer.TrySetResult(a == true);
         }));
         return answer.Task;

@@ -35,6 +35,17 @@ static class FullText
         }
     }
 
+    /// <summary>A command as it was typed: a short one is not cut, but its line breaks are spaces in <paramref name="command"/>.</summary>
+    public static string Command(string command, string logLine)
+    {
+        if (!logLine.Contains(@"\n", StringComparison.Ordinal) || command.Contains('\n', StringComparison.Ordinal)
+            || AdapterText.ParseObject(logLine)?.Str("line") is not { } line || AdapterText.ParseObject(line) is not { } parsed)
+        {
+            return command;
+        }
+        return Texts(parsed).FirstOrDefault(t => t.Contains('\n', StringComparison.Ordinal) && AdapterText.OneLine(t) == command) ?? command;
+    }
+
     /// <summary>Every text an adapter may show: strings, the text parts of a list joined, and JSON as it is written.</summary>
     private static IEnumerable<string> Texts(JsonElement element) => element.ValueKind switch
     {
