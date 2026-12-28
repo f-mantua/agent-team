@@ -186,6 +186,12 @@ public sealed partial class Classifier
         {
             reads = true;
         }
+        foreach (var inner in request.Fields.Where(f => f.Key != "command").SelectMany(f => Commands(f.Value, 0)))
+        {
+            var plain = false;
+            other.AddRange(Shell(inner, request.Cwd, ref plain));
+            reads &= plain;
+        }
         reads &= !server;
         foreach (var value in request.Fields.SelectMany(f => Texts(f.Value, 0)))
         {
@@ -231,6 +237,37 @@ public sealed partial class Classifier
         {
             return [value];
         }
+    }
+
+    /// <summary>The values of the properties named `command` in a value that is JSON, at any depth.</summary>
+    static List<string> Commands(string value, int depth)
+    {
+        if (depth > 32)
+        {
+            throw new InvalidOperationException("The input of the tool is too deep.");
+        }
+        if (value.AsSpan().TrimStart() is not (['{', ..] or ['[', ..]))
+        {
+            return [];
+        }
+        try
+        {
+            using var json = JsonDocument.Parse(value);
+            return Named(json.RootElement);
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+
+        List<string> Named(JsonElement element) => element.ValueKind switch
+        {
+            JsonValueKind.Object => [.. element.EnumerateObject().SelectMany(p =>
+                p.Name == "command" && p.Value.ToString() is var line && !string.IsNullOrWhiteSpace(line) ? Named(p.Value).Prepend(line) : Named(p.Value))],
+            JsonValueKind.Array => [.. element.EnumerateArray().SelectMany(Named)],
+            JsonValueKind.String => Commands(element.GetString()!, depth + 1),
+            _ => [],
+        };
     }
 
     static List<string> Inside(JsonElement element, int depth) => element.ValueKind switch

@@ -10,7 +10,7 @@ public sealed partial class SensitivePaths
     [GeneratedRegex(@"\{([^{}]*)\}")]
     private static partial Regex Braces();
 
-    [GeneratedRegex(@"\[[!^]?[^\]\[]+\]")]
+    [GeneratedRegex(@"\[(?>[!^]?)[^\]\[]+\]")]
     private static partial Regex PlainSet();
 
     [GeneratedRegex(@"^\*(?:\.[A-Za-z0-9_-]+)+\z")]

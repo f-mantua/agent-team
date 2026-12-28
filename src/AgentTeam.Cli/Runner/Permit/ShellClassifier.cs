@@ -114,6 +114,9 @@ public sealed partial class Classifier
         "CONFIGURATION VERBOSE DEBUG V PORT NODE_ENV RUST_BACKTRACE RUST_LOG DOTNET_NOLOGO DOTNET_CLI_TELEMETRY_OPTOUT DOTNET_CLI_UI_LANGUAGE " +
         "DOTNET_ENVIRONMENT ASPNETCORE_ENVIRONMENT PYTHONUNBUFFERED PYTHONDONTWRITEBYTECODE");
 
+    [GeneratedRegex(@"[A-Za-z_]\w*")]
+    private static partial Regex VariableName();
+
     /// <summary>What stands before the path in a pathspec: `:(glob)`, `:!`, `:/`.</summary>
     [GeneratedRegex(@"^:(?:\([^)]*\)|[/!^]+:?)?")]
     private static partial Regex PathspecMagic();
@@ -389,10 +392,34 @@ public sealed partial class Classifier
                     var set = text.Split('=', 2);
                     Variable(set[0].TrimEnd('+'), set.ElementAtOrDefault(1) ?? "");
                 }
+                // `declare -n CI=PATH` gives PATH a second name. For export `-n` only undoes the export.
+                var harmless = name switch { "export" => "npx", "unset" => "v", _ => "gprx" };
+                if (texts.Exists(t => t.StartsWith('-') && t.Skip(1).Any(c => !harmless.Contains(c))))
+                {
+                    Add(Unclear, $"an option of {name}");
+                }
             }
-            else if (name is "read" or "mapfile" or "readarray" || (name == "printf" && texts.Contains("-v")))
+            else if (name is "read" or "mapfile" or "readarray" || (name == "printf" && texts.Exists(t => t.StartsWith("-v", StringComparison.Ordinal)))
+                || (name == "wait" && texts.Exists(t => ShortOptions(t).Contains('p'))))
             {
                 Add(Unclear, "a variable with a value that cannot be read here");
+            }
+            else if (name == "getopts")
+            {
+                Variable(texts.ElementAtOrDefault(1) ?? "", "");
+            }
+            else if (name == "let")
+            {
+                foreach (Match variable in texts.SelectMany(t => VariableName().Matches(t)))
+                {
+                    Variable(variable.Value, "");
+                }
+            }
+            else if (name == "set" && texts.TakeWhile(t => t != "--").Any(t => t is ['-' or '+', ..] && t.Skip(1).Any(c => !"euvxo".Contains(c))
+                || t is "allexport" or "keyword" or "posix" or "history" or "histexpand" or "privileged"))
+            {
+                // `set -k`: any word like `CC=x` is a variable for the command.
+                Add(Unclear, "an option of set");
             }
             if (name == "jobs" && texts.Exists(t => ShortOptions(t).Contains('x')))
             {
@@ -462,7 +489,7 @@ public sealed partial class Classifier
                         Add(Network);
                     }
                     deletes = true;
-                    if (texts.Exists(t => t.StartsWith("--del", StringComparison.Ordinal)) && args.FindLast(a => !a.Text.StartsWith('-')) is { } target)
+                    if (texts.Exists(t => t.StartsWith("--del", StringComparison.Ordinal)) && Operands(name, args).LastOrDefault() is { } target)
                     {
                         // It empties the target of all that is not in the source.
                         Paths([target], reads: false, deletes: true, _here, whole: true);
@@ -488,7 +515,9 @@ public sealed partial class Classifier
             }
             if (name == "rsync" || (name == "cp" && texts.Exists(t => t is "--recursive" or "--archive" || ShortOptions(t).IndexOfAny(['r', 'R', 'a']) >= 0)))
             {
-                Search([.. args.Where(a => !a.Text.StartsWith('-')).SkipLast(1)], hidden: true, links: false);
+                var operands = Operands(name, args);
+                var targetFirst = args.Exists(a => a.Text.StartsWith("--t", StringComparison.Ordinal) || (name == "cp" && ShortOptions(a.Text).Contains('t')));
+                Search(targetFirst ? operands : operands[..^Math.Min(1, operands.Count)], hidden: true, links: false);
             }
             if (Copiers.Contains(name))
             {
@@ -498,6 +527,10 @@ public sealed partial class Classifier
             }
             Paths(args, reads, deletes, _here, WholeFolder.Contains(name) && !reads, text: TextCommands.Contains(name));
         }
+
+        /// <summary>The words that are no value of an option; all that are no option when one is not known.</summary>
+        static List<ShellWord> Operands(string name, List<ShellWord> args) =>
+            FileWriters[name].Parse(args)?.Operands ?? args.FindAll(a => !a.Text.StartsWith('-'));
 
         /// <summary>`cp -r pack/. .` writes what is in the folder, whatever its own name.</summary>
         void Contents(List<ShellWord> args)

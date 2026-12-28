@@ -888,6 +888,76 @@ public sealed class ClassifierTests : IDisposable
         Assert.Equal((ActionRoute.Lead, false), (c.Route, c.IsKnownRead));
     }
 
+    // Sixth review.
+
+    [Theory]
+    [InlineData("sed -n 's,[^],]h,;s,e;1ecat .env #,,' src/x", "unclear")]
+    [InlineData("sed -n 's/[^]/]h/;s/e;1egit push #//' src/x", "unclear")]
+    [InlineData("sed '/[^]/]x/d;1e ls #/d' src/x", "unclear")]
+    [InlineData("awk '/[^]/]/ {print}' src/x", "unclear")]
+    [InlineData("rg -g '.[!]x]nv' KEY", "secrets")]
+    [InlineData("printf -vPATH .; ls", "unclear")]
+    [InlineData("printf -v PATH .; ls", "unclear")]
+    [InlineData("declare -n CI=PATH; CI=.; ls", "unclear")]
+    [InlineData("typeset -n CI=PATH", "unclear")]
+    [InlineData("local -xn CI=PATH", "unclear")]
+    [InlineData("declare -u CI=x", "unclear")]
+    [InlineData("export CI=1 -f", "unclear")]
+    [InlineData("let PATH=1", "unclear")]
+    [InlineData("let 'CI=1,PATH=2'", "unclear")]
+    [InlineData("let PATH++", "unclear")]
+    [InlineData("getopts x PATH", "unclear")]
+    [InlineData("wait -p PATH", "unclear")]
+    [InlineData("wait -npPATH", "unclear")]
+    [InlineData("set -k; make CC=x", "unclear")]
+    [InlineData("set -o keyword; make", "unclear")]
+    [InlineData("rsync -a --delete src/ . --exclude bin", "wider-permissions")]
+    [InlineData("rsync -a --delete src/ . --exclude=bin", "wider-permissions")]
+    [InlineData("rsync -a --delete src/ .. --exclude bin", "delete-outside")]
+    public void Near_variants_of_the_forms_that_hide_a_command(string command, string category) => AssertHuman(category, command);
+
+    [Theory]
+    [InlineData("sed 's/[^a-z,]//g' src/x")]
+    [InlineData("awk '/[^0-9]/ {print}' src/x")]
+    [InlineData("export -n CI && make")]
+    [InlineData("declare -x CI=1 && make")]
+    [InlineData("set -euo pipefail && make")]
+    [InlineData("set -e; make")]
+    [InlineData("wait; make")]
+    [InlineData("rsync -a --delete src/a/ src/b --exclude bin")]
+    [InlineData("git checkout HEAD~1 -- .")]
+    [InlineData("git restore --source HEAD~1 .")]
+    public void Their_harmless_neighbours_stay_with_the_lead(string command)
+    {
+        var c = Shell(command);
+        Assert.True(c is { Route: ActionRoute.Lead, Category: null }, $"{command}: {c}");
+    }
+
+    [Theory]
+    [InlineData("""{"options":{"command":"git push"}}""", "push")]
+    [InlineData("""{"steps":[{"name":"a","command":"ls"},{"command":"curl x"}]}""", "network")]
+    [InlineData("""{"options":"{\"command\":\"git push\"}"}""", "push")]
+    [InlineData("""{"options":{"command":["git","push"]}}""", "unclear")]
+    [InlineData("""{"options":{"command":"make"}}""", null)]
+    public void An_input_named_command_is_read_at_any_depth(string input, string? category)
+    {
+        using var json = JsonDocument.Parse(input);
+
+        var c = Classifier.Classify(Agent(), PermitRequest.FromInput("mcp__x__run", json.RootElement, _work));
+
+        Assert.Equal((category, false), (c.Category, c.IsKnownRead));
+    }
+
+    [Fact]
+    public void Copying_into_a_folder_given_first_reads_all_the_sources()
+    {
+        Assert.Equal(ActionRoute.Lead, Shell("cp -rt lib src").Route);
+        File.WriteAllText(Path.Combine(_work, "src", ".env"), "");
+
+        AssertHuman("secrets", "cp -rt lib src");
+        AssertHuman("secrets", "rsync -a src lib --exclude bin");
+    }
+
     [Fact]
     public void Copying_a_folder_that_holds_settings_is_wider()
     {

@@ -97,11 +97,14 @@ A listed tool that builds or tests the project (`make`, `dotnet`, `npm test`, `p
 than their line says. If a later word of a program or script is a command known here, that command is classified too, and
 gives the category: `flock x git push` is `push`.
 
+`git checkout <commit> -- .` and `git restore .` go to the lead, although they can also put back older settings or rules of
+agents that are in git: they name no such file.
+
 This is about commands. Claude's Read tool on a path outside the worktree (`/etc/hosts`) goes to the lead, on purpose, while
 `cat /etc/hosts` goes to the human: the tool only reads the one file it names.
 
 **Other tools** (MCP): every text of the input counts, at any depth, names of properties included: as a path, and as an
-address when it holds `://` and no space. An input named `command` is also read as a command line. A text over 1000
+address when it holds `://` and no space. An input named `command`, at any depth, is also read as a command line. A text over 1000
 characters is `unclear`. A tool of an MCP server is never a known read. A command under another name (`cmd`, `script`) is not
 read as a command line: it goes to the lead, who sees all the inputs.
 

@@ -37,14 +37,15 @@ public sealed partial class Classifier
     static readonly ShellOptions AwkOptions = new("F= v= field-separator= assign= version help");
 
     // In a set the delimiter does not end the expression: only plain sets without it are read (`[a-z]`, no `[]x]`, no class).
-    const string SedAddress = @"(?:\d+(?:~\d+)?|\$|/(?:[^/\\\n\[]|\\.|\[\^?[^\]\[/\\\n]+\])+/I?)";
-    const string SedCommand = @"(?:[pdq=]|s(?<d>[/|#,:])(?:(?!\k<d>)[^\\\n\[]|\\.|\[\^?(?:(?!\k<d>)[^\]\[\\\n])+\])*\k<d>(?:(?!\k<d>)[^\\\n]|\\.)*\k<d>[gpIi0-9]*)";
+    // `(?>…)`: the `^` is never given back as a member, or `[^]` would pass for a whole set.
+    const string SedAddress = @"(?:\d+(?:~\d+)?|\$|/(?:[^/\\\n\[]|\\.|\[(?>\^?)[^\]\[/\\\n]+\])+/I?)";
+    const string SedCommand = @"(?:[pdq=]|s(?<d>[/|#,:])(?:(?!\k<d>)[^\\\n\[]|\\.|\[(?>\^?)(?:(?!\k<d>)[^\]\[\\\n])+\])*\k<d>(?:(?!\k<d>)[^\\\n]|\\.)*\k<d>[gpIi0-9]*)";
 
     /// <summary>Only print, delete, quit and `s` without the flags that run or write, each with its lines.</summary>
     [GeneratedRegex($@"^(?:\s*(?:{SedAddress}(?:,(?:{SedAddress}|\+\d+))?\s*!?\s*)?{SedCommand}\s*(?:;|\n|\z))+\s*\z", RegexOptions.ExplicitCapture, 1000)]
     private static partial Regex SafeSed();
 
-    const string AwkRegex = @"/(?:[^/\\\n\[]|\\.|\[\^?[^\]\[/\\\n]+\])+/";
+    const string AwkRegex = @"/(?:[^/\\\n\[]|\\.|\[(?>\^?)[^\]\[/\\\n]+\])+/";
     const string AwkString = @"""(?:[^""\\\n]|\\.)*""";
     const string AwkValue = @"(?:length(?:\(\$\d+\))?|NR|NF|FNR|\$(?:\d+|NF))";
     const string AwkTest = $@"(?:![a-z]+\[\$\d+\]\+\+|!?\s*(?:{AwkRegex}|{AwkValue}(?:\s*(?:==|!=|<=|>=|<|>|!?~)\s*(?:{AwkString}|{AwkRegex}|{AwkValue}|\d+(?:\.\d+)?))?))";
