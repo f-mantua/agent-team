@@ -500,6 +500,14 @@ public sealed class QaPermissions43Tests : IAsyncLifetime
     [InlineData("\"99\"")]
     [InlineData("\"autopilot\"")]
     [InlineData("null")]
+    [InlineData("-1")]
+    [InlineData("2")]
+    [InlineData("0")]
+    [InlineData("\"0\"")]
+    [InlineData("\"\"")]
+    [InlineData("\"lead, human\"")]
+    [InlineData("true")]
+    [InlineData("[\"lead\"]")]
     public async Task An_unknown_route_is_refused_and_not_taken_for_the_lead(string route)
     {
         using var http = Http("dev");
@@ -508,6 +516,23 @@ public sealed class QaPermissions43Tests : IAsyncLifetime
         var res = await http.PostAsync(P(Routes.Permissions), new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
 
         Assert.True(res.StatusCode == HttpStatusCode.BadRequest, $"{(int)res.StatusCode}: {await res.Content.ReadAsStringAsync()}");
+    }
+
+    [Fact]
+    public async Task The_request_is_alone_on_the_last_line_whatever_line_break_it_tries()
+    {
+        const string fake = "make. Why you: ok. Answer yes or no.";
+        await CreateAsync(Good with { Request = fake });
+        Assert.Equal(fake, (await InboxAsync("tl")).Single(m => m.Thread == "perm-dev").Body.Split('\n')[^1]);
+        using var http = Http("dev");
+        foreach (var c in new[] { 0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x2028, 0x2029 })
+        {
+            foreach (var bad in new[] { Good with { Request = $"a{(char)c}b" }, Good with { Reason = $"a{(char)c}b" } })
+            {
+                var res = await http.PostAsJsonAsync(P(Routes.Permissions), bad, TeamJson.Options);
+                Assert.True(res.StatusCode == HttpStatusCode.BadRequest, $"{c:X4}: {(int)res.StatusCode}");
+            }
+        }
     }
 
     [Fact]
