@@ -30,6 +30,10 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 - [ ] T017 [US2] `ShellReader`, `Classifier`
 - [ ] T018 [US1] Tests: `team permit` with delegation on (allow, deny, blocked, server down) and off (unchanged)
 - [ ] T019 [US1] `PermitDecision`, `CopilotHook` (the `write` rule gives way), `ClaudeAdapter` mode and time limits
+- [ ] T019a Tests, then code: in the question to the human the request cannot imitate the words around it, as in the leads'
+  question since slice 1. Both writers: `PermitDecision` (005) and `PermissionService.AskHumanAsync`. Update
+  `specs/005-agent-autostart/contracts/permit.md` and `contracts/permissions-api.md`, and check what the console's "For you" box
+  leaves out of the text
 - [ ] T020 Tests, then code: the turn clock pauses while the request is open; `permission (lead)` in `team runners`
 - [ ] T021 Tests, then code: `team permission list|approve|deny|escalate|block`
 - [ ] T022 `TEAM.md` template: text for leads
