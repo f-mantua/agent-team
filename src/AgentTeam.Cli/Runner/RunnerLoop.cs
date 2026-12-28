@@ -918,7 +918,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var limit = timings.TurnTimeoutUnit * agent.TurnTimeoutMinutes;
         var worked = TimeSpan.Zero;
         // Architect (T-10): one question after another must not pause a turn for ever.
-        var maxPaused = timings.PermissionTimeoutUnit * (2 * agent.PermissionTimeoutMinutes);
+        var maxPaused = timings.PermissionTimeoutUnit * (2 * agent.LongestPermissionMinutes);
         var paused = TimeSpan.Zero;
         var last = time.GetTimestamp();
         async Task<CancelReason> CheckAsync()
@@ -1137,7 +1137,20 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             return;
         }
         // pr-t14 review 2: every question timed out without its notice, then the one still pending.
-        var ids = (pending.Expired ?? []).Append(pending.QuestionId).OfType<string>().Distinct(StringComparer.Ordinal);
+        // 010: the server closes the question of a delegated request itself, once the request is cancelled.
+        if (pending.PermissionId is { } permissionId && await IsOurPermissionAsync(permissionId, ct))
+        {
+            Log("permission_cancelled", new JsonObject { ["permissionId"] = permissionId });
+            try
+            {
+                await api!.CancelPermissionAsync(projectId, permissionId, ct);
+            }
+            catch (CliException)
+            {
+                // Nobody polls it any more: the server denies it after 30 s.
+            }
+        }
+        var ids = (pending.Expired ?? []).Append(pending.PermissionId is null ? pending.QuestionId : null).OfType<string>().Distinct(StringComparer.Ordinal);
         foreach (var id in ids)
         {
             // permission.json is writable by the agent: only a real question of this agent is announced as expired.
@@ -1157,20 +1170,43 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     /// True while the turn waits for human on a real permission question: permission.json names a question this agent
     /// sent to human in perm-&lt;agent&gt; (the file is writable by the agent, T-10), for at most permissionTimeoutMinutes
     /// + 1 from when the runner first saw it (permit gives up by then; a file it left behind must not stop the clock).
+    /// 010: or on a delegated request of this agent, whoever it waits for, for at most all its phases + 1.
     /// </summary>
     async Task<bool> WaitingForHumanAsync(long now, CancellationToken ct)
     {
-        if (files.TryReadPermission()?.QuestionId is not { } questionId)
+        var pending = files.TryReadPermission();
+        if ((pending?.PermissionId ?? pending?.QuestionId) is not { } id)
         {
             // No file, an unreadable one, or only expired questions (T-14: permit already denied): the clock runs.
             return false;
         }
-        if (!questions.TryGetValue(questionId, out var seen))
+        if (!questions.TryGetValue(id, out var seen))
         {
-            seen = (now, await IsOurQuestionAsync(questionId, ct));
-            questions[questionId] = seen;
+            seen = (now, pending!.PermissionId is null ? await IsOurQuestionAsync(id, ct) : await IsOurPermissionAsync(id, ct));
+            questions[id] = seen;
         }
-        return seen.Real && time.GetElapsedTime(seen.FirstSeen, now) < timings.PermissionTimeoutUnit * (agent.PermissionTimeoutMinutes + 1);
+        return seen.Real && time.GetElapsedTime(seen.FirstSeen, now) < timings.PermissionTimeoutUnit * (agent.LongestPermissionMinutes + 1);
+    }
+
+    /// <summary>
+    /// A permission request of this agent (checked once per id: reading it counts as a poll, and must not keep alive a
+    /// request that permit no longer waits for); false when the server cannot tell.
+    /// </summary>
+    async Task<bool> IsOurPermissionAsync(string id, CancellationToken ct)
+    {
+        if (questions.TryGetValue(id, out var seen))
+        {
+            return seen.Real;
+        }
+        try
+        {
+            var p = await api!.PermissionAsync(projectId, id, ct);
+            return Address.TryParse(p.Agent, out var from) && string.Equals(from.Name, agent.Name, StringComparison.Ordinal);
+        }
+        catch (CliException)
+        {
+            return false;
+        }
     }
 
     /// <summary>A question in perm-&lt;agent&gt; sent by this agent (checked once per id); false when the server cannot tell.</summary>

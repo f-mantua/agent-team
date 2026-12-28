@@ -1238,6 +1238,75 @@ public class RunnerLoopTests
         Assert.Single(f.Host.Turns);
     }
 
+    static CreatePermissionRequest DelegatedRequest => new() { Tool = "Bash", Request = "make", Route = PermissionRoute.Human, Reason = "test" };
+
+    [Fact]
+    public async Task An_open_delegated_request_pauses_the_turn_clock()
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1, Delegation = new() { Lead = true } };
+        f.Host.Turn = async (_, ct) =>
+        {
+            using var agent = f.Api("be-dev");
+            var p = await agent.CreatePermissionAsync(f.ProjectId, DelegatedRequest, ct);
+            f.Files.WritePermission(new PendingPermission(null, "Bash", DateTimeOffset.UtcNow, PermissionId: p.Id, Phase: "lead"));
+            await Task.Delay(600, ct);
+            f.Files.ClearPermission();
+            await Task.Delay(50, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("needs a permission");
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+
+        Assert.Equal(TurnOutcome.Ok, f.State.LastTurn!.Outcome);
+    }
+
+    [Fact]
+    public async Task A_forged_delegated_request_does_not_pause_the_turn_clock()
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1, Delegation = new() { Lead = true } };
+        f.Host.Turn = async (_, ct) =>
+        {
+            f.Files.WritePermission(new PendingPermission(null, "Bash", DateTimeOffset.UtcNow, PermissionId: "01FORGED", Phase: "lead"));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+
+        await f.SendAsync("work");
+        await Eventually(() => f.State is { LastTurn.Outcome: TurnOutcome.Timeout }, "timed out");
+    }
+
+    [Fact]
+    public async Task A_delegated_request_left_open_by_the_turn_is_cancelled_with_one_notice()
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { Delegation = new() { Lead = true } };
+        PermissionDto? p = null;
+        f.Host.Turn = async (_, ct) =>
+        {
+            using var agent = f.Api("be-dev");
+            p = await agent.CreatePermissionAsync(f.ProjectId, DelegatedRequest, ct);
+            f.Files.WritePermission(new PendingPermission(p.QuestionId, "Bash", DateTimeOffset.UtcNow, PermissionId: p.Id, Phase: "human"));
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        };
+        f.Start();
+        await f.SendAsync("work");
+        await Eventually(() => f.Files.TryReadPermission() is not null, "request open");
+
+        f.Files.RequestInterrupt(new InterruptRequest("attach", DateTimeOffset.UtcNow));
+        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.Outcome: TurnOutcome.Interrupted }, "interrupted");
+
+        Assert.Null(f.Files.ReadPermission());
+        using var human = f.Api("human");
+        Assert.Equal(PermissionState.Denied, (await human.PermissionAsync(f.ProjectId, p!.Id, CancellationToken.None)).State);
+        Assert.Single(await human.ThreadAsync(f.ProjectId, "perm-be-dev", CancellationToken.None), m => m.Type == MessageType.Status);
+    }
+
     [Fact]
     public async Task A_permission_file_forged_by_the_agent_does_not_pause_the_turn_clock()
     {

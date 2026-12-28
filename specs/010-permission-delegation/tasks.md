@@ -36,7 +36,7 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
   leaves out of the text
 - [ ] T019b Consider `allowIntegerValues: false` in `TeamJson`: today `route: 0` means `lead`. It affects every enum of the API, so
   first check what clients and stored data send as numbers; then tests and code, and the protocol text if it changes
-- [ ] T020 Tests, then code: the turn clock pauses while the request is open; `permission (lead)` in `team runners`
+- [x] T020 Tests, then code: the turn clock pauses while the request is open; `permission (lead)` in `team runners`
 - [ ] T021 Tests, then code: `team permission list|approve|deny|escalate|block`
 - [ ] T022 `TEAM.md` template: text for leads
 - [ ] T023 E2E: lead approves, denies, escalates; push reaches the human
