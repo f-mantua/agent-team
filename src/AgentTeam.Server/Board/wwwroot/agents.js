@@ -2,7 +2,7 @@
 // current task, unread count, open questions and the runner state when it is known. A click opens the agent view.
 // Re-rendered from the board view and the open questions. Text only via textContent (R8).
 
-import { el, escapeText, replaceChildren } from './dom.js';
+import { avatar, el, escapeText, replaceChildren } from './dom.js';
 import { nameOf } from './feed.js';
 
 /** Number of open questions asked by each agent (by name) from the `GET /questions/open` entries. */
@@ -55,6 +55,7 @@ export function createAgents(root, { onOpen }) {
 
   function row(agent, counts) {
     const open = () => onOpen(agent.name);
+    const pending = counts.get(agent.name) ?? 0;
     const item = el(
       'li',
       {
@@ -62,9 +63,12 @@ export function createAgents(root, { onOpen }) {
         testid: `agent-row-${agent.name}`,
         attrs: { tabindex: '0', role: 'link' },
       },
+      avatar(agent.name),
       el('span', { className: 'agent-name', testid: 'agent-row-name', text: agent.name }),
-      el('span', { className: 'agent-role', text: agent.role }),
-      el('span', { className: 'agent-cli', text: agent.cliKind }),
+      el('div', { className: 'agent-info' },
+        el('span', { className: 'agent-role', text: agent.role }),
+        el('span', { className: 'agent-cli', text: agent.cliKind }),
+      ),
       el('span', { className: `badge status-${agent.status}`, testid: 'agent-row-status', text: agent.status }),
       el('span', {
         className: agent.currentTasks.length ? 'agent-task' : 'agent-task none',
@@ -77,9 +81,9 @@ export function createAgents(root, { onOpen }) {
         text: `${agent.unackedCount} unread`,
       }),
       el('span', {
-        className: counts.get(agent.name) ? 'agent-asks unread' : 'agent-asks',
+        className: pending ? 'agent-asks unread' : 'agent-asks',
         testid: 'agent-row-questions',
-        text: `${counts.get(agent.name) ?? 0} questions`,
+        text: pending === 1 ? '1 question' : `${pending} questions`,
       }),
       agent.runnerState
         ? el('span', { className: 'agent-runner', testid: 'agent-row-runner', text: `runner ${agent.runnerState}` })
