@@ -7,19 +7,66 @@ namespace AgentTeam.Board.Tests;
 
 public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFixture>
 {
-    private async Task<string> DecideAsync(BoardProject project, string verdict)
+    private async Task<string> DecideAsync(BoardProject project, string verdict, int undoSeconds = 30, string suffix = "")
     {
         var seed = new ProjectSeed(board, project);
-        var token = await seed.JoinAsync("alice", Roles.Lead);
+        var token = await seed.JoinAsync("alice" + suffix, Roles.Lead);
         await seed.SetBusyAsync(token);
         using var lead = board.Http(token);
-        using var dev = board.Http(await seed.JoinAsync("dev-1"));
+        using var dev = board.Http(await seed.JoinAsync("dev-1" + suffix));
         var path = Routes.Fill(Routes.Permissions, ("projectId", project.Id));
-        var created = await dev.PostAsJsonAsync(path, new { tool = "Bash", request = "make <test>", route = "lead", reason = "build" });
+        var created = await dev.PostAsJsonAsync(path, new { tool = "Bash", request = "make <test>", route = "lead", reason = "build", undoSeconds });
         var permission = await created.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<PermissionDto>(TeamJson.Options);
         var result = await lead.PostAsJsonAsync($"{path}/{permission!.Id}/answer", new { verdict, reason = "reviewed build" });
         result.EnsureSuccessStatusCode();
         return permission.Id;
+    }
+
+    [Fact]
+    public async Task Fast_browser_clock_keeps_the_approval_blockable_until_the_server_closes_it()
+    {
+        var project = await board.SeedProjectAsync("fast-clock");
+        var access = await new ProjectSeed(board, project).AnswerAccessAsync();
+        var page = await board.NewPageAsync();
+        await page.Clock.InstallAsync(new() { TimeDate = DateTime.UtcNow.AddSeconds(40) });
+        var id = await DecideAsync(project, "approve");
+        await page.GotoAsync(access.Url);
+        var row = page.GetByTestId($"undo-{id}");
+        await Expect(row).ToContainTextAsync("ending");
+        await row.GetByRole(AriaRole.Button, new() { Name = "Block" }).ClickAsync();
+        await Expect(row).ToHaveCountAsync(0);
+        await Expect(page.GetByTestId("feed")).ToContainTextAsync("blocked");
+    }
+
+    [Fact]
+    public async Task Live_approvals_show_the_earliest_deadline_first()
+    {
+        var project = await board.SeedProjectAsync("deadlines");
+        var first = await DecideAsync(project, "approve");
+        var page = await board.OpenBoardAsync(project);
+        await Expect(page.GetByTestId($"undo-{first}")).ToBeVisibleAsync();
+        var last = await DecideAsync(project, "approve", 90, "b");
+        var middle = await DecideAsync(project, "approve", 60, "c");
+        var rows = page.Locator("#permissions article");
+        await Expect(rows).ToHaveCountAsync(3);
+        await Expect(rows.Nth(0)).ToHaveAttributeAsync("data-testid", $"undo-{first}");
+        await Expect(rows.Nth(1)).ToHaveAttributeAsync("data-testid", $"undo-{middle}");
+        await Expect(rows.Nth(2)).ToHaveAttributeAsync("data-testid", $"undo-{last}");
+    }
+
+    [Fact]
+    public async Task Success_notice_disappears_after_a_few_seconds()
+    {
+        var project = await board.SeedProjectAsync("notice");
+        var access = await new ProjectSeed(board, project).AnswerAccessAsync();
+        var page = await board.NewPageAsync();
+        await page.Clock.InstallAsync();
+        var id = await DecideAsync(project, "approve");
+        await page.GotoAsync(access.Url);
+        await page.GetByTestId($"undo-{id}").GetByRole(AriaRole.Button).ClickAsync();
+        await Expect(page.Locator("#permissions output")).ToContainTextAsync("Blocked");
+        await page.Clock.FastForwardAsync(6000);
+        await Expect(page.Locator("#permissions")).ToBeHiddenAsync();
     }
 
     [Fact]

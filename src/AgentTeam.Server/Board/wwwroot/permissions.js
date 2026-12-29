@@ -31,12 +31,22 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
   const closed = new Set();
   let generation = 0;
   let revision = 0;
+  let noticeTimer;
+
+  function setNotice(text, temporary = false) {
+    clearTimeout(noticeTimer);
+    notice.textContent = text;
+    if (temporary) noticeTimer = setTimeout(() => {
+      notice.textContent = '';
+      tick();
+    }, 5000);
+  }
 
   function tick() {
-    for (const [id, row] of windows) {
+    for (const row of windows.values()) {
       const seconds = Math.ceil((row.until - Date.now()) / 1000);
-      if (seconds > 0) row.time.textContent = seconds + 's left';
-      else remove(id);
+      // A fast browser clock must never close a window the server still accepts.
+      row.time.textContent = seconds > 0 ? seconds + 's left' : 'ending';
     }
     root.hidden = !windows.size && !notice.textContent;
   }
@@ -49,20 +59,20 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
 
   async function block(p, button) {
     const mine = generation;
-    notice.textContent = '';
+    setNotice('');
     button.disabled = true;
     try {
       const result = await api.block(p.id);
       if (mine !== generation) return;
       changed(result);
-      notice.textContent = 'Blocked the action for ' + p.agent + '.';
+      setNotice('Blocked the action for ' + p.agent + '.', true);
     } catch (error) {
       if (mine !== generation) return;
       if (error instanceof AnswerUnauthorizedError) {
         onUnauthorized();
-        notice.textContent = 'Answer access expired or revoked.';
+        setNotice('Answer access expired or revoked.');
       } else {
-        notice.textContent = error.message || 'Block failed. Try again.';
+        setNotice(error.message || 'Block failed. Try again.');
         if (error.status === 409 || error.status === 404) {
           closed.add(p.id);
           remove(p.id);
@@ -84,8 +94,11 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
       el('div', { className: 'q-controls' },
         el('span', { text: lead.by + ' approved · ' + escapeText(lead.reason) }),
         api.answerToken ? button : 'Blocking requires answer access.'));
-    windows.set(p.id, { node, time, until: Date.parse(p.undoUntil) });
-    list.prepend(node);
+    const until = Date.parse(p.undoUntil);
+    windows.set(p.id, { node, time, until });
+    node.dataset.until = String(until);
+    const later = Array.from(list.children).find(child => Number(child.dataset.until) > until);
+    list.insertBefore(node, later ?? null);
   }
 
   function changed(p) {
@@ -134,7 +147,7 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
       closed.clear();
       windows.clear();
       list.replaceChildren();
-      notice.textContent = '';
+      setNotice('');
       tick();
     },
   };
