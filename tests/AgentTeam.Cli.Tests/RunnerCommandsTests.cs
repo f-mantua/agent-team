@@ -340,7 +340,8 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
               {"name":"fe-dev","role":"dev","cli":"claude","workdir":{{System.Text.Json.JsonSerializer.Serialize(Path.GetRelativePath(h.Dirs.Project, other))}}}]}
             """);
 
-        var res = await Run("up");
+        // A first start in a folder outside the project needs confirmation.
+        var res = await Run("up", "--accept-wider");
 
         Assert.True(res.ExitCode == 0, res.Error);
         var warning = Assert.Single(Lines(res.Out), l => l.StartsWith("warning:", StringComparison.Ordinal));
