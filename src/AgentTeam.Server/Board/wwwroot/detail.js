@@ -3,7 +3,7 @@
 // while open. Text only via textContent (R8).
 
 import { ApiError, UnauthorizedError } from './api.js';
-import { el, replaceChildren, shortTime } from './dom.js';
+import { el, escapeText, replaceChildren, setOptions, shortTime } from './dom.js';
 import { messageRow, nameOf } from './feed.js';
 
 /**
@@ -29,7 +29,21 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   const error = el('p', { className: 'error', testid: 'comment-error', hidden: true, attrs: { role: 'alert' } });
   const form = el('form', { className: 'comment-form' }, input, el('div', { className: 'form-row' }, error, send));
   form.hidden = true;
-  const owner = el('input', { testid: 'assign-name', attrs: { placeholder: 'Agent name', 'aria-label': 'Assign to' } });
+  const owner = el('select', { testid: 'assign-name', attrs: { 'aria-label': 'Assign to' } });
+  let choosing = false;
+  owner.addEventListener('change', () => { choosing = owner.value !== (task?.assignee ?? ''); });
+
+  function setAgents(agents) {
+    const options = [{ value: '', label: 'Choose an agent' }];
+    for (const agent of [...agents].sort((a, b) => a.name.localeCompare(b.name))) {
+      options.push({ value: agent.name, label: escapeText(`${agent.address} · ${agent.role} · ${agent.status}`) });
+    }
+    // Leave the native picker alone on unchanged snapshots, including while it is open.
+    if (owner.length === options.length && options.every((o, i) => owner.options[i].value === o.value && owner.options[i].text === o.label)) return;
+    setOptions(owner, options);
+    if (!owner.value) choosing = false;
+    if (!choosing && task) owner.value = task.assignee ?? '';
+  }
   const assign = el('button', { className: 'button', testid: 'assign', text: 'Assign' });
   const move = el('button', { className: 'button', testid: 'move', text: 'Move' });
   const state = el('select', { testid: 'move-state', attrs: { 'aria-label': 'Move to' } });
@@ -56,7 +70,14 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
       }
     } finally { if (generation === original) actions.disabled = false; }
   }
-  assign.onclick = () => change('assign', { assignee: owner.value.trim() });
+  assign.onclick = () => {
+    if (!owner.value) {
+      showError('Choose an agent to assign this task.');
+      owner.focus();
+      return;
+    }
+    change('assign', { assignee: owner.value });
+  };
   move.onclick = () => change('status', { status: state.value, reason: reason.value || null });
 
   const backdrop = el('div', { className: 'backdrop', hidden: true });
@@ -88,6 +109,10 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   const path = () => `/tasks/${encodeURIComponent(number)}`;
 
   function showTask(t) {
+    // A live update can arrive while a POST is still pending. Only the first load unlocks the fieldset.
+    if (!task) actions.disabled = false;
+    if (!choosing) owner.value = t.assignee ?? '';
+    if (owner.value === t.assignee) choosing = false;
     task = t;
     title.textContent = `${t.number} · ${t.title}`;
     status.textContent = t.status;
@@ -144,7 +169,7 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
     const mine = number;
     const opened = generation;
     const t = await guarded(() => api.get(path()));
-    if (t && opened === generation && mine === number) showTask(t);
+    if (t && opened === generation && mine === number && (!task || t.version >= task.version)) showTask(t);
   }
 
   async function loadComments() {
@@ -222,10 +247,13 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   });
 
   return {
+    setAgents,
     /** Opens the drawer on task `taskNumber` (e.g. "T-3"). */
     open(taskNumber) {
       generation++;
-      send.disabled = actions.disabled = false;
+      send.disabled = false;
+      actions.disabled = true;
+      choosing = false;
       number = taskNumber;
       form.hidden = actions.hidden = !api.canWrite;
       owner.value = reason.value = input.value = "";
