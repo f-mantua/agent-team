@@ -54,6 +54,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     {
         h = await CliHarness.StartAsync();
         projectId = await h.SetupProjectAsync();
+        File.WriteAllText(Path.Combine(h.Dirs.Project, TeamFile.Name), TeamFile.Template()); // as team init does
         h.Variables["PATH"] = fake.Directory;
         h.Variables["COPILOT_HOME"] = Path.Combine(h.Dirs.Home, "copilot");
         Agents(TwoAgents);
@@ -324,6 +325,42 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.True(res.ExitCode == 0, res.Error);
         Assert.Contains(Lines(res.Out).Concat(Lines(res.Error)), l => l.StartsWith("warning:", StringComparison.Ordinal) && l.Contains("be-dev", StringComparison.Ordinal) && l.Contains("trusted", StringComparison.Ordinal));
         Assert.Single(host.Detached);
+    }
+
+    [Fact]
+    public async Task Up_warns_for_each_workdir_with_an_old_TEAM_md_and_starts_the_agents_all_the_same()
+    {
+        // fe-dev's folder has a copy from before the versions; be-dev's is the project's, which is current.
+        var other = h.Dirs.NewDir("fe-copy");
+        var copy = Path.Combine(other, "TEAM.md");
+        File.WriteAllText(copy, "# TEAM.md\nold rules\n");
+        Agents($$"""
+            {"version":1,"agents":[
+              {"name":"be-dev","role":"dev","cli":"claude"},
+              {"name":"fe-dev","role":"dev","cli":"claude","workdir":{{System.Text.Json.JsonSerializer.Serialize(Path.GetRelativePath(h.Dirs.Project, other))}}}]}
+            """);
+
+        // A first start in a folder outside the project needs confirmation.
+        var res = await Run("up", "--accept-wider");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        var warning = Assert.Single(Lines(res.Out), l => l.StartsWith("warning:", StringComparison.Ordinal));
+        Assert.StartsWith($"warning: fe-dev: {Path.Combine(WiderPermissions.RealPath(other), "TEAM.md")} has no version", warning, StringComparison.Ordinal);
+        Assert.Equal(["be-dev", "fe-dev"], host.Detached.Select(d => d.Arguments[1]));
+        Assert.Equal("# TEAM.md\nold rules\n", File.ReadAllText(copy));
+    }
+
+    [Fact]
+    public async Task Up_warns_about_an_old_TEAM_md_also_when_the_runner_is_alive()
+    {
+        await using var live = new SimulatedRunner(Files("be-dev"));
+        File.WriteAllText(Path.Combine(h.Dirs.Project, "TEAM.md"), "old rules");
+
+        var res = await Run("up", "be-dev");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains(Lines(res.Out), l => l.StartsWith("warning: be-dev: ", StringComparison.Ordinal) && l.Contains("TEAM.md has no version", StringComparison.Ordinal));
+        Assert.Contains("be-dev: already running", Lines(res.Out));
     }
 
     [Fact]

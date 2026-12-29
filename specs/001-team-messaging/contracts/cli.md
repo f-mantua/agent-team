@@ -88,5 +88,6 @@ published, nothing else) or `--json` (`content` field); with both, `--json` wins
 { "mcpServers": { "agent-team": { "type": "http", "url": "http://127.0.0.1:5199/mcp/01JD…" } } }
 ```
 `TEAM.md`: instructions for agents (template in `src/AgentTeam.Cli/Templates/TEAM.md`).
+Its second line has the version of the template: raise it with every change of the text (a test fails otherwise).
 `~/.agent-team/credentials.json` (outside the repo, permissions 600):
 `{ "<projectId>": { "human": "<token>", "dev-1": "<token>" } }`.

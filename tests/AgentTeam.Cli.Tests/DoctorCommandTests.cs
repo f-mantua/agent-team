@@ -8,8 +8,17 @@ using AgentTeam.Cli.Runner;
 namespace AgentTeam.Cli.Tests;
 
 /// <summary>`team doctor` (specs/005 contracts/cli.md, FR-020): the checks, with a fake PATH and fake `--version` output.</summary>
-public class DoctorCommandTests
+public sealed class DoctorCommandTests : IDisposable
 {
+    /// <summary>The agents' folder, with a current TEAM.md (T-48: a missing or old one is a warning).</summary>
+    readonly TempDirs work = new();
+
+    public DoctorCommandTests() => WriteCurrentTeamMd(work.Project);
+
+    public void Dispose() => work.Dispose();
+
+    static void WriteCurrentTeamMd(string folder) => File.WriteAllText(Path.Combine(folder, TeamFile.Name), TeamFile.Template());
+
     /// <summary>A PATH with the given executables and the `--version` output of each.</summary>
     sealed class FakeProbe(Dictionary<string, (string Path, string? Version)> found) : ICliProbe
     {
@@ -52,12 +61,12 @@ public class DoctorCommandTests
         return new FakeProbe(found);
     }
 
-    static AgentSpec Agent(string name, string cli, PermissionProfile profile = PermissionProfile.Ask, string[]? allow = null) => new()
+    AgentSpec Agent(string name, string cli, PermissionProfile profile = PermissionProfile.Ask, string[]? allow = null) => new()
     {
         Name = name,
         Role = "dev",
         Cli = cli,
-        Workdir = "/work/shop",
+        Workdir = work.Project,
         Permissions = profile,
         Allow = allow ?? [],
     };
@@ -280,6 +289,7 @@ public class DoctorCommandTests
     static CliEnvironment Project(TempDirs dirs, FakeCliPath fake, string? version = null, bool agents = true)
     {
         new ProjectConfig { ProjectId = "01PROJECT", Name = "shop", Server = "http://127.0.0.1:5199" }.Save(dirs.Project);
+        WriteCurrentTeamMd(dirs.Project);
         if (agents)
             File.WriteAllText(Path.Combine(dirs.Project, ".team", "agents.json"), AgentsJson);
         // The fake CLIs, plus setsid or perl when the machine has them (process isolation).
@@ -319,6 +329,43 @@ public class DoctorCommandTests
             agentsAt = 4;
         }
         Assert.Equal(["be-dev    claude   can start", "fe-dev    copilot  can start"], lines[agentsAt..]);
+    }
+
+    [Fact]
+    public async Task Doctor_warns_for_each_agent_whose_TEAM_md_is_old_and_still_exits_0()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+        var env = Project(dirs, fake); // both agents work in the project's folder, which is not a git repository
+        File.WriteAllText(Path.Combine(dirs.Project, "TEAM.md"), "old rules");
+
+        var res = await Cli.RunAsync(env, ["doctor"]);
+        var json = await Cli.RunAsync(env, ["doctor", "--json"]);
+
+        Assert.True(res.ExitCode == 0, res.Error + res.Out);
+        var warnings = Lines(res.Out).Where(l => l.StartsWith("warning:", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, warnings.Count);
+        Assert.StartsWith("warning: be-dev: ", warnings[0], StringComparison.Ordinal);
+        Assert.StartsWith("warning: fe-dev: ", warnings[1], StringComparison.Ordinal);
+        Assert.All(warnings, w => Assert.Contains("TEAM.md has no version", w, StringComparison.Ordinal));
+        Assert.Equal(0, json.ExitCode);
+        Assert.Equal(warnings, JsonSerializer.Deserialize<DoctorReport>(json.Out, TeamJson.Options)!.Agents.Select(a => a.Warning));
+        Assert.Equal("old rules", File.ReadAllText(Path.Combine(dirs.Project, "TEAM.md")));
+    }
+
+    [Fact]
+    public async Task Doctor_warns_for_an_agent_whose_folder_has_no_TEAM_md_and_still_exits_0()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+        var env = Project(dirs, fake);
+        File.Delete(Path.Combine(dirs.Project, "TEAM.md"));
+
+        var res = await Cli.RunAsync(env, ["doctor"]);
+
+        Assert.True(res.ExitCode == 0, res.Error + res.Out);
+        Assert.Contains(Lines(res.Out), l => l.StartsWith("warning: be-dev: no ", StringComparison.Ordinal));
+        Assert.Contains(Lines(res.Out), l => l.StartsWith("warning: fe-dev: no ", StringComparison.Ordinal));
     }
 
     [Fact]
