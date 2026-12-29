@@ -351,7 +351,8 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         Assert.Empty(source.BoardCalls);
 
         new ProjectConfig { ProjectId = Pid, Name = "shop", Server = "http://127.0.0.1:5199" }.Save(Directory.CreateDirectory(folder).FullName);
-        await Settle();
+        await Eventually(() => time.Delays.Count == 1, "the wait for the next check started");
+        Assert.Equal(TimeSpan.FromSeconds(10), time.Delays.Last());
         time.Advance(TimeSpan.FromSeconds(10));
         await Eventually(() => Snapshot().State == ProjectState.Online, "online once the folder is back");
     }
@@ -376,8 +377,8 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         Start();
         await Eventually(() => Snapshot().State == ProjectState.Online, "online");
 
+        // No wait here: the folder check's periodic timer is started before the connection, and it keeps a tick nobody awaits yet.
         File.Delete(ProjectConfig.PathIn(dirs.Project));
-        await Settle();
         time.Advance(TimeSpan.FromSeconds(10));
 
         await Eventually(() => Snapshot().State == ProjectState.FolderNotFound, "folder not found");
