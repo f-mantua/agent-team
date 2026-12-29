@@ -145,10 +145,10 @@ public sealed class AgentsScreenTests : IDisposable
     [InlineData(140)]
     public void Attached_agents_show_the_held_count(int width)
     {
-        var row = Row("dev", DisplayState.Attached);
+        var row = Row("fe-dev-2", DisplayState.Attached);
         Runners(row with { Status = row.Status with { State = row.Status.State! with { PendingMessages = ["a", "b"] } } });
         using var screen = Show(width);
-        Assert.Contains("attach 2", Row("1 ● dev"));
+        Assert.Contains("attach 2", Row("1 ● fe-dev-2"));
     }
 
     [Fact]

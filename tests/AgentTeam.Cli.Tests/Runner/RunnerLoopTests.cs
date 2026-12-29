@@ -1865,6 +1865,53 @@ public class RunnerLoopTests
         Assert.DoesNotContain("handled before the crash", Arg(turn, 4), StringComparison.Ordinal);
     }
 
+    sealed class TimeoutFirstNotice(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        public int Attempts;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal)
+                && Interlocked.Increment(ref Attempts) == 1)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+            return await base.SendAsync(request, ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Rotation_tracks_work_retries_a_timed_out_notice_and_resumes_after_detach(bool manual)
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { NewSession = manual, RotateAbove = 100 };
+        f.Files.WriteState(Previous(f) with { ContextTokens = 101 });
+        f.Timings = Fast with { AttachRefresh = TimeSpan.FromMilliseconds(50) };
+        using var attach = f.Files.TryLockSession()!;
+        using var gate = new TimeoutFirstNotice(f.H.Handler);
+        var token = new CredentialStore(f.H.Dirs.DataDir).Get(f.ProjectId, "be-dev");
+        f.Connect = _ => Task.FromResult(TeamApiClient.Create(f.H.Environment() with { HttpHandler = gate }, Server, token));
+        var question = await f.QuestionAsync();
+        await f.AnswerAsync(question.Id, "yes");
+        using var human = f.Api("human");
+        var ct = TestContext.Current.CancellationToken;
+        var directive = await human.SendAsync(f.ProjectId, new SendMessageRequest
+        {
+            To = ["be-dev"], Type = MessageType.Directive, Body = "resume this",
+        }, ct);
+        f.Start();
+        await EventuallyAsync(async () => (await human.InboxAsync(f.ProjectId, false, 50, ct))
+            .Any(m => m.Thread == "runner-be-dev" && m.Body.Contains("1 message waiting", StringComparison.Ordinal)), "retried notice");
+        Assert.Equal(2, gate.Attempts);
+        Assert.Equal([directive.Id], f.State.PendingMessages);
+        Assert.Empty(f.Host.Turns);
+        attach.Dispose();
+        await Eventually(() => !f.Host.Turns.IsEmpty && f.State.PendingMessages.Count == 0, "work after rotation");
+        Assert.Contains("resume this", Arg(Assert.Single(f.Host.Turns), 4));
+    }
+
     [Theory]
     [InlineData(true, null, true)]
     [InlineData(false, 101L, true)]
