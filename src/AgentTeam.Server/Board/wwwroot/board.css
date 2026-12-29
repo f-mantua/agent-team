@@ -352,7 +352,7 @@ button.close { min-width: 44px; font-size: 26px; padding: 0; }
 .detail-description, .history-reason { white-space: pre-wrap; }
 .detail-description { margin-top: 14px; }
 .detail-body fieldset { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; margin-top: 16px; }
-.detail-body input:first-child { grid-column: span 2; }
+.detail-body fieldset > select:first-child { grid-column: span 2; width: 100%; }
 .detail-body fieldset > * { padding-inline: 8px; }
 .history li, .form-row { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; }
 .history li { font-size: 13px; padding: 12px 0; border-top: 1px solid var(--border); }

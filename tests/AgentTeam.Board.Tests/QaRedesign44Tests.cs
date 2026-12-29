@@ -363,7 +363,7 @@ public sealed class QaRedesign44Tests(BoardFixture board) : IClassFixture<BoardF
         await card.FocusAsync();
         await page.Keyboard.PressAsync("Enter");
         await Expect(page.GetByTestId("detail-title")).ToContainTextAsync("Made by hand");
-        await page.GetByTestId("assign-name").FillAsync("alice");
+        await page.GetByTestId("assign-name").SelectOptionAsync("alice");
         await Press("assign");
         await Expect(page.GetByTestId("detail-assignee")).ToContainTextAsync("alice");
         await page.GetByTestId("move-state").SelectOptionAsync("doing");
