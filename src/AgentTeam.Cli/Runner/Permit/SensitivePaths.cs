@@ -161,7 +161,8 @@ public sealed partial class SensitivePaths(string root)
 
     /// <summary>
     /// The credential files and folders a recursive search of <paramref name="folder"/> would read; null when it is too large
-    /// to tell. Generated folders are skipped, and so are hidden names and links unless the search takes them.
+    /// to tell. Generated folders are skipped, and so are hidden names and links unless the search takes them; then a link out
+    /// of the worktree is among the files.
     /// </summary>
     public List<string>? SecretsIn(string folder, bool hidden, bool links)
     {
@@ -189,6 +190,10 @@ public sealed partial class SensitivePaths(string root)
                         continue;
                     }
                     var path = link ? WiderPermissions.RealPath(entry.FullName) : entry.FullName;
+                    if (link && !IsInside(path))
+                    {
+                        found.Add(path);
+                    }
                     if (IsSecretName(entry.Name) || (link && IsSecret(path)))
                     {
                         found.Add(path);

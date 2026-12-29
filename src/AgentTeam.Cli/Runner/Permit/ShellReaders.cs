@@ -199,6 +199,11 @@ public sealed partial class Classifier
                 Add(Unclear, "the backup files of sed");
             }
             Paths(files, reads: !edits, deletes: edits, _here);
+            foreach (var suffix in parsed.Values("i", "in-place").Where(s => s.Text.Length > 0))
+            {
+                // `sed -i.md p TEAM` keeps a copy in TEAM.md.
+                Paths([.. files.Select(f => f with { Text = f.Text + suffix.Text })], reads: false, deletes: true, _here);
+            }
         }
 
         void Grep(List<ShellWord> args)

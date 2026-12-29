@@ -1,0 +1,137 @@
+namespace AgentTeam.Cli.Runner.Permit;
+
+/// <summary>
+/// What a command changes for the rest of its line (T-81): the folder, links that are not on the disk yet, variables of the
+/// shell, and what `git add` takes.
+/// </summary>
+public sealed partial class Classifier
+{
+    /// <summary>Commands of the shell that can change what a later one does.</summary>
+    static readonly HashSet<string> ShellState = Set(
+        "export declare typeset readonly local unset read mapfile readarray getopts let set printf wait alias unalias enable hash shopt eval exec trap");
+
+    /// <summary>A program by its name alone, or from a folder of the system.</summary>
+    static bool IsPlainName(string word)
+    {
+        var slash = word.LastIndexOfAny(['/', '\\']);
+        return slash < 0 || word[..slash] is "/bin" or "/usr/bin" or "/usr/local/bin" or "/sbin" or "/usr/sbin";
+    }
+
+    sealed partial class ShellClassifier
+    {
+        /// <summary>The paths by which `cd` came to a folder, when a link is among them: Bash goes back by name.</summary>
+        readonly Dictionary<string, HashSet<string>> _names = new(StringComparer.Ordinal);
+
+        /// <summary>A link or a variable was made in this line: nobody can say what a later name leads to.</summary>
+        bool _changed;
+
+        void ChangeFolder(IReadOnlyList<ShellWord> words, bool certain)
+        {
+            var to = words.Skip(1).Where(w => w.Text is not ("-P" or "-L" or "--")).ToList();
+            if (to.Count > 1 || to.Any(w => w.Glob || w.Text.StartsWith('-')) || _folders.Count > MaxFolders || _names.Values.Sum(n => n.Count) > MaxFolders)
+            {
+                Add(Unclear, "the folder it runs in");
+                return;
+            }
+            var target = to.Count == 0 ? "~" : to[0].Text;
+            var moved = new HashSet<string>();
+            foreach (var here in _here)
+            {
+                // After `cd link`, `..` is the folder that holds the link; `cd -P` and a name that is gone go by the disk.
+                foreach (var name in _names.GetValueOrDefault(here, [here]).Select(n => SensitivePaths.ByName(target, n)).Append(SensitivePaths.Resolve(target, here)).ToList())
+                {
+                    var folder = WiderPermissions.RealPath(name);
+                    moved.Add(folder);
+                    if (!_names.TryGetValue(folder, out var names))
+                    {
+                        _names[folder] = names = new(StringComparer.Ordinal) { folder };
+                    }
+                    names.Add(name);
+                }
+            }
+            _folders.UnionWith(moved);
+            _here = certain ? [.. moved] : [.. _folders];
+        }
+
+        bool Covered(List<ShellWord> words) => owner._allowed.Command([.. words.Select(w => w.Text)]);
+
+        /// <summary>A rule of the human covers this command, but not what it changes for the others.</summary>
+        void Aftermath(List<ShellWord> words)
+        {
+            var (before, reads) = (_found.Count, OnlyReads);
+            words = [.. words];
+            if (Unwrap(words) && words.Count > 0)
+            {
+                Invoke(words);
+                _changed |= _found.Count > before && ShellState.Contains(Name(words[0].Text));
+            }
+            _found.RemoveRange(before, _found.Count - before);
+            OnlyReads = reads;
+        }
+
+        /// <summary>Whether it makes a link, or gives one another place, where it can lead elsewhere.</summary>
+        bool MakesLinks(string name, List<ShellWord> args)
+        {
+            var copies = name is "cp" or "rsync";
+            if (name == "ln" || (name == "cp" && args.Exists(a => a.Text.StartsWith("--s", StringComparison.Ordinal) || ShortOptions(a.Text).Contains('s'))))
+            {
+                return true;
+            }
+            return (name == "mv" || (copies && args.Exists(a => a.Text is "--recursive" or "--archive" or "--no-dereference" || ShortOptions(a.Text).IndexOfAny(['r', 'R', 'a', 'd', 'P', 'l']) >= 0)))
+                && HoldLinks(Sources(name, args));
+        }
+
+        bool HoldLinks(List<ShellWord> files) => files.Exists(f => _here.Exists(h => SensitivePaths.HoldsLink(f.Text, f.Glob, h)));
+
+        /// <summary>The words of a copy but its target.</summary>
+        static List<ShellWord> Sources(string name, List<ShellWord> args)
+        {
+            var operands = Operands(name, args);
+            var targetFirst = args.Exists(a => a.Text.StartsWith("--t", StringComparison.Ordinal) || (name != "rsync" && ShortOptions(a.Text).Contains('t')));
+            return targetFirst ? operands : operands[..^Math.Min(1, operands.Count)];
+        }
+
+        /// <summary>
+        /// `git add` of a folder takes what is in it, and a later `git diff --cached` or `git log -p` shows that without naming
+        /// it: as for `git stash -a`, credentials count, and with `-f` whatever `.gitignore` leaves out.
+        /// </summary>
+        void GitAdd(List<ShellWord> rest, List<string> folders)
+        {
+            var end = rest.FindIndex(a => a.Text == "--");
+            var options = (end < 0 ? rest : rest[..end]).FindAll(a => a.Text.StartsWith('-')).ConvertAll(a => a.Text);
+            List<ShellWord> files = [.. rest.Where((a, i) => (end >= 0 && i > end) || (!a.Text.StartsWith('-') && i != end))];
+            // git takes long options cut short.
+            var force = options.Exists(o => o.StartsWith("--f", StringComparison.Ordinal) || ShortOptions(o).Contains('f'));
+            var all = options.Exists(o => o.StartsWith("--a", StringComparison.Ordinal) || ShortOptions(o).Contains('A'));
+            foreach (var folder in folders)
+            {
+                var root = owner._paths.RepositoryOf(folder);
+                List<string>? starts = files.Count == 0 ? (all ? [root] : []) : [];
+                foreach (var file in files)
+                {
+                    var plain = PathspecMagic().Replace(file.Text, "");
+                    // `:/` is the root, `:!x` all but x, and git expands a quoted pattern itself, at any depth.
+                    var magic = file.Text.StartsWith(':');
+                    var pattern = !file.Glob && plain.IndexOfAny(['*', '?', '[']) >= 0;
+                    if (magic || (pattern && force))
+                    {
+                        starts.Add(magic ? root : folder);
+                    }
+                    else if (!pattern && owner._paths.Expand(file.Text, file.Glob, folder) is { } found)
+                    {
+                        starts.AddRange(found);
+                    }
+                }
+                switch (owner._paths.Adds(starts, root, force, _ignoreChanged))
+                {
+                    case null:
+                        Add(Unclear, "git add of too many files");
+                        break;
+                    case true:
+                        Add(Secrets, $"{_shown} (it takes a credential file{(force ? " or one that .gitignore leaves out" : "")})");
+                        break;
+                }
+            }
+        }
+    }
+}

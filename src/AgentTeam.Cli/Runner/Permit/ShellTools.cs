@@ -163,7 +163,7 @@ public sealed partial class Classifier
             }
             if (packs)
             {
-                Search(parsed.Operands, hidden: true, links: false);
+                Search(parsed.Operands, hidden: true, links: parsed.Has("h"));
             }
             Paths(parsed.Operands, reads: true, deletes: false, _here);
         }

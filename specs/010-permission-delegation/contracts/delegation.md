@@ -77,7 +77,11 @@ The check lists what is safe, not what is dangerous. These are therefore also un
 - a variable set in another way than `NAME=value`: `{NAME}>file`, `printf '%n' NAME`; variables after `time` count as those before a
   command;
 - an option before the script file of a shell or interpreter that is not known to be harmless for that one;
-- anything after `ln` (or `cp -s`) in the same line: the link does not exist yet when the line is checked;
+- anything after a command that makes a link (`ln`, `cp -s`) or gives one another place (`mv`, `cp -r`, `cp -P`, `rsync -a`, `git mv` of a
+  link or of a folder with one) in the same line: it does not exist yet when the line is checked. The same after a command that
+  sets a variable, when a rule of the human covers it: the rule covers that command, not what it changes for the others;
+- a copy or a search that follows links (`cp -rL`, `tar h`, `grep -R`) when one of them leads out of the worktree;
+- a file that has the name of a wrapper (`./nohup x`), and for `env` any word with `=` that is not such a harmless variable;
 - `rg --hidden`, `-u`, `--no-ignore`: they reach files that `rg` leaves out; `jobs -x`, which runs its words;
 - `git` in a folder that has a `HEAD` file and no `.git`: git may take it for a repository, and ordinary files in it would name
   programs to run; the untracked files of a stash (`git stash show -u`, `stash^3`); names of objects read from a pipe
@@ -94,7 +98,11 @@ every colon (`:0:.env`).
 
 This reads names only. `git show <hash>` of a file, or a `git diff` or `git log -p` without paths, can show a credential file
 that was added to git, and no name says so. For the same reason `git stash -u` or `-a` is `secrets` when a credential file is in
-the worktree.
+the worktree. `git add` is `secrets` too, when it takes a folder, a pattern of the shell or everything (`.`, `-A`, `:/`) and a
+credential file is among what it takes. What `.gitignore` leaves out does not count, unless the same line changes `.gitignore`; with
+`-f`, instead, any file that `.gitignore` leaves out is enough. `git add <file>` without `-f` is checked by the name of the file only.
+
+`cd` is followed both ways: by the target of a link and, as Bash does for `..`, by its name.
 
 **What is not known is for the human** (decision after the review of slice 2), also reported as `unclear`:
 
