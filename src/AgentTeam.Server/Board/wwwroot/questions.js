@@ -95,7 +95,7 @@ export function createQuestionList(deps) {
       controls,
       error,
     );
-    const row = { li, item, controls, error, expiry, ageNode, sending: false, shownAsAnswerable: null };
+    const row = { li, item, controls, error, expiry, ageNode, sending: false };
 
     function showError(text) {
       error.textContent = text ?? '';
@@ -180,8 +180,6 @@ export function createQuestionList(deps) {
 
     /** Answer controls with an answer token, the terminal command without (also for a link found expired). */
     row.renderControls = () => {
-      if (row.shownAsAnswerable === canAnswer) return;
-      row.shownAsAnswerable = canAnswer;
       replaceChildren(controls, canAnswer ? answerControls() : commandControls());
       if (row.sending) setBusy(true);
     };
@@ -220,6 +218,7 @@ export function createQuestionList(deps) {
     },
     /** Shows `questions` (OpenQuestionDto[], oldest first); `answerable`: an answer token is available. */
     setQuestions(questions, answerable) {
+      const accessChanged = canAnswer !== answerable;
       canAnswer = answerable;
       const keep = new Set(questions.map((item) => item.question.id));
       for (const [id, row] of rows) {
@@ -229,16 +228,20 @@ export function createQuestionList(deps) {
         }
       }
       const now = Date.now();
+      let next = list.firstElementChild;
       for (const item of questions) {
         if (timeIsUp(item, now)) continue; // a refresh that still lists a permission past its time does not bring it back
         let row = rows.get(item.question.id);
         if (!row) {
           row = buildRow(item);
           rows.set(item.question.id, row);
+        } else {
+          row.item = item;
+          if (accessChanged) row.renderControls();
         }
-        row.item = item;
-        row.renderControls();
-        list.append(row.li); // keeps the server's order (appending an attached node moves it)
+        // Reattaching even the same node blurs its input. Leave rows in server order in place.
+        if (row.li !== next) list.insertBefore(row.li, next);
+        next = row.li.nextElementSibling;
       }
     },
     /** Drops a row at once (after our own answer; the next refresh would too). */

@@ -72,6 +72,41 @@ public sealed class RealServerTests(BoardFixture board) : IClassFixture<BoardFix
         Assert.Contains(await o.Seed.InboxAsync(o.AgentToken), m => m.Type == MessageType.Answer && m.Body == "port 8080");
     }
 
+    [Theory]
+    [InlineData(1280, 800)]
+    [InlineData(360, 740)]
+    public async Task Typing_an_answer_survives_live_question_refreshes(int width, int height)
+    {
+        var o = await OpenAsync(openQuestions: true);
+        var page = o.Page;
+        await page.SetViewportSizeAsync(width, height);
+        await o.Seed.AskHumanAsync(o.AgentToken, string.Join("\n", Enumerable.Repeat("More context", 50)), permission: false);
+        var question = await o.Seed.AskHumanAsync(o.AgentToken, "Which port?", permission: false);
+        var input = Row(page, question.Id).GetByTestId("q-input");
+        await input.ClickAsync();
+        await page.Keyboard.TypeAsync("port 800");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        var scroll = await page.EvaluateAsync<double>("window.scrollY");
+        Assert.True(scroll > 0);
+
+        // Each new row proves that another server snapshot reached the Questions view.
+        for (var i = 0; i < 2; i++)
+        {
+            var next = await o.Seed.AskHumanAsync(o.AgentToken, $"Follow-up {i}", permission: false);
+            await Expect(Row(page, next.Id)).ToBeVisibleAsync();
+            await Expect(input).ToHaveValueAsync("port 800");
+            Assert.True(await input.EvaluateAsync<bool>("el => document.activeElement === el"));
+            Assert.Equal(7, await input.EvaluateAsync<int>("el => el.selectionStart"));
+            Assert.Equal(scroll, await page.EvaluateAsync<double>("window.scrollY"));
+        }
+
+        // Send without refocusing the input.
+        await page.Keyboard.TypeAsync("8");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(Row(page, question.Id)).ToHaveCountAsync(0);
+        Assert.Contains(await o.Seed.InboxAsync(o.AgentToken), m => m.Type == MessageType.Answer && m.Body == "port 8080");
+    }
+
     [Fact]
     public async Task An_answer_in_one_page_closes_the_question_in_another_within_two_seconds()
     {
