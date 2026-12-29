@@ -129,7 +129,8 @@ public static class ServeCommand
     {
         try
         {
-            AgentTeam.Storage.Sqlite.FilePermissions.OwnerOnlyFolder(dir);
+            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
+            else Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var probe = Path.Combine(dir, $".write-test-{Guid.NewGuid():N}");
             AdminCommand.WritePrivate(probe, "");
             File.Delete(probe);
