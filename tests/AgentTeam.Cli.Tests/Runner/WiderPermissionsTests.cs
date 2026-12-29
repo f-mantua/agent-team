@@ -105,6 +105,22 @@ public class WiderPermissionsTests
         Assert.True(p.ExitCode == 0, $"git {string.Join(' ', args)}: {p.StandardError.ReadToEnd()}");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_shared_parent_must_be_a_real_checkout_to_skip_confirmation(bool initialized)
+    {
+        using var dirs = new TempDirs();
+        var project = Directory.CreateDirectory(Path.Combine(dirs.Root, "project")).FullName;
+        var outside = Directory.CreateDirectory(Path.Combine(dirs.Root, "elsewhere")).FullName;
+        if (initialized) Git(dirs.Root, "init", "-q");
+        else Directory.CreateDirectory(Path.Combine(dirs.Root, ".git"));
+
+        var changes = WiderPermissions.ForStart(null, project, Spec(workdir: outside));
+        if (initialized) Assert.Empty(changes);
+        else Assert.Equal([$"first start: workdir {outside} (outside the project)"], changes);
+    }
+
     [Fact]
     public void A_first_start_in_a_git_worktree_of_the_project_s_repository_counts_as_inside()
     {
