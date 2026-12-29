@@ -20,11 +20,10 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
         {
             await WriteAsync(context, ex.Code, ex.Message, ex.Details);
         }
-        catch (BadHttpRequestException ex)
+        catch (BadHttpRequestException)
         {
-            // Malformed JSON, unknown enum, invalid query parameter.
-            var reason = ex.InnerException?.Message ?? ex.Message;
-            await WriteAsync(context, ErrorCodes.ValidationError, $"Invalid request: {reason}", null);
+            // Binding errors can quote arbitrary request data.
+            await WriteAsync(context, ErrorCodes.ValidationError, "Invalid request.", null);
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
@@ -32,7 +31,7 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Unhandled error on {Path}", context.Request.Path);
+            logger.LogError("Unhandled {ExceptionType} handling request {TraceId}", ex.GetType().Name, context.TraceIdentifier);
             await WriteAsync(context, ErrorCodes.InternalError, "Internal server error.", null);
         }
     }
@@ -58,6 +57,6 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
             ["message"] = message,
             ["details"] = details?.DeepClone(),
         };
-        return context.Response.WriteAsync(body.ToJsonString(TeamJson.Options));
+        return context.Response.WriteAsync(SecretRedaction.Clean(body.ToJsonString(TeamJson.Options)));
     }
 }

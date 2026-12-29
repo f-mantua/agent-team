@@ -36,8 +36,12 @@ public static class AdminCommand
         var temp = path + "." + Guid.NewGuid().ToString("N");
         var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows()) settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using (var output = new StreamWriter(temp,settings)) output.Write(value);
-        File.Move(temp,path,true);
+        try
+        {
+            using (var output = new StreamWriter(temp, settings)) output.Write(value);
+            File.Move(temp, path, true);
+        }
+        finally { File.Delete(temp); }
     }
 
     public static Command Build(CommandFactory factory)

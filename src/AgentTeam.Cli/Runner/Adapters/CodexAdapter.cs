@@ -101,7 +101,8 @@ public sealed class CodexAdapter : ICliAdapter
     /// read as an option (no leading '-', no spaces, line breaks or non-ASCII).
     /// </summary>
     public static bool IsThreadId(string? id) =>
-        id is { Length: > 0 and <= 128 } && id[0] != '-' && id.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_' or '.');
+        id is { Length: > 0 and <= 128 } && id[0] != '-' && Contracts.SecretRedaction.Clean(id) == id
+        && id.All(c => c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '-' or '_' or '.');
 
     static void RequireThreadId(string id)
     {

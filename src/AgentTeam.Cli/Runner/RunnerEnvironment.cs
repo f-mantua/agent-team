@@ -11,6 +11,9 @@ public static class RunnerEnvironment
 
     public static CliInvocation Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent)
     {
+        // Prompts are already scrubbed. Never silently rewrite model or permission flags.
+        if (invocation.Arguments.Any(arg => Contracts.SecretRedaction.Clean(arg) != arg))
+            throw new CliException(Contracts.ErrorCodes.ValidationError, "Refusing a credential-shaped CLI argument.");
         var environment = new Dictionary<string, string>(invocation.Environment, StringComparer.Ordinal)
         {
             [CliEnvironment.AgentVariable] = agent.Agent.Name,

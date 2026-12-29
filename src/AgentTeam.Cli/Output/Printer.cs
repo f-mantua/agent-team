@@ -28,11 +28,11 @@ public sealed class Printer(CliEnvironment env, bool json)
     {
         if (IsJson)
         {
-            env.Out.WriteLine(JsonSerializer.Serialize(error.ToDto(), TeamJson.Options));
+            env.Out.WriteLine(SecretRedaction.Clean(JsonSerializer.Serialize(error.ToDto(), TeamJson.Options)));
         }
         else
         {
-            env.Error.WriteLine($"error[{error.Code}]: {error.Message}");
+            env.Error.WriteLine(SecretRedaction.Clean($"error[{error.Code}]: {error.Message}"));
         }
         return error.ExitCode;
     }

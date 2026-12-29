@@ -100,7 +100,11 @@ public sealed partial record RunnerFiles
 
     public RunnerState? ReadState() => Read<RunnerState>(StatePath);
 
-    public void WriteState(RunnerState state) => Write(StatePath, state);
+    public void WriteState(RunnerState state) => Write(StatePath, state with
+    {
+        LastError = state.LastError is null ? null : SecretRedaction.Clean(state.LastError),
+        CliVersion = state.CliVersion is null ? null : SecretRedaction.Clean(state.CliVersion)
+    });
 
     /// <summary>The one-runner-per-agent lock (FR-005); null when another process (or holder) has it.</summary>
     public FileLock? TryLockRunner() => TryLock(RunnerLockPath);
@@ -176,7 +180,9 @@ public sealed partial record RunnerFiles
     public void AppendLog(JsonObject entry)
     {
         EnsureDirectory();
-        var bytes = Encoding.UTF8.GetBytes(entry.ToJsonString(LogJson) + "\n");
+        var raw = entry.ToJsonString(LogJson);
+        var clean = SecretRedaction.Clean(raw);
+        var bytes = Encoding.UTF8.GetBytes(clean + "\n");
         using var logLock = LockLog();
         var current = new FileInfo(LogPath);
         if (current.Exists && current.Length > 0 && current.Length + bytes.Length > LogLimitBytes)
@@ -189,7 +195,7 @@ public sealed partial record RunnerFiles
         }
         try
         {
-            LogObserver?.Invoke(entry);
+            LogObserver?.Invoke(clean == raw ? entry : JsonNode.Parse(clean)!.AsObject());
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

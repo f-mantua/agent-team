@@ -154,14 +154,35 @@ public static class BrowserOpener
     /// <summary>Tries each command for the current platform; true as soon as one succeeds. Never throws.</summary>
     public static bool Open(string url)
     {
-        foreach (var command in Commands(url, CurrentPlatform()))
+        // Browser launchers expose argv to other users. Only give them a private redirect file.
+        // Windows browsers cannot reliably read a Linux temporary file across WSL.
+        var platform = CurrentPlatform();
+        if (platform == BrowserPlatform.Wsl) return false;
+        try
         {
-            if (TryRun(command))
+            var path = Path.Combine(Path.GetTempPath(), $"agent-team-{Guid.NewGuid():N}.html");
+            var options = new FileStreamOptions
             {
-                return true;
+                Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.Read | FileShare.Delete,
+                Options = FileOptions.DeleteOnClose
+            };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using var file = new FileStream(path, options);
+            using (var writer = new StreamWriter(file, leaveOpen: true))
+                writer.Write($"<meta name=referrer content=no-referrer><meta http-equiv=refresh content=\"0;url={System.Net.WebUtility.HtmlEncode(url)}\">");
+            if (OperatingSystem.IsWindows())
+            {
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
             }
+            else if (!Commands(path, platform).Any(TryRun)) return false;
+            // Openers may return before the browser reads the file. The CLI also prints the link.
+            Thread.Sleep(TimeSpan.FromSeconds(2));
+            return true;
         }
-        return false;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 
     public static BrowserPlatform CurrentPlatform()
@@ -194,7 +215,8 @@ public static class BrowserOpener
             : BrowserPlatform.Linux;
 
     /// <summary>The commands to try, in order.</summary>
-    public static IReadOnlyList<BrowserCommand> Commands(string url, BrowserPlatform platform) => platform switch
+    public static IReadOnlyList<BrowserCommand> Commands(string url, BrowserPlatform platform) =>
+        Contracts.SecretRedaction.Clean(url) != url ? [] : platform switch
     {
         BrowserPlatform.Wsl => [new("wslview", [url]), CmdStart("cmd.exe", url)],
         BrowserPlatform.MacOS => [new("open", [url])],
