@@ -1110,7 +1110,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         be.WriteState(State("be-dev", RunnerStatus.Running));
         be.WritePermission(new PendingPermission("01QUESTION", "Bash", now));
         var fe = Files("fe-dev");
-        fe.WriteState(State("fe-dev", RunnerStatus.Waiting));
+        fe.WriteState(State("fe-dev", RunnerStatus.Waiting) with { PendingMessages = ["a", "b"] });
         var qa = Files("qa");
         qa.WriteState(State("qa", RunnerStatus.Waiting));
         var ops = Files("ops");
@@ -1137,7 +1137,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         Assert.Contains(" 2 ", Row("be-dev"), StringComparison.Ordinal);
         // The CLI's cost is an estimate at API prices, not a charge (subscription logins pay nothing extra).
         Assert.Contains("ok, est. API cost $0.18", Row("be-dev"), StringComparison.Ordinal);
-        Assert.Contains("attached", Row("fe-dev"), StringComparison.Ordinal);
+        Assert.Contains("attached (2 held)", Row("fe-dev"), StringComparison.Ordinal);
         Assert.Contains("stopped (runner gone)", Row("qa"), StringComparison.Ordinal);
         Assert.DoesNotContain("runner gone", Row("docs"), StringComparison.Ordinal);
         Assert.Contains("failed", Row("ops"), StringComparison.Ordinal);

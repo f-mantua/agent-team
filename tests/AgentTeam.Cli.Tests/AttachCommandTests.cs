@@ -115,7 +115,10 @@ public sealed class AttachCommandTests : IDisposable
         Assert.Same(Invocation, Assert.Single(host.Interactive));
         Assert.True(host.SessionLockedDuringRun);
         Assert.False(files.IsSessionLocked());
-        Assert.Empty(said);
+        var warning = Assert.Single(said);
+        Assert.Contains("be-dev", warning);
+        Assert.Contains("directives", warning);
+        Assert.Contains("exit", warning);
         Assert.Equal(["attached", "detached"], Events());
     }
 

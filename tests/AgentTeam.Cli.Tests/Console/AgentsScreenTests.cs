@@ -140,6 +140,17 @@ public sealed class AgentsScreenTests : IDisposable
 
     // ---- layout -------------------------------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData(80)]
+    [InlineData(140)]
+    public void Attached_agents_show_the_held_count(int width)
+    {
+        var row = Row("dev", DisplayState.Attached);
+        Runners(row with { Status = row.Status with { State = row.Status.State! with { PendingMessages = ["a", "b"] } } });
+        using var screen = Show(width);
+        Assert.Contains("attach 2", Row("1 ● dev"));
+    }
+
     [Fact]
     public void At_140_columns_agents_with_state_task_and_cli_are_beside_the_activity_of_the_selected_one()
     {

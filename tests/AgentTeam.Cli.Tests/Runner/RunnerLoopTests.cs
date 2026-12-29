@@ -282,6 +282,8 @@ public class RunnerLoopTests
         Assert.Equal(TimeSpan.FromSeconds(1), t.Poll);
         Assert.Equal(TimeSpan.FromSeconds(60), t.WaitPerCall);
         Assert.Equal(TimeSpan.FromSeconds(10), t.AttachYield);
+        Assert.Equal(TimeSpan.FromSeconds(30), t.AttachRefresh);
+        Assert.Equal(TimeSpan.FromMinutes(5), t.AttachNotice);
         Assert.Equal(TimeSpan.FromMinutes(1), t.PermissionTimeoutUnit);
         Assert.Equal(TimeSpan.FromSeconds(10), t.Heartbeat);
     }
@@ -2073,6 +2075,59 @@ public class RunnerLoopTests
         // second-open was read (so delivered) by the attached session's inbox: wait will not return it, the turn must.
         Assert.DoesNotContain("first-handled", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
         Assert.Contains("second-open", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Attach_reports_held_work_once_and_a_later_directive_once(bool ordinaryNoticeFirst)
+    {
+        await using var f = await StartAsync();
+        f.Timings = Fast with
+        {
+            AttachRefresh = TimeSpan.FromMilliseconds(50),
+            AttachNotice = ordinaryNoticeFirst ? TimeSpan.FromMilliseconds(150) : TimeSpan.FromMinutes(5),
+        };
+        f.Files.EnsureDirectory();
+        using var attach = f.Files.TryLockSession()!;
+        using var human = f.Api("human");
+        var ct = TestContext.Current.CancellationToken;
+        async Task<List<MessageDto>> Notices() =>
+            [.. (await human.InboxAsync(f.ProjectId, false, 50, ct)).Where(m => m.Thread == "runner-be-dev")];
+        Task<MessageDto> Directive(string body) => human.SendAsync(f.ProjectId, new SendMessageRequest
+        {
+            To = ["be-dev"], Type = MessageType.Directive, Body = body,
+        }, ct);
+        f.Start();
+        await f.SendAsync("initial work");
+        await Eventually(() => f.Events().Contains("attach_wait"), "attached");
+        if (ordinaryNoticeFirst)
+        {
+            await EventuallyAsync(async () => (await Notices()).Count == 1, "ordinary notice");
+            Assert.Contains("1 message", (await Notices()).Single().Body);
+        }
+        await Directive("private directive one");
+        var expected = ordinaryNoticeFirst ? 2 : 1;
+        await EventuallyAsync(async () => (await Notices()).Count == expected, "directive notice");
+        var notice = (await Notices()).Last();
+        Assert.Equal(MessageType.Info, notice.Type);
+        Assert.Contains("2 messages", notice.Body);
+        Assert.Contains("directive", notice.Body);
+        Assert.Contains("be-dev", notice.Body);
+        Assert.DoesNotContain("private", notice.Body);
+        var handled = await Directive("handled manually");
+        await Eventually(() => f.State.PendingMessages.Count == 3, "new message persisted");
+        using var agent = f.Api("be-dev");
+        await agent.AckAsync(f.ProjectId, [handled.Id], ct);
+        await Eventually(() => f.State.PendingMessages.Count == 2, "ack removed");
+        Assert.Equal(expected, (await Notices()).Count);
+        Assert.Empty(f.Host.Turns);
+        attach.Dispose();
+        await Eventually(() => !f.Host.Turns.IsEmpty, "resumed");
+        var prompt = Arg(f.Host.Turns.First(), 4);
+        Assert.Contains("initial work", prompt);
+        Assert.Contains("private directive one", prompt);
+        Assert.DoesNotContain("handled manually", prompt);
     }
 
     [Fact]
