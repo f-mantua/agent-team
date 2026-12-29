@@ -13,6 +13,7 @@ import { createAgentView } from './agentview.js';
 import { createAgents } from './agents.js';
 import { UnauthorizedError, createApi } from './api.js';
 import { createDetail } from './detail.js';
+import { createPermissions } from './permissions.js';
 import { createFeed } from './feed.js';
 import { createKanban } from './kanban.js';
 import { createQuestionsView, timeIsUp } from './questions.js';
@@ -364,6 +365,7 @@ async function start() {
       api.dropAnswerToken();
       forgetAnswer(currentId);
       answerRefused = true;
+      permissions.disable();
       showQuestions(openQuestions);
     },
     onStale: () => loadQuestions(),
@@ -373,6 +375,7 @@ async function start() {
       if (next.length !== openQuestions.length) showQuestions(next);
     },
   };
+  const permissions = createPermissions(document.querySelector('#permissions'), api, guarded, feed, questionHandlers.onUnauthorized);
   const questionsView = createQuestionsView(SECTIONS.questions, questionHandlers);
   agentView = createAgentView(SECTIONS.agentView, {
     api,
@@ -474,6 +477,7 @@ async function start() {
     answerRefused = false;
     detail.close();
     feed.reset();
+    permissions.reset();
     view = undefined;
     agents.setUsage(null);
     agentView.leave();
@@ -502,6 +506,7 @@ async function start() {
       }
     }
 
+    permissions.start();
     loadQuestions();
     let refreshing = false;
     let refreshTimer = null;
@@ -522,7 +527,10 @@ async function start() {
     };
     const interval = setInterval(() => {
       if (unauthorized || mine !== run) clearInterval(interval);
-      else refresh();
+      else {
+        permissions.refresh();
+        refresh();
+      }
     }, REFRESH_EVERY_MS);
     let stream = null;
     stopProject = () => {

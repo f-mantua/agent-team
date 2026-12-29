@@ -55,11 +55,11 @@ export function createApi(initialProjectId, initialToken, initialAnswerToken = n
    * mean the answer link is no good (AnswerUnauthorizedError); other errors (409 already_answered, question_expired…)
    * are ApiError with their code.
    */
-  async function answer(questionId, text) {
-    const res = await fetch(`${base}/questions/${encodeURIComponent(questionId)}/answer`, {
+  async function answer(path, body) {
+    const res = await fetch(base + path, {
       method: 'POST',
       headers: { Authorization: `Bearer ${answerToken}`, Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ body: text }),
+      body: JSON.stringify(body),
       cache: 'no-store',
     });
     if (res.ok) return res.status === 204 ? null : res.json().catch(() => null);
@@ -92,7 +92,8 @@ export function createApi(initialProjectId, initialToken, initialAnswerToken = n
     dropAnswerToken() {
       answerToken = null;
     },
-    answer,
+    answer: (id, text) => answer(`/questions/${encodeURIComponent(id)}/answer`, { body: text }),
+    block: (id) => answer(`/permissions/${encodeURIComponent(id)}/answer`, { verdict: 'block' }),
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body ?? {}),
     del: (path) => request('DELETE', path),
