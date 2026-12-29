@@ -39,6 +39,7 @@ public sealed record RunnerStatusView(RunnerState? State, DisplayState Display, 
 
     /// <summary>The STATE cell of the `team runners` table.</summary>
     public string Label => Display == DisplayState.RunnerGone ? "stopped (runner gone)"
+        : Display == DisplayState.Attached ? $"attached ({State?.PendingMessages.Count ?? 0} held)"
         : Display == DisplayState.Permission && PermissionPhase is not null ? $"permission ({PermissionPhase})" : StateName;
 }
 

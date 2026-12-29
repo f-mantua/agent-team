@@ -200,14 +200,17 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
     {
         var selected = runner.Agent == SelectedAgent;
         var (dot, tone) = Dot(runner.Status.Display);
-        var name = width - 4 - 3 - (full ? StateWidth + 1 : 0);
+        var attached = runner.Status.Display == DisplayState.Attached;
+        var state = attached ? "attach " + runner.Queued.ToString(CultureInfo.InvariantCulture) : ShortState(runner.Status);
+        var stateWidth = attached ? state.Length : full ? StateWidth : 0;
+        var name = width - 4 - 3 - (stateWidth > 0 ? stateWidth + 1 : 0);
         var line = new StyledLine()
             .Add(index < 9 ? (index + 1).ToString(CultureInfo.InvariantCulture) + " " : "  ")
             .Add(dot, tone).Add(" ")
             .Add(TextFit.Cell(Safe(runner.Agent), name), selected ? Tone.Bold : Tone.Normal).Add(" ");
-        if (full)
+        if (stateWidth > 0)
         {
-            line.Add(TextFit.Cell(ShortState(runner.Status), StateWidth) + " ", Tone.Dim);
+            line.Add(TextFit.Cell(state, stateWidth) + " ", attached ? Tone.Yellow : Tone.Dim);
         }
         var asks = Model.Questions.Any(q => q.ProjectId == ProjectId && q.Agent == runner.Agent);
         return line.Add(asks ? "⚠" : " ", Tone.Yellow).Add(selected ? "◀" : " ", Tone.Bold);
@@ -215,7 +218,8 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
 
     private static (string Dot, Tone Tone) Dot(DisplayState state) => state switch
     {
-        DisplayState.Running or DisplayState.Starting or DisplayState.Permission or DisplayState.Attached => ("●", Tone.Green),
+        DisplayState.Running or DisplayState.Starting or DisplayState.Permission => ("●", Tone.Green),
+        DisplayState.Attached => ("●", Tone.Yellow),
         DisplayState.Waiting or DisplayState.Paused => ("○", Tone.Grey),
         DisplayState.Failed or DisplayState.RunnerGone or DisplayState.Unknown => ("●", Tone.Red),
         _ => ("○", Tone.Dim),
@@ -227,7 +231,6 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         DisplayState.Running => "run",
         DisplayState.Starting => "start",
         DisplayState.Permission => status.PermissionPhase is "lead" or "undo" ? status.PermissionPhase : "ask",
-        DisplayState.Attached => "attach",
         DisplayState.Waiting => "wait",
         DisplayState.Paused => "pause",
         DisplayState.Failed => "fail",

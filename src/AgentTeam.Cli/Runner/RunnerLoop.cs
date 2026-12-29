@@ -601,7 +601,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             {
                 // Someone is attached to the session (team attach): no turn until they leave.
                 Log("attach_wait");
-                sessionLock = await WaitSessionLockAsync(ct);
+                Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
+                (sessionLock, messages) = await WaitForDetachAsync(messages, ct);
                 if (sessionLock is null)
                 {
                     return TurnEnd.Stop;
@@ -614,6 +615,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 // The batch may have been handled meanwhile (team attach held the session): only what is still
                 // unacknowledged goes to the turn, and no turn when nothing is left (PR #14).
                 messages = await StillUnackedAsync(messages, ct);
+                var work = await WithoutPermitAnswersAsync(messages, ct);
+                if (work.Count != messages.Count)
+                {
+                    var consumed = messages.Except(work).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+                    Save(state with { PendingMessages = RemovePending(state.PendingMessages, consumed.Contains) });
+                    messages = work;
+                }
                 if (messages.Count == 0)
                 {
                     Log("batch_already_handled");
@@ -764,7 +772,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     /// <summary>
     /// <paramref name="messages"/> without those acknowledged since delivery (dropped from pendingMessages too), plus
     /// unacknowledged ones no turn has had: an attached session that read its inbox made them delivered, so wait will
-    /// not return them. When the server cannot tell (error, or a full page that may hide some), the batch stays as is.
+    /// not return them. A full inbox page cannot prove that missing IDs were acknowledged.
     /// </summary>
     async Task<List<MessageDto>> StillUnackedAsync(List<MessageDto> messages, CancellationToken ct)
     {
@@ -777,14 +785,12 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             return messages;
         }
-        if (unacked.Count >= RecoveryPage)
-        {
-            return messages;
-        }
+        // A full page can hide older pending IDs. Keep them, but never drop newly delivered IDs.
         var open = unacked.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        if (unacked.Count >= RecoveryPage) open.UnionWith(messages.Select(m => m.Id));
         var inBatch = messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var acked = inBatch.Where(id => !open.Contains(id)).ToHashSet(StringComparer.Ordinal);
-        var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !inBatch.Contains(m.Id) && !deliveredToTurn.Contains(m.Id))], ct);
+        var added = unacked.Where(m => !inBatch.Contains(m.Id) && !deliveredToTurn.Contains(m.Id)).ToList();
         if (acked.Count == 0 && added.Count == 0)
         {
             return messages;
@@ -1273,6 +1279,51 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
         Log("attach_yield");
         return await PollUntilAsync(files.IsSessionLocked, timings.AttachYield, since, ct);
+    }
+
+    // Inbox reads mark messages delivered. Keep the refreshed batch and persist its IDs for crash recovery.
+    async Task<(FileLock? Session, List<MessageDto> Batch)> WaitForDetachAsync(List<MessageDto> batch, CancellationToken ct)
+    {
+        var since = time.GetTimestamp();
+        var notified = false;
+        var directiveNotified = false;
+        FileLock? session = null;
+        bool TryAcquire() => (session = files.TryLockSession()) is not null;
+        while (!StopRequested())
+        {
+            var directive = batch.Any(m => m.Type == MessageType.Directive);
+            if (batch.Count > 0 && !directiveNotified && (directive || !notified && time.GetElapsedTime(since) >= timings.AttachNotice))
+            {
+                if (TryAcquire()) break;
+                var count = batch.Count.ToString(CultureInfo.InvariantCulture);
+                var held = batch.Count == 1 ? "message" : "messages";
+                var detail = directive ? ", including a directive" : "";
+                await ObserveAttachAsync(token => TellHumanAsync(MessageType.Info,
+                    $"{agent.Name} is attached with {count} {held} waiting{detail}. Exit the attached CLI to let the runner resume.", token), ct);
+                notified = true;
+                directiveNotified = directive;
+            }
+            if (!await PollUntilAsync(TryAcquire, timings.AttachRefresh, time.GetTimestamp(), ct) || session is not null) break;
+            var wasEmpty = batch.Count == 0;
+            await ObserveAttachAsync(async token => { batch = await StillUnackedAsync(batch, token); }, ct);
+            if (wasEmpty) since = time.GetTimestamp();
+        }
+        return (session, batch);
+    }
+
+    // A slow server must not leave the runner stuck on a notice after detach or a stop request.
+    async Task ObserveAttachAsync(Func<CancellationToken, Task> observe, CancellationToken ct)
+    {
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            await observe(bounded.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            Log("attach_observation_timeout");
+        }
     }
 
     /// <summary>The session lock once whoever is attached leaves; null on a stop request.</summary>

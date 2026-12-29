@@ -1138,6 +1138,8 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
         // The CLI's cost is an estimate at API prices, not a charge (subscription logins pay nothing extra).
         Assert.Contains("ok, est. API cost $0.18", Row("be-dev"), StringComparison.Ordinal);
         Assert.Contains("attached (2 held)", Row("fe-dev"), StringComparison.Ordinal);
+        var terminal = await Cli.RunAsync(Env() with { OutputIsTerminal = true }, ["runners"]);
+        Assert.Contains("\u001b[33mattached (2 held)\u001b[0m", terminal.Out);
         Assert.Contains("stopped (runner gone)", Row("qa"), StringComparison.Ordinal);
         Assert.DoesNotContain("runner gone", Row("docs"), StringComparison.Ordinal);
         Assert.Contains("failed", Row("ops"), StringComparison.Ordinal);
