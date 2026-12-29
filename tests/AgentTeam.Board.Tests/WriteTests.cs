@@ -5,6 +5,85 @@ namespace AgentTeam.Board.Tests;
 public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
 {
     [Fact]
+    public async Task Assign_and_move_wait_for_the_task_and_stay_disabled_during_a_write()
+    {
+        var p = await board.SeedProjectAsync("delay", write: true);
+        var seed = new ProjectSeed(board, p);
+        await seed.JoinAsync("alice");
+        await seed.CreateTaskAsync("Delayed");
+        var page = await board.OpenBoardAsync(p);
+        var load = new TaskCompletionSource();
+        var write = new TaskCompletionSource();
+        await page.RouteAsync("**/tasks/T-1", async route =>
+        {
+            await load.Task;
+            await route.ContinueAsync();
+        });
+        await page.RouteAsync("**/tasks/T-1/assign", async route =>
+        {
+            // Let the SSE update reach the drawer before the POST response.
+            var response = await route.FetchAsync();
+            await write.Task;
+            await route.FulfillAsync(new() { Response = response });
+        });
+        var assign = page.GetByTestId("assign");
+        var move = page.GetByTestId("move");
+        try
+        {
+            await page.GetByTestId("card-T-1").ClickAsync();
+            await Expect(assign).ToBeVisibleAsync();
+            await Expect(assign).ToBeDisabledAsync();
+            await Expect(move).ToBeDisabledAsync();
+            load.TrySetResult();
+            await Expect(move).ToBeEnabledAsync();
+            await page.GetByTestId("assign-name").SelectOptionAsync("alice");
+            await assign.ClickAsync();
+            await Expect(page.GetByTestId("detail-assignee")).ToContainTextAsync("alice");
+            await Expect(assign).ToBeDisabledAsync();
+            await Expect(move).ToBeDisabledAsync();
+            write.TrySetResult();
+            await Expect(assign).ToBeEnabledAsync();
+            await page.GetByTestId("move-state").SelectOptionAsync("doing");
+            await move.ClickAsync();
+            await Expect(page.GetByTestId("detail-status")).ToHaveTextAsync("doing");
+        }
+        finally
+        {
+            load.TrySetResult();
+            write.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task Phone_can_choose_an_offline_agent_by_keyboard_and_keep_focus_across_refresh()
+    {
+        var p = await board.SeedProjectAsync("owners", write: true);
+        var seed = new ProjectSeed(board, p);
+        await seed.JoinAsync("bob", Roles.Tester);
+        board.Time.Advance(TimeSpan.FromMinutes(11));
+        await seed.JoinAsync("alice");
+        await seed.CreateTaskAsync("Choose", "alice");
+        var page = await board.OpenBoardAsync(p);
+        await page.SetViewportSizeAsync(360, 740);
+        await page.GetByTestId("card-T-1").ClickAsync();
+        var select = page.GetByTestId("assign-name");
+        await Expect(select).ToHaveValueAsync("alice");
+        await Expect(select.Locator("option[value=bob]")).ToContainTextAsync("bob@default · tester · offline");
+        await Expect(select.Locator("option:not([value=''])")).ToHaveCountAsync(2);
+        await select.FocusAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Expect(select).ToHaveValueAsync("bob");
+        await seed.JoinAsync("charlie");
+        await Expect(select.Locator("option[value=charlie]")).ToHaveCountAsync(1);
+        await Expect(select).ToBeFocusedAsync();
+        await Expect(select).ToHaveValueAsync("bob");
+        Assert.True(await page.Locator(".detail-body").EvaluateAsync<bool>("el => el.scrollWidth <= el.clientWidth"));
+        await page.Keyboard.PressAsync("Tab");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(page.GetByTestId("detail-assignee")).ToContainTextAsync("bob");
+    }
+
+    [Fact]
     public async Task Writer_can_create_and_preview_directives_then_downgrade()
     {
         var p = await board.SeedProjectAsync("write", write: true);
@@ -29,7 +108,7 @@ public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
         Assert.Equal(MessageType.Directive, directive.Type);
         Assert.Equal(Priority.Urgent, directive.Priority);
         await page.GetByTestId("card-T-1").ClickAsync();
-        await page.GetByTestId("assign-name").FillAsync("alice");
+        await page.GetByTestId("assign-name").SelectOptionAsync("alice");
         await page.GetByTestId("assign").ClickAsync();
         await Expect(page.GetByTestId("detail-assignee")).ToContainTextAsync("alice");
         await page.GetByTestId("move-state").SelectOptionAsync("doing");
@@ -73,7 +152,7 @@ public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
         });
         await page.GetByTestId("card-T-1").ClickAsync();
         await Expect(page.GetByTestId("detail-status")).ToHaveTextAsync("todo");
-        await page.GetByTestId("assign-name").FillAsync("bob");
+        await page.GetByTestId("assign-name").SelectOptionAsync("bob");
         await page.GetByTestId("assign").ClickAsync();
         await Expect(page.GetByTestId("comment-error")).ToContainTextAsync("Task changed");
         await Expect(page.GetByTestId("detail-assignee")).ToContainTextAsync("alice");
