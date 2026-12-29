@@ -441,7 +441,7 @@ async function start() {
     kanban.setView(view);
     team.setView(view);
     writer.setView(view);
-    detail.setAgents(view.agents);
+    detail.setView(view);
     agents.setView(view, openQuestions);
     feed.setAgents(view.agents.map((a) => a.name));
     renderSwitcher();

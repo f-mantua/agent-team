@@ -29,20 +29,32 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   const error = el('p', { className: 'error', testid: 'comment-error', hidden: true, attrs: { role: 'alert' } });
   const form = el('form', { className: 'comment-form' }, input, el('div', { className: 'form-row' }, error, send));
   form.hidden = true;
+  const loadError = el('p', {
+    className: 'error', testid: 'task-load-error', hidden: true, attrs: { role: 'alert' },
+    text: 'Could not load this task. Retrying on the next refresh.',
+  });
   const owner = el('select', { testid: 'assign-name', attrs: { 'aria-label': 'Assign to' } });
   let choosing = false;
   owner.addEventListener('change', () => { choosing = owner.value !== (task?.assignee ?? ''); });
 
-  function setAgents(agents) {
+  let agents = [];
+  function syncOwner() {
     const options = [{ value: '', label: 'Choose an agent' }];
     for (const agent of [...agents].sort((a, b) => a.name.localeCompare(b.name))) {
       options.push({ value: agent.name, label: escapeText(`${agent.address} · ${agent.role} · ${agent.status}`) });
     }
+    // The board snapshot omits the human and former members. Keep a former owner only on their task.
+    options.push({ value: 'human', label: 'human' });
+    const current = task?.assignee ?? '';
+    if (current && !options.some(o => o.value === current)) {
+      options.push({ value: current, label: escapeText(current) + ' · left' });
+    }
     // Leave the native picker alone on unchanged snapshots, including while it is open.
-    if (owner.length === options.length && options.every((o, i) => owner.options[i].value === o.value && owner.options[i].text === o.label)) return;
-    setOptions(owner, options);
-    if (!owner.value) choosing = false;
-    if (!choosing && task) owner.value = task.assignee ?? '';
+    if (owner.length !== options.length || options.some((o, i) => owner.options[i].value !== o.value || owner.options[i].text !== o.label)) {
+      setOptions(owner, options);
+    }
+    if (!owner.value || owner.value === current) choosing = false;
+    if (!choosing && owner.value !== current) owner.value = current;
   }
   const assign = el('button', { className: 'button', testid: 'assign', text: 'Assign' });
   const move = el('button', { className: 'button', testid: 'move', text: 'Move' });
@@ -88,6 +100,7 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
     el(
       'div',
       { className: 'detail-body' },
+      loadError,
       el('dl', { className: 'facts' }, el('dt', { text: 'Assignee' }), assignee, el('dt', { text: 'Team' }), team,
         el('dt', { text: 'Depends on' }), deps),
       description,
@@ -105,15 +118,17 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   let task = null; // the open task (TaskDto with history)
   let number = null;
   let generation = 0;
+  let retryLoad = false;
 
   const path = () => `/tasks/${encodeURIComponent(number)}`;
 
   function showTask(t) {
     // A live update can arrive while a POST is still pending. Only the first load unlocks the fieldset.
     if (!task) actions.disabled = false;
-    if (!choosing) owner.value = t.assignee ?? '';
-    if (owner.value === t.assignee) choosing = false;
     task = t;
+    retryLoad = false;
+    loadError.hidden = true;
+    syncOwner();
     title.textContent = `${t.number} · ${t.title}`;
     status.textContent = t.status;
     status.className = `badge status-${t.status}`;
@@ -166,10 +181,16 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   }
 
   async function loadTask() {
+    retryLoad = false;
     const mine = number;
     const opened = generation;
     const t = await guarded(() => api.get(path()));
-    if (t && opened === generation && mine === number && (!task || t.version >= task.version)) showTask(t);
+    if (opened !== generation || mine !== number) return;
+    if (t && (!task || t.version >= task.version)) showTask(t);
+    else if (!t && !task) {
+      loadError.hidden = false;
+      retryLoad = true;
+    }
   }
 
   async function loadComments() {
@@ -247,7 +268,12 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
   });
 
   return {
-    setAgents,
+    setView(view) {
+      agents = view.agents;
+      if (!number) return;
+      syncOwner();
+      if (retryLoad) loadTask();
+    },
     /** Opens the drawer on task `taskNumber` (e.g. "T-3"). */
     open(taskNumber) {
       generation++;
@@ -259,6 +285,9 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
       owner.value = reason.value = input.value = "";
       state.value = "todo";
       task = null;
+      loadError.hidden = true;
+      syncOwner();
+      status.textContent = assignee.textContent = team.textContent = deps.textContent = description.textContent = '';
       title.textContent = taskNumber;
       showError('');
       replaceChildren(history);
