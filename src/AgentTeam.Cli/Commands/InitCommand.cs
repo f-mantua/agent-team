@@ -16,7 +16,7 @@ public static partial class InitCommand
 {
     public const string McpServerName = "agent-team";
     public const string McpFileName = ".mcp.json";
-    public const string TeamFileName = "TEAM.md";
+    public const string TeamFileName = TeamFile.Name;
 
     public static Command Build(CommandFactory f)
     {
@@ -124,18 +124,11 @@ public static partial class InitCommand
         File.WriteAllText(path, root.ToJsonString(JsonFiles.Options) + "\n");
     }
 
-    public static string RenderTemplate(ProjectConfig config)
-    {
-        var assembly = typeof(InitCommand).Assembly;
-        var resource = assembly.GetManifestResourceNames().Single(n => n.EndsWith("Templates.TEAM.md", StringComparison.Ordinal));
-        using var stream = assembly.GetManifestResourceStream(resource)!;
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd()
-            .Replace("{{PROJECT_NAME}}", config.Name, StringComparison.Ordinal)
-            .Replace("{{PROJECT_ID}}", config.ProjectId, StringComparison.Ordinal)
-            .Replace("{{SERVER}}", config.Server, StringComparison.Ordinal)
-            .Replace("{{BOARD}}", Printer.Lower(config.Board.Provider), StringComparison.Ordinal);
-    }
+    public static string RenderTemplate(ProjectConfig config) => TeamFile.Template()
+        .Replace("{{PROJECT_NAME}}", config.Name, StringComparison.Ordinal)
+        .Replace("{{PROJECT_ID}}", config.ProjectId, StringComparison.Ordinal)
+        .Replace("{{SERVER}}", config.Server, StringComparison.Ordinal)
+        .Replace("{{BOARD}}", Printer.Lower(config.Board.Provider), StringComparison.Ordinal);
 
     [GeneratedRegex("[^a-z0-9]+")]
     private static partial Regex NonNameChars();

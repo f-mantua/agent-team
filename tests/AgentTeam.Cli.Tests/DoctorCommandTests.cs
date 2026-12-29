@@ -322,6 +322,28 @@ public class DoctorCommandTests
     }
 
     [Fact]
+    public async Task Doctor_warns_for_each_agent_whose_TEAM_md_is_old_and_still_exits_0()
+    {
+        using var dirs = new TempDirs();
+        using var fake = FakeCliPath.Create();
+        var env = Project(dirs, fake); // both agents work in the project's folder, which is not a git repository
+        File.WriteAllText(Path.Combine(dirs.Project, "TEAM.md"), "old rules");
+
+        var res = await Cli.RunAsync(env, ["doctor"]);
+        var json = await Cli.RunAsync(env, ["doctor", "--json"]);
+
+        Assert.True(res.ExitCode == 0, res.Error + res.Out);
+        var warnings = Lines(res.Out).Where(l => l.StartsWith("warning:", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, warnings.Count);
+        Assert.StartsWith("warning: be-dev: ", warnings[0], StringComparison.Ordinal);
+        Assert.StartsWith("warning: fe-dev: ", warnings[1], StringComparison.Ordinal);
+        Assert.All(warnings, w => Assert.Contains("TEAM.md has no version", w, StringComparison.Ordinal));
+        Assert.Equal(0, json.ExitCode);
+        Assert.Equal(warnings, JsonSerializer.Deserialize<DoctorReport>(json.Out, TeamJson.Options)!.Agents.Select(a => a.Warning));
+        Assert.Equal("old rules", File.ReadAllText(Path.Combine(dirs.Project, "TEAM.md")));
+    }
+
+    [Fact]
     public async Task Doctor_with_copilot_missing_exits_1_naming_the_agent()
     {
         using var dirs = new TempDirs();

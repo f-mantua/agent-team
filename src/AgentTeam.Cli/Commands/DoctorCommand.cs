@@ -1,4 +1,5 @@
 using System.CommandLine;
+using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Runner;
 
 namespace AgentTeam.Cli.Commands;
@@ -17,7 +18,11 @@ public interface ICliProbe
 public sealed record CliCheck(string Cli, string? Path, string? Version, string Minimum, bool Ok, string? Problem);
 
 /// <summary>One agent of agents.json: whether `team up` can start it, and why not.</summary>
-public sealed record AgentCheck(string Name, string Cli, bool CanStart, string? Reason);
+public sealed record AgentCheck(string Name, string Cli, bool CanStart, string? Reason)
+{
+    /// <summary>T-48: the TEAM.md in its folder is older than the installed template; it can start all the same.</summary>
+    public string? Warning { get; init; }
+}
 
 public sealed record DoctorReport(IReadOnlyList<CliCheck> Clis, IReadOnlyList<AgentCheck> Agents)
 {
@@ -46,7 +51,7 @@ public static class Doctor
             : probe.Find("setsid") is not null ? "setsid"
             : probe.Find("perl") is not null ? "perl"
             : "missing";
-        var checks = agents.Select(a => CheckAgent(a, clis, pwshFound, isolation)).ToList();
+        var checks = agents.Select(a => CheckAgent(a, clis, pwshFound, isolation) with { Warning = TeamFile.Warning(a.Name, a.Workdir) }).ToList();
         return new DoctorReport(clis, checks) { Isolation = isolation };
     }
 
@@ -124,6 +129,7 @@ public static class Doctor
         {
             lines.Add($"{a.Name,-9} {a.Cli,-8} {(a.CanStart ? "can start" : "cannot start: " + a.Reason)}");
         }
+        lines.AddRange(report.Agents.Select(a => a.Warning).OfType<string>());
         return lines;
     }
 }

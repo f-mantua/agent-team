@@ -39,6 +39,10 @@ public static class RunnerCommands
                 {
                     ctx.Printer.Line($"warning: {agent.Name} uses the trusted profile: its CLI acts without asking anyone.");
                 }
+                if (TeamFile.Warning(agent.Name, agent.Workdir) is { } oldRules)
+                {
+                    ctx.Printer.Line(oldRules); // T-48: it never stops the start
+                }
                 var files = Files(ctx, project, agent.Name);
                 // One probe decides: a runner that is locked now is left as it is. Checking again inside StartAsync could find
                 // the lock released (a runner shutting down) and start an agent that was never confirmed.

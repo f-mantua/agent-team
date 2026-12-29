@@ -109,6 +109,18 @@ public class InitCommandTests
     }
 
     [Fact]
+    public async Task Init_writes_the_version_of_the_template_and_the_new_file_is_not_reported()
+    {
+        await using var h = await CliHarness.StartAsync();
+
+        await h.InitAsync("shop");
+
+        var text = File.ReadAllText(Path.Combine(h.Dirs.Project, "TEAM.md"));
+        Assert.Contains($"<!-- agent-team: TEAM.md template version {TeamFile.TemplateVersion}", text, StringComparison.Ordinal);
+        Assert.Null(TeamFile.Warning("be-dev", h.Dirs.Project));
+    }
+
+    [Fact]
     public async Task TEAM_md_tells_agents_managed_by_team_up_not_to_wait()
     {
         await using var h = await CliHarness.StartAsync();

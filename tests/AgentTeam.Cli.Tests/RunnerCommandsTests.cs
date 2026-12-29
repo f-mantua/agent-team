@@ -327,6 +327,41 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Up_warns_for_each_workdir_with_an_old_TEAM_md_and_starts_the_agents_all_the_same()
+    {
+        // fe-dev's folder has a copy from before the versions; be-dev's is the project's, just written by init.
+        var other = h.Dirs.NewDir("fe-copy");
+        var copy = Path.Combine(other, "TEAM.md");
+        File.WriteAllText(copy, "# TEAM.md\nold rules\n");
+        Agents($$"""
+            {"version":1,"agents":[
+              {"name":"be-dev","role":"dev","cli":"claude"},
+              {"name":"fe-dev","role":"dev","cli":"claude","workdir":{{System.Text.Json.JsonSerializer.Serialize(Path.GetRelativePath(h.Dirs.Project, other))}}}]}
+            """);
+
+        var res = await Run("up");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        var warning = Assert.Single(Lines(res.Out), l => l.StartsWith("warning:", StringComparison.Ordinal));
+        Assert.StartsWith($"warning: fe-dev: {Path.Combine(WiderPermissions.RealPath(other), "TEAM.md")} has no version", warning, StringComparison.Ordinal);
+        Assert.Equal(["be-dev", "fe-dev"], host.Detached.Select(d => d.Arguments[1]));
+        Assert.Equal("# TEAM.md\nold rules\n", File.ReadAllText(copy));
+    }
+
+    [Fact]
+    public async Task Up_warns_about_an_old_TEAM_md_also_when_the_runner_is_alive()
+    {
+        await using var live = new SimulatedRunner(Files("be-dev"));
+        File.WriteAllText(Path.Combine(h.Dirs.Project, "TEAM.md"), "old rules");
+
+        var res = await Run("up", "be-dev");
+
+        Assert.True(res.ExitCode == 0, res.Error);
+        Assert.Contains(Lines(res.Out), l => l.StartsWith("warning: be-dev: ", StringComparison.Ordinal) && l.Contains("TEAM.md has no version", StringComparison.Ordinal));
+        Assert.Contains("be-dev: already running", Lines(res.Out));
+    }
+
+    [Fact]
     public async Task Up_installs_the_copilot_hook_only_for_a_copilot_agent_that_asks()
     {
         var hook = CopilotHookFile.PathFor(Env());

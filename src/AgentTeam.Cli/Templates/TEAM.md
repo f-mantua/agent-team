@@ -1,4 +1,5 @@
 # TEAM.md — instructions for the agents of project `{{PROJECT_NAME}}`
+<!-- agent-team: TEAM.md template version 1. Keep this line: `team doctor` and `team up` read it to tell you when this file is old. -->
 
 This project uses **Agent Team**: several AI agents (Copilot CLI, Claude Code, Codex, …) work
 together as a team, coordinated by a local server and by the human (`human`). These instructions
