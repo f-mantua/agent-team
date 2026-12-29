@@ -1913,6 +1913,28 @@ public class RunnerLoopTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Rotation_recovers_a_message_read_by_attach_after_the_last_poll(bool manual)
+    {
+        await using var f = await StartAsync(1000);
+        f.Agent = f.Agent with { NewSession = manual, RotateAbove = 100 };
+        f.Files.WriteState(Previous(f) with { ContextTokens = 101, TurnInProgress = false, PendingMessages = [] });
+        f.Timings = Fast with { AttachRefresh = TimeSpan.FromMinutes(5) }; // the detach comes before the next refresh
+        using var attach = f.Files.TryLockSession()!;
+        f.Start();
+        await Eventually(() => f.Events().Contains("attach_wait"), "attached");
+        await f.SendAsync("late-work");
+        {
+            using var agent = f.Api("be-dev"); // the attached session looks at its inbox and does not acknowledge
+            Assert.Single(await agent.InboxAsync(f.ProjectId, true, 100, TestContext.Current.CancellationToken));
+        }
+        attach.Dispose();
+
+        await Eventually(() => f.Host.Turns.Any(t => Arg(t, 4).Contains("late-work", StringComparison.Ordinal)), "a turn with the late message");
+    }
+
+    [Theory]
     [InlineData(true, null, true)]
     [InlineData(false, 101L, true)]
     [InlineData(false, 100L, false)]

@@ -496,7 +496,8 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             if (session == null || StopRequested()) return false;
             // Manual rotation at startup goes through pending-message recovery instead.
-            carried = held;
+            // Attach may have read more messages without acknowledging them since the last poll.
+            carried = await StillUnackedAsync(held, ct);
             Save(state with
             {
                 SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
