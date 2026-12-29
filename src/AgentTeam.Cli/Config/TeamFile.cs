@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 
 namespace AgentTeam.Cli.Config;
 
@@ -26,8 +28,8 @@ public static partial class TeamFile
     }
 
     /// <summary>
-    /// The warning when the TEAM.md in an agent's folder is older than the installed template or has no version; null when it
-    /// is not, or when the folder has none. Reads the file only: nothing about git, no change, never an error.
+    /// The warning when the TEAM.md in an agent's folder is missing, is older than the installed template, has no version or
+    /// cannot be read; otherwise null. Reads the file only: nothing about git, no change, never an error.
     /// </summary>
     /// <param name="agent">The agent's name.</param>
     /// <param name="workdir">The agent's folder.</param>
@@ -38,11 +40,17 @@ public static partial class TeamFile
         var path = Path.Combine(workdir, Name);
         try
         {
-            if (!File.Exists(path))
+            if (!Path.Exists(path))
             {
-                return null;
+                return $"warning: {agent}: no {path}: the agent works without the team's rules. Copy the project's file there (`team init` writes it).";
             }
-            var version = VersionIn(File.ReadLines(path));
+            using var handle = Open(path);
+            if (handle.Type != FileHandleType.RegularFile)
+            {
+                return $"warning: {agent}: cannot read {path}: not a regular file";
+            }
+            using var reader = new StreamReader(new FileStream(handle, FileAccess.Read));
+            var version = VersionIn(Lines(reader));
             if (version >= installed)
             {
                 return null;
@@ -55,6 +63,39 @@ public static partial class TeamFile
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return $"warning: {agent}: cannot read {path}: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Opens the file to read, whatever it is, without waiting: on Unix a plain open of a named pipe blocks until somebody
+    /// writes to it. The caller checks the type on the handle, so the file cannot be swapped after the check.
+    /// </summary>
+    private static SafeFileHandle Open(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+        // O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC
+        var flags = OperatingSystem.IsMacOS() ? 0x4 | 0x20000 | 0x1000000 : 0x800 | 0x100 | 0x80000;
+        var handle = new SafeFileHandle(UnixOpen(path, flags), ownsHandle: true);
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            handle.Dispose();
+            throw new IOException(Marshal.GetPInvokeErrorMessage(error));
+        }
+        return handle;
+    }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int UnixOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    private static IEnumerable<string> Lines(StreamReader reader)
+    {
+        while (reader.ReadLine() is { } line)
+        {
+            yield return line;
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using AgentTeam.Cli.Config;
@@ -71,7 +72,56 @@ public sealed class TeamFileTests : IDisposable
     }
 
     [Fact]
-    public void A_folder_without_the_file_gets_no_warning() => Assert.Null(TeamFile.Warning("be-dev", dirs.Project, 3));
+    public void A_folder_without_the_file_is_reported() =>
+        Assert.StartsWith($"warning: be-dev: no {TeamMd}: ", TeamFile.Warning("be-dev", dirs.Project, 3), StringComparison.Ordinal);
+
+    [Fact]
+    public async Task A_named_pipe_is_a_warning_and_does_not_block()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix named pipes");
+            return;
+        }
+        Assert.Equal(0, mkfifo(TeamMd, 0x180)); // 600
+
+        // Nobody writes to the pipe: a plain open would wait for ever.
+        var warning = await Task.Run(() => TeamFile.Warning("be-dev", dirs.Project, 3), TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal($"warning: be-dev: cannot read {TeamMd}: not a regular file", warning);
+    }
+
+    [Fact]
+    public void A_link_to_a_device_is_a_warning()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix devices");
+            return;
+        }
+        File.CreateSymbolicLink(TeamMd, "/dev/null");
+
+        Assert.Equal($"warning: be-dev: cannot read {TeamMd}: not a regular file", TeamFile.Warning("be-dev", dirs.Project, 3));
+    }
+
+    [Fact]
+    public void A_link_to_a_regular_file_is_read()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("links need a privilege on Windows");
+            return;
+        }
+        var shared = Path.Combine(dirs.Root, "shared.md");
+        File.WriteAllText(shared, Marker(3));
+        File.CreateSymbolicLink(TeamMd, shared);
+
+        Assert.Null(TeamFile.Warning("be-dev", dirs.Project, 3));
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int mkfifo([MarshalAs(UnmanagedType.LPUTF8Str)] string path, uint mode);
 
     [Fact]
     public void A_file_that_cannot_be_read_is_a_warning_not_an_error()

@@ -271,7 +271,8 @@ team stop --all                 # stop after the current turns (--now interrupts
 - **Working folders**: agents writing in parallel need one git worktree each (`workdir`).
 - **Old `TEAM.md`**: `team init` writes it once and nothing updates it. `team doctor` and `team up`
   warn for each agent whose copy comes from an older template than the installed one, or has no
-  version line (written before this check); the agents start all the same. Update the copy by hand from
+  version line (written before this check), and for each agent whose folder has no readable `TEAM.md`;
+  the agents start all the same. Update the copy by hand from
   the [template](src/AgentTeam.Cli/Templates/TEAM.md), version line included; your own text can stay.
 - **Known limits**: on Windows a CLI installed only as a batch launcher (`claude.cmd`,
   `copilot.bat`, e.g. npm's shims) is not supported (`team doctor` says so): install the native

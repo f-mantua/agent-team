@@ -54,6 +54,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     {
         h = await CliHarness.StartAsync();
         projectId = await h.SetupProjectAsync();
+        File.WriteAllText(Path.Combine(h.Dirs.Project, TeamFile.Name), TeamFile.Template()); // as team init does
         h.Variables["PATH"] = fake.Directory;
         h.Variables["COPILOT_HOME"] = Path.Combine(h.Dirs.Home, "copilot");
         Agents(TwoAgents);
@@ -329,7 +330,7 @@ public sealed class RunnerCommandsTests : IAsyncLifetime
     [Fact]
     public async Task Up_warns_for_each_workdir_with_an_old_TEAM_md_and_starts_the_agents_all_the_same()
     {
-        // fe-dev's folder has a copy from before the versions; be-dev's is the project's, just written by init.
+        // fe-dev's folder has a copy from before the versions; be-dev's is the project's, which is current.
         var other = h.Dirs.NewDir("fe-copy");
         var copy = Path.Combine(other, "TEAM.md");
         File.WriteAllText(copy, "# TEAM.md\nold rules\n");

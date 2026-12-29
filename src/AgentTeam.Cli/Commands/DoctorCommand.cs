@@ -20,7 +20,7 @@ public sealed record CliCheck(string Cli, string? Path, string? Version, string 
 /// <summary>One agent of agents.json: whether `team up` can start it, and why not.</summary>
 public sealed record AgentCheck(string Name, string Cli, bool CanStart, string? Reason)
 {
-    /// <summary>T-48: the TEAM.md in its folder is older than the installed template; it can start all the same.</summary>
+    /// <summary>T-48: the TEAM.md in its folder is missing, unreadable or older than the installed template; it can start all the same.</summary>
     public string? Warning { get; init; }
 }
 
