@@ -51,7 +51,8 @@ public sealed class CertificateRenewalTests : IDisposable
         Assert.True(renewed.NotAfter.ToUniversalTime() > DateTime.UtcNow.AddDays(360));
         Assert.Equal(0, (await Cli.RunAsync(Owner, ["admin", "import-compose", "--server", Origin])).ExitCode);
         var pin = File.ReadAllText(Path.Combine(Owner.DataDirectory, "compose-5299.json"));
-        Assert.Contains(Convert.ToBase64String(renewed.RawData)[..20], pin.Replace("\\u002B", "+"));
+        using var saved = System.Text.Json.JsonDocument.Parse(pin);
+        Assert.Equal(renewed.ExportCertificatePem(), saved.RootElement.GetProperty("Certificate").GetString());
     }
 
     [Fact]

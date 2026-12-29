@@ -65,6 +65,12 @@ public static class ServeCommand
                 }
             }
             using var certificate = LoadCertificate();
+            if (certificate != null && CertificateRenewal.Warning(certificate, ctx.Env.Time.GetUtcNow(), compose) is { } warning)
+            {
+                if (certificate.NotAfter.ToUniversalTime() <= ctx.Env.Time.GetUtcNow().UtcDateTime)
+                    throw new CliException(ErrorCodes.ValidationError, warning);
+                ctx.Env.Error.WriteLine($"warning: {warning}");
+            }
             if (compose && certificate != null)
             {
                 var probe = Directory.CreateDirectory(Path.Combine(dir, "probe")).FullName;
