@@ -44,7 +44,8 @@ The script downloads the executable for your system from the
 [latest release](https://github.com/f-mantua/agent-team/releases/latest), checks it against
 `SHA256SUMS` and, if the folder is not on your PATH, prints the line to add (it never edits your
 profile). A given version: `… | sh -s -- 0.3.0`. To upgrade, run it again. Supported: linux-x64,
-linux-arm64 (glibc), osx-x64, osx-arm64, win-x64. The executables are not signed yet: on Windows
+linux-arm64 (glibc), osx-x64, osx-arm64, win-x64. The macOS executables are built
+but not run before a release: please report any problem. The executables are not signed yet: on Windows
 SmartScreen may ask for "More info → Run anyway". Every executable and image carries a build
 provenance attestation: `gh attestation verify team-linux-x64 --repo f-mantua/agent-team` (or
 `oci://ghcr.io/f-mantua/agent-team:<version>`) proves it was built by this repository's release workflow.
