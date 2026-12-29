@@ -63,7 +63,7 @@ public static class AdminCommand
             var secret = await ReadAsync("admin.token");
             var dir = ctx.Env.DataDirectory;
             FilePermissions.OwnerOnlyFolder(dir);
-            new ComposeOwner(origin.GetLeftPart(UriPartial.Authority), pem, secret).Save(dir);
+            var certificateFile = new ComposeOwner(origin.GetLeftPart(UriPartial.Authority), pem, secret).Save(dir);
             // Left by `team admin reset-human` in the container. Taken once: later the host's own copy is the current one.
             const string left = "/data/credentials.json";
             var recovered = await ctx.Env.ComposeExec(ctx.Env.CurrentDirectory, ["sh", "-c", "cat \"$1\" 2>/dev/null", "sh", left], null, ct);
@@ -97,6 +97,9 @@ public static class AdminCommand
                 }
             }
             ctx.Printer.Line("Imported local owner access. Trust the public certificate exported from /data/server.crt in your browser before opening the board.");
+            ctx.Printer.Line("Agents started by `team up` trust it by themselves. For the MCP tools in a session you open yourself, set before starting it:");
+            ctx.Printer.Line($"  Claude Code, Copilot CLI: {Runner.RunnerEnvironment.NodeCertificates}={certificateFile}");
+            ctx.Printer.Line($"  Codex CLI: {Runner.RunnerEnvironment.CodexCertificates}={certificateFile}");
             return 0;
         }));
         admin.Add(BindCredentials(factory));
