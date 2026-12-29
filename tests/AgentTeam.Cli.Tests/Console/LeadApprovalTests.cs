@@ -2,6 +2,7 @@ using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Console;
 using AgentTeam.Cli.Console.Model;
 using AgentTeam.Cli.Console.Views;
+using AgentTeam.Cli.Console.Views.Dialogs;
 using AgentTeam.Contracts;
 using AgentTeam.Runner;
 using Microsoft.Extensions.Time.Testing;
@@ -173,6 +174,123 @@ public sealed class LeadApprovalTests : IDisposable
 
         Assert.Empty(blocked);
         Assert.Contains("just taken its place", Screen(), StringComparison.Ordinal);
+    }
+
+    // ---- the pause of `b` runs only while the list is on screen (slice 3 review, round 1) -----------------------------
+
+    /// <summary>`b` at once does nothing and says why; after a second on screen it blocks <paramref name="id"/>.</summary>
+    void BlocksOnlyAfterThePause(ConsoleScreen screen, string id)
+    {
+        screen.HandleKey(new Key('b'));
+        Assert.Empty(blocked);
+        Assert.Contains("just taken its place", Screen(), StringComparison.Ordinal);
+        time.Advance(ProjectView.NewQuestionPause);
+        screen.HandleKey(new Key('b'));
+        Assert.Equal([id], blocked);
+    }
+
+    void SecondTakesThePlaceOfFirst() =>
+        Permissions(Closed(Undo("w1"), PermissionState.Allowed), Undo("w2", "tester", seconds: 60));
+
+    /// <summary>A real dialog is open for 5 seconds; <paramref name="change"/> happens under it, with the polls going on.</summary>
+    void UnderADialog(ConsoleScreen screen, Action change)
+    {
+        using var dialog = new TextDialog("a text", "words");
+        var session = h!.Begin(dialog);
+        change();
+        screen.Refresh();
+        time.Advance(TimeSpan.FromSeconds(5));
+        screen.Refresh();
+        h.App.End(session);
+    }
+
+    [Fact]
+    public void One_that_took_the_first_place_under_the_help_is_not_blocked_as_the_help_closes()
+    {
+        Permissions(Undo("w1"), Undo("w2", "tester", seconds: 60));
+        using var screen = Show();
+        screen.HandleKey(new Key('?'));
+        SecondTakesThePlaceOfFirst();
+        screen.Refresh();
+        time.Advance(TimeSpan.FromSeconds(2));
+        screen.Refresh();
+        screen.HandleKey(new Key('?'));
+
+        BlocksOnlyAfterThePause(screen, "w2");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_that_took_the_first_place_under_a_dialog_is_not_blocked_as_the_dialog_closes(bool overview)
+    {
+        model.View = overview ? ConsoleView.Overview : Project;
+        Permissions(Undo("w1"), Undo("w2", "tester", seconds: 60));
+        using var screen = Show();
+        dialogs.WhileOpen = () => UnderADialog(screen, SecondTakesThePlaceOfFirst);
+        screen.HandleKey(new Key('v'));
+
+        BlocksOnlyAfterThePause(screen, "w2");
+    }
+
+    [Fact]
+    public void One_that_took_the_first_place_while_another_screen_was_open_is_not_blocked_on_the_way_back()
+    {
+        Permissions(Undo("w1"), Undo("w2", "tester", seconds: 60));
+        using (Show())
+        {
+        }
+        model.View = new ConsoleView.Feed("p1");
+        using (var feed = Show())
+        {
+            SecondTakesThePlaceOfFirst();
+            feed.Refresh();
+            time.Advance(TimeSpan.FromSeconds(5));
+            feed.Refresh();
+        }
+        model.View = Project;
+        using var screen = Show();
+
+        BlocksOnlyAfterThePause(screen, "w2");
+    }
+
+    [Fact]
+    public void A_pause_that_was_covered_starts_again()
+    {
+        Permissions(Undo("w1"), Undo("w2", "tester", seconds: 60));
+        using var screen = Show();
+        SecondTakesThePlaceOfFirst();
+        screen.Refresh();
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        screen.HandleKey(new Key('?'));
+        time.Advance(TimeSpan.FromSeconds(5));
+        screen.Refresh();
+        screen.HandleKey(new Key('?'));
+
+        BlocksOnlyAfterThePause(screen, "w2");
+    }
+
+    [Fact]
+    public void One_that_took_the_first_place_since_the_last_redraw_is_not_blocked()
+    {
+        Permissions(Undo("w1"), Undo("w2", "tester", seconds: 60));
+        using var screen = Show();
+        SecondTakesThePlaceOfFirst();
+
+        BlocksOnlyAfterThePause(screen, "w2");
+    }
+
+    [Fact]
+    public void One_that_did_not_change_under_a_dialog_is_blocked_at_once()
+    {
+        Permissions(Undo("w1"));
+        using var screen = Show();
+        dialogs.WhileOpen = () => UnderADialog(screen, () => { });
+        screen.HandleKey(new Key('v'));
+
+        screen.HandleKey(new Key('b'));
+
+        Assert.Equal(["w1"], blocked);
     }
 
     [Fact]

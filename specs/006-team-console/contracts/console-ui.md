@@ -51,7 +51,8 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   closed it yet) and `[b] block`. They do not count in "For you". On a low terminal one line is left: key, time, agent. The
   overview lists those of all projects below the questions, two lines each, the first three. `b` blocks **the first one
   shown**, at once and without a question; the server says if it is too late. For 1 s after another approval left the first
-  place `b` does nothing. An offline project blocks nothing, and its windows go when their time is up.
+  place `b` does nothing; the second counts only while the list is on screen, not under the help, a dialog, "terminal too
+  small" or on another screen. An offline project blocks nothing, and its windows go when their time is up.
 - **Whom a request is with** (010): `ask` is for the human; `lead` and `undo` are not. The activity header shows
   `permission (undo 0:24)`.
 - **Keys meant for something else decide nothing** (a notice says why):

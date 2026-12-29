@@ -64,8 +64,6 @@ public abstract class ConsoleScreen : Window, IOpenScreen
     private int footerRows = 1;
     private (string Text, DateTimeOffset Until)? shown;
     private bool help;
-    private string? firstWindow; // the approval `b` would block, as drawn last
-    private DateTimeOffset? windowLeft; // when the one before it went away
 
     private ConsolePrompts Prompts => Model.Prompts;
 
@@ -165,12 +163,6 @@ public abstract class ConsoleScreen : Window, IOpenScreen
     {
         BeforeRender();
         Observe();
-        var window = Windows is { Count: > 0 } windows ? windows[0].Permission.Id : null;
-        if (window != firstWindow)
-        {
-            windowLeft = firstWindow is null ? windowLeft : Time.GetUtcNow();
-            firstWindow = window;
-        }
         if (shown is { } s && Time.GetUtcNow() >= s.Until)
         {
             shown = null;
@@ -252,6 +244,8 @@ public abstract class ConsoleScreen : Window, IOpenScreen
         {
             Prompts.ShowNoQuestions();
         }
+        var windows = Windows;
+        Prompts.ShowWindow(windows is { Count: > 0 } ? windows[0].Permission.Id : null, windows is not null && !covered && !help, now);
     }
 
     /// <summary>The user selected the question to answer: it needs no pause, unless what was there before was too new.</summary>
@@ -413,7 +407,7 @@ public abstract class ConsoleScreen : Window, IOpenScreen
             return;
         }
         var window = windows[0];
-        if (windowLeft is { } at && Time.GetUtcNow() - at < ConsolePrompts.NewQuestionPause)
+        if (Prompts.WindowJustChanged(Time.GetUtcNow()))
         {
             ShowStatus("Not blocked: this approval has just taken its place on screen. Read it, then block.", result: false);
             return;

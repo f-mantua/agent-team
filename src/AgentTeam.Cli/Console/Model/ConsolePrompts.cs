@@ -76,6 +76,7 @@ public sealed class ConsolePrompts
         closing = new CancellationTokenSource();
         Screen = null;
         HideQuestions();
+        HideWindows();
         mayAsk.Clear();
         confirmShown = null;
         var open = confirmations.ToList();
@@ -157,4 +158,34 @@ public sealed class ConsolePrompts
 
     /// <summary>True while the question on screen is too new to answer.</summary>
     public bool JustCameUp(DateTimeOffset now) => restart || (changed is { } at && now - at < NewQuestionPause);
+
+    // ---- the lead's approval `b` blocks (010) --------------------------------------------------------------------------
+
+    private string? window; // the first one when the list was last on screen
+    private DateTimeOffset? windowLeft; // when another one was seen to have left the first place
+    private bool windowRestart; // its pause was covered before it was over
+    private DateTimeOffset windowSeen;
+
+    /// <summary>
+    /// Told at each refresh and key which approval `b` would block (null: none). After another one was in its place `b` waits
+    /// for <see cref="NewQuestionPause"/>, counted only while the list is <paramref name="visible"/>, as for the questions.
+    /// </summary>
+    public void ShowWindow(string? id, bool visible, DateTimeOffset now)
+    {
+        if (!visible)
+        {
+            HideWindows();
+            return;
+        }
+        if (windowRestart || (window is not null && window != id))
+        {
+            windowLeft = now;
+        }
+        (window, windowRestart, windowSeen) = (id, false, now);
+    }
+
+    private void HideWindows() => windowRestart |= windowLeft is { } at && windowSeen - at < NewQuestionPause;
+
+    /// <summary>True while the first approval on screen is too new there to block.</summary>
+    public bool WindowJustChanged(DateTimeOffset now) => windowLeft is { } at && now - at < NewQuestionPause;
 }
