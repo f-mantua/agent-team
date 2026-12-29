@@ -63,20 +63,56 @@ public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFix
         await Expect(outcome).ToContainTextAsync("reviewed build");
     }
 
-    [Fact]
-    public async Task Fast_browser_clock_keeps_the_approval_blockable_until_the_server_closes_it()
+    [Theory]
+    [InlineData(-120)]
+    [InlineData(40)]
+    public async Task Countdown_uses_server_time_and_ending_stays_blockable(int skew)
     {
-        var project = await board.SeedProjectAsync("fast-clock");
+        var project = await board.SeedProjectAsync("clock" + skew);
         var access = await new ProjectSeed(board, project).AnswerAccessAsync();
         var page = await board.NewPageAsync();
-        await page.Clock.InstallAsync(new() { TimeDate = DateTime.UtcNow.AddSeconds(40) });
+        await page.Clock.InstallAsync(new() { TimeDate = DateTime.UtcNow.AddSeconds(skew) });
         var id = await DecideAsync(project, "approve");
         await page.GotoAsync(access.Url);
         var row = page.GetByTestId($"undo-{id}");
+        await Expect(row.Locator(".q-expiry")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^(2[0-9]|30)s left$"));
+        // Simulate losing fresh clock samples while the server still accepts the block.
+        await page.RouteAsync("**/board/view", route => route.AbortAsync());
+        await page.Clock.FastForwardAsync(31000);
         await Expect(row).ToContainTextAsync("ending");
         await row.GetByRole(AriaRole.Button, new() { Name = "Block" }).ClickAsync();
         await Expect(row).ToHaveCountAsync(0);
         await Expect(page.GetByTestId("feed")).ToContainTextAsync("blocked");
+    }
+
+    [Fact]
+    public async Task Earlier_deadline_under_the_pointer_requires_a_retry_after_the_pause()
+    {
+        var project = await board.SeedProjectAsync("sooner");
+        var access = await new ProjectSeed(board, project).AnswerAccessAsync();
+        var page = await board.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(access.Url);
+        await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live");
+        var first = await DecideAsync(project, "approve", 90);
+        var original = page.GetByTestId($"undo-{first}");
+        var box = (await original.GetByRole(AriaRole.Button).BoundingBoxAsync())!;
+        var x = box.X + box.Width / 2;
+        var y = box.Y + box.Height / 2;
+        await page.Mouse.MoveAsync(x, y);
+        await page.Clock.PauseAtAsync(await page.EvaluateAsync<string>("new Date(Date.now() + 2000).toISOString()"));
+        var sooner = await DecideAsync(project, "approve", 30, "b");
+        var replacement = page.GetByTestId($"undo-{sooner}");
+        await Expect(replacement).ToBeVisibleAsync();
+
+        await page.Mouse.ClickAsync(x, y);
+        await Expect(page.Locator("#permissions output")).ToContainTextAsync("Approvals moved");
+        await Expect(replacement).ToBeVisibleAsync();
+        await page.Clock.FastForwardAsync(1100);
+        await page.Mouse.ClickAsync(x, y);
+        await Expect(replacement).ToHaveCountAsync(0);
+        await Expect(page.Locator("#permissions output")).ToContainTextAsync("Blocked");
+        await Expect(original).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -151,6 +187,7 @@ public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFix
     }
 
     [Theory]
+    [InlineData(404, "permission_not_found", "too late to block")]
     [InlineData(409, "already_answered", "too late to block")]
     [InlineData(401, "unauthorized", "Answer access expired")]
     public async Task Refused_block_explains_the_failure_and_removes_the_control(int status, string code, string expected)
@@ -159,6 +196,7 @@ public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFix
         var access = await new ProjectSeed(board, project).AnswerAccessAsync();
         var id = await DecideAsync(project, "approve");
         var page = await board.NewPageAsync();
+        await page.Clock.InstallAsync();
         await page.RouteAsync($"**/permissions/{id}/answer", route => route.FulfillAsync(new()
         {
             Status = status, Json = new { code, message = "It is too late to block: the action was already allowed." },
@@ -168,6 +206,9 @@ public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFix
         await button.ClickAsync();
         await Expect(page.Locator("#permissions output")).ToContainTextAsync(expected);
         await Expect(button).ToHaveCountAsync(0);
+        await page.Clock.FastForwardAsync(6000);
+        if (status == 401) await Expect(page.Locator("#permissions output")).ToContainTextAsync(expected);
+        else await Expect(page.Locator("#permissions")).ToBeHiddenAsync();
     }
 
     [Theory]

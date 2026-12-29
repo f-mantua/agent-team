@@ -485,10 +485,19 @@ async function start() {
     resetConnection();
     renderSwitcher();
 
+    async function readView() {
+      const start = performance.now();
+      const next = await api.get('/board/view');
+      if (mine === run && next.project.id === projectId) {
+        permissions.syncClock(next.generatedAt, (start + performance.now()) / 2);
+      }
+      return next;
+    }
+
     // Board view: initial load with retry, then a refresh every 5 s and (throttled) after relevant events.
     for (let attempt = 0; view === undefined; attempt += 1) {
       try {
-        const next = await api.get('/board/view');
+        const next = await readView();
         if (mine !== run) return;
         if (next.project.id !== projectId) throw new Error("Unexpected board project");
         api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId), storageGet(WRITE_KEY(projectId)));
@@ -517,7 +526,7 @@ async function start() {
       refreshing = true;
       if (router.route.view === 'agents') loadUsage();
       lastRefresh = Date.now();
-      const [next] = await Promise.all([guarded(() => api.get('/board/view')), loadQuestions()]);
+      const [next] = await Promise.all([guarded(readView), loadQuestions()]);
       refreshing = false;
       if (next && mine === run) showView(next);
     }

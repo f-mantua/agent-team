@@ -34,6 +34,7 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
   let generation = 0;
   let revision = 0;
   let noticeTimer;
+  let serverOffset;
 
   function setNotice(text, temporary = false) {
     clearTimeout(noticeTimer);
@@ -45,8 +46,9 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
   }
 
   function tick() {
+    const now = serverOffset === undefined ? Date.now() : performance.now() + serverOffset;
     for (const row of windows.values()) {
-      const seconds = Math.ceil((row.until - Date.now()) / 1000);
+      const seconds = Math.ceil((row.until - now) / 1000);
       // A fast browser clock must never close a window the server still accepts.
       row.time.textContent = seconds > 0 ? seconds + 's left' : 'ending';
     }
@@ -93,8 +95,9 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
         onUnauthorized();
         setNotice('Answer access expired or revoked.');
       } else {
-        setNotice(error.message || 'Block failed. Try again.');
-        if (error.status === 409 || error.status === 404) {
+        const final = error.status === 409 || error.status === 404;
+        setNotice(error.message || 'Block failed. Try again.', final);
+        if (final) {
           closed.add(p.id);
           remove(p.id);
         } else button.disabled = false;
@@ -155,6 +158,11 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
   }
 
   return {
+    // Estimate server time at the request midpoint, then count elapsed time independently of the device clock.
+    syncClock(generatedAt, midpoint) {
+      const serverTime = Date.parse(generatedAt);
+      if (Number.isFinite(serverTime)) serverOffset = serverTime - midpoint;
+    },
     refresh,
     async start() {
       refresh();
@@ -168,6 +176,7 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
     reset() {
       generation++;
       revision++;
+      serverOffset = undefined;
       guardedUntil.length = 0;
       closed.clear();
       windows.clear();
