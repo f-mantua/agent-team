@@ -159,6 +159,52 @@ public class WiderPermissionsTests
         Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: forged)));
     }
 
+    /// <summary>What git needs to take a folder for a repository; without one of them it goes on looking above.</summary>
+    [Theory]
+    [InlineData()]
+    [InlineData("objects", "refs")]
+    [InlineData("HEAD", "refs")]
+    [InlineData("HEAD", "objects")]
+    [InlineData("HEAD=nonsense", "objects", "refs")]
+    public void A_dot_git_folder_that_is_no_repository_does_not_count(params string[] content)
+    {
+        // T-82: an empty /tmp/.git made every folder below /tmp the same repository.
+        using var dirs = new TempDirs();
+        var git = Directory.CreateDirectory(Path.Combine(dirs.Root, ".git")).FullName;
+        foreach (var name in content)
+        {
+            if (name.StartsWith("HEAD", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(git, "HEAD"), name == "HEAD" ? "ref: refs/heads/main\n" : "nonsense\n");
+            }
+            else
+            {
+                Directory.CreateDirectory(Path.Combine(git, name));
+            }
+        }
+        var other = dirs.NewDir("other");
+
+        Assert.False(WiderPermissions.InWorktreeOfSameRepository(other, dirs.Project));
+        Assert.Contains("outside the project", Assert.Single(WiderPermissions.ForStart(null, dirs.Project, Spec(workdir: other))), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // HEAD holds the hash of a commit
+    public void Two_folders_of_one_real_repository_count_also_with_an_empty_dot_git_between(bool detached)
+    {
+        using var dirs = new TempDirs();
+        Git(dirs.Root, "init", "-q");
+        Git(dirs.Root, "commit", "-q", "--allow-empty", "-m", "init");
+        if (detached)
+        {
+            Git(dirs.Root, "checkout", "-q", "--detach");
+        }
+        Directory.CreateDirectory(Path.Combine(dirs.Project, ".git"));
+
+        Assert.True(WiderPermissions.InWorktreeOfSameRepository(dirs.NewDir("other"), dirs.Project));
+    }
+
     [Theory]
     [InlineData(PermissionProfile.ReadOnly, PermissionProfile.Ask)]
     [InlineData(PermissionProfile.Ask, PermissionProfile.Edits)]
