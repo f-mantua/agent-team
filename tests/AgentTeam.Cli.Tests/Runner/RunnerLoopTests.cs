@@ -1951,6 +1951,23 @@ public class RunnerLoopTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Rotation_without_attach_starts_no_turn_for_an_old_unacked_message(bool manual)
+    {
+        await using var f = await StartAsync();
+        await f.SendAsync("old, handled by a turn, never acked");
+        await DeliverAsync(f); // delivered in an earlier runner's life, no longer pending
+        f.Agent = f.Agent with { NewSession = manual, RotateAbove = 100 };
+        f.Files.WriteState(Previous(f) with { ContextTokens = 101 });
+        f.Start();
+        await Eventually(() => f.Events().Contains("session_reset"), "rotated");
+        await Eventually(() => f.Events().Contains("waiting"), "waiting after rotation");
+        Assert.Empty(f.Host.Turns);
+        Assert.Empty(f.State.PendingMessages);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Rotation_recovers_a_message_read_by_attach_after_the_last_poll(bool manual)
     {
         await using var f = await StartAsync(1000);

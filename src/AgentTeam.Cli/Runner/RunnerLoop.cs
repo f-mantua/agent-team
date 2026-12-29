@@ -491,13 +491,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     async Task<bool> RotateAsync(CancellationToken ct)
     {
-        var (session, held) = await AcquireSessionAsync([], ct);
+        var (session, held, waited) = await AcquireSessionAsync([], ct);
         using (session)
         {
             if (session == null || StopRequested()) return false;
-            // Manual rotation at startup goes through pending-message recovery instead.
+            // Without an attach, scanning the inbox would replay old unacked work after restart.
             // Attach may have read more messages without acknowledging them since the last poll.
-            carried = await StillUnackedAsync(held, ct);
+            carried = waited ? await StillUnackedAsync(held, ct) : held;
             Save(state with
             {
                 SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
@@ -606,7 +606,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 return TurnEnd.Stop;
             }
             FileLock? sessionLock;
-            (sessionLock, messages) = await AcquireSessionAsync(messages, ct);
+            (sessionLock, messages, _) = await AcquireSessionAsync(messages, ct);
             if (sessionLock is null) return TurnEnd.Stop;
             TurnReport report;
             int exitCode;
@@ -1275,10 +1275,10 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     // Inbox reads mark messages delivered. Keep the refreshed batch and persist its IDs for crash recovery.
-    async Task<(FileLock? Session, List<MessageDto> Batch)> AcquireSessionAsync(List<MessageDto> batch, CancellationToken ct, bool rateLimited = false)
+    async Task<(FileLock? Session, List<MessageDto> Batch, bool Waited)> AcquireSessionAsync(List<MessageDto> batch, CancellationToken ct, bool rateLimited = false)
     {
         var session = files.TryLockSession();
-        if (session is not null) return (session, batch);
+        if (session is not null) return (session, batch, false);
         Log("attach_wait");
         if (!rateLimited && state.State != RunnerStatus.Starting)
             Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
@@ -1310,7 +1310,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             await ObserveAttachAsync(async token => { batch = await StillUnackedAsync(batch, token); }, ct);
             if (wasEmpty) since = time.GetTimestamp();
         }
-        return (session, batch);
+        return (session, batch, true);
     }
 
     // A slow server must not leave the runner stuck on a notice after detach or a stop request.
@@ -1359,7 +1359,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
             // Observe the whole attach, even if the limit expires meanwhile. Release the lock
             // immediately on detach so another attach can start during the remaining pause.
-            var (session, refreshed) = await AcquireSessionAsync(batch, ct, rateLimited: true);
+            var (session, refreshed, _) = await AcquireSessionAsync(batch, ct, rateLimited: true);
             if (session is null) return null;
             session.Dispose();
             batch = refreshed;
