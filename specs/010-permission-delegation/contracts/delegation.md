@@ -74,6 +74,8 @@ The check lists what is safe, not what is dangerous. These are therefore also un
   `time`, `env`…) and for readers that can also write or run something (`grep`, `rg`, `sort`, `uniq`, `tree`, `less`, `sed`, `awk`…);
 - a `sed` program with more than addresses and `p`, `d`, `q`, `=` or `s` (flags `g`, `p`, `i` and a number), and an `awk`
   program with more than comparisons, names, fields, strings and sums; a program read from a file;
+- a variable set in another way than `NAME=value`: `{NAME}>file`, `printf '%n' NAME`; variables after `time` count as those before a
+  command;
 - an option before the script file of a shell or interpreter that is not known to be harmless for that one;
 - anything after `ln` (or `cp -s`) in the same line: the link does not exist yet when the line is checked;
 - `rg --hidden`, `-u`, `--no-ignore`: they reach files that `rg` leaves out; `jobs -x`, which runs its words;

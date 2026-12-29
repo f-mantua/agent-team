@@ -4,7 +4,8 @@ namespace AgentTeam.Cli.Runner.Permit;
 
 /// <summary>
 /// Commands that read files but can also write or run something, and programs that run the rest of their line (010,
-/// contracts/delegation.md §2). Both are read by lists of what is safe: anything else is unclear.
+/// contracts/delegation.md §2). Both are read by lists of what is safe: anything else is unclear. An option whose value is
+/// optional somewhere (GNU or macOS) is `?`: the next word is then checked as a file; one with no common reading is not listed.
 /// </summary>
 public sealed partial class Classifier
 {
@@ -12,7 +13,7 @@ public sealed partial class Classifier
         "# E F G P i v w x c L l q s b H h n o z a U r R T I y e= f= m= A= B= C= d= D= extended-regexp fixed-strings basic-regexp perl-regexp " +
         "ignore-case no-ignore-case invert-match word-regexp line-regexp count files-with-matches files-without-match quiet silent no-messages " +
         "byte-offset with-filename no-filename line-number only-matching null null-data text recursive dereference-recursive initial-tab " +
-        "line-buffered version help color? colour? regexp= file= max-count= after-context= before-context= context= directories= devices= " +
+        "line-buffered version help color? colour? regexp= file= max-count= after-context= before-context= context? directories= devices= " +
         "include= exclude= exclude-dir= exclude-from= label= binary-files=");
 
     static readonly ShellOptions RgOptions = new(
@@ -32,7 +33,7 @@ public sealed partial class Classifier
         "c d D u i z f= s= w= count repeated unique ignore-case zero-terminated all-repeated? skip-fields= skip-chars= check-chars= version help");
 
     static readonly ShellOptions SedOptions = new(
-        "n E r s u z i? e= l= quiet silent regexp-extended separate unbuffered null-data posix in-place? expression= line-length= version help");
+        "n E r s u z i? e= quiet silent regexp-extended separate unbuffered null-data posix in-place? expression= line-length= version help");
 
     static readonly ShellOptions AwkOptions = new("F= v= field-separator= assign= version help");
 
@@ -65,7 +66,7 @@ public sealed partial class Classifier
     private static partial Regex BackupSuffix();
 
     /// <summary>jq shows the variables of the environment.</summary>
-    [GeneratedRegex(@"(?<![.\w""])env\b|\$ENV\b")]
+    [GeneratedRegex(@"(?<![.\w""])env\b|\$\s*ENV\b")]
     private static partial Regex JqEnvironment();
 
     /// <summary>jq reads the files these name, wherever they are.</summary>

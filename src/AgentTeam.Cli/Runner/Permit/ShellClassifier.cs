@@ -120,6 +120,10 @@ public sealed partial class Classifier
     [GeneratedRegex(@"[A-Za-z_]\w*")]
     private static partial Regex VariableName();
 
+    /// <summary>`%n` in the format of printf: it puts a number in the variable its argument names.</summary>
+    [GeneratedRegex(@"%[-+ #0'*.0-9]*[hjlLtz]*n")]
+    private static partial Regex PrintfCount();
+
     /// <summary>What stands before the path in a pathspec: `:(glob)`, `:!`, `:/`.</summary>
     [GeneratedRegex(@"^:(?:\([^)]*\)|[/!^]+:?)?")]
     private static partial Regex PathspecMagic();
@@ -310,6 +314,12 @@ public sealed partial class Classifier
                 }
                 words.Clear();
                 words.AddRange(parsed.Operands);
+                while (wrapper == "time" && words.Count > 0 && ShellReader.Assignment(words[0].Text) is { } timed)
+                {
+                    // Variables for the keyword of Bash; the program /usr/bin/time would run a file with this name.
+                    Variable(timed.Key, timed.Value.Contains('/') ? null : timed.Value);
+                    words.RemoveAt(0);
+                }
                 if (wrapper == "env")
                 {
                     if (words is [{ Text: "-" }, ..])
@@ -402,7 +412,8 @@ public sealed partial class Classifier
                     Add(Unclear, $"an option of {name}");
                 }
             }
-            else if (name is "read" or "mapfile" or "readarray" || (name == "printf" && texts.Exists(t => t.StartsWith("-v", StringComparison.Ordinal)))
+            else if (name is "read" or "mapfile" or "readarray"
+                || (name == "printf" && (texts.Exists(t => t.StartsWith("-v", StringComparison.Ordinal)) || PrintfCount().IsMatch(texts.Find(t => t != "--")?.Replace("%%", "") ?? "")))
                 || (name == "wait" && texts.Exists(t => ShortOptions(t).Contains('p'))))
             {
                 Add(Unclear, "a variable with a value that cannot be read here");

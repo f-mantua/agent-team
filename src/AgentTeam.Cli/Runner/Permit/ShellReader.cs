@@ -315,6 +315,11 @@ public sealed class ShellReader
             _word.Clear();
             _inWord = false;
         }
+        if (_word is { Length: > 2 } && _word[0] == '{' && _word[^1] == '}')
+        {
+            // `{PATH}>x`: Bash opens the file and puts the number of the stream in PATH.
+            throw new Unreadable("a variable set by a redirection");
+        }
         EndWord();
         var next = Peek();
         if (c == '<' && next == '<')
