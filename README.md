@@ -1,23 +1,25 @@
 # Agent Team
 
-A protocol and tooling that let AI agents running in different CLIs (GitHub Copilot CLI, Claude
-Code, …) work like a real team: tech lead, devs, testers, multiple teams. Each session stays a
-normal interactive session; messages go through a local server. `team up` can also start the
-whole team for you and wake each agent only when it has work.
+A protocol and tooling that let AI agents running in different CLIs (Claude Code, GitHub Copilot
+CLI, Codex CLI) work like a real team: tech lead, devs, testers, multiple teams. They pass work to
+each other through a local server, and you stay in charge. Open each session yourself, or let
+`team up` start the whole team and wake each agent only when it has work.
 
 - **Server** (Docker image or `team serve`): REST API + MCP server, a single SQLite database per
   instance holding multiple isolated projects.
 - **CLI** `team`: for the human and for agents (above all `team wait` in the background, to wake up
   when a message arrives).
-- **MCP**: 26 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`,
+- **MCP**: 30 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`,
   `add_comment`, …).
-- **Web board** (`team board --web`): a live, read-mostly page for the human with the kanban, the
-  team and the message feed.
+- **[Runners](#start-the-team-with-team-up)** (`team up`): start the agents, resume their sessions when
+  messages arrive, ask you for permissions and keep [usage within limits](#runner-usage-and-budgets).
+- **[Team console](#team-console)** (`team console`): all your projects and agents in one terminal.
+- **[Web board](#web-board)** (`team board --web`): live kanban, open questions, agents and message
+  feed, also [from your phone](#private-phone-access) on a private network.
 
-Protocol specification: [`docs/protocol/v1.md`](docs/protocol/v1.md) (version 1.1). Specs, plans
-and contracts: [`specs/001-team-messaging/`](specs/001-team-messaging/) and
-[`specs/002-web-board/`](specs/002-web-board/), [`specs/003-docker-and-binaries/`](specs/003-docker-and-binaries/),
-[`specs/005-agent-autostart/`](specs/005-agent-autostart/). Roadmap: [`ROADMAP.md`](ROADMAP.md).
+Protocol specification: [`docs/protocol/v2.md`](docs/protocol/v2.md) (version 2.0), which builds on
+[`v1.md`](docs/protocol/v1.md). Specs, plans and contracts of every feature: [`specs/`](specs/).
+Security model: [`SECURITY.md`](SECURITY.md). Roadmap: [`ROADMAP.md`](ROADMAP.md).
 
 ## Installation
 
@@ -41,7 +43,7 @@ irm https://raw.githubusercontent.com/f-mantua/agent-team/main/install.ps1 | iex
 The script downloads the executable for your system from the
 [latest release](https://github.com/f-mantua/agent-team/releases/latest), checks it against
 `SHA256SUMS` and, if the folder is not on your PATH, prints the line to add (it never edits your
-profile). A given version: `… | sh -s -- 0.2.0`. To upgrade, run it again. Supported: linux-x64,
+profile). A given version: `… | sh -s -- 0.3.0`. To upgrade, run it again. Supported: linux-x64,
 linux-arm64 (glibc), osx-x64, osx-arm64, win-x64. The executables are not signed yet: on Windows
 SmartScreen may ask for "More info → Run anyway". Every executable and image carries a build
 provenance attestation: `gh attestation verify team-linux-x64 --repo f-mantua/agent-team` (or
@@ -170,15 +172,24 @@ Keep in mind:
 ## Usage in 2 minutes
 
 ```bash
-docker compose up -d                        # or `team serve` in a dedicated terminal, NEVER inside an agent
+# The server must be running (see Installation). With Docker, in every terminal you use:
+export AGENT_TEAM_SERVER=https://127.0.0.1:5199   # not needed with `team serve`
 
 cd ~/projects/shop
 team init --name shop                       # creates .team/config.json, .mcp.json, TEAM.md
 team watch                                  # in another terminal: see all the traffic
 ```
 
+Enroll each agent once, with a single-use invitation (`team up` does this for you):
+
+```bash
+team invite dev-1 --role dev | team join dev-1 --role dev --cli claude --invite-stdin
+team invite tester --role tester | team join tester --role tester --cli copilot --invite-stdin
+```
+
 Open the agents in the project folder, each in its own terminal, and tell each one:
 *"Read TEAM.md. You are dev-1, role dev."* or *"… you are tester, role tester."*
+To have the agents started for you instead, see [Start the team with `team up`](#start-the-team-with-team-up).
 
 ### First launch: approve the MCP server
 
@@ -286,6 +297,22 @@ team stop --all                 # stop after the current turns (--now interrupts
 Details: [`specs/005-agent-autostart/`](specs/005-agent-autostart/) (contracts for `agents.json`,
 the runner, the adapters and `team permit`).
 
+### Let the lead answer permission requests (in progress)
+
+By default every permission question goes to you. With delegation on, the lead of the agent's team
+answers the ordinary ones, and you keep the sensitive ones: pushes, deletions outside the working
+folder, secrets, network access and wider permissions. Requests that cannot be read with certainty,
+the lead's own requests and those the lead does not answer in time also come to you. It is off unless
+you add it to `.team/agents.json`:
+
+```json
+"defaults": { "permissions": "ask", "delegation": { "lead": true } }
+```
+
+Codex agents cannot ask during a turn: give them `"delegation": { "lead": false }`.
+`team permission list` shows the requests; `approve`, `deny` and `block` answer them. The `autopilot` route described in the
+[specification](specs/010-permission-delegation/) is not finished yet.
+
 ### Runner usage and budgets
 
 Use `team runners` or the Agents view of the web board to compare today's usage (UTC)
@@ -352,25 +379,29 @@ says the terminal is too small. Text from agents, logs and permission files is s
 ```bash
 team board --web              # creates a board link, prints it and opens it in your browser
 team board --web --no-open    # only print the link (e.g. to open it on another browser)
+team board --web --answer     # also answer the agents' questions and permission requests
+team board --web --write      # also create, assign, move and comment on tasks, and send directives
 team board --web --revoke     # revoke every board link of the project
 ```
 
 Run it as the human in the project folder (agents get `human_only`). The link carries a revocable
-board token in the URL fragment and works only on this machine (`127.0.0.1`). The page updates live
+board token in the URL fragment: treat it as a password. With the default server it works only on
+this machine; for a phone see [Private phone access](#private-phone-access). The page updates live
 (server-sent events, resuming after a server restart) and shows:
 
 - **Kanban**: one column per status (todo, doing, review, blocked, done); cards with number, title,
   assignee, time in status, blocked reason, open dependencies and comment count; filters by team,
   assignee and "hide done".
-- **Team**: every agent with role, CLI, status (idle, busy, waiting, offline), current tasks,
+- **Questions**: the open questions and permission requests for you; answer them with an `--answer` link.
+- **Agents**: every agent with role, CLI, status (idle, busy, waiting, offline), current tasks,
   reservations and unread messages; agents that need attention (offline, or unread messages while
-  not waiting) are highlighted.
+  not waiting) are highlighted. Open an agent to follow its runner's log live.
 - **Feed**: all the project's messages, newest first, filterable by agent, thread and type, with
   older pages on demand.
 - **Task detail**: click a card for description, history, related messages and comments, and add a
-  comment as the human.
+  comment as the human (`--write` link).
 
-Opening the board never marks messages as read for the agents. Comments and other writes require an explicit `--write` link.
+Opening the board never marks messages as read for the agents. The plain link is read-only.
 
 ## Protocol rules in brief
 
