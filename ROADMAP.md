@@ -4,7 +4,7 @@
 - One server per machine, a single database per instance, multiple isolated projects.
 - Messages, wait/wake-up, `local` task board, contracts, file reservations, multiple teams.
 - Surfaces: local REST API, MCP server, `team` CLI.
-- Supported agent CLIs: GitHub Copilot CLI, Claude Code.
+- Supported agent CLIs: GitHub Copilot CLI, Claude Code, Codex CLI.
 
 ### 001 — Team messaging (done: `specs/001-team-messaging`)
 
@@ -30,28 +30,31 @@
   with no model involved and runs a headless turn of Claude Code or Copilot CLI on the agent's own
   session when messages arrive; permissions as questions to the human (`team permit`).
 - Next steps: **herdr backend** (to evaluate, spike first): run agents in [herdr](https://github.com/herdrdev/herdr) panes (Apache-2.0) instead of headless, driven by the runner through herdr's socket API (`agent start`, `agent.prompt`, `agent.wait`), so the human sees every agent live; agent activity on the web board; inbox paging with a cursor (runner recovery beyond 500 pending messages) (runner output and CLI hooks, `POST agents/{name}/activity`);
-  Codex and Gemini/Antigravity adapters; runner state in the agents' DTOs.
+  Gemini/Antigravity adapter; runner state in the agents' DTOs.
 
-### 006 — Team console (in review: `specs/006-team-console`; the web board's project switcher is still to come)
-- `team console`: a terminal UI for the human over all known projects: overview with permission questions
-  (`y`/`n`), project and agent views with live board, feed and logs, attach and return, start/stop/restart,
-  messages, directives, tasks, a palette for any `team` command, adding agents from profiles, forgetting
-  projects. Terminal.Gui, +2.1 MiB on the single-file linux-x64 binary (limit 5 MB).
+### 006 — Team console (done: `specs/006-team-console`)
+- `team console`: a terminal UI for the human over all known projects: permission questions (`y`/`n`),
+  agents with their live activity, attach and return, start/stop/restart, messages, directives, tasks,
+  a palette for any `team` command, adding agents from profiles. Project switcher on the web board.
 - Next: the **herdr backend** (see 005 next steps) now has a place to show its panes.
 
-### Next: 004 — Network and phone
-Prerequisites before the server may listen beyond loopback:
-- **Invitations**: `team invite dev-1 --role dev` (one use, short-lived, bound to project, name, role
-  and team); `join` requires one; resuming an existing agent requires that agent's token.
-- **Administration token** for listing and creating projects (generated at first start).
-- `serve --host` beyond loopback refused without an explicit network mode; TLS (built in or a
-  documented reverse proxy) in that mode.
-- Rate limits and caps: messages per agent per minute, concurrent event streams and waits per token.
-- Per-session token revocation and token expiry with renewal.
+### 007 — Board v2 (done: `specs/007-board-v2`)
+- Questions answered from the web with a separate answer link, agent views with a live runner log.
 
-Then the features:
-- The board on other devices (phone): QR code, a page for small screens, Tailscale or HTTPS.
-- Web write actions: create, assign and move tasks, send directives from the board.
+### 008 — Codex adapter (done: `specs/008-codex-adapter`)
+- Codex CLI agents run by `team up`, next to Claude Code and Copilot CLI.
+
+### 004 — Network and phone (done: `specs/004-network-and-phone`)
+- Single-use invitations, owner administration, session expiry, renewal and revocation, protocol 2.0.
+- Explicit network mode with TLS; the board on a phone through a QR code; tasks and directives from
+  the web with a write link.
+
+### 009 — Usage management (done: `specs/009-usage-management`)
+- Tokens and estimated costs per agent, hourly and daily caps, session rotation.
+
+### In progress: 010 — Permission delegation (`specs/010-permission-delegation`)
+- Done: the lead answers ordinary permission requests, sensitive ones always reach the human (off by default).
+- Next: autopilot for actions inside the agent's own scope.
 
 ### Later
 - **Agent isolation**: agents under a separate OS account or container that cannot read the human's
