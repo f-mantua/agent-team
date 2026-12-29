@@ -7,6 +7,8 @@
 #   ./scripts/check.sh --dist     also publishes the self-contained executable of this platform and runs it
 #   ./scripts/check.sh --docker   also builds the Docker image and runs it (Docker required)
 #   (flags can be combined; the install.sh tests always run)
+#
+# The tests run in phases, each with its own summary; the last lines have the result of each phase.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,10 +39,33 @@ if [[ $browser -eq 1 ]]; then
     [[ -x "$node" ]] || node="$out/node/$platform/node.exe"
     # On CI runners also install the system libraries Chromium needs (uses sudo).
     "$node" "$out/package/cli.js" install ${CI:+--with-deps} chromium
-    export AGENT_TEAM_BROWSER_TESTS=require
-else
-    export AGENT_TEAM_BROWSER_TESTS=skip
 fi
 
-# exit code 8 = test project with no tests (still empty): not an error
-dotnet test --solution AgentTeam.slnx --no-build --ignore-exit-code 8
+# The tests run in phases, one after the other (T-47): the load of the other suites makes the wake-up times of LoadTests
+# fail, and the load from Chromium those of any suite. Every phase runs, also after one that failed.
+failed=0
+results=""
+phase() {
+    local name=$1 result=passed start=$SECONDS
+    shift
+    echo "== $name"
+    "$@" || { result=FAILED; failed=1; }
+    results+="   $result  $name ($((SECONDS - start)) s)"$'\n'
+}
+
+load=AgentTeam.E2E.Tests.LoadTests
+apart=(--filter-not-class "$load")
+[[ $browser -eq 0 ]] || apart+=(--filter-not-namespace AgentTeam.Board.Tests)
+
+export AGENT_TEAM_BROWSER_TESTS=skip
+# exit code 8 = no tests in a project (still empty, or left to a later phase): not an error here, but one in the others
+phase "all suites" dotnet test --solution AgentTeam.slnx --no-build --ignore-exit-code 8 "${apart[@]}"
+phase "LoadTests" dotnet test --project tests/AgentTeam.E2E.Tests/AgentTeam.E2E.Tests.csproj --no-build --filter-class "$load"
+if [[ $browser -eq 1 ]]; then
+    export AGENT_TEAM_BROWSER_TESTS=require
+    phase "Board.Tests with the browser" dotnet test --project tests/AgentTeam.Board.Tests/AgentTeam.Board.Tests.csproj --no-build
+fi
+
+# Each phase has its own summary above: this one is for all of them.
+printf '== check.sh: %s s\n%s' "$SECONDS" "$results"
+exit $failed
