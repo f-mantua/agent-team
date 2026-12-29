@@ -68,6 +68,8 @@ alias, unbalanced quotes, an unknown tool with no readable inputs, a check that 
 The check lists what is safe, not what is dangerous. These are therefore also unclear:
 
 - any shell form it does not know, every unquoted `{` included, except `{}` and one plain word (`HEAD@{1}`);
+- a line joined to the next one (backslash and line break) anywhere but after a blank between two words: Bash joins them before it
+  reads the line, so `$` and `(…)` on the two sides are a command substitution;
 - an option that is not in the list kept for the command, for programs that run the rest of the line (`timeout`, `nice`,
   `time`, `env`…) and for readers that can also write or run something (`grep`, `rg`, `sort`, `uniq`, `tree`, `less`, `sed`, `awk`…);
 - a `sed` program with more than addresses and `p`, `d`, `q`, `=` or `s` (flags `g`, `p`, `i` and a number), and an `awk`
