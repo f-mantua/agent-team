@@ -156,6 +156,52 @@ public sealed class AnswerActionTests : IAsyncLifetime
         Assert.DoesNotContain(await BeDevInboxAsync(), m => m.Type == MessageType.Answer);
     }
 
+    // ---- 010 T024: the block key ----------------------------------------------------------------------------------
+
+    async Task<UndoWindow> ApprovedAsync()
+    {
+        await h.JoinAsync("tl", "lead");
+        Assert.Equal(0, (await h.RunAsync("--as", "tl", "busy")).ExitCode);
+        using var api = Client.TeamApiClient.Create(h.Environment(), project.Server, new CredentialStore(h.Dirs.DataDir).Get(project.ProjectId, "be-dev"));
+        var p = await api.CreatePermissionAsync(project.ProjectId, new CreatePermissionRequest
+        {
+            Tool = "Bash", Request = "tool \"Bash\", input command=\"make\", in \"/w\"", Route = PermissionRoute.Lead, Reason = "not in the rules", UndoSeconds = 60,
+        }, TestContext.Current.CancellationToken);
+        var res = await h.RunAsync("--as", "tl", "permission", "approve", p.Id, "--reason", "needed", "--json");
+        return new UndoWindow(project.ProjectId, res.Json<PermissionDto>());
+    }
+
+    async Task<PermissionDto> StateAsync() =>
+        Assert.Single((await h.RunAsync("--as", "human", "permission", "list", "--all", "--json")).Json<List<PermissionDto>>());
+
+    [Fact]
+    public async Task B_blocks_the_approval_as_human_and_a_second_one_is_told_it_is_closed()
+    {
+        var window = await ApprovedAsync();
+        var actions = new ConsoleActions(Env());
+
+        var first = await actions.BlockAsync(project, window, TestContext.Current.CancellationToken);
+        var second = await actions.BlockAsync(project, window, TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ActionResult(true, "Blocked be-dev (Bash): the action will not run."), first);
+        Assert.Equal(PermissionState.Blocked, (await StateAsync()).State);
+        Assert.False(second.Ok);
+        Assert.Equal("Not blocked: This request is already blocked.", second.Text);
+    }
+
+    [Fact]
+    public async Task A_block_that_cannot_be_sent_is_a_failed_result()
+    {
+        var window = await ApprovedAsync();
+        var actions = new ConsoleActions(Env());
+
+        var stranger = await actions.BlockAsync(project with { ProjectId = "01JZZZZZZZZZZZZZZZZZZZZZZZ" }, window, TestContext.Current.CancellationToken);
+
+        Assert.False(stranger.Ok);
+        Assert.StartsWith("Not blocked: no human token", stranger.Text, StringComparison.Ordinal);
+        Assert.Equal(PermissionState.Undo, (await StateAsync()).State);
+    }
+
     [Fact]
     public async Task A_server_error_is_a_failed_result_not_an_exception()
     {

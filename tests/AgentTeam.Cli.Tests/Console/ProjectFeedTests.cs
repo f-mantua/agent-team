@@ -68,6 +68,10 @@ public sealed class ProjectFeedTests : IAsyncDisposable
 
         public Task<IReadOnlyList<MessageDto>> FeedAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<MessageDto>>([.. Recent]);
 
+        public List<PermissionDto> Requests { get; } = [];
+
+        public Task<IReadOnlyList<PermissionDto>> PermissionsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<PermissionDto>>([.. Requests]);
+
         public async IAsyncEnumerable<EventDto> EventsAsync(string? lastEventId, [EnumeratorCancellation] CancellationToken ct)
         {
             Connections.Enqueue(lastEventId);
@@ -226,6 +230,56 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         Assert.Equal("m00250", Snapshot().Feed[^1].Id);
     }
 
+    static PermissionDto Permission(int n, PermissionState state) => new()
+    {
+        Id = $"r{n:D5}", Agent = "be-dev@default", Tool = "Bash", Request = "tool \"Bash\"", RouteReason = "x", State = state, CreatedAt = T0,
+    };
+
+    static EventDto Changed(int n, PermissionState state) => new()
+    {
+        Id = $"p{n:D5}", At = T0, Actor = "system", Kind = state == PermissionState.Lead ? EventKinds.PermissionRequested : EventKinds.PermissionChanged,
+        SubjectId = $"r{n:D5}",
+        Data = System.Text.Json.JsonSerializer.SerializeToNode(Permission(n, state), TeamJson.Options)!.AsObject(),
+    };
+
+    (string Id, PermissionState State)[] Requests() => [.. Snapshot().Permissions.Select(p => (p.Id, p.State))];
+
+    /// <summary>010 T024.</summary>
+    [Fact]
+    public async Task Permission_requests_come_with_the_first_page_and_follow_their_events()
+    {
+        source.Requests.AddRange([Permission(2, PermissionState.Undo), Permission(1, PermissionState.Allowed)]); // newest first
+        Start();
+        await Eventually(() => source.Connections.Count == 1, "stream opened");
+        Assert.Equal([("r00001", PermissionState.Allowed), ("r00002", PermissionState.Undo)], Requests());
+
+        // The stream starts at the board's last event, which is older than the page: it repeats what is already known.
+        await source.Events.Writer.WriteAsync(Changed(1, PermissionState.Lead), cts.Token);
+        await source.Events.Writer.WriteAsync(Changed(2, PermissionState.Lead), cts.Token);
+        await source.Events.Writer.WriteAsync(Changed(3, PermissionState.Lead), cts.Token);
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Requests().Length == 3, "the new request");
+        Assert.Equal([PermissionState.Allowed, PermissionState.Undo, PermissionState.Lead], Requests().Select(r => r.State));
+
+        await source.Events.Writer.WriteAsync(Changed(2, PermissionState.Blocked), cts.Token);
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Requests()[1].State == PermissionState.Blocked, "the block");
+    }
+
+    [Fact]
+    public async Task Only_closed_requests_are_dropped_to_keep_the_newest_200()
+    {
+        source.Requests.Add(Permission(1, PermissionState.Undo));
+        Start();
+        await Eventually(() => source.Connections.Count == 1, "stream opened");
+
+        for (var i = 2; i <= 250; i++)
+        {
+            await source.Events.Writer.WriteAsync(Changed(i, PermissionState.Denied), cts.Token);
+        }
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Requests() is { Length: 200 } r && r[^1].Id == "r00250", "capped requests");
+
+        Assert.Equal(("r00001", PermissionState.Undo), Requests()[0]);
+    }
+
     [Fact]
     public async Task A_dropped_stream_is_offline_with_the_last_snapshot_and_reconnects_from_a_new_snapshot()
     {
@@ -347,6 +401,7 @@ public sealed class ProjectFeedServerSourceTests : IAsyncLifetime
 
         Assert.Equal("shop", board.Project.Name);
         Assert.Equal(["first", "second"], feed.Select(m => m.Body));
+        Assert.Empty(await source.PermissionsAsync(ct));
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(TimeSpan.FromSeconds(10));

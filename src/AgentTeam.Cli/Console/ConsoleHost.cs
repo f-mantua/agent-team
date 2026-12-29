@@ -189,6 +189,9 @@ public sealed class ConsoleHost(ConsoleModel model, Func<IApplication> createApp
             Answer = (question, yes) => services is not null && model.Find(question.ProjectId) is { } project
                 ? services.Actions.AnswerAsync(project.Known, question, yes, CancellationToken.None)
                 : Task.FromResult(new ActionResult(false, "Not answered: the project is not known.")),
+            Block = window => services is not null && model.Find(window.ProjectId) is { } project
+                ? services.Actions.BlockAsync(project.Known, window, CancellationToken.None)
+                : Task.FromResult(new ActionResult(false, "Not blocked: the project is not known.")),
             Navigate = view =>
             {
                 model.View = view;

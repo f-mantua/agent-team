@@ -13,7 +13,7 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
 | **Overview** (`o`) | one block per known project: name, state, agents with state badges; on top, the **pending questions** of all projects (project · agent · tool · one-line request · time left), one line each, cut with `…`; more than fit scroll with the selection |
 | **Project** (`p` next; `1`–`9` on the overview) | left: the agents and the "For you" box; right: the selected agent's live activity (below) |
 | **Agent** (`l`, or Enter when no message is marked) | the same activity over the whole width, with the last turn (outcome, time, estimated cost labelled `≈$`) and queued messages under the header; `↑`/`↓` select a line, Enter opens its full text |
-| **Feed** (`f`) | the project's messages, one line each, newest last, "N more" when trimmed; `↑`/`↓` select, Enter opens the full text |
+| **Feed** (`f`) | the project's messages, one line each, newest last, "N more" when trimmed; `↑`/`↓` select, Enter opens the full text. Among them, in bold (010), the leads' answers to permission requests and the human's blocks: `architect approved be-dev [blocked]: <reason> · <action>`, with the outcome so far (`not run yet`, `waiting for you`, `allowed`, `denied`, `blocked`); Enter opens the whole request with every answer |
 | **Palette** (`:`) | one-line input with history (↑/↓), output pane below |
 
 ### Project view
@@ -46,6 +46,14 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
   (<cli>).`, `Answer yes or no. The request, all of the last line, as the agent wrote it:`, `tool`): the reason why the
   human is asked, tool, whole input and folder stay. If those words are not exactly these, or appear twice (the agent wrote
   them too), the text is shown as it is. The dialog has the text as sent.
+- **Lead approved (N)** (010): below "For you", only when there is one: the leads' approvals in their undo window, the one
+  that ends first with its action, the lead's reason, the time left (`0:24`; `ending` when it is over and the server has not
+  closed it yet) and `[b] block`. They do not count in "For you". On a low terminal one line is left: key, time, agent. The
+  overview lists those of all projects below the questions, two lines each, the first three. `b` blocks **the first one
+  shown**, at once and without a question; the server says if it is too late. For 1 s after another approval left the first
+  place `b` does nothing. An offline project blocks nothing, and its windows go when their time is up.
+- **Whom a request is with** (010): `ask` is for the human; `lead` and `undo` are not. The activity header shows
+  `permission (undo 0:24)`.
 - **Keys meant for something else decide nothing** (a notice says why):
   - `y`/`n` do nothing for 1 s after another question becomes the one they answer, or after its request text
     arrives: on the project screen when it takes the first place (also after none), on the overview when the
@@ -96,7 +104,8 @@ All shortcuts are bound at application level (R1) and inactive while a text fiel
 | Key | Where | Action (same rules as) |
 |---|---|---|
 | `y` / `n` | overview: the selected question; project: the first of "For you" | `team answer <id> yes|no` as human; no-op with a notice if no longer pending |
-| `v` | overview, project | the whole request of the question `y`/`n` would answer, in a dialog where `y`/`n` answer it |
+| `v` | overview, project | the whole request of the question `y`/`n` would answer, in a dialog where `y`/`n` answer it; without a question, the whole request of the approval `b` would block |
+| `b` | overview, project | block the lead's approval shown first (`team permission block <id>` as human; 010) |
 | `1`–`9` | overview | open that **project** |
 | `1`–`9` | project, agent | select that **agent** |
 | `Tab` / `Shift+Tab` | project, agent | next / previous agent (wraps around) |

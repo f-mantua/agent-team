@@ -37,6 +37,8 @@ public sealed class OverviewView : ConsoleScreen
     protected override PendingQuestion? Answerable =>
         Model.Questions.FirstOrDefault(q => q.QuestionId == Model.Selection.Get(QuestionList));
 
+    protected override IReadOnlyList<UndoWindow> Windows => Model.UndoWindows(Time.GetUtcNow());
+
     protected override void BeforeRender() =>
         Model.Selection.Reconcile(QuestionList, [.. Model.Questions.Select(q => q.QuestionId)]);
 
@@ -54,7 +56,10 @@ public sealed class OverviewView : ConsoleScreen
         }
         if (key == new Key('v'))
         {
-            ViewRequest(Answerable);
+            if (!ViewWindow())
+            {
+                ViewRequest(Answerable);
+            }
             return true;
         }
         if (key.AsRune.Value == 'F')
@@ -96,6 +101,7 @@ public sealed class OverviewView : ConsoleScreen
         var now = Time.GetUtcNow();
         whole.Clear();
         drawnFor = TerminalSize;
+        var windows = WindowRows(now);
         if (Model.Questions.Count == 0)
         {
             text.AppendLine("No pending questions.");
@@ -103,7 +109,7 @@ public sealed class OverviewView : ConsoleScreen
         else
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"Pending questions ({Model.Questions.Count})");
-            foreach (var q in QuestionsOnScreen(selected))
+            foreach (var q in QuestionsOnScreen(selected, windows.Count))
             {
                 // One line each: a row that wrapped would push the ones below it off the screen.
                 var row = (q.QuestionId == selected ? "> " : "  ") + Row(q, now);
@@ -114,6 +120,10 @@ public sealed class OverviewView : ConsoleScreen
                 }
                 text.AppendLine(line);
             }
+        }
+        foreach (var row in windows)
+        {
+            text.AppendLine(row);
         }
         text.AppendLine();
         if (Model.Projects.Count == 0)
@@ -135,11 +145,43 @@ public sealed class OverviewView : ConsoleScreen
         return text.ToString().TrimEnd();
     }
 
+    /// <summary>
+    /// 010: the leads' approvals of every project that can still be blocked, two lines each for the first three; one line in
+    /// all on a low terminal. `b` blocks the first.
+    /// </summary>
+    private List<string> WindowRows(DateTimeOffset now)
+    {
+        var windows = Windows;
+        if (windows.Count == 0)
+        {
+            return [];
+        }
+        var width = TerminalSize.Width - 2;
+        string Row(UndoWindow w) =>
+            $"{w.TimeLeft(now)} · {Safe(Model.Find(w.ProjectId)?.Known.Name ?? w.ProjectId)} · {w.Agent}: {LeadAnswers.Action(w.Permission)}";
+        if (ContentRows < TallHeight - 4)
+        {
+            return [TextFit.Fit("[b] block " + Row(windows[0]), width)];
+        }
+        var count = windows.Count.ToString(CultureInfo.InvariantCulture);
+        var rows = new List<string> { "", TextFit.Fit($"Approved by a lead, not run yet ({count}): b blocks the first", width) };
+        foreach (var w in windows.Take(3))
+        {
+            rows.Add(TextFit.Fit((w == windows[0] ? "[b] " : "    ") + Row(w), width));
+            rows.Add(TextFit.Fit("      " + w.Approval, width));
+        }
+        if (windows.Count > 3)
+        {
+            rows.Add($"    and {(windows.Count - 3).ToString(CultureInfo.InvariantCulture)} more");
+        }
+        return rows;
+    }
+
     /// <summary>All of them, or as many as leave the projects up to half the screen, scrolled with the selection.</summary>
-    private IEnumerable<PendingQuestion> QuestionsOnScreen(string? selected)
+    private IEnumerable<PendingQuestion> QuestionsOnScreen(string? selected, int taken)
     {
         var count = Model.Questions.Count;
-        var rows = ContentRows - 1; // below the title
+        var rows = ContentRows - 1 - taken; // below the title, without the leads' approvals
         var projects = 1 + Math.Max(2, Model.Projects.Count * 2);
         var room = Math.Max(1, rows - Math.Min(projects, rows / 2));
         if (count <= room)

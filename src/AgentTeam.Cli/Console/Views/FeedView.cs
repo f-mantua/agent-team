@@ -5,7 +5,7 @@ using Terminal.Gui.Input;
 
 namespace AgentTeam.Cli.Console.Views;
 
-/// <summary>T-41: a project's messages, one line each, newest last; ↑/↓ select one, Enter opens it, `f` or Esc go back.</summary>
+/// <summary>T-41: a project's messages and (010) the answers to permission requests, one line each, newest last; ↑/↓ select one, Enter opens it, `f` or Esc go back.</summary>
 public sealed class FeedView(IApplication app, ConsoleModel model, TimeProvider time, ScreenActions actions)
     : ProjectScreen(app, model, time, actions)
 {
@@ -18,7 +18,12 @@ public sealed class FeedView(IApplication app, ConsoleModel model, TimeProvider 
 
     protected override string ScreenTitle => ProjectTitle(ProjectId);
 
-    private List<string> Keys => [.. Model.Find(ProjectId)?.Snapshot.Feed.Select(m => m.Id) ?? []];
+    private IReadOnlyList<FeedEntry> entries = [];
+
+    private List<string> Keys => [.. entries.Select(e => e.Key)];
+
+    protected override void BeforeRender() =>
+        entries = Model.Find(ProjectId) is { } project ? LeadAnswers.Feed(project.Snapshot) : [];
 
     protected override bool OnKey(Key key)
     {
@@ -29,10 +34,10 @@ public sealed class FeedView(IApplication app, ConsoleModel model, TimeProvider 
         }
         if (key == Key.Enter)
         {
-            if (Model.Find(ProjectId)?.Snapshot.Feed is { Count: > 0 } feed)
+            if (entries.Count > 0)
             {
-                var message = feed[selection.Index(Keys)];
-                Actions.Dialogs?.ShowText(AgentActivity.Title(message), AgentActivity.FullText(message));
+                var entry = entries[selection.Index(Keys)];
+                Actions.Dialogs?.ShowText(entry.Title(), entry.Full());
             }
             return true;
         }
@@ -52,18 +57,18 @@ public sealed class FeedView(IApplication app, ConsoleModel model, TimeProvider 
         }
         var title = snapshot.FeedHidden > 0 ? $"FEED ({snapshot.FeedHidden.ToString(CultureInfo.InvariantCulture)} more)" : "FEED";
         var lines = new List<StyledLine> { StyledLine.Of(TextFit.Fit(title, width), Tone.Bold) };
-        if (snapshot.Feed.Count == 0)
+        if (entries.Count == 0)
         {
             lines.Add(StyledLine.Of(TextFit.Fit("No messages yet.", width), Tone.Dim));
             return lines;
         }
         var rows = Math.Max(0, height - 1);
         var selected = selection.Index(Keys);
-        var from = TailSelection.First(snapshot.Feed.Count, selected, rows);
-        lines.AddRange(snapshot.Feed.Skip(from).Take(rows).Select((m, i) =>
+        var from = TailSelection.First(entries.Count, selected, rows);
+        lines.AddRange(entries.Skip(from).Take(rows).Select((e, i) =>
             StyledLine.Of(from + i == selected ? "> " : "  ", Tone.Bold)
-                .Add(m.CreatedAt.ToLocalTime().ToString("HH:mm ", CultureInfo.InvariantCulture), Tone.Dim)
-                .AddFit(AgentActivity.FeedLine(m), width)));
+                .Add(e.At.ToLocalTime().ToString("HH:mm ", CultureInfo.InvariantCulture), Tone.Dim)
+                .AddFit(e.Text(), width, e.IsAnswer ? Tone.Bold : Tone.Normal)));
         return lines;
     }
 }

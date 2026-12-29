@@ -47,6 +47,8 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
 
     protected override PendingQuestion? Answerable => Questions.FirstOrDefault();
 
+    protected override IReadOnlyList<UndoWindow> Windows => Model.UndoWindows(Time.GetUtcNow(), ProjectId);
+
     private AgentLog? Log => SelectedAgent is { } agent && logs.TryGetValue(agent, out var log) ? log : null;
 
     protected override void BeforeRender()
@@ -87,7 +89,10 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         }
         if (key == new Key('v'))
         {
-            ViewRequest(Answerable);
+            if (!ViewWindow())
+            {
+                ViewRequest(Answerable);
+            }
             return true;
         }
         if (key == new Key('r'))
@@ -130,14 +135,14 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         var runners = project.Snapshot.Runners;
         if (SingleColumn)
         {
-            var box = ForYou(width, height);
+            var box = Boxes(width, height);
             var agents = Agents(project, width, Math.Clamp(runners.Count + 1, 2, Math.Max(2, (height - box.Count) / 2)), full: false);
             List<StyledLine> top = [.. agents, .. box];
             return [.. top, .. Detail(project, width, height - top.Count)];
         }
         var full = TerminalSize.Width >= FullWidth;
         var pane = full ? FullPane : NarrowPane;
-        var bottom = ForYou(pane, height);
+        var bottom = Boxes(pane, height);
         List<StyledLine> left = Agents(project, pane, Math.Max(2, height - bottom.Count), full);
         if (left.Count + bottom.Count < height)
         {
@@ -202,7 +207,7 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
             .Add(TextFit.Cell(Safe(runner.Agent), name), selected ? Tone.Bold : Tone.Normal).Add(" ");
         if (full)
         {
-            line.Add(TextFit.Cell(ShortState(runner.Status.Display), StateWidth) + " ", Tone.Dim);
+            line.Add(TextFit.Cell(ShortState(runner.Status), StateWidth) + " ", Tone.Dim);
         }
         var asks = Model.Questions.Any(q => q.ProjectId == ProjectId && q.Agent == runner.Agent);
         return line.Add(asks ? "⚠" : " ", Tone.Yellow).Add(selected ? "◀" : " ", Tone.Bold);
@@ -216,11 +221,12 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         _ => ("○", Tone.Dim),
     };
 
-    private static string ShortState(DisplayState state) => state switch
+    /// <summary>"ask" waits for the human; 010: "lead" and "undo" do not.</summary>
+    private static string ShortState(RunnerStatusView status) => status.Display switch
     {
         DisplayState.Running => "run",
         DisplayState.Starting => "start",
-        DisplayState.Permission => "ask",
+        DisplayState.Permission => status.PermissionPhase is "lead" or "undo" ? status.PermissionPhase : "ask",
         DisplayState.Attached => "attach",
         DisplayState.Waiting => "wait",
         DisplayState.Paused => "pause",
@@ -229,6 +235,51 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
         DisplayState.Unknown => "error",
         _ => "stop",
     };
+
+    /// <summary>"For you", then the leads' approvals in what is left below two rows of agents.</summary>
+    private List<StyledLine> Boxes(int width, int height)
+    {
+        var questions = ForYou(width, height);
+        return [.. questions, .. LeadApproved(width, height - questions.Count - 2)];
+    }
+
+    /// <summary>
+    /// 010: the first approval the human can still block: its key and time, the action, the lead's reason; one line when
+    /// there is no room for them. Nothing without one.
+    /// </summary>
+    private List<StyledLine> LeadApproved(int width, int room)
+    {
+        var windows = Windows;
+        if (windows.Count == 0 || room <= 0)
+        {
+            return [];
+        }
+        var first = windows[0];
+        var left = first.TimeLeft(Time.GetUtcNow());
+        if (room < 4)
+        {
+            return [new StyledLine().Add("[b] block", Tone.Bold).AddFit($" {left} {first.Agent}", width)];
+        }
+        var roomy = room >= 10;
+        var rows = roomy ? 2 : 1;
+        var action = $"{first.Agent}: {LeadAnswers.Action(first.Permission)}";
+        var lines = new List<StyledLine>
+        {
+            StyledLine.Of(TextFit.Fit($"LEAD APPROVED ({windows.Count.ToString(CultureInfo.InvariantCulture)})", width), Tone.Bold),
+        };
+        lines.AddRange(TextFit.Wrap(action, width, rows).Select(l => StyledLine.Of(l)));
+        lines.AddRange(TextFit.Wrap(first.Approval, width, rows).Select(l => StyledLine.Of(l, Tone.Dim)));
+        lines.Add(StyledLine.Of("[b] block", Tone.Bold).AddFit($" · {left}", width));
+        if (roomy && Answerable is null && TextFit.Wrap(action, width, rows + 1).Count > rows)
+        {
+            lines.Add(StyledLine.Of(TextFit.Fit("[v] view request", width), Tone.Bold));
+        }
+        if (roomy && windows.Count > 1)
+        {
+            lines.Add(new StyledLine().AddFit($"then: {string.Join(", ", windows.Skip(1).Select(w => w.Agent))}", width, Tone.Dim));
+        }
+        return lines;
+    }
 
     /// <summary>The box that is always there: the pending permission questions, the first one with its request and its keys.</summary>
     private List<StyledLine> ForYou(int width, int height)

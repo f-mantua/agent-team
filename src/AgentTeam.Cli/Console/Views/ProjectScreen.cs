@@ -70,7 +70,11 @@ public abstract class ProjectScreen(IApplication app, ConsoleModel model, TimePr
     /// <summary>`be-dev · claude · running for 3m · T-40`.</summary>
     protected StyledLine AgentHeader(ProjectSnapshot snapshot, RunnerView runner, int width, bool raw)
     {
-        var state = runner.Status.Label + (runner.Since is { } since ? " for " + Duration(Time.GetUtcNow() - since) : "");
+        // 010: `permission (undo 0:24)`, when the server's request is known.
+        var window = runner.Status.PermissionPhase == "undo"
+            ? Model.UndoWindows(Time.GetUtcNow(), runner.ProjectId).FirstOrDefault(w => AgentActivity.SameAgent(w.Permission.Agent, runner.Agent)) : null;
+        var label = window is null ? runner.Status.Label : $"permission (undo {window.TimeLeft(Time.GetUtcNow())})";
+        var state = label + (runner.Since is { } since ? " for " + Duration(Time.GetUtcNow() - since) : "");
         var rest = new[] { runner.Cli, state, CurrentTask(snapshot, runner.Agent) }.OfType<string>().Select(p => " · " + Safe(p));
         return new StyledLine()
             .AddFit(Safe(runner.Agent), width, Tone.Bold)
