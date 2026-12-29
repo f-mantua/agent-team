@@ -23,6 +23,47 @@ public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFix
     }
 
     [Fact]
+    public async Task Removing_an_approval_guards_the_next_button_for_one_second()
+    {
+        var project = await board.SeedProjectAsync("shift");
+        var access = await new ProjectSeed(board, project).AnswerAccessAsync();
+        var first = await DecideAsync(project, "approve");
+        var second = await DecideAsync(project, "approve", 60, "b");
+        var page = await board.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(access.Url);
+        var next = page.GetByTestId($"undo-{second}").GetByRole(AriaRole.Button);
+        await Expect(next).ToBeVisibleAsync();
+        await page.Clock.PauseAtAsync(await page.EvaluateAsync<string>("new Date(Date.now() + 2000).toISOString()"));
+        var top = page.GetByTestId($"undo-{first}");
+        await top.GetByRole(AriaRole.Button).ClickAsync();
+        await Expect(top).ToHaveCountAsync(0);
+        await Expect(page.Locator("#permissions output")).ToContainTextAsync("Blocked");
+        await page.Clock.FastForwardAsync(900);
+        await next.ClickAsync();
+        await Expect(page.Locator("#permissions output")).ToContainTextAsync("try again");
+        await Expect(next).ToBeEnabledAsync();
+        await page.Clock.FastForwardAsync(150);
+        await next.ClickAsync();
+        await Expect(next).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Reload_preserves_both_reasons_for_a_human_block_as_plain_text()
+    {
+        var project = await board.SeedProjectAsync("reasons");
+        var id = await DecideAsync(project, "approve");
+        using var human = board.Http(project.HumanToken);
+        var path = Routes.Fill(Routes.PermissionAnswer, ("projectId", project.Id), ("permissionId", id));
+        var result = await human.PostAsJsonAsync(path, new { verdict = "block", reason = "hold <b>release</b>" });
+        result.EnsureSuccessStatusCode();
+        var page = await board.OpenBoardAsync(project);
+        var outcome = page.GetByTestId($"msg-outcome-{id}");
+        await Expect(outcome).ToContainTextAsync("hold <b>release</b>");
+        await Expect(outcome).ToContainTextAsync("reviewed build");
+    }
+
+    [Fact]
     public async Task Fast_browser_clock_keeps_the_approval_blockable_until_the_server_closes_it()
     {
         var project = await board.SeedProjectAsync("fast-clock");
