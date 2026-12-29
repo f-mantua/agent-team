@@ -858,7 +858,11 @@ public sealed class ClassifierTests : IDisposable
         Assert.Equal(ActionRoute.Lead, Shell("git -C src status").Route);
         File.WriteAllText(Path.Combine(_work, "HEAD"), "ref: refs/heads/main");
         AssertHuman("unclear", "git status");
-        Directory.CreateDirectory(Path.Combine(_work, ".git"));
+        var git = Directory.CreateDirectory(Path.Combine(_work, ".git")).FullName;
+        AssertHuman("unclear", "git status"); // git passes over an empty one (T-82)
+        Directory.CreateDirectory(Path.Combine(git, "objects"));
+        Directory.CreateDirectory(Path.Combine(git, "refs"));
+        File.WriteAllText(Path.Combine(git, "HEAD"), "ref: refs/heads/main");
         Assert.True(Shell("git status").IsKnownRead);
     }
 

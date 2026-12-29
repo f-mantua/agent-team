@@ -169,6 +169,18 @@ public sealed class Review76LinksTests : IDisposable
         AssertHuman("secrets", "sed -i /env/d .gitignore && git add -A");
     }
 
+    [Fact] // T-82: git passes over a `.git` that is no repository
+    public void An_empty_git_folder_does_not_hide_the_repository_above_or_a_planted_one()
+    {
+        Text(".gitignore", "/src/.env\n");
+        Text("src/.env");
+        Directory.CreateDirectory(Path.Combine(_work, "src", ".git"));
+        AssertLead("cd src && git add -A");
+
+        Text("src/HEAD", "ref: refs/heads/main");
+        AssertHuman("unclear", "cd src && git status");
+    }
+
     [Fact]
     public void With_force_any_ignored_file_counts()
     {

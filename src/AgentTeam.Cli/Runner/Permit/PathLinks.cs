@@ -73,12 +73,36 @@ public sealed partial class SensitivePaths
         return false;
     }
 
+    /// <summary>Whether git stops here: a `.git` file, or a folder with `objects`, `refs` and a HEAD that names a branch or a commit.</summary>
+    static bool HasGit(string folder)
+    {
+        var git = Path.Combine(folder, ".git");
+        if (File.Exists(git))
+        {
+            return true;
+        }
+        if (!Directory.Exists(Path.Combine(git, "objects")) || !Directory.Exists(Path.Combine(git, "refs")))
+        {
+            return false;
+        }
+        try
+        {
+            var head = File.ReadAllText(Path.Combine(git, "HEAD")).Trim();
+            return head.StartsWith("ref:", StringComparison.Ordinal) ? head[4..].TrimStart().StartsWith("refs/", StringComparison.Ordinal)
+                : head.Length is 40 or 64 && head.All(char.IsAsciiHexDigit);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The folder with the `.git` that git finds from <paramref name="folder"/>, not above the worktree.</summary>
     public string RepositoryOf(string folder)
     {
         for (var at = folder; at is not null && at != Root && IsInside(at); at = Path.GetDirectoryName(at))
         {
-            if (Path.Exists(Path.Combine(at, ".git")))
+            if (HasGit(at))
             {
                 return at;
             }

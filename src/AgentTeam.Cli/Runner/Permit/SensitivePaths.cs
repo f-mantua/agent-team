@@ -57,11 +57,12 @@ public sealed partial class SensitivePaths(string root)
 
     /// <summary>
     /// Whether git, started in <paramref name="folder"/>, may take a folder without `.git` for a repository: then the settings
-    /// in it, which are ordinary files that anybody may write, name programs to run.
+    /// in it, which are ordinary files that anybody may write, name programs to run. A `.git` that is no repository does not
+    /// stop git (T-82).
     /// </summary>
     public bool InPlantedRepository(string folder)
     {
-        for (var at = folder; at is not null && IsInside(at) && !Path.Exists(Path.Combine(at, ".git")); at = Path.GetDirectoryName(at))
+        for (var at = folder; at is not null && IsInside(at) && !HasGit(at); at = Path.GetDirectoryName(at))
         {
             if (Path.Exists(Path.Combine(at, "HEAD")))
             {
