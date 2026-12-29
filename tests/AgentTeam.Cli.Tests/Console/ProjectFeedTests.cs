@@ -15,7 +15,23 @@ public sealed class ProjectFeedTests : IAsyncDisposable
     const string Pid = "01JPROJECT0000000000000001";
 
     readonly TempDirs dirs = new();
-    readonly FakeTimeProvider time = new(T0);
+    /// <summary>The fake clock, with the one-time waits (Task.Delay) started on it so far.</summary>
+    sealed class RecordingClock(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        public ConcurrentQueue<TimeSpan> Delays { get; } = new();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (period == Timeout.InfiniteTimeSpan)
+            {
+                Delays.Enqueue(dueTime); // after the timer exists: from here on an advance reaches it
+            }
+            return timer;
+        }
+    }
+
+    readonly RecordingClock time = new(T0);
     readonly FakeSource source = new();
     readonly CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
     ProjectSnapshot snapshot = ProjectSnapshot.Initial;
@@ -67,6 +83,10 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         public List<MessageDto> Recent { get; } = [];
 
         public Task<IReadOnlyList<MessageDto>> FeedAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<MessageDto>>([.. Recent]);
+
+        public List<PermissionDto> Requests { get; } = [];
+
+        public Task<IReadOnlyList<PermissionDto>> PermissionsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<PermissionDto>>([.. Requests]);
 
         public async IAsyncEnumerable<EventDto> EventsAsync(string? lastEventId, [EnumeratorCancellation] CancellationToken ct)
         {
@@ -226,6 +246,56 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         Assert.Equal("m00250", Snapshot().Feed[^1].Id);
     }
 
+    static PermissionDto Permission(int n, PermissionState state) => new()
+    {
+        Id = $"r{n:D5}", Agent = "be-dev@default", Tool = "Bash", Request = "tool \"Bash\"", RouteReason = "x", State = state, CreatedAt = T0,
+    };
+
+    static EventDto Changed(int n, PermissionState state) => new()
+    {
+        Id = $"p{n:D5}", At = T0, Actor = "system", Kind = state == PermissionState.Lead ? EventKinds.PermissionRequested : EventKinds.PermissionChanged,
+        SubjectId = $"r{n:D5}",
+        Data = System.Text.Json.JsonSerializer.SerializeToNode(Permission(n, state), TeamJson.Options)!.AsObject(),
+    };
+
+    (string Id, PermissionState State)[] Requests() => [.. Snapshot().Permissions.Select(p => (p.Id, p.State))];
+
+    /// <summary>010 T024.</summary>
+    [Fact]
+    public async Task Permission_requests_come_with_the_first_page_and_follow_their_events()
+    {
+        source.Requests.AddRange([Permission(2, PermissionState.Undo), Permission(1, PermissionState.Allowed)]); // newest first
+        Start();
+        await Eventually(() => source.Connections.Count == 1, "stream opened");
+        Assert.Equal([("r00001", PermissionState.Allowed), ("r00002", PermissionState.Undo)], Requests());
+
+        // The stream starts at the board's last event, which is older than the page: it repeats what is already known.
+        await source.Events.Writer.WriteAsync(Changed(1, PermissionState.Lead), cts.Token);
+        await source.Events.Writer.WriteAsync(Changed(2, PermissionState.Lead), cts.Token);
+        await source.Events.Writer.WriteAsync(Changed(3, PermissionState.Lead), cts.Token);
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Requests().Length == 3, "the new request");
+        Assert.Equal([PermissionState.Allowed, PermissionState.Undo, PermissionState.Lead], Requests().Select(r => r.State));
+
+        await source.Events.Writer.WriteAsync(Changed(2, PermissionState.Blocked), cts.Token);
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Requests()[1].State == PermissionState.Blocked, "the block");
+    }
+
+    [Fact]
+    public async Task Only_closed_requests_are_dropped_to_keep_the_newest_200()
+    {
+        source.Requests.Add(Permission(1, PermissionState.Undo));
+        Start();
+        await Eventually(() => source.Connections.Count == 1, "stream opened");
+
+        for (var i = 2; i <= 250; i++)
+        {
+            await source.Events.Writer.WriteAsync(Changed(i, PermissionState.Denied), cts.Token);
+        }
+        await AdvanceUntil(TimeSpan.FromMilliseconds(500), () => Requests() is { Length: 200 } r && r[^1].Id == "r00250", "capped requests");
+
+        Assert.Equal(("r00001", PermissionState.Undo), Requests()[0]);
+    }
+
     [Fact]
     public async Task A_dropped_stream_is_offline_with_the_last_snapshot_and_reconnects_from_a_new_snapshot()
     {
@@ -254,9 +324,13 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         await Eventually(() => source.BoardCalls.Count == 1, "first attempt");
         await Eventually(() => Snapshot().State == ProjectState.Offline, "offline");
 
+        var waits = 0;
         foreach (var wait in new[] { 1, 2, 4, 8, 16, 30, 30 })
         {
-            await Settle(); // the feed reaches its backoff wait before the clock moves
+            // Moving the clock before the feed has started its wait would lose the advance: see AdvanceUntil.
+            waits++;
+            await Eventually(() => time.Delays.Count == waits, $"the wait of {wait} s started");
+            Assert.Equal(TimeSpan.FromSeconds(wait), time.Delays.Last());
             var calls = source.BoardCalls.Count;
             time.Advance(TimeSpan.FromSeconds(wait) - TimeSpan.FromMilliseconds(1));
             await Settle();
@@ -277,7 +351,8 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         Assert.Empty(source.BoardCalls);
 
         new ProjectConfig { ProjectId = Pid, Name = "shop", Server = "http://127.0.0.1:5199" }.Save(Directory.CreateDirectory(folder).FullName);
-        await Settle();
+        await Eventually(() => time.Delays.Count == 1, "the wait for the next check started");
+        Assert.Equal(TimeSpan.FromSeconds(10), time.Delays.Last());
         time.Advance(TimeSpan.FromSeconds(10));
         await Eventually(() => Snapshot().State == ProjectState.Online, "online once the folder is back");
     }
@@ -302,8 +377,8 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         Start();
         await Eventually(() => Snapshot().State == ProjectState.Online, "online");
 
+        // No wait here: the folder check's periodic timer is started before the connection, and it keeps a tick nobody awaits yet.
         File.Delete(ProjectConfig.PathIn(dirs.Project));
-        await Settle();
         time.Advance(TimeSpan.FromSeconds(10));
 
         await Eventually(() => Snapshot().State == ProjectState.FolderNotFound, "folder not found");
@@ -347,6 +422,7 @@ public sealed class ProjectFeedServerSourceTests : IAsyncLifetime
 
         Assert.Equal("shop", board.Project.Name);
         Assert.Equal(["first", "second"], feed.Select(m => m.Body));
+        Assert.Empty(await source.PermissionsAsync(ct));
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(TimeSpan.FromSeconds(10));

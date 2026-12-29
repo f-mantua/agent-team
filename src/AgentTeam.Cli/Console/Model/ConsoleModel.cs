@@ -77,6 +77,9 @@ public sealed record ProjectSnapshot(ProjectState State, BoardViewDto? Board, IR
     /// <summary>Messages seen but trimmed from <see cref="Feed"/> (the feed shows "N more").</summary>
     public int FeedHidden { get; init; }
 
+    /// <summary>010: the newest permission requests, open and closed, oldest first.</summary>
+    public IReadOnlyList<PermissionDto> Permissions { get; init; } = [];
+
     /// <summary>The feed with only its newest <see cref="FeedLimit"/> messages (input in arrival order).</summary>
     public ProjectSnapshot WithFeed(IEnumerable<MessageDto> messages) => this with { Feed = [.. messages.TakeLast(FeedLimit)] };
 }
@@ -158,6 +161,24 @@ public sealed class ConsoleModel
     /// <summary>Sets the request text (the question message's body, already escaped) of a pending question.</summary>
     public void SetRequest(string questionId, string request) =>
         questions = [.. questions.Select(q => q.QuestionId == questionId ? q with { Request = request } : q)];
+
+    /// <summary>The requests whose block was sent: no longer listed, unless it fails.</summary>
+    public HashSet<string> Blocking { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 010: the leads' approvals the human can still block (of one project, or of all), the one that ends first on top. One
+    /// whose time is up stays until the server closes it: the action runs only when the agent asks again. Not in a project
+    /// that is offline: nobody here knows how it ended.
+    /// </summary>
+    public IReadOnlyList<UndoWindow> UndoWindows(DateTimeOffset now, string? projectId = null) =>
+    [
+        .. projects.Where(p => projectId is null || p.Known.ProjectId == projectId)
+            .SelectMany(p => p.Snapshot.Permissions
+                .Where(r => r.State == PermissionState.Undo && !Blocking.Contains(r.Id))
+                .Select(r => new UndoWindow(p.Known.ProjectId, r))
+                .Where(w => p.Snapshot.State == ProjectState.Online || w.EndsAt > now))
+            .OrderBy(w => w.EndsAt),
+    ];
 
     /// <summary>Takes one poll of the runner files: each project's rows and all pending questions.</summary>
     public void Apply(RunnerWatcher.WatchResult result)

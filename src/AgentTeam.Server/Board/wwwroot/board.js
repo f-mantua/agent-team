@@ -13,6 +13,7 @@ import { createAgentView } from './agentview.js';
 import { createAgents } from './agents.js';
 import { UnauthorizedError, createApi } from './api.js';
 import { createDetail } from './detail.js';
+import { createPermissions } from './permissions.js';
 import { createFeed } from './feed.js';
 import { createKanban } from './kanban.js';
 import { createQuestionsView, timeIsUp } from './questions.js';
@@ -364,6 +365,7 @@ async function start() {
       api.dropAnswerToken();
       forgetAnswer(currentId);
       answerRefused = true;
+      permissions.disable();
       showQuestions(openQuestions);
     },
     onStale: () => loadQuestions(),
@@ -373,6 +375,7 @@ async function start() {
       if (next.length !== openQuestions.length) showQuestions(next);
     },
   };
+  const permissions = createPermissions(document.querySelector('#permissions'), api, guarded, feed, questionHandlers.onUnauthorized);
   const questionsView = createQuestionsView(SECTIONS.questions, questionHandlers);
   agentView = createAgentView(SECTIONS.agentView, {
     api,
@@ -474,6 +477,7 @@ async function start() {
     answerRefused = false;
     detail.close();
     feed.reset();
+    permissions.reset();
     view = undefined;
     agents.setUsage(null);
     agentView.leave();
@@ -481,10 +485,19 @@ async function start() {
     resetConnection();
     renderSwitcher();
 
+    async function readView() {
+      const start = performance.now();
+      const next = await api.get('/board/view');
+      if (mine === run && next.project.id === projectId) {
+        permissions.syncClock(next.generatedAt, (start + performance.now()) / 2);
+      }
+      return next;
+    }
+
     // Board view: initial load with retry, then a refresh every 5 s and (throttled) after relevant events.
     for (let attempt = 0; view === undefined; attempt += 1) {
       try {
-        const next = await api.get('/board/view');
+        const next = await readView();
         if (mine !== run) return;
         if (next.project.id !== projectId) throw new Error("Unexpected board project");
         api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId), storageGet(WRITE_KEY(projectId)));
@@ -502,6 +515,7 @@ async function start() {
       }
     }
 
+    permissions.start();
     loadQuestions();
     let refreshing = false;
     let refreshTimer = null;
@@ -512,7 +526,7 @@ async function start() {
       refreshing = true;
       if (router.route.view === 'agents') loadUsage();
       lastRefresh = Date.now();
-      const [next] = await Promise.all([guarded(() => api.get('/board/view')), loadQuestions()]);
+      const [next] = await Promise.all([guarded(readView), loadQuestions()]);
       refreshing = false;
       if (next && mine === run) showView(next);
     }
@@ -522,7 +536,10 @@ async function start() {
     };
     const interval = setInterval(() => {
       if (unauthorized || mine !== run) clearInterval(interval);
-      else refresh();
+      else {
+        permissions.refresh();
+        refresh();
+      }
     }, REFRESH_EVERY_MS);
     let stream = null;
     stopProject = () => {

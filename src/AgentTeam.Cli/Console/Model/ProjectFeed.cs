@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
@@ -20,6 +21,9 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
     public static readonly TimeSpan FolderCheckInterval = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(30);
 
+    /// <summary>How many permission requests are kept; an open one is never dropped.</summary>
+    public const int PermissionLimit = 200;
+
     /// <summary>Where the feed reads from: the server (<see cref="ServerSource"/>) or a test fake.</summary>
     public interface ISource
     {
@@ -28,6 +32,9 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
         /// <summary>The newest messages of the project (at most <see cref="ProjectSnapshot.FeedLimit"/>), oldest first.</summary>
         Task<IReadOnlyList<MessageDto>> FeedAsync(CancellationToken ct);
 
+        /// <summary>The newest permission requests of the project (at most <see cref="PermissionLimit"/>), open and closed.</summary>
+        Task<IReadOnlyList<PermissionDto>> PermissionsAsync(CancellationToken ct);
+
         /// <summary>The events after <paramref name="lastEventId"/> (all of them when null); a drop throws.</summary>
         IAsyncEnumerable<EventDto> EventsAsync(string? lastEventId, CancellationToken ct);
     }
@@ -35,6 +42,7 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
     private readonly Lock gate = new();
     private readonly List<MessageDto> feed = [];
     private readonly HashSet<string> seen = new(StringComparer.Ordinal);
+    private readonly SortedDictionary<string, PermissionDto> permissions = new(StringComparer.Ordinal); // ids sort by time
     private int hidden;
     private bool dirty;
 
@@ -90,15 +98,23 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
         // and is kept once (by id); none is missed.
         var board = await source.BoardAsync(ct);
         var recent = await source.FeedAsync(ct);
+        var asked = await source.PermissionsAsync(ct);
         MessageDto[] messages;
+        PermissionDto[] requests;
         int trimmed;
         lock (gate)
         {
             Add(recent);
+            permissions.Clear(); // what closed while there was no connection
+            foreach (var request in asked)
+            {
+                Put(request);
+            }
             messages = [.. feed];
+            requests = [.. permissions.Values];
             trimmed = hidden;
         }
-        publish(s => s with { State = ProjectState.Online, Board = board, Error = null, Feed = messages, FeedHidden = trimmed });
+        publish(s => s with { State = ProjectState.Online, Board = board, Error = null, Feed = messages, FeedHidden = trimmed, Permissions = requests });
         connected();
         using var refresh = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var refresher = RefreshAsync(refresh.Token);
@@ -111,6 +127,11 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
                     if (e.Message is { } message)
                     {
                         Add([message]);
+                    }
+                    if (e.Kind is EventKinds.PermissionRequested or EventKinds.PermissionChanged
+                        && e.Data.Deserialize<PermissionDto>(TeamJson.Options) is { } request)
+                    {
+                        Put(request);
                     }
                     dirty = true;
                 }
@@ -140,6 +161,30 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
         }
     }
 
+    /// <summary>
+    /// Adds or updates a permission request (under <see cref="gate"/>). The stream repeats events older than the first page:
+    /// they do not take a request back to an earlier state.
+    /// </summary>
+    private void Put(PermissionDto request)
+    {
+        if (permissions.TryGetValue(request.Id, out var known) && Stage(known.State) > Stage(request.State))
+        {
+            return;
+        }
+        permissions[request.Id] = request;
+        if (permissions.Count > PermissionLimit && permissions.Values.FirstOrDefault(p => Stage(p.State) == 2) is { } oldest)
+        {
+            permissions.Remove(oldest.Id);
+        }
+
+        static int Stage(PermissionState state) => state switch
+        {
+            PermissionState.Lead => 0,
+            PermissionState.Undo or PermissionState.Human => 1,
+            _ => 2,
+        };
+    }
+
     /// <summary>At most one new snapshot (board + feed) per <see cref="RefreshInterval"/>, only when something changed.</summary>
     private async Task RefreshAsync(CancellationToken ct)
     {
@@ -149,6 +194,7 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
             while (await timer.WaitForNextTickAsync(ct))
             {
                 MessageDto[] messages;
+                PermissionDto[] requests;
                 int trimmed;
                 lock (gate)
                 {
@@ -158,6 +204,7 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
                     }
                     dirty = false;
                     messages = [.. feed];
+                    requests = [.. permissions.Values];
                     trimmed = hidden;
                 }
                 BoardViewDto? board = null;
@@ -169,7 +216,7 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
                 {
                     // The stream decides about offline; the feed is still shown.
                 }
-                publish(s => s with { Board = board ?? s.Board, Feed = messages, FeedHidden = trimmed });
+                publish(s => s with { Board = board ?? s.Board, Feed = messages, FeedHidden = trimmed, Permissions = requests });
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -230,6 +277,12 @@ public sealed class ProjectFeed(KnownProject project, ProjectFeed.ISource source
         {
             using var api = TeamApiClient.Create(env, project.Server, token);
             return await api.GetFeedAsync(project.ProjectId, ProjectSnapshot.FeedLimit, ct);
+        }
+
+        public async Task<IReadOnlyList<PermissionDto>> PermissionsAsync(CancellationToken ct)
+        {
+            using var api = TeamApiClient.Create(env, project.Server, token);
+            return await api.RecentPermissionsAsync(project.ProjectId, PermissionLimit, ct);
         }
 
         public async IAsyncEnumerable<EventDto> EventsAsync(string? lastEventId,

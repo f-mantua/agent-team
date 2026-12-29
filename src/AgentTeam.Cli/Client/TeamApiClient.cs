@@ -144,6 +144,11 @@ public sealed class TeamApiClient : IDisposable
     public Task<List<PermissionDto>> PermissionsAsync(string projectId, bool open, CancellationToken ct) =>
         GetAsync<List<PermissionDto>>(P(Routes.Permissions, projectId) + $"?open={(open ? "true" : "false")}", ct);
 
+    /// <summary>The newest <paramref name="limit"/> (≤ 200) requests, open and closed, newest first.</summary>
+    public Task<List<PermissionDto>> RecentPermissionsAsync(string projectId, int limit, CancellationToken ct) =>
+        GetAsync<List<PermissionDto>>(P(Routes.Permissions, projectId) + "?open=false&limit="
+            + limit.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
+
     /// <summary>One request. From the agent that made it, this is also the poll that keeps it alive.</summary>
     public Task<PermissionDto> PermissionAsync(string projectId, string id, CancellationToken ct) =>
         GetAsync<PermissionDto>(Routes.Fill(Routes.Permission, ("projectId", projectId), ("permissionId", id)), ct);

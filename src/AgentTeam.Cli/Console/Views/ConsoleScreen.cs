@@ -14,6 +14,10 @@ public sealed class ScreenActions
     public Func<PendingQuestion, bool, Task<ActionResult>> Answer { get; init; } =
         (_, _) => Task.FromResult(new ActionResult(false, "Not answered: no connection to the console's actions."));
 
+    /// <summary>010: blocks a lead's approval.</summary>
+    public Func<UndoWindow, Task<ActionResult>> Block { get; init; } =
+        _ => Task.FromResult(new ActionResult(false, "Not blocked: no connection to the console's actions."));
+
     /// <summary>Shows another view (the host rebuilds the screen from the model).</summary>
     public required Action<ConsoleView> Navigate { get; init; }
 
@@ -133,6 +137,9 @@ public abstract class ConsoleScreen : Window, IOpenScreen
     /// <summary>The permission question they answer now.</summary>
     protected virtual PendingQuestion? Answerable => null;
 
+    /// <summary>010: the leads' approvals this screen shows, the one `b` blocks first; null on a screen that shows none.</summary>
+    protected virtual IReadOnlyList<UndoWindow>? Windows => null;
+
     /// <summary>The rows of the screen above the footer, inside the border.</summary>
     protected int ContentRows => Math.Max(0, TerminalSize.Height - 2 - footerRows);
 
@@ -237,6 +244,8 @@ public abstract class ConsoleScreen : Window, IOpenScreen
         {
             Prompts.ShowNoQuestions();
         }
+        var windows = Windows;
+        Prompts.ShowWindow(windows is { Count: > 0 } ? windows[0].Permission.Id : null, windows is not null && !covered && !help, now);
     }
 
     /// <summary>The user selected the question to answer: it needs no pause, unless what was there before was too new.</summary>
@@ -384,6 +393,51 @@ public abstract class ConsoleScreen : Window, IOpenScreen
             return;
         }
         ShowWhenDone(Actions.Answer(question, yes), "Not answered: ");
+    }
+
+    /// <summary>
+    /// `b`: blocks the first approval on screen, at once and without a question: the time is short, and a wrong block only
+    /// denies. Not for a second after another one was there: the key may be meant for that one.
+    /// </summary>
+    private void BlockFirst()
+    {
+        if (Windows is not { Count: > 0 } windows)
+        {
+            ShowStatus("No lead approval to block.", result: false);
+            return;
+        }
+        var window = windows[0];
+        if (Prompts.WindowJustChanged(Time.GetUtcNow()))
+        {
+            ShowStatus("Not blocked: this approval has just taken its place on screen. Read it, then block.", result: false);
+            return;
+        }
+        if (Model.Find(window.ProjectId) is { Snapshot.State: ProjectState.Offline } offline)
+        {
+            ShowStatus($"Cannot block: the server of {offline.Known.Name} is offline.");
+            return;
+        }
+        Model.Blocking.Add(window.Permission.Id);
+        ShowStatus($"Blocking {window.Agent}…", result: false);
+        var task = Actions.Block(window);
+        ShowWhenDone(task, "Not blocked: ", () =>
+        {
+            if (!task.IsCompletedSuccessfully || !task.Result.Ok)
+            {
+                Model.Blocking.Remove(window.Permission.Id);
+            }
+        });
+    }
+
+    /// <summary>`v` without a question to view: the whole request of the first approval on screen. False when there is none.</summary>
+    protected bool ViewWindow()
+    {
+        if (Answerable is not null || Windows is not { Count: > 0 } windows)
+        {
+            return false;
+        }
+        Actions.Dialogs?.ShowText(LeadAnswers.Title(windows[0].Permission), LeadAnswers.FullText(windows[0].Permission));
+        return true;
     }
 
     protected static string TimeLeft(TimeSpan left) =>
@@ -544,6 +598,11 @@ public abstract class ConsoleScreen : Window, IOpenScreen
         if (key == new Key('?'))
         {
             help = !help;
+            return true;
+        }
+        if (key == new Key('b') && Windows is not null)
+        {
+            BlockFirst();
             return true;
         }
         if (key.AsRune.Value == 'P')

@@ -9,7 +9,7 @@ public static class HelpView
         "  ↑ / ↓    select an agent, a question, a message or a line\n" +
         "  Enter    open the message marked [↵] or the selected line, else the agent\n" +
         "  y / n    answer the first question of FOR YOU (overview: the selected one)\n" +
-        "  v        view that question's whole request\n" +
+        "  v / b    view its whole request / block the lead's approval shown first\n" +
         "  l / r    the agent's activity, full width / raw JSON lines or readable\n" +
         "  a        attach to the agent's CLI (asks before interrupting a turn)\n" +
         "  s        start the agent        (team up)\n" +

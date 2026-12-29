@@ -162,7 +162,7 @@ time, .count, .usage { font-variant-numeric: tabular-nums; }
 .menu a[aria-current]::after { content: ""; position: absolute; bottom: -1px; background: currentColor; width: 100%; height: 3px; border-radius: 3px; }
 .menu .count { position: absolute; left: 67%; top: 4px; background: var(--accent); color: var(--panel); font-size: 11px; border-radius: 20px; padding: 1px 5px; }
 
-.board, #writer { max-width: 1640px; margin-inline: auto; padding: 22px var(--gutter) 40px; }
+.board, #writer, #permissions { max-width: 1640px; margin-inline: auto; padding: 22px var(--gutter) 40px; }
 .board > *, .panel > *, .filters > *, .task-tools > * { min-width: 0; }
 .board[data-view=overview] { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .team, .question, .agent-row, .av-section, .project-usage, #writer form, .feed .messages {
@@ -294,6 +294,14 @@ time, .count, .usage { font-variant-numeric: tabular-nums; }
 .log-line { white-space: pre; }
 .log-line.gap { color: #ffc478; font-style: italic; }
 .log-time, .log-turn { color: #b4acf6; margin-right: 10px; }
+
+/* Lead approvals stay above all views, including on phones. */
+#permissions { padding-bottom: 0; }
+#permissions .question { border-inline-start: 4px solid var(--warn); }
+#permissions code { display: block; white-space: pre-wrap; margin-block: 8px; }
+#permissions button { color: var(--bad); min-height: 44px; margin-left: auto; }
+#permissions output:not(:empty) { display: block; margin-top: 8px; }
+.badge.type-permission { color: var(--warn); }
 
 /* Questions */
 .questions-view { max-width: 780px; margin-inline: auto; }

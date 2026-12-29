@@ -2,6 +2,7 @@ using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Commands;
 using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Console.Model;
+using AgentTeam.Contracts;
 using AgentTeam.Runner;
 
 namespace AgentTeam.Cli.Console;
@@ -73,6 +74,25 @@ public sealed class ConsoleActions(CliEnvironment env)
         catch (CliException ex)
         {
             return new(false, $"Not answered: {ex.Message}");
+        }
+    }
+
+    /// <summary>010: `b` on a lead's approval, like `team permission block &lt;id&gt;`. The server says whether it is too late.</summary>
+    public async Task<ActionResult> BlockAsync(KnownProject project, UndoWindow window, CancellationToken ct)
+    {
+        if (credentials.Get(project.ProjectId, Identity.Human, project.Server) is not { } token)
+        {
+            return new(false, $"Not blocked: no human token for project '{project.Name}'.");
+        }
+        try
+        {
+            using var api = TeamApiClient.Create(env, project.Server, token);
+            await api.AnswerPermissionAsync(project.ProjectId, window.Permission.Id, PermissionVerdict.Block, null, ct);
+            return new(true, $"Blocked {window.Agent} ({window.Permission.Tool}): the action will not run.");
+        }
+        catch (CliException ex)
+        {
+            return new(false, $"Not blocked: {ex.Message}");
         }
     }
 
