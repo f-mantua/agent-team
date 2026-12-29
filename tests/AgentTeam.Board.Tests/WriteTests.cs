@@ -5,6 +5,48 @@ namespace AgentTeam.Board.Tests;
 public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
 {
     [Fact]
+    public async Task A_departed_owner_is_identified_until_reassigned_to_the_human()
+    {
+        var p = await board.SeedProjectAsync("left-owner", write: true);
+        var seed = new ProjectSeed(board, p);
+        using var alice = board.Http(await seed.JoinAsync("alice"));
+        await seed.CreateTaskAsync("Reassign", "alice");
+        (await alice.PostAsync(Routes.Fill(Routes.MeLeave, ("projectId", p.Id)), null)).EnsureSuccessStatusCode();
+        var page = await board.OpenBoardAsync(p);
+        await page.GetByTestId("card-T-1").ClickAsync();
+        var select = page.GetByTestId("assign-name");
+        await Expect(select).ToHaveValueAsync("alice");
+        await Expect(select.Locator("option:checked")).ToContainTextAsync("alice · left");
+        await select.SelectOptionAsync("human");
+        await page.GetByTestId("assign").ClickAsync();
+        await Expect(page.GetByTestId("detail-assignee")).ToHaveTextAsync("human");
+        await Expect(select.Locator("option[value=alice]")).ToHaveCountAsync(0);
+        await page.GetByTestId("detail-close").ClickAsync();
+        await page.GetByTestId("card-T-1").ClickAsync();
+        await Expect(select).ToHaveValueAsync("human");
+    }
+
+    [Fact]
+    public async Task A_failed_initial_load_explains_the_retry_and_recovers_on_refresh()
+    {
+        var p = await board.SeedProjectAsync("retry-task", write: true);
+        await new ProjectSeed(board, p).CreateTaskAsync("Retry me");
+        var page = await board.OpenBoardAsync(p);
+        var calls = 0;
+        await page.RouteAsync("**/tasks/T-1", route => ++calls == 1
+            ? route.FulfillAsync(new() { Status = 503, Body = "{}" })
+            : route.ContinueAsync());
+        await page.GetByTestId("card-T-1").ClickAsync();
+        var error = page.GetByTestId("task-load-error");
+        await Expect(error).ToContainTextAsync("next refresh");
+        await Expect(page.GetByTestId("move")).ToBeDisabledAsync();
+        await Expect(page.GetByTestId("assign")).ToBeEnabledAsync(new() { Timeout = 12000 });
+        await Expect(error).ToBeHiddenAsync();
+        await Expect(page.GetByTestId("detail-title")).ToContainTextAsync("Retry me");
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
     public async Task Assign_and_move_wait_for_the_task_and_stay_disabled_during_a_write()
     {
         var p = await board.SeedProjectAsync("delay", write: true);
@@ -69,7 +111,7 @@ public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
         var select = page.GetByTestId("assign-name");
         await Expect(select).ToHaveValueAsync("alice");
         await Expect(select.Locator("option[value=bob]")).ToContainTextAsync("bob@default · tester · offline");
-        await Expect(select.Locator("option:not([value=''])")).ToHaveCountAsync(2);
+        await Expect(select.Locator("option:not([value=''])")).ToHaveCountAsync(3);
         await select.FocusAsync();
         await page.Keyboard.PressAsync("ArrowDown");
         await Expect(select).ToHaveValueAsync("bob");
