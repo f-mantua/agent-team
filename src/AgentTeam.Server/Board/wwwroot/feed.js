@@ -5,7 +5,7 @@
 import { avatar, el, replaceChildren, setOptions, shortTime } from './dom.js';
 
 const PAGE_SIZE = 50;
-const TYPES = ['task', 'status', 'handoff', 'bug', 'question', 'answer', 'contract', 'directive', 'ack', 'info', 'comment'];
+const TYPES = ['task', 'status', 'handoff', 'bug', 'question', 'answer', 'contract', 'directive', 'ack', 'info', 'comment', 'permission'];
 const COLLAPSE_LINES = 6;
 const COLLAPSE_CHARS = 600;
 
@@ -34,7 +34,7 @@ export function messageRow(message) {
   });
   return el(
     'li',
-    { className: `msg type-${message.type}`, testid: `msg-${message.id}`, dataset: { id: message.id } },
+    { className: `msg type-${message.type}`, testid: `msg-${message.id}`, dataset: { id: message.id, at: message.createdAt } },
     el(
       'div',
       { className: 'msg-head' },
@@ -90,6 +90,8 @@ export function createFeed(root, api, guarded) {
   replaceChildren(root, el('h2', { text: 'Messages' }), filters, list, empty, more);
 
   const shown = new Set();
+  const decisions = new Map();
+  let oldest;
   let current = { agent: '', thread: '', type: '' };
   let generation = 0;
   let hasMore = false;
@@ -122,17 +124,19 @@ export function createFeed(root, api, guarded) {
     empty.hidden = shown.size > 0;
   }
 
-  /** Inserts a row keeping newest-first order (ids are sortable ULIDs). */
-  function insert(message) {
+  // Permission answers have timestamps, but no message ULID. Keep the REST cursor separate.
+  function insert(message, fromPage = false) {
     if (shown.has(message.id)) return;
     let before = null;
     for (const row of list.children) {
-      if (row.dataset.id < message.id) {
+      if (message.type === 'permission' || row.classList.contains('type-permission')
+        ? Date.parse(row.dataset.at) < Date.parse(message.createdAt)
+        : row.dataset.id < message.id) {
         before = row;
         break;
       }
     }
-    if (before === null && hasMore) return; // older than the loaded page: it comes with "load older"
+    if (!fromPage && before === null && hasMore && message.type !== 'permission') return; // older than the loaded page: it comes with "load older"
     shown.add(message.id);
     list.insertBefore(messageRow(message), before);
   }
@@ -140,19 +144,18 @@ export function createFeed(root, api, guarded) {
   async function load(before) {
     const mine = generation;
     loading = true;
-    const page = await guarded(() => api.get(query(before)));
+    const page = current.type === 'permission' ? [] : await guarded(() => api.get(query(before)));
     loading = false;
     if (mine !== generation || page === null) return;
     if (!before) {
       shown.clear();
       list.replaceChildren();
     }
+    for (const message of page) insert(message, true);
+    oldest = page.at(-1)?.id;
     hasMore = page.length === PAGE_SIZE;
-    // The page is newest first and older than everything shown: append it below.
-    for (const message of page) {
-      if (shown.has(message.id)) continue;
-      shown.add(message.id);
-      list.append(messageRow(message));
+    for (const decision of decisions.values()) {
+      if (matches(decision)) insert(decision);
     }
     updateChrome();
   }
@@ -172,7 +175,6 @@ export function createFeed(root, api, guarded) {
   filters.addEventListener('change', applyFilters);
   more.addEventListener('click', () => {
     if (loading) return;
-    const oldest = list.lastElementChild?.dataset.id;
     load(oldest);
   });
 
@@ -184,11 +186,18 @@ export function createFeed(root, api, guarded) {
   });
 
   return {
+    decision(message) {
+      if (decisions.has(message.id)) return;
+      decisions.set(message.id, message);
+      if (matches(message)) insert(message);
+      updateChrome();
+    },
     /** First page, with the current filters. */
     start: () => load(null),
     /** Another project (switcher): drops the rows and the filters; the caller then `start()`s again. */
     reset() {
       generation += 1;
+      decisions.clear();
       agent.value = '';
       thread.value = '';
       type.value = '';

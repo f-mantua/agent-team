@@ -1,0 +1,141 @@
+import { AnswerUnauthorizedError } from './api.js';
+import { el, escapeText } from './dom.js';
+import { nameOf } from './feed.js';
+
+// The same answers arrive in snapshots, SSE and the block response. Keep each decision
+// immutable, with a separate outcome when the approval or escalation finally closes.
+function record(feed, p) {
+  const lead = p.answers[0];
+  if (!lead || nameOf(lead.by) === 'human') return;
+  const action = escapeText(p.request);
+  const reason = escapeText(lead.reason);
+  const entry = {
+    type: 'permission', to: [p.agent], thread: 'perm-' + nameOf(p.agent),
+    id: 'lead-' + p.id, createdAt: lead.at, from: lead.by,
+  };
+  const verdict = { approve: 'approved', deny: 'denied', escalate: 'passed to the human' }[lead.verdict];
+  feed.decision({ ...entry, body: `Lead ${verdict} · ${reason}\n${action}` });
+  if (p.closedAt && lead.verdict !== 'deny') {
+    feed.decision({
+      ...entry, id: 'outcome-' + p.id, createdAt: p.closedAt,
+      from: p.answers[1]?.by ?? 'server',
+      body: `${p.state} · ${lead.by} ${verdict} · ${reason}\n${action}`,
+    });
+  }
+}
+
+export function createPermissions(root, api, guarded, feed, onUnauthorized) {
+  const list = root.querySelector('.question-rows');
+  const notice = root.querySelector('output');
+  const windows = new Map();
+  const closed = new Set();
+  let generation = 0;
+  let revision = 0;
+
+  function tick() {
+    for (const [id, row] of windows) {
+      const seconds = Math.ceil((row.until - Date.now()) / 1000);
+      if (seconds > 0) row.time.textContent = seconds + 's left';
+      else remove(id);
+    }
+    root.hidden = !windows.size && !notice.textContent;
+  }
+  setInterval(tick, 500);
+
+  function remove(id) {
+    windows.get(id)?.node.remove();
+    windows.delete(id);
+  }
+
+  async function block(p, button) {
+    const mine = generation;
+    notice.textContent = '';
+    button.disabled = true;
+    try {
+      const result = await api.block(p.id);
+      if (mine !== generation) return;
+      changed(result);
+      notice.textContent = 'Blocked the action for ' + p.agent + '.';
+    } catch (error) {
+      if (mine !== generation) return;
+      if (error instanceof AnswerUnauthorizedError) {
+        onUnauthorized();
+        notice.textContent = 'Answer access expired or revoked.';
+      } else {
+        notice.textContent = error.message || 'Block failed. Try again.';
+        if (error.status === 409 || error.status === 404) {
+          closed.add(p.id);
+          remove(p.id);
+        } else button.disabled = false;
+      }
+    }
+    tick();
+  }
+
+  function show(p) {
+    if (closed.has(p.id) || windows.has(p.id)) return;
+    const time = el('strong', { className: 'q-expiry urgent' });
+    const button = el('button', { className: 'button', text: 'Block', attrs: { type: 'button' } });
+    button.addEventListener('click', () => block(p, button));
+    const lead = p.answers[0];
+    const node = el('article', { className: 'question', testid: 'undo-' + p.id },
+      el('div', { className: 'q-head' }, el('strong', { text: p.agent }), escapeText(p.tool), time),
+      el('code', { className: 'q-command', text: escapeText(p.request) }),
+      el('div', { className: 'q-controls' },
+        el('span', { text: lead.by + ' approved · ' + escapeText(lead.reason) }),
+        api.answerToken ? button : 'Blocking requires answer access.'));
+    windows.set(p.id, { node, time, until: Date.parse(p.undoUntil) });
+    list.prepend(node);
+  }
+
+  function changed(p) {
+    revision++;
+    record(feed, p);
+    if (p.state === 'undo') show(p);
+    else {
+      closed.add(p.id);
+      remove(p.id);
+    }
+    tick();
+  }
+  document.addEventListener('board:event', ({ detail }) => {
+    if (detail.kind === 'permission.changed') changed(detail.data);
+  });
+
+  async function refresh() {
+    const mine = ++revision;
+    const open = await guarded(() => api.get('/permissions?open=true&limit=200'));
+    if (mine !== revision || !open) return;
+    const pending = open.filter(p => p.state === 'undo');
+    for (const id of windows.keys()) {
+      if (!pending.some(p => p.id === id)) remove(id);
+    }
+    for (const p of pending) {
+      show(p);
+      record(feed, p);
+    }
+    tick();
+  }
+
+  return {
+    refresh,
+    async start() {
+      refresh();
+      const mine = generation;
+      const history = await guarded(() => api.get('/permissions?open=false&limit=200'));
+      if (mine === generation && history) history.forEach(p => record(feed, p));
+    },
+    disable() {
+      for (const button of root.querySelectorAll('button')) button.replaceWith('Blocking requires answer access.');
+    },
+    reset() {
+      generation++;
+      revision++;
+      closed.clear();
+      windows.clear();
+      list.replaceChildren();
+      notice.textContent = '';
+      tick();
+    },
+  };
+}
