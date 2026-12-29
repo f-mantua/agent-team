@@ -141,7 +141,8 @@ public sealed class ProjectView(IApplication app, ConsoleModel model, TimeProvid
             return [.. top, .. Detail(project, width, height - top.Count)];
         }
         var full = TerminalSize.Width >= FullWidth;
-        var pane = full ? FullPane : NarrowPane;
+        // Keep room for both the name and the held count on an 80-column terminal.
+        var pane = full || runners.Any(r => r.Status.Display == DisplayState.Attached) ? FullPane : NarrowPane;
         var bottom = Boxes(pane, height);
         List<StyledLine> left = Agents(project, pane, Math.Max(2, height - bottom.Count), full);
         if (left.Count + bottom.Count < height)

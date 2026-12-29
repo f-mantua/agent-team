@@ -327,7 +327,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             }
             else
             {
-                if (agent.RotateAbove is long limit && state.ContextTokens > limit && !await RotateAsync(ct)) return Stop();
+                if (agent.RotateAbove is long limit && state.ContextTokens > limit)
+                {
+                    if (!await RotateAsync(ct)) return Stop();
+                    if (carried.Count > 0) continue; // already delivered during rotation, so wait would miss them
+                }
                 Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
                 Log("waiting");
                 messages = await WaitForMessagesAsync(ct);
@@ -487,9 +491,12 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     async Task<bool> RotateAsync(CancellationToken ct)
     {
-        using (var session = await WaitSessionLockAsync(ct))
+        var (session, held) = await AcquireSessionAsync([], ct);
+        using (session)
         {
             if (session == null || StopRequested()) return false;
+            // Manual rotation at startup goes through pending-message recovery instead.
+            carried = held;
             Save(state with
             {
                 SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
@@ -596,18 +603,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             {
                 return TurnEnd.Stop;
             }
-            var sessionLock = files.TryLockSession();
-            if (sessionLock is null)
-            {
-                // Someone is attached to the session (team attach): no turn until they leave.
-                Log("attach_wait");
-                Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
-                (sessionLock, messages) = await WaitForDetachAsync(messages, ct);
-                if (sessionLock is null)
-                {
-                    return TurnEnd.Stop;
-                }
-            }
+            FileLock? sessionLock;
+            (sessionLock, messages) = await AcquireSessionAsync(messages, ct);
+            if (sessionLock is null) return TurnEnd.Stop;
             TurnReport report;
             int exitCode;
             using (sessionLock)
@@ -615,13 +613,6 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 // The batch may have been handled meanwhile (team attach held the session): only what is still
                 // unacknowledged goes to the turn, and no turn when nothing is left (PR #14).
                 messages = await StillUnackedAsync(messages, ct);
-                var work = await WithoutPermitAnswersAsync(messages, ct);
-                if (work.Count != messages.Count)
-                {
-                    var consumed = messages.Except(work).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-                    Save(state with { PendingMessages = RemovePending(state.PendingMessages, consumed.Contains) });
-                    messages = work;
-                }
                 if (messages.Count == 0)
                 {
                     Log("batch_already_handled");
@@ -790,7 +781,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         if (unacked.Count >= RecoveryPage) open.UnionWith(messages.Select(m => m.Id));
         var inBatch = messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var acked = inBatch.Where(id => !open.Contains(id)).ToHashSet(StringComparer.Ordinal);
-        var added = unacked.Where(m => !inBatch.Contains(m.Id) && !deliveredToTurn.Contains(m.Id)).ToList();
+        var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !inBatch.Contains(m.Id) && !deliveredToTurn.Contains(m.Id))], ct);
         if (acked.Count == 0 && added.Count == 0)
         {
             return messages;
@@ -1282,12 +1273,16 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     // Inbox reads mark messages delivered. Keep the refreshed batch and persist its IDs for crash recovery.
-    async Task<(FileLock? Session, List<MessageDto> Batch)> WaitForDetachAsync(List<MessageDto> batch, CancellationToken ct)
+    async Task<(FileLock? Session, List<MessageDto> Batch)> AcquireSessionAsync(List<MessageDto> batch, CancellationToken ct)
     {
+        var session = files.TryLockSession();
+        if (session is not null) return (session, batch);
+        Log("attach_wait");
+        if (state.State != RunnerStatus.Starting)
+            Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
         var since = time.GetTimestamp();
         var notified = false;
         var directiveNotified = false;
-        FileLock? session = null;
         bool TryAcquire() => (session = files.TryLockSession()) is not null;
         while (!StopRequested())
         {
@@ -1298,10 +1293,15 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 var count = batch.Count.ToString(CultureInfo.InvariantCulture);
                 var held = batch.Count == 1 ? "message" : "messages";
                 var detail = directive ? ", including a directive" : "";
-                await ObserveAttachAsync(token => TellHumanAsync(MessageType.Info,
-                    $"{agent.Name} is attached with {count} {held} waiting{detail}. Exit the attached CLI to let the runner resume.", token), ct);
-                notified = true;
-                directiveNotified = directive;
+                await ObserveAttachAsync(async token =>
+                {
+                    if (await TellHumanAsync(MessageType.Info,
+                        $"{agent.Name} is attached with {count} {held} waiting{detail}. Exit the attached CLI to let the runner resume.", token))
+                    {
+                        notified = true;
+                        directiveNotified = directive;
+                    }
+                }, ct);
             }
             if (!await PollUntilAsync(TryAcquire, timings.AttachRefresh, time.GetTimestamp(), ct) || session is not null) break;
             var wasEmpty = batch.Count == 0;
@@ -1324,13 +1324,6 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             Log("attach_observation_timeout");
         }
-    }
-
-    /// <summary>The session lock once whoever is attached leaves; null on a stop request.</summary>
-    async Task<FileLock?> WaitSessionLockAsync(CancellationToken ct)
-    {
-        FileLock? acquired = null;
-        return await PollUntilAsync(() => (acquired = files.TryLockSession()) is not null, null, time.GetTimestamp(), ct) ? acquired : null;
     }
 
     // ---- limits, failure, stop ----------------------------------------------------------------------------------
@@ -1471,7 +1464,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
     }
 
-    async Task TellHumanAsync(MessageType type, string body, CancellationToken ct)
+    async Task<bool> TellHumanAsync(MessageType type, string body, CancellationToken ct)
     {
         try
         {
@@ -1482,11 +1475,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 Thread = $"runner-{agent.Name}",
                 Body = body,
             }, ct);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Best effort: the runner may be failing precisely because the server refuses it.
             Log("tell_human_failed", new JsonObject { ["error"] = AdapterText.OneLine(ex.Message) });
+            return false;
         }
     }
 
