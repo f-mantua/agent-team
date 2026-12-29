@@ -51,9 +51,9 @@ Every test task is seen failing before the task after it starts. `[P]`: can run 
 ## Slice 3: human side (US3)
 
 - [x] T024 Tests, then code: console: open windows with time left and a block key, after the questions for the human
-- [ ] T025 Tests, then code: board: the same list, block with the answer access, also at phone size
-- [ ] T026 Tests, then code: lead answers and blocks in the feed of console (done) and board
-- [ ] T027 E2E: a block within the window, from console (done) and board
+- [x] T025 Tests, then code: board: the same list, block with the answer access, also at phone size
+- [x] T026 Tests, then code: lead answers and blocks in the feed of console and board
+- [x] T027 E2E: a block within the window, from console and board
 
 ## Slice 4: autopilot (US4)
 
