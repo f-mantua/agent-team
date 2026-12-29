@@ -15,7 +15,23 @@ public sealed class ProjectFeedTests : IAsyncDisposable
     const string Pid = "01JPROJECT0000000000000001";
 
     readonly TempDirs dirs = new();
-    readonly FakeTimeProvider time = new(T0);
+    /// <summary>The fake clock, with the one-time waits (Task.Delay) started on it so far.</summary>
+    sealed class RecordingClock(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        public ConcurrentQueue<TimeSpan> Delays { get; } = new();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            if (period == Timeout.InfiniteTimeSpan)
+            {
+                Delays.Enqueue(dueTime); // after the timer exists: from here on an advance reaches it
+            }
+            return timer;
+        }
+    }
+
+    readonly RecordingClock time = new(T0);
     readonly FakeSource source = new();
     readonly CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
     ProjectSnapshot snapshot = ProjectSnapshot.Initial;
@@ -308,9 +324,13 @@ public sealed class ProjectFeedTests : IAsyncDisposable
         await Eventually(() => source.BoardCalls.Count == 1, "first attempt");
         await Eventually(() => Snapshot().State == ProjectState.Offline, "offline");
 
+        var waits = 0;
         foreach (var wait in new[] { 1, 2, 4, 8, 16, 30, 30 })
         {
-            await Settle(); // the feed reaches its backoff wait before the clock moves
+            // Moving the clock before the feed has started its wait would lose the advance: see AdvanceUntil.
+            waits++;
+            await Eventually(() => time.Delays.Count == waits, $"the wait of {wait} s started");
+            Assert.Equal(TimeSpan.FromSeconds(wait), time.Delays.Last());
             var calls = source.BoardCalls.Count;
             time.Advance(TimeSpan.FromSeconds(wait) - TimeSpan.FromMilliseconds(1));
             await Settle();
