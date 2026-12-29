@@ -596,10 +596,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var sessionRetried = false;
         while (true)
         {
-            if (!await RespectRateLimitAsync(ct))
+            if (await RespectRateLimitAsync(messages, ct) is not { } ready)
             {
                 return TurnEnd.Stop;
             }
+            messages = ready;
             if (!await YieldToAttachAsync(ct))
             {
                 return TurnEnd.Stop;
@@ -1274,12 +1275,12 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     // Inbox reads mark messages delivered. Keep the refreshed batch and persist its IDs for crash recovery.
-    async Task<(FileLock? Session, List<MessageDto> Batch)> AcquireSessionAsync(List<MessageDto> batch, CancellationToken ct)
+    async Task<(FileLock? Session, List<MessageDto> Batch)> AcquireSessionAsync(List<MessageDto> batch, CancellationToken ct, bool rateLimited = false)
     {
         var session = files.TryLockSession();
         if (session is not null) return (session, batch);
         Log("attach_wait");
-        if (state.State != RunnerStatus.Starting)
+        if (!rateLimited && state.State != RunnerStatus.Starting)
             Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
         var since = time.GetTimestamp();
         var notified = false;
@@ -1336,12 +1337,12 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     }
 
     /// <summary>At most maxTurnsPerHour turns in any window (FR-011): pause, tell human once, resume when allowed.</summary>
-    async Task<bool> RespectRateLimitAsync(CancellationToken ct)
+    async Task<List<MessageDto>?> RespectRateLimitAsync(List<MessageDto> batch, CancellationToken ct)
     {
         var recent = RecentStarts();
         if (recent.Count < agent.MaxTurnsPerHour)
         {
-            return true;
+            return batch;
         }
         var until = recent.Min() + timings.RateWindow;
         Save(state with { State = RunnerStatus.Paused, Since = time.GetUtcNow(), TurnStarts = recent });
@@ -1353,13 +1354,18 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         while (RecentStarts() is { } starts && starts.Count >= agent.MaxTurnsPerHour)
         {
             var wait = starts.Min() + timings.RateWindow - time.GetUtcNow();
-            if (!await DelayAsync(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(1), ct))
-            {
-                return false;
-            }
+            if (!await PollUntilAsync(files.IsSessionLocked, wait, time.GetTimestamp(), ct)) return null;
+            if (!files.IsSessionLocked()) continue;
+
+            // Observe the whole attach, even if the limit expires meanwhile. Release the lock
+            // immediately on detach so another attach can start during the remaining pause.
+            var (session, refreshed) = await AcquireSessionAsync(batch, ct, rateLimited: true);
+            if (session is null) return null;
+            session.Dispose();
+            batch = refreshed;
         }
         Log("resumed");
-        return true;
+        return batch;
     }
 
     async Task FailAsync(CancellationToken ct)

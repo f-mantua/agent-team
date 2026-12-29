@@ -1173,6 +1173,42 @@ public class RunnerLoopTests
             m => m.Type == MessageType.Bug && m.Body.Contains("auth failed", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Rate_limit_still_reports_an_attach_and_directives(bool attachBeforePause)
+    {
+        await using var f = await StartAsync();
+        f.Agent = f.Agent with { MaxTurnsPerHour = 1 };
+        f.Timings = Fast with
+        {
+            RateWindow = TimeSpan.FromHours(1),
+            AttachRefresh = TimeSpan.FromMilliseconds(50),
+            AttachNotice = TimeSpan.FromMilliseconds(150),
+        };
+        f.Files.WriteState(Previous(f) with { TurnStarts = [DateTimeOffset.UtcNow], TurnInProgress = false, PendingMessages = [] });
+        using var early = attachBeforePause ? f.Files.TryLockSession() : null;
+        using var human = f.Api("human");
+        var ct = TestContext.Current.CancellationToken;
+        async Task<List<MessageDto>> Notices() =>
+            [.. (await human.InboxAsync(f.ProjectId, false, 50, ct)).Where(m => m.Body.Contains("is attached", StringComparison.Ordinal))];
+        f.Start();
+        await f.SendAsync("ordinary work");
+        await Eventually(() => f.State.State == RunnerStatus.Paused, "rate limited");
+        using var late = attachBeforePause ? null : f.Files.TryLockSession();
+        Assert.NotNull(early ?? late);
+        await EventuallyAsync(async () => (await Notices()).Count == 1, "ordinary attach notice");
+        await human.SendAsync(f.ProjectId, new SendMessageRequest
+        {
+            To = ["be-dev"], Type = MessageType.Directive, Body = "act now",
+        }, ct);
+        await EventuallyAsync(async () => (await Notices()).Count == 2, "directive notice");
+        Assert.Single(await Notices(), m => m.Body.Contains("directive", StringComparison.Ordinal));
+        (early ?? late)!.Dispose();
+        Assert.Equal(RunnerStatus.Paused, f.State.State);
+        Assert.Empty(f.Host.Turns);
+    }
+
     [Fact]
     public async Task Max_turns_per_hour_pauses_tells_human_once_and_resumes()
     {
