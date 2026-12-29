@@ -13,7 +13,10 @@ namespace AgentTeam.Cli.Tests.Console;
 /// <summary>
 /// 006 T060 (SC-005): with 3 projects, 10 agents each and a feed of 300 messages a minute the console still reflects a
 /// key within 200 ms (the median of many presses after a warm-up; real time, the budget is generous for a loaded machine).
+/// Not beside the other tests of this project: they would be measured too.
 /// </summary>
+[CollectionDefinition(nameof(ResponsivenessTests), DisableParallelization = true)]
+[Collection(nameof(ResponsivenessTests))]
 public sealed class ResponsivenessTests : IDisposable
 {
     static readonly DateTimeOffset T0 = new(2026, 12, 17, 9, 0, 0, TimeSpan.Zero);
