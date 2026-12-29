@@ -3,11 +3,12 @@
 #
 #   ./scripts/check.sh            browser tests (tests/AgentTeam.Board.Tests) are reported as skipped
 #   ./scripts/check.sh --browser  installs Playwright Chromium once (if missing) and runs them too;
-#                                 a browser that cannot start is then a failure, not a skip. They run last, on their
-#                                 own: two test summaries, and the first one still counts them as skipped
+#                                 a browser that cannot start is then a failure, not a skip
 #   ./scripts/check.sh --dist     also publishes the self-contained executable of this platform and runs it
 #   ./scripts/check.sh --docker   also builds the Docker image and runs it (Docker required)
 #   (flags can be combined; the install.sh tests always run)
+#
+# The tests run in phases, each with its own summary; the last lines have the result of each phase.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,16 +41,31 @@ if [[ $browser -eq 1 ]]; then
     "$node" "$out/package/cli.js" install ${CI:+--with-deps} chromium
 fi
 
-# The browser tests run after everything else, not beside it: the load from Chromium makes timing tests of the other
-# projects fail (T-47). So the first run always skips them. Both runs happen even if the first one fails.
-# exit code 8 = test project with no tests (still empty): not an error
+# The tests run in phases, one after the other (T-47): the load of the other suites makes the wake-up times of LoadTests
+# fail, and the load from Chromium those of any suite. Every phase runs, also after one that failed.
 failed=0
-AGENT_TEAM_BROWSER_TESTS=skip dotnet test --solution AgentTeam.slnx --no-build --ignore-exit-code 8 || failed=1
+results=""
+phase() {
+    local name=$1 result=passed start=$SECONDS
+    shift
+    echo "== $name"
+    "$@" || { result=FAILED; failed=1; }
+    results+="   $result  $name ($((SECONDS - start)) s)"$'\n'
+}
+
+load=AgentTeam.E2E.Tests.LoadTests
+apart=(--filter-not-class "$load")
+[[ $browser -eq 0 ]] || apart+=(--filter-not-namespace AgentTeam.Board.Tests)
+
+export AGENT_TEAM_BROWSER_TESTS=skip
+# exit code 8 = no tests in a project (still empty, or left to a later phase): not an error here, but one in the others
+phase "all suites" dotnet test --solution AgentTeam.slnx --no-build --ignore-exit-code 8 "${apart[@]}"
+phase "LoadTests" dotnet test --project tests/AgentTeam.E2E.Tests/AgentTeam.E2E.Tests.csproj --no-build --filter-class "$load"
 if [[ $browser -eq 1 ]]; then
-    first=$([[ $failed -eq 0 ]] && echo passed || echo FAILED)
-    echo "All projects without the browser tests: $first. Now tests/AgentTeam.Board.Tests with the browser."
-    AGENT_TEAM_BROWSER_TESTS=require dotnet test --project tests/AgentTeam.Board.Tests/AgentTeam.Board.Tests.csproj --no-build || failed=1
-    # Said again at the end: the last summary above is only the browser run's.
-    echo "All projects without the browser tests: $first."
+    export AGENT_TEAM_BROWSER_TESTS=require
+    phase "Board.Tests with the browser" dotnet test --project tests/AgentTeam.Board.Tests/AgentTeam.Board.Tests.csproj --no-build
 fi
+
+# Each phase has its own summary above: this one is for all of them.
+printf '== check.sh: %s s\n%s' "$SECONDS" "$results"
 exit $failed

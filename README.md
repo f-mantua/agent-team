@@ -397,8 +397,9 @@ package public in its settings. Workflows use Actions pinned by commit SHA; Depe
 
 Browser tests (`tests/AgentTeam.Board.Tests`) are reported as skipped by the default run.
 `--browser` installs Playwright's Chromium once and makes a browser that cannot start a failure.
-It runs them after all the other tests, because the load from Chromium disturbs timing tests: there are
-two summaries, and the first one still counts the browser tests as skipped.
+The script runs the tests in phases, because load disturbs timing tests: all suites together, then the
+wake-up test with 20 agents (`LoadTests`), then with `--browser` the browser tests. Every phase runs even
+if an earlier one fails, and the last lines have the result of each.
 On Linux/WSL Chromium also needs a few system libraries:
 
 ```bash
