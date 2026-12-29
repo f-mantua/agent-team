@@ -3,7 +3,8 @@
 #
 #   ./scripts/check.sh            browser tests (tests/AgentTeam.Board.Tests) are reported as skipped
 #   ./scripts/check.sh --browser  installs Playwright Chromium once (if missing) and runs them too;
-#                                 a browser that cannot start is then a failure, not a skip
+#                                 a browser that cannot start is then a failure, not a skip. They run last, on their
+#                                 own: two test summaries, and the first one still counts them as skipped
 #   ./scripts/check.sh --dist     also publishes the self-contained executable of this platform and runs it
 #   ./scripts/check.sh --docker   also builds the Docker image and runs it (Docker required)
 #   (flags can be combined; the install.sh tests always run)
@@ -37,10 +38,18 @@ if [[ $browser -eq 1 ]]; then
     [[ -x "$node" ]] || node="$out/node/$platform/node.exe"
     # On CI runners also install the system libraries Chromium needs (uses sudo).
     "$node" "$out/package/cli.js" install ${CI:+--with-deps} chromium
-    export AGENT_TEAM_BROWSER_TESTS=require
-else
-    export AGENT_TEAM_BROWSER_TESTS=skip
 fi
 
+# The browser tests run after everything else, not beside it: the load from Chromium makes timing tests of the other
+# projects fail (T-47). So the first run always skips them. Both runs happen even if the first one fails.
 # exit code 8 = test project with no tests (still empty): not an error
-dotnet test --solution AgentTeam.slnx --no-build --ignore-exit-code 8
+failed=0
+AGENT_TEAM_BROWSER_TESTS=skip dotnet test --solution AgentTeam.slnx --no-build --ignore-exit-code 8 || failed=1
+if [[ $browser -eq 1 ]]; then
+    first=$([[ $failed -eq 0 ]] && echo passed || echo FAILED)
+    echo "All projects without the browser tests: $first. Now tests/AgentTeam.Board.Tests with the browser."
+    AGENT_TEAM_BROWSER_TESTS=require dotnet test --project tests/AgentTeam.Board.Tests/AgentTeam.Board.Tests.csproj --no-build || failed=1
+    # Said again at the end: the last summary above is only the browser run's.
+    echo "All projects without the browser tests: $first."
+fi
+exit $failed
