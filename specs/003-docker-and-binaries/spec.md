@@ -274,7 +274,8 @@ and `team join`.
 - **SC-001**: On a machine with Docker and nothing else, a new user goes from zero to a running
   server and a working `team` command in under 2 minutes, with two documented commands.
 - **SC-002**: The `team` executable runs on all five platforms without .NET installed (verified
-  automatically for at least linux-x64, osx-arm64 and win-x64 on every release).
+  automatically for at least linux-x64 and win-x64 on every release; osx-arm64 was dropped on
+  2026-12-29 because hosted macOS runners are often not acquired).
 - **SC-003**: A short `team` command (e.g. `--version`, `inbox`) from the executable completes in
   under 1 second on a typical laptop.
 - **SC-004**: Recreating the server container loses no data (100% of projects, messages and tasks
