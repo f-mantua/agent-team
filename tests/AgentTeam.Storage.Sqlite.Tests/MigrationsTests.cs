@@ -1,4 +1,4 @@
-using Microsoft.Data.Sqlite;
+using static AgentTeam.Storage.Sqlite.Tests.RawSql;
 
 namespace AgentTeam.Storage.Sqlite.Tests;
 
@@ -16,26 +16,6 @@ public sealed class MigrationsTests : IDisposable
 
     public void Dispose() => _dir.Dispose();
 
-    private SqliteConnection OpenRaw()
-    {
-        var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = _dir.DatabasePath, Pooling = false }.ToString());
-        c.Open();
-        return c;
-    }
-
-    private static List<string> Strings(SqliteConnection c, string sql)
-    {
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
-        using var r = cmd.ExecuteReader();
-        var list = new List<string>();
-        while (r.Read())
-        {
-            list.Add(Convert.ToString(r.GetValue(0), System.Globalization.CultureInfo.InvariantCulture)!);
-        }
-        return list;
-    }
-
     [Fact]
     public async Task First_start_creates_database_in_missing_data_dir_with_wal()
     {
@@ -45,7 +25,7 @@ public sealed class MigrationsTests : IDisposable
         }
 
         Assert.True(File.Exists(_dir.DatabasePath));
-        using var c = OpenRaw();
+        using var c = OpenRaw(_dir);
         Assert.Equal("wal", Strings(c, "PRAGMA journal_mode").Single());
         Assert.Equal(["1", "2", "3", "4", "5", "6", "7", "8"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
@@ -57,7 +37,7 @@ public sealed class MigrationsTests : IDisposable
         {
         }
 
-        using var c = OpenRaw();
+        using var c = OpenRaw(_dir);
         var tables = Strings(c, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
         Assert.Contains("projects", tables);
         Assert.Contains("schema_migrations", tables);
@@ -80,7 +60,7 @@ public sealed class MigrationsTests : IDisposable
         {
         }
 
-        using var c = OpenRaw();
+        using var c = OpenRaw(_dir);
         Assert.Equal(["1", "2", "3", "4", "5", "6", "7", "8"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
@@ -89,7 +69,7 @@ public sealed class MigrationsTests : IDisposable
     public void Migration_0004_upgrades_a_0003_database_keeping_its_data()
     {
         Directory.CreateDirectory(_dir.Path);
-        using var c = OpenRaw();
+        using var c = OpenRaw(_dir);
         Exec(c, "CREATE TABLE schema_migrations (version INTEGER NOT NULL PRIMARY KEY, applied_at TEXT NOT NULL)");
         foreach (var (version, sql) in MigrationRunner.Available.Where(m => m.Version <= 3))
         {
@@ -126,7 +106,7 @@ public sealed class MigrationsTests : IDisposable
     public void Migration_0003_upgrades_a_0002_database_keeping_its_tokens_as_session_tokens()
     {
         Directory.CreateDirectory(_dir.Path);
-        using var c = OpenRaw();
+        using var c = OpenRaw(_dir);
         // A database as left by 001: migrations 1 and 2 applied, one agent with a token.
         Exec(c, "CREATE TABLE schema_migrations (version INTEGER NOT NULL PRIMARY KEY, applied_at TEXT NOT NULL)");
         foreach (var (version, sql) in MigrationRunner.Available.Where(m => m.Version <= 2))
@@ -153,18 +133,11 @@ public sealed class MigrationsTests : IDisposable
         Assert.Contains("ix_task_comments_task", Strings(c, "SELECT name FROM sqlite_master WHERE type = 'index'"));
     }
 
-    private static void Exec(SqliteConnection c, string sql)
-    {
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
-    }
-
     [Fact]
     public void Runner_applies_pending_migrations_only_once()
     {
         Directory.CreateDirectory(_dir.Path);
-        using var c = OpenRaw();
+        using var c = OpenRaw(_dir);
 
         Assert.Equal(8, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));

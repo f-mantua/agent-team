@@ -17,7 +17,7 @@ each other through a local server, and you stay in charge. Open each session you
 - **[Web board](#web-board)** (`team board --web`): live kanban, open questions, agents and message
   feed, also [from your phone](#private-phone-access) on a private network.
 
-Protocol specification: [`docs/protocol/v2.md`](docs/protocol/v2.md) (version 2.0), which builds on
+Protocol specification: [`docs/protocol/v2.md`](docs/protocol/v2.md) (version 2.1), which builds on
 [`v1.md`](docs/protocol/v1.md). Specs, plans and contracts of every feature: [`specs/`](specs/).
 Security model: [`SECURITY.md`](SECURITY.md). Roadmap: [`ROADMAP.md`](ROADMAP.md).
 
