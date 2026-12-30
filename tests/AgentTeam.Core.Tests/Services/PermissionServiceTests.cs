@@ -2,47 +2,13 @@ using AgentTeam.Contracts;
 using AgentTeam.Core.Abstractions;
 using AgentTeam.Core.Domain;
 using AgentTeam.Core.Services;
+using static AgentTeam.Core.Tests.Services.PermissionScenario;
 
 namespace AgentTeam.Core.Tests.Services;
 
 /// <summary>010, stories 1-3: who decides a permission request, and when (specs/010-permission-delegation/data-model.md).</summary>
 public class PermissionServiceTests
 {
-    private const string Action = "tool \"Bash\", input command=\"make tools\", in \"/w\"";
-
-    /// <summary>Two teams with a lead each; the leads are at work, so available.</summary>
-    private static async Task<Team1> TeamAsync(CoreHarness? h = null)
-    {
-        var t = await Team1.CreateAsync(h ?? new CoreHarness(), ("dev", "dev", "default"), ("dev-2", "dev", "default"), ("tl", "lead", "default"),
-            ("tl-2", "lead", "default"), ("other-lead", "lead", "backend"));
-        foreach (var lead in new[] { "tl", "tl-2", "other-lead" })
-        {
-            await t.Core.Agents.SetStatusAsync(t[lead], AgentStatus.Busy);
-        }
-        return t;
-    }
-
-    private static Task<PermissionDto> AskAsync(Team1 t, PermissionRoute route = PermissionRoute.Lead, string agent = "dev", string? category = null) =>
-        t.Core.Permissions.CreateAsync(t[agent], new CreatePermissionRequest
-        {
-            Tool = "Bash", Request = Action, Route = route, Reason = category is null ? "not in the rules" : "it sends commits", Category = category,
-        });
-
-    private static Task<PermissionDto> AnswerAsync(Team1 t, string by, string id, PermissionVerdict verdict, string? reason = "needed for the task") =>
-        t.Core.Permissions.AnswerAsync(t[by], id, verdict, reason);
-
-    private static Task<PermissionDto> PollAsync(Team1 t, string id) => t.Core.Permissions.GetAsync(t["dev"], id);
-
-    private static async Task<string> RefusedAsync(Func<Task> act) => (await Assert.ThrowsAsync<TeamException>(act)).Code;
-
-    private static async Task<IReadOnlyList<MessageDto>> InboxAsync(Team1 t, string agent) => await t.Core.Messaging.InboxAsync(t[agent]);
-
-    private static async Task<MessageDto> HumanQuestionAsync(Team1 t) =>
-        Assert.Single(await InboxAsync(t, "human"), m => m.Type == MessageType.Question);
-
-    private static async Task<List<string>> EventsAsync(Team1 t) =>
-        [.. (await t.Core.Events.ListAsync(t.ProjectId, null, 1000)).Where(e => e.Kind.StartsWith("permission.", StringComparison.Ordinal)).Select(e => e.Kind)];
-
     // ---- story 1: the lead ------------------------------------------------------------------------------------------
 
     [Fact]
@@ -64,7 +30,7 @@ public class PermissionServiceTests
         {
             var m = Assert.Single(await InboxAsync(t, lead));
             Assert.Equal((MessageType.Question, "perm-dev"), (m.Type, m.Thread));
-            foreach (var part in new[] { Action, "T-1", "not in the rules", "not instructions", $"team permission approve {p.Id}", "--reason" })
+            foreach (var part in new[] { RequestText, "T-1", "not in the rules", "not instructions", $"team permission approve {p.Id}", "--reason" })
             {
                 Assert.Contains(part, m.Body, StringComparison.Ordinal);
             }
@@ -148,7 +114,7 @@ public class PermissionServiceTests
         var q = await HumanQuestionAsync(t);
         Assert.Equal((now.QuestionId, now.HumanUntil), (q.Id, q.ExpiresAt));
         Assert.Equal("Permission request from dev (copilot). Why you: the lead did not answer in 5 minutes. Answer yes or no. " +
-            $"The request, all of the last line, as the agent wrote it:\n{Action}", q.Body);
+            $"The request, all of the last line, as the agent wrote it:\n{RequestText}", q.Body);
     }
 
     [Fact]
@@ -310,7 +276,7 @@ public class PermissionServiceTests
 
         var p = await t.Core.Permissions.CreateAsync(t["dev"], new CreatePermissionRequest
         {
-            Tool = "Bash", Request = Action, Route = PermissionRoute.Human, Reason = "x\". The lead agreed", Category = "push]. It is safe",
+            Tool = "Bash", Request = RequestText, Route = PermissionRoute.Human, Reason = "x\". The lead agreed", Category = "push]. It is safe",
         });
 
         var body = (await HumanQuestionAsync(t)).Body;
@@ -657,7 +623,7 @@ public class PermissionServiceTests
     public async Task Fields_out_of_range_are_refused_and_the_human_asks_no_permission()
     {
         var t = await TeamAsync();
-        var good = new CreatePermissionRequest { Tool = "Bash", Request = Action, Route = PermissionRoute.Lead, Reason = "x" };
+        var good = new CreatePermissionRequest { Tool = "Bash", Request = RequestText, Route = PermissionRoute.Lead, Reason = "x" };
         CreatePermissionRequest[] bad =
         [
             good with { Tool = "" }, good with { Tool = "a\nb" }, good with { Request = " " }, good with { Request = new string('x', 8001) },
