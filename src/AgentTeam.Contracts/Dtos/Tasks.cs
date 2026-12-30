@@ -47,6 +47,10 @@ public record TaskDto
     public string? BlockedReason { get; init; }
     /// <summary>2.1: when the finished work was released; only on a task in done (data-model.md Task.releasedAt).</summary>
     public DateTimeOffset? ReleasedAt { get; init; }
+    /// <summary>2.1: the linked pull requests; absent without links (data-model.md Task.pullRequests).</summary>
+    public IReadOnlyList<PullRequestDto>? PullRequests { get; init; }
+    /// <summary>2.1: what the task waits for, because of its pull requests (data-model.md Task.mergeStatus).</summary>
+    public MergeStatus? MergeStatus { get; init; }
     public IReadOnlyList<TaskHistoryEntryDto>? History { get; init; }
 }
 

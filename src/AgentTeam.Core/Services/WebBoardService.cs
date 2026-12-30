@@ -97,7 +97,8 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
             await s.Agents.ListAsync(caller.ProjectId),
             await s.Reservations.ListActiveAsync(caller.ProjectId, now),
             await s.Messages.CountUnackedByAgentAsync(caller.ProjectId),
-            await s.Comments.CountByTaskAsync(caller.ProjectId)), ct);
+            await s.Comments.CountByTaskAsync(caller.ProjectId),
+            await ProjectPullRequests.LoadAsync(s, caller.ProjectId)), ct);
 
         var tasksById = snapshot.Tasks.ToDictionary(t => t.Id, StringComparer.Ordinal);
         return new BoardViewDto
@@ -107,7 +108,7 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
             LastEventId = snapshot.LastEventId,
             Teams = [.. snapshot.Teams.Select(t => new BoardTeamDto(t.Name, t.Lead))],
             Tasks = [.. snapshot.Tasks.Select(t => ToBoardTask(t, snapshot.StatusChanges.GetValueOrDefault(t.Id), tasksById,
-                snapshot.CommentCounts.GetValueOrDefault(t.Id)))],
+                snapshot.CommentCounts.GetValueOrDefault(t.Id), snapshot.PullRequests))],
             Agents = [.. snapshot.Agents.Where(a => !a.IsHuman && a.LeftAt is null).Select(a => ToBoardAgent(a, snapshot))],
         };
     }
@@ -146,11 +147,12 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         IReadOnlyList<Agent> Agents,
         IReadOnlyList<FileReservation> Reservations,
         IReadOnlyDictionary<string, int> Unacked,
-        IReadOnlyDictionary<string, int> CommentCounts);
+        IReadOnlyDictionary<string, int> CommentCounts,
+        ProjectPullRequests PullRequests);
 
     private static BoardTaskDto ToBoardTask(BoardTask task, TaskHistoryEntry? lastStatusChange, Dictionary<string, BoardTask> tasksById,
-        int commentCount) =>
-        new(TaskService.ToDto(task, lastStatusChange))
+        int commentCount, ProjectPullRequests pullRequests) =>
+        new(pullRequests.AddTo(TaskService.ToDto(task, lastStatusChange)))
         {
             OpenDependencies = [.. task.DependsOn
                 .Select(id => tasksById.GetValueOrDefault(id))

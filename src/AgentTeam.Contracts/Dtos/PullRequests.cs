@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace AgentTeam.Contracts;
 
 // 2.1: pull requests on tasks (specs/011-task-pull-requests/contracts/pull-requests.md).
@@ -32,6 +34,16 @@ public record PullRequestDto
 /// <summary>A pull request with the tasks it is linked to.</summary>
 public sealed record LinkedPullRequestDto : PullRequestDto
 {
+    public LinkedPullRequestDto()
+    {
+    }
+
+    /// <summary>Copies every field of <paramref name="pullRequest"/>.</summary>
+    [SetsRequiredMembers]
+    public LinkedPullRequestDto(PullRequestDto pullRequest) : base(pullRequest)
+    {
+    }
+
     public IReadOnlyList<PullRequestTaskDto> Tasks { get; init; } = [];
 }
 

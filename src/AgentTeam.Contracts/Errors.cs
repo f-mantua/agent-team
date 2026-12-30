@@ -39,6 +39,8 @@ public static class ErrorCodes
     public const string InvalidTransition = "invalid_transition";
     public const string VersionConflict = "version_conflict";
     public const string ReservationConflict = "reservation_conflict";
+    /// <summary>2.1: a task may have at most 20 pull requests (details: task).</summary>
+    public const string TooManyPullRequests = "too_many_pull_requests";
     public const string WaitTimeout = "wait_timeout";
     public const string ServerUnreachable = "server_unreachable";
     public const string InternalError = "internal_error";

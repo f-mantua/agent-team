@@ -19,10 +19,7 @@ public sealed class LocalTaskBoard(ITeamStore store) : ITaskBoard
         }, ct);
 
     public Task<BoardTask?> GetAsync(string projectId, string idOrNumber, CancellationToken ct) =>
-        store.ReadAsync(async s =>
-            TryParseNumber(idOrNumber, out var n)
-                ? await s.Tasks.GetByNumberAsync(projectId, n)
-                : await s.Tasks.GetAsync(projectId, idOrNumber), ct);
+        store.ReadAsync(s => s.FindTaskAsync(projectId, idOrNumber), ct);
 
     public Task<IReadOnlyList<BoardTask>> ListAsync(string projectId, TaskFilter filter, CancellationToken ct) =>
         store.ReadAsync(s => s.Tasks.ListAsync(projectId, filter), ct);
