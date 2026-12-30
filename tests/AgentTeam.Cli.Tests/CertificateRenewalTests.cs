@@ -217,7 +217,7 @@ public sealed class CertificateRenewalTests : IDisposable
     [InlineData(30.5, false, "")]
     [InlineData(29.5, true, "expires")]
     [InlineData(-1, true, "expired")]
-    public async Task Doctor_warns_from_30_days_and_still_exits_0(double days, bool warns, string word)
+    public async Task Doctor_warns_in_the_last_30_days_and_still_exits_0(double days, bool warns, string word)
     {
         Issue(days);
         await ImportAsync(Port);

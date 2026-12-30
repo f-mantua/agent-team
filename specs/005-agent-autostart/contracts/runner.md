@@ -122,9 +122,18 @@ there), `AGENT_TEAM_PROJECT=<projectId>`, `AGENT_TEAM_SERVER=<server url>`. Work
 `AgentSpec.Workdir`.
 
 One helper builds it for both turns and attach (be-dev, `Runner/RunnerEnvironment.cs`):
-`CliInvocation RunnerEnvironment.Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent)`
+`CliInvocation RunnerEnvironment.Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent, Func<string, string?>? inherited = null)`
+(`inherited` reads a variable the CLI would inherit; tests pass their own, the default is this process's environment)
 returns the invocation with its environment = adapter variables + the runner variables above
 (runner variables win on a clash). Turns and `attach` MUST both use it.
+
+T-51: when the server is a Docker one imported with `team admin import-compose`, the CLI also gets the
+variable that makes it trust that server's self-signed certificate, `<DataDirectory>/compose-<port>.crt`
+(public part only; written by the import, or here if an older version made the import):
+`NODE_EXTRA_CA_CERTS` for claude and copilot, `CODEX_CA_CERTIFICATE` for codex, which ignores the Node
+one. If the runner inherited that variable (for codex also `SSL_CERT_FILE`) with a readable file, the CLI
+gets both in `certificates.pem` in the runner folder. Certificate checks are never turned off. A problem
+with these files does not stop the turn.
 
 `AGENT_TEAM_PROJECT` / `AGENT_TEAM_SERVER` are new for every `team` command: project resolution
 becomes `--project`, then `AGENT_TEAM_PROJECT`, then `.team/config.json`; server: `--server`, then

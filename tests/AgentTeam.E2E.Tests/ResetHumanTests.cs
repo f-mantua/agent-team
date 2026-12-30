@@ -1,9 +1,8 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using AgentTeam.Cli;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
+using AgentTeam.TestSupport;
 
 namespace AgentTeam.E2E.Tests;
 
@@ -134,13 +133,7 @@ public sealed class ResetHumanTests
         var issued = new CredentialStore(h.DataDir).Get(id, "human", origin);
         Assert.NotNull(issued);
 
-        using var rsa = RSA.Create(2048);
-        var request = new CertificateRequest("CN=127.0.0.1", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var san = new SubjectAlternativeNameBuilder();
-        san.AddIpAddress(IPAddress.Loopback);
-        request.CertificateExtensions.Add(san.Build());
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
-        File.WriteAllText(Path.Combine(h.DataDir, "server.crt"), certificate.ExportCertificatePem());
+        File.WriteAllText(Path.Combine(h.DataDir, "server.crt"), LoopbackCertificate.NewPem());
 
         var output = new StringWriter();
         var host = h.Env(dir) with

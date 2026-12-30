@@ -76,6 +76,21 @@ certificate for the selected HTTPS port. For browser access, export the public c
 `docker compose cp server:/data/server.crt ./server.crt` and trust it on that computer.
 Repeat the import after replacing the certificate. Keep the key and owner token private.
 
+The agent CLIs must trust that certificate too, or they refuse the MCP tools (Claude Code reports
+`DEPTH_ZERO_SELF_SIGNED_CERT`). Agents started by `team up` get this by themselves. For a session you
+open yourself, set the variable of its CLI first, for example in your shell profile:
+
+```bash
+export NODE_EXTRA_CA_CERTS="$HOME/.agent-team/compose-5199.crt"    # Claude Code, Copilot CLI
+export CODEX_CA_CERTIFICATE="$HOME/.agent-team/compose-5199.crt"   # Codex CLI
+```
+
+In PowerShell: `$env:NODE_EXTRA_CA_CERTS = "$HOME\.agent-team\compose-5199.crt"`, and the same for
+`CODEX_CA_CERTIFICATE`. The import writes the file (the number is the port) and prints its path; if you
+imported with an older version, import again. It adds one certificate to those the CLI already trusts.
+Each variable takes one file: if yours already names one, such as a company certificate, put both
+certificates in one file. Never turn certificate checks off instead.
+
 The generated Compose certificate lasts 365 days. Startup and `team doctor --server "$AGENT_TEAM_SERVER"`
 warn during the last 30 days. Doctor checks your saved certificate, so run it periodically even
 if the server stays online. To renew before or after expiry, run these commands from the trusted
@@ -91,8 +106,11 @@ team health --server "$AGENT_TEAM_SERVER"
 
 Renewal keeps the private key and replaces the public certificate. Each owner installation must
 repeat the import for its port. Export the new public certificate as above and replace the old
-browser trust entry. Existing pins reject the new certificate until refreshed. Running agents
-pick up the refreshed pin on their next connection. If an expired certificate puts the Compose
+browser trust entry. Existing pins reject the new certificate until refreshed. The `team`
+command picks up the refreshed pin on its next connection. Agents started by `team up` trust the
+new certificate from their next turn; a CLI session you opened yourself, or one opened with
+`team attach`, must be restarted. If you merged the certificate into a file of your own (see above),
+update that file too. If an expired certificate puts the Compose
 container in a restart loop, check `docker compose logs server` and follow the renewal steps above.
 
 A network server also refuses to start with an expired `--cert` certificate. Renew it with its
@@ -223,6 +241,10 @@ only after a one-time approval:
   `claude mcp list` shows it as *Pending approval*).
 - **Copilot CLI**: the folder must be trusted: approve it at startup or add it to
   `trustedFolders` in `~/.copilot/config.json`.
+- **Codex CLI** does not read `.mcp.json`: add the server once, with the `url` written in that file:
+  `codex mcp add agent-team --url <url>`. It goes in your user settings, so use another name for each project.
+
+With the Docker server, each CLI must also [trust its certificate](#2-the-server).
 
 Without MCP, agents can still use the `team` CLI alone (every operation exists in both forms).
 
