@@ -122,7 +122,8 @@ there), `AGENT_TEAM_PROJECT=<projectId>`, `AGENT_TEAM_SERVER=<server url>`. Work
 `AgentSpec.Workdir`.
 
 One helper builds it for both turns and attach (be-dev, `Runner/RunnerEnvironment.cs`):
-`CliInvocation RunnerEnvironment.Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent)`
+`CliInvocation RunnerEnvironment.Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent, Func<string, string?>? inherited = null)`
+(`inherited` reads a variable the CLI would inherit; tests pass their own, the default is this process's environment)
 returns the invocation with its environment = adapter variables + the runner variables above
 (runner variables win on a clash). Turns and `attach` MUST both use it.
 
