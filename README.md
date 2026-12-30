@@ -390,6 +390,10 @@ team board --web --write      # also create, assign, move and comment on tasks, 
 team board --web --revoke     # revoke every board link of the project
 ```
 
+On WSL, opening the browser automatically passes the board URL and its token to the Windows
+launcher. Anyone who can inspect its process arguments may see the token. Use
+`team board --web --no-open` and paste the link into your browser to avoid that exposure.
+
 Run it as the human in the project folder (agents get `human_only`). The link carries a revocable
 board token in the URL fragment: treat it as a password. With the default server it works only on
 this machine; for a phone see [Private phone access](#private-phone-access). The page updates live
