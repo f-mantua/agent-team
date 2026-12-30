@@ -68,6 +68,22 @@ Checked by the architect on 2026-12-30, on the human's PC, with gh 2.106.0 in WS
 4. A signed-in user has 5000 requests an hour. One open PR checked every 5 minutes uses 12.
 5. The repository is public today, but this must not be taken for granted.
 
+### Recorded answers of gh api -i
+
+Recorded by the architect on 2026-12-30 with `gh api -i repos/f-mantua/agent-team/pulls/N`. Only the fields used are listed.
+
+| Case | First line | state | draft | merged | merged_at | merge_commit_sha | Exit code |
+|---|---|---|---|---|---|---|---|
+| Open (57) | HTTP/2.0 200 OK | open | false | false | null | 4e0eaa087f5227eda50c73ed9d787325866064b8 | 0 |
+| Merged (55) | HTTP/2.0 200 OK | closed | false | true | 2026-12-30T13:39:17Z | 51fc89d6cff5b8031c83bb65f766a2aec27c7a4b | 0 |
+| Closed without merge (31) | HTTP/2.0 200 OK | closed | false | false | null | 48797d7ba7cd5a58ead56cfce8b34b2c0cb99fe2 | 0 |
+| No such PR (99999) | HTTP/2.0 404 Not Found | - | - | - | - | - | 1 |
+| Not signed in (invalid token) | HTTP/2.0 401 Unauthorized | - | - | - | - | - | 1 |
+
+- Open and closed PRs have a commit too: **only `merged` decides**, never the commit.
+- Not recorded: a draft (`draft` is true, `state` stays open), and no connection (an error with no status line, exit code 1).
+- The 401 comes from a wrong token. With no sign-in at all, `gh` may stop earlier and print no status line.
+
 ## Design choices for the plan
 
 ### Who applies the closing rule

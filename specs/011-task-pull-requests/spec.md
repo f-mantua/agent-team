@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft. On 2026-12-30 the human accepted decisions 1 to 3 and proposed decision 4, and the architect agreed. Ready for planning. No code yet.
+**Status**: Draft. On 2026-12-30 the human accepted decisions 1 to 3 and proposed decision 4, and the architect agreed. The architect approved the plan the same day.
 
 **Input**: T-88, "Link a PR to its tasks: show it on the board, and close the tasks after the merge without using tokens"
 

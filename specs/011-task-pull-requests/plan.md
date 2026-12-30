@@ -20,7 +20,7 @@ The periodic check is the same code on a timer, beside a runner or the console.
 
 **Storage**: SQLite, migration `0008_pull_requests.sql` (0008 is free on every branch known here)
 
-**Testing**: xUnit v3 on Microsoft Testing Platform, `FakeTimeProvider`, `InMemoryTeamStore`, Playwright for the board, a fake `gh` program for end to end. No test contacts GitHub
+**Testing**: xUnit v3 on Microsoft Testing Platform, `FakeTimeProvider`, `InMemoryTeamStore`, Playwright for the board, a fake `gh` program that gives the recorded answers of research.md for end to end. No test contacts GitHub
 
 **Target Platform**: Linux (WSL included), Windows, macOS
 
@@ -64,12 +64,10 @@ alternatives: [research.md](research.md).
 
 ```text
 specs/011-task-pull-requests/
-├── spec.md, plan.md, research.md, data-model.md, quickstart.md
+├── spec.md, plan.md, research.md, data-model.md, quickstart.md, tasks.md
 ├── contracts/pull-requests.md      # protocol 2.1, REST, MCP, CLI, reading gh
 └── checklists/requirements.md
 ```
-
-`tasks.md` follows when the architect has approved this plan.
 
 ### Source Code
 
@@ -134,12 +132,12 @@ Each slice is handed off on its own, with its tests green and useful as it is.
 | 2 | Reading `gh`, `team pr check`, the closing rule | FR-012 to FR-015, FR-017 to FR-023 | M |
 | 3 | The periodic check, its switch, `team doctor` | FR-016 | S |
 
-1a can start at once. The board parts of 1a and 1b touch `kanban.js` and `detail.js`: they are agreed with fe-dev, who
-has T-59 and T-89 in review.
+1a starts with the server, CLI and MCP. The board parts of 1a and 1b touch `kanban.js` and `detail.js`, and are made after
+T-59 and T-89 are merged (architect's decision).
 
 ## Risks
 
-- **What `gh` prints** may differ between versions. The reader accepts only the fields it needs, treats everything else as "unexpected answer" and moves nothing. Before slice 2, the architect is asked to record real answers for open, draft, merged, closed, missing and signed-out, since agents have no access to GitHub.
+- **What `gh` prints** may differ between versions. The reader accepts only the fields it needs, treats everything else as "unexpected answer" and moves nothing. The architect recorded real answers (research.md). A draft and a missing connection could not be reproduced, so their tests rest on what is documented.
 - **An old runner beside a new server** goes on working, but does not check PRs. The board then says that the state is not up to date.
 - **Database**: once a task is in merged, an older server cannot read it. Going back to an older version needs the backup, and the release notes say so.
 
@@ -147,4 +145,4 @@ has T-59 and T-89 in review.
 
 | Exception | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| Checking PRs has no MCP tool (principle III) | An MCP tool runs in the server, which has neither `gh` nor the user's sign-in, and must not have them (FR-015) | A tool that accepts facts would let an agent report a merge without any check |
+| Checking PRs has no MCP tool (principle III) | An MCP tool runs in the server, which has neither `gh` nor the user's sign-in, and must not have them (FR-015) | A tool that accepts facts would let an agent report a merge without any check. Approved by the architect on 2026-12-30 |
