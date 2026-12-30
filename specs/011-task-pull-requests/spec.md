@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft. On 2026-12-30 the human accepted decisions 1 to 3 and proposed decision 4; the architect's view on 4 is pending. No code yet.
+**Status**: Draft. On 2026-12-30 the human accepted decisions 1 to 3 and proposed decision 4, and the architect agreed. Ready for planning. No code yet.
 
 **Input**: T-88, "Link a PR to its tasks: show it on the board, and close the tasks after the merge without using tokens"
 
@@ -167,7 +167,7 @@ first check, with no model turn and no message.
 - **FR-024**: Merged MUST be a task state on every surface: CLI, MCP, board, filters and history. On the board it MUST have its own column after done.
 - **FR-025**: A person or an agent MUST be able to move a task from done to merged by hand. A task in merged MUST be reopenable like one in done. Moving a task to merged MUST NOT send a message.
 - **FR-026**: Every rule that treats done as finished MUST treat merged the same way: dependencies, and hiding finished tasks. A task in done that waits for a merge MUST stay visible.
-- **FR-027**: An older CLI or runner that does not know the state MUST either keep working or say that it must be updated. It MUST NOT fail in an unclear way.
+- **FR-027**: An older CLI or runner that does not know the state MUST keep working: it sees a task in merged as done. When it tries to move a task to or from merged, it MUST be refused with an error that says it must be updated.
 
 ### Relation to T-61 (task closing status)
 
@@ -201,7 +201,7 @@ These are choices made while writing, not decisions of the human.
 
 1. **Done means approved by the team.** Who moves a task from review to done does not change. If nobody does before the merge, the merge moves it from review.
 2. **A report of a merge is trusted like any other change to a task.** Any agent can move a task to done and to merged by hand, so a false report gives it no new power, and the history names who made it.
-3. **The new state is not a compatible change to the protocol**: today's clients refuse a state they do not know. The plan chooses between a new major version and showing older clients "done". Links are a compatible change. Both are written in `docs/protocol/` before the code.
+3. **The new state is a compatible addition to the protocol** (a minor version; the architect's decision): a client says which version it knows, and one that does not know merged is shown done. It is written in `docs/protocol/` before the code, and the plan includes tests with an older client.
 4. Only PRs on github.com are checked. Its enterprise servers and other hosts are not.
 5. The PR's title is not read or shown: the titles of its tasks are enough, and it is less untrusted text.
 6. A PR mentioned in a message or in the references of an older task does not become a link by itself.

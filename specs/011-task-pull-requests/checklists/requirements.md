@@ -31,6 +31,6 @@
 
 ## Notes
 
-- The human accepted decisions 1 to 3 and proposed decision 4 (the state merged) on 2026-12-30. Planning waits for the architect's view on 4.
+- The human accepted decisions 1 to 3 and proposed decision 4 (the state merged) on 2026-12-30. The architect agreed, and chose a compatible addition to the protocol.
 - GitHub, the CLI and MCP are named because T-88 names them. How they are used is left to the plan; `research.md` holds the technical comparison.
 - The facts about `gh` in `research.md` were checked by the architect on 2026-12-30.
