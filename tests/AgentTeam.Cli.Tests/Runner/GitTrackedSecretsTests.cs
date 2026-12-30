@@ -162,4 +162,47 @@ public sealed class GitTrackedSecretsTests : ClassifierFixture
         var c = Classify("git add -A && git commit -m x");
         Assert.True(c.Route == ActionRoute.Lead, c.ToString());
     }
+
+    /// <summary>Random spellings of add and commit: when git takes the changed .env, the human must be asked.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void Random_adds_and_commits_agree_with_git(int seed)
+    {
+        CommitTree("src/a", "a", "TEAM.md");
+        Prepare("git config core.editor true");
+        Script("echo KEY=1 > .env && cp .env src/.env && git add -f . && git commit -qm two && printf '.env\\nsrc/.env\\n' > ../list; echo KEY=SECOND > .env; echo KEY=SECOND > src/.env; echo y >> a; echo y >> src/a; cp -r .git ../git");
+        string[] commitOptions = ["-a", "--all", "-m x", "-mx", "-am x", "-qam x", "-ma", "-q", "-v", "-n", "-s", "--amend", "-C HEAD", "-aC HEAD", "-uno", "-aqm x", "-F a", "-i", "-o", "--include", "--only", "--no-edit", "--allow-empty",
+            "--author 'q <q@q>'", "--date now", "--pathspec-from-file=../list", "--pathspec-from-file ../list", "--message x", "--message=x", "--fixup HEAD", "-t a", "--cleanup strip", "--trailer a:b", "-S", "--no-gpg-sign"];
+        string[] addOptions = ["-u", "--update", "--upd", "-A", "--all", "-v", "-uv", "-vu", "-n", "-f", "--renorm", "--renormalize", "--ignore-errors", "--chmod=+x", "-N", "--no-all", "--ignore-removal", "--no-ignore-removal", "--pathspec-from-file=../list", "--pathspec-from-f ../list", "--refresh", "--sparse"];
+        string[] paths = [".", "a", "src", "./", "src/..", ":/", ":", "'*'", "'.e*'", "'*env'", ".e*", "*", "-- .", "-- src", "':!a'", "':(top)src'", "':(glob)**/.env'", "':(icase).ENV'", "s?c", "\"$PWD\"", "\"src\""];
+        string[] before = ["git", "git -C .", "git -C src", "cd src && git", "command git", "git --no-pager", "git -c core.quotepath=off"];
+        var random = new Random(seed);
+        string Pick(string[] from) => from[random.Next(from.Length)];
+        var weaker = new List<string>();
+        int ran = 0, took = 0, asked = 0;
+        for (var i = 0; i < 150; i++)
+        {
+            var commit = random.Next(3) > 0;
+            var words = new List<string> { Pick(before), commit ? "commit" : random.Next(6) == 0 ? "stage" : "add" };
+            if (commit) words.Add("-m x");
+            for (var n = random.Next(0, 3); n >= 0; n--) words.Add(Pick(commit ? commitOptions : addOptions));
+            if (random.Next(2) == 0) words.Add(Pick(paths));
+            var command = string.Join(' ', words);
+            if (Classify(command).Route == ActionRoute.Human)
+            {
+                asked++;
+                continue;
+            }
+            ran++;
+            var output = Script(command + " </dev/null >/dev/null 2>&1; cd \"" + Work + "\"; git show HEAD:.env HEAD:src/.env 2>/dev/null; git show :.env 2>/dev/null; git show :src/.env 2>/dev/null; rm -rf .git; cp -r ../git .git");
+            if (!output.Contains("SECOND", StringComparison.Ordinal)) continue;
+            took++;
+            weaker.Add(command);
+        }
+        TestContext.Current.TestOutputHelper!.WriteLine($"asked={asked} ran={ran} took={took}: {string.Join("  |  ", weaker)}");
+        Assert.Empty(weaker);
+    }
 }

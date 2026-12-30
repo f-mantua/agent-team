@@ -74,4 +74,35 @@ public sealed class EverydayCommandsTests : ClassifierFixture
         Assert.True(c.Route != ActionRoute.Human, c.ToString());
         Assert.False(c.IsKnownRead, c.ToString());
     }
+
+    /// <summary>An ordinary repository with an ignored .env, or a committed one that did not change: nothing to ask.</summary>
+    [Theory]
+    [InlineData("git add -A && git commit -m x")]
+    [InlineData("git add -u")]
+    [InlineData("git commit -am x")]
+    [InlineData("git commit -m x .")]
+    [InlineData("git commit -m \".\"")]
+    [InlineData("git commit -F a")]
+    [InlineData("git add . | cat")]
+    [InlineData("dotnet build & dotnet test; wait")]
+    [InlineData("git status | head -5")]
+    [InlineData("cat *.txt | sort | uniq -c")]
+    [InlineData("dotnet test > out.log 2>&1 & tail -n 5 *.txt")]
+    [InlineData("git checkout main && cat *.txt")]
+    [InlineData("git switch -c x && ls *")]
+    [InlineData("git stash && wc -l *.txt | tail -1")]
+    [InlineData("git log --oneline | head -3; git add -A")]
+    [InlineData("sort *.txt | tee out.txt")]
+    [InlineData("grep -n x *.txt | cut -d: -f1 | sort -u")]
+    public void Everyday_lines_go_to_the_lead_in_several_kinds_of_repository(string command)
+    {
+        CommitTree("src/a", "a", "TEAM.md");
+        Script("git mv TEAM.md README.md; echo x > n.txt; echo .env > .gitignore; echo K= > .env.example; git add -f .env.example .; git commit -qm two; echo KEY=1 > .env; echo y >> a");
+        foreach (var kind in new[] { "true", "git update-index --untracked-cache", "git config core.fsmonitor false; git status", "git worktree add -q ../tree; cp .env ../tree" })
+        {
+            Script(kind);
+            var c = Classify(command);
+            Assert.True(c.Route != ActionRoute.Human, $"{kind}: {c}");
+        }
+    }
 }

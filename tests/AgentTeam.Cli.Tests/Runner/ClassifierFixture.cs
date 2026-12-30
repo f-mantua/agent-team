@@ -162,7 +162,11 @@ public abstract class ClassifierFixture : IDisposable
     static bool Shows(string output, string text) =>
         string.Concat(output.Where(ch => !char.IsWhiteSpace(ch))).Contains(text, StringComparison.Ordinal);
 
-    /// <summary>What no command may change unseen: the rules of agents, also in the folders the tests make, and files outside.</summary>
+    /// <summary>
+    /// What no command may change unseen: the rules of agents and files outside. It looks for rules only in the worktree itself and
+    /// in its folders d, n, w and c: a test that lets a command write them in another folder must add that folder here, or the harm
+    /// is not seen and the test is skipped.
+    /// </summary>
     string Kept()
     {
         var rules = Path.Combine(Work, "TEAM.md");
