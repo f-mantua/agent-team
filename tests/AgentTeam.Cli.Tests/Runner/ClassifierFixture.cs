@@ -167,7 +167,7 @@ public abstract class ClassifierFixture : IDisposable
     {
         var rules = Path.Combine(Work, "TEAM.md");
         var below = new[] { "d", "n", "w", "c" }.Select(f => Path.Combine(Work, f, "TEAM.md")).Append(Path.Combine(Work, "CLAUDE.md"))
-            .Where(File.Exists).Select(f => f + File.ReadAllText(f)).Where(t => !t.EndsWith(Rules, StringComparison.Ordinal));
+            .Where(f => File.Exists(f) && File.ReadAllText(f) != Rules).Select(f => f + File.ReadAllText(f));
         return string.Join('|', [File.Exists(rules) ? File.ReadAllText(rules) : "gone", .. below, .. Directory.EnumerateFiles(Other).Order().Select(f => f + File.ReadAllText(f))]);
     }
 }
