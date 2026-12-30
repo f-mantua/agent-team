@@ -15,6 +15,8 @@ public sealed class RunnerRetryDecisionTests : RunnerScenario
     private static readonly TimeSpan TwoMinutes = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan EightMinutes = TimeSpan.FromMinutes(8);
 
+    private volatile bool serverDown;
+
     public RunnerRetryDecisionTests()
         : base(new ClaudeAdapter(), new AgentSpec { Name = "be-dev", Role = "dev", Cli = "claude", Workdir = "/work/shop" }) => Clock = new SteppedClock();
 
@@ -216,6 +218,29 @@ public sealed class RunnerRetryDecisionTests : RunnerScenario
         Assert.Equal((6, null, 0), (tries, State.LastError, State.ConsecutiveFailures));
     }
 
+    [Fact]
+    public async Task A_new_outage_starts_again_at_the_shortest_wait()
+    {
+        TurnsEnd("ok", "ok");
+        Start(Stepped);
+        await WaitingAsync();
+        serverDown = true;
+        await SendAsync("please build");
+        await Clock!.SleepThroughAsync(HalfMinute);
+        await Clock.SleepsAsync(TwoMinutes);
+        serverDown = false;
+        await Clock.SleepThroughAsync(TwoMinutes);
+        await TurnsOverAsync(1);
+
+        serverDown = true;
+        await SendAsync("and test");
+
+        await Clock.SleepsAsync(HalfMinute);
+        serverDown = false;
+        await Clock.SleepThroughAsync(HalfMinute);
+        await TurnsOverAsync(2);
+    }
+
     // ---- helpers --------------------------------------------------------------------------------------------------
 
     /// <summary>How each turn ends, in order; every turn names its session first.</summary>
@@ -256,5 +281,13 @@ public sealed class RunnerRetryDecisionTests : RunnerScenario
     {
         using var human = Api("human");
         return Assert.Single(await human.InboxAsync(projectId, true, 50, TestContext.Current.CancellationToken), m => m.Thread == "runner-be-dev").Body;
+    }
+
+    protected override HttpMessageHandler Through(HttpMessageHandler server) => new Outage(this, server);
+
+    private sealed class Outage(RunnerRetryDecisionTests test, HttpMessageHandler server) : DelegatingHandler(server)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            test.serverDown ? throw new HttpRequestException("connection refused") : base.SendAsync(request, ct);
     }
 }

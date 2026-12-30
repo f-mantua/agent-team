@@ -374,7 +374,7 @@ public class PermissionServiceTests
         var seen = await PollAsync(t, p.Id);
 
         Assert.Equal((PermissionState.Denied, "no answer from human in 15 minutes"), (seen.State, seen.Message));
-        Assert.Contains(await InboxAsync(t, "human"), m => m.Body == ExpiryNotice.Body(p.QuestionId!));
+        Assert.NotEmpty(await ExpiryNoticesAsync(t, p));
     }
 
     // ---- story 3: undo and log --------------------------------------------------------------------------------------

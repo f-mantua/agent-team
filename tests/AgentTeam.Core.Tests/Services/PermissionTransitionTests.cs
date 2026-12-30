@@ -132,7 +132,7 @@ public class PermissionTransitionTests
         var after = await core.Permissions.GetAsync(t["dev"], p.Id);
         Assert.Equal((PermissionState.Denied, why), (after.State, after.Message));
         Assert.Empty(after.Answers);
-        Assert.Single(await InboxAsync(t, "human"), m => m.Body == ExpiryNotice.Body(p.QuestionId!));
+        Assert.Single(await ExpiryNoticesAsync(t, p));
     }
 
     /// <summary>The agent is asked to poll every few seconds; 30 s of silence is still an agent that waits.</summary>
@@ -180,6 +180,21 @@ public class PermissionTransitionTests
         Assert.Null(await TriggerAsync(t.Core, t, trigger, p.Id));
 
         Assert.Equal(expected, Assert.Single(await t.Core.Permissions.ListAsync(t["human"], openOnly: false)).State);
+        Assert.Empty(await ExpiryNoticesAsync(t, p));
+    }
+
+    /// <summary>The answer itself closes the question: the human is not told as well that it expired.</summary>
+    [Theory]
+    [InlineData("HumanApproves")]
+    [InlineData("HumanDenies")]
+    public async Task A_question_the_human_answers_does_not_expire(string trigger)
+    {
+        var t = await TeamAsync();
+        var p = await InStateAsync(t, PermissionState.Human);
+
+        Assert.Null(await TriggerAsync(t.Core, t, trigger, p.Id));
+
+        Assert.Empty(await ExpiryNoticesAsync(t, p));
     }
 
     /// <summary>An answer given in time counts even when the request is looked at only after the limit.</summary>

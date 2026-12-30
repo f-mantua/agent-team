@@ -48,6 +48,10 @@ internal static class PermissionScenario
     public static async Task<MessageDto> HumanQuestionAsync(Team1 t) =>
         Assert.Single(await InboxAsync(t, "human"), m => m.Type == MessageType.Question);
 
+    /// <summary>What told the human that the request's question is closed without an answer.</summary>
+    public static async Task<List<MessageDto>> ExpiryNoticesAsync(Team1 t, PermissionDto p) =>
+        [.. (await InboxAsync(t, "human")).Where(m => m.Body == ExpiryNotice.Body(p.QuestionId!))];
+
     public static async Task<List<string>> EventsAsync(Team1 t) =>
         [.. (await t.Core.Events.ListAsync(t.ProjectId, null, 1000)).Where(e => e.Kind.StartsWith("permission.", StringComparison.Ordinal)).Select(e => e.Kind)];
 }
