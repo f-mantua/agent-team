@@ -11,7 +11,7 @@ namespace AgentTeam.Cli.Tests.Runner;
 /// The runner loop (specs/005 FR-006..FR-014, contracts/runner.md): in-process server, fake adapter, fake process host.
 /// Timings are scaled down (RunnerTimings); one test pins the spec values.
 /// </summary>
-public class RunnerLoopTests
+public partial class RunnerLoopTests
 {
     [Fact]
     public async Task Quiet_backlog_does_not_trigger_a_turn_or_hide_directives()
@@ -282,6 +282,8 @@ public class RunnerLoopTests
         Assert.Equal(TimeSpan.FromSeconds(1), t.Poll);
         Assert.Equal(TimeSpan.FromSeconds(60), t.WaitPerCall);
         Assert.Equal(TimeSpan.FromSeconds(10), t.AttachYield);
+        Assert.Equal(TimeSpan.FromSeconds(30), t.AttachRefresh);
+        Assert.Equal(TimeSpan.FromMinutes(5), t.AttachNotice);
         Assert.Equal(TimeSpan.FromMinutes(1), t.PermissionTimeoutUnit);
         Assert.Equal(TimeSpan.FromSeconds(10), t.Heartbeat);
     }
@@ -2025,71 +2027,6 @@ public class RunnerLoopTests
         Assert.All(prompts, p => Assert.True(System.Text.Encoding.UTF8.GetByteCount(p) <= Prompts.MaxPromptBytes));
         Assert.Equal(["one", "two", "three"], prompts.Select(p => new[] { "one", "two", "three" }.Single(w => p.Contains("\"body\":\"" + w + " ", StringComparison.Ordinal))));
         await Eventually(() => f.State.State == RunnerStatus.Waiting && f.State.PendingMessages.Count == 0, "all handled");
-    }
-
-    [Fact]
-    public async Task A_batch_acknowledged_while_attach_held_the_session_runs_no_turn()
-    {
-        // PR #14 second review (item 8): the human handled it in the attached session.
-        await using var f = await StartAsync();
-        f.Files.EnsureDirectory();
-        var attach = f.Files.TryLockSession()!;
-        f.Start();
-        await f.SendAsync("handled while attached");
-        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
-        using (var agent = f.Api("be-dev"))
-        {
-            var inbox = await agent.InboxAsync(f.ProjectId, true, 50, CancellationToken.None);
-            await agent.AckAsync(f.ProjectId, [.. inbox.Select(m => m.Id)], CancellationToken.None);
-        }
-
-        attach.Dispose();
-        await Eventually(() => f.Events().Contains("batch_already_handled"), "batch_already_handled");
-        await Eventually(() => f.State.State == RunnerStatus.Waiting, "waiting");
-
-        Assert.Empty(f.Host.Turns);
-        Assert.Empty(f.State.PendingMessages);
-    }
-
-    [Fact]
-    public async Task Only_the_messages_still_unacknowledged_after_attach_reach_the_turn()
-    {
-        await using var f = await StartAsync();
-        f.Files.EnsureDirectory();
-        var attach = f.Files.TryLockSession()!;
-        f.Start();
-        await f.SendAsync("first-handled");
-        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
-        await f.SendAsync("second-open");
-        using (var agent = f.Api("be-dev"))
-        {
-            var inbox = await agent.InboxAsync(f.ProjectId, true, 50, CancellationToken.None);
-            await agent.AckAsync(f.ProjectId, [inbox.Single(m => m.Body == "first-handled").Id], CancellationToken.None);
-        }
-
-        attach.Dispose();
-        await Eventually(() => f.Host.Turns.Count == 1, "turn");
-
-        // second-open was read (so delivered) by the attached session's inbox: wait will not return it, the turn must.
-        Assert.DoesNotContain("first-handled", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
-        Assert.Contains("second-open", Arg(f.Host.Turns.Single(), 4), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task No_turn_starts_while_someone_holds_the_session_lock()
-    {
-        await using var f = await StartAsync();
-        f.Files.EnsureDirectory();
-        var attach = f.Files.TryLockSession()!;
-        f.Start();
-
-        await f.SendAsync("work");
-        await Eventually(() => f.Events().Contains("attach_wait"), "attach_wait");
-        await Task.Delay(200);
-        Assert.Empty(f.Host.Turns);
-
-        attach.Dispose();
-        await Eventually(() => f.Host.Turns.Count == 1, "turn after release");
     }
 
     [Fact]

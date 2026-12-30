@@ -38,6 +38,14 @@ public sealed class TerminalWriter(TextWriter inner) : TextWriter
         Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format or UnicodeCategory.Control
             or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
+    /// <summary>Only fixed colour controls go directly to the terminal. The label is escaped normally.</summary>
+    internal void WriteAttention(string label)
+    {
+        inner.Write("\u001b[33m");
+        try { Write(label); }
+        finally { inner.Write("\u001b[0m"); }
+    }
+
     public override void Write(char value)
     {
         if (held is { } h)
