@@ -23,14 +23,20 @@ public sealed class CertificateRenewalTests : IDisposable
     void Issue(double days, string name = "CN=127.0.0.1")
     {
         Directory.CreateDirectory(Volume);
+        var pair = GeneratePair(days, name);
+        File.WriteAllText(Cert, pair.Certificate);
+        File.WriteAllText(Key, pair.Key);
+    }
+
+    static (string Certificate, string Key) GeneratePair(double days, string name)
+    {
         using var rsa = RSA.Create(2048);
         var request = new CertificateRequest(name, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         var san = new SubjectAlternativeNameBuilder();
         san.AddIpAddress(IPAddress.Loopback);
         request.CertificateExtensions.Add(san.Build());
         using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-365), DateTimeOffset.UtcNow.AddDays(days));
-        File.WriteAllText(Cert, cert.ExportCertificatePem());
-        File.WriteAllText(Key, rsa.ExportPkcs8PrivateKeyPem());
+        return (cert.ExportCertificatePem(), rsa.ExportPkcs8PrivateKeyPem());
     }
 
     CliEnvironment Owner => Cli.Offline(dirs) with
@@ -74,8 +80,7 @@ public sealed class CertificateRenewalTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task A_client_that_is_open_during_the_renewal_works_again_after_the_import()
+    async Task WithServerAsync(Func<Uri, CancellationToken, Task> check)
     {
         Issue(10);
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -83,37 +88,83 @@ public sealed class CertificateRenewalTests : IDisposable
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var serving = ServeAsync(listener, stop.Token);
-        await ImportAsync(port);
-        var origin = $"https://127.0.0.1:{port}";
-        using var open = TeamApiClient.Create(Owner, origin, "token"); // as a runner of `team up` has it for days
-        async Task<string> TryAsync(TeamApiClient client)
+        try
         {
-            try
-            {
-                await client.HealthAsync(stop.Token);
-                return "ok";
-            }
-            catch (CliException ex)
-            {
-                return ex.Code;
-            }
+            await check(new Uri($"https://127.0.0.1:{port}"), stop.Token);
         }
-
-        var before = await TryAsync(open);
-        Assert.Equal(0, (await RenewAsync()).ExitCode);
-        var renewed = await TryAsync(open);
-        await ImportAsync(port);
-        using var fresh = TeamApiClient.Create(Owner, origin, "token");
-        var freshAfter = await TryAsync(fresh);
-        var openAfter = await TryAsync(open);
-        await stop.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => serving);
-
-        Assert.Equal("ok", before);
-        Assert.NotEqual("ok", renewed); // the pin still protects
-        Assert.Equal("ok", freshAfter);
-        Assert.Equal("ok", openAfter);
+        finally
+        {
+            await stop.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => serving);
+        }
     }
+
+    [Fact]
+    public Task A_client_that_is_open_during_the_renewal_works_again_after_the_import() =>
+        WithServerAsync(async (server, ct) =>
+        {
+            await ImportAsync(server.Port);
+            using var open = TeamApiClient.Create(Owner, server.AbsoluteUri, "token");
+            await open.HealthAsync(ct);
+            Assert.Equal(0, (await RenewAsync()).ExitCode);
+            await Assert.ThrowsAsync<CliException>(() => open.HealthAsync(ct));
+            await ImportAsync(server.Port);
+            using var fresh = TeamApiClient.Create(Owner, server.AbsoluteUri, "token");
+            await fresh.HealthAsync(ct);
+            await open.HealthAsync(ct);
+        });
+
+    string LocalCertificate => Path.Combine(dirs.DataDir, "server.crt");
+    string LocalBinding => Path.Combine(dirs.DataDir, "admin.origin");
+
+    void SaveLocalCertificate(string? origin)
+    {
+        Directory.CreateDirectory(dirs.DataDir);
+        File.Copy(Cert, LocalCertificate);
+        if (origin != null) File.WriteAllText(LocalBinding, origin + "\n");
+    }
+
+    [Theory]
+    [InlineData(Origin, Origin, true)]
+    [InlineData(Origin, "https://127.0.0.1:5300", false)]
+    [InlineData("http://127.0.0.1:5299", "http://127.0.0.1:5299", false)]
+    [InlineData(null, Origin, false)]
+    public async Task Doctor_warns_only_for_the_bound_local_https_origin(string? binding, string server, bool warns)
+    {
+        Issue(10);
+        SaveLocalCertificate(binding);
+        var result = await Cli.RunAsync(Owner, ["doctor", "--server", server]);
+        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.Equal(warns, result.Out.Contains("TLS certificate expires", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("unchanged")]
+    [InlineData("missing certificate")]
+    [InlineData("damaged certificate")]
+    [InlineData("different origin")]
+    [InlineData("missing binding")]
+    [InlineData("different certificate")]
+    public Task Open_client_rechecks_the_local_pin_and_binding_on_each_connection(string change) =>
+        WithServerAsync(async (server, ct) =>
+        {
+            SaveLocalCertificate(server.GetLeftPart(UriPartial.Authority));
+            using var client = TeamApiClient.Create(Owner, server.AbsoluteUri, "token");
+            await client.HealthAsync(ct);
+            switch (change)
+            {
+                case "unchanged": await client.HealthAsync(ct); return;
+                case "missing certificate": File.Delete(LocalCertificate); break;
+                case "damaged certificate": File.WriteAllText(LocalCertificate, "invalid"); break;
+                case "different origin": File.WriteAllText(LocalBinding, "https://127.0.0.1:1"); break;
+                case "missing binding": File.Delete(LocalBinding); break;
+                case "different certificate":
+                    File.WriteAllText(LocalCertificate, GeneratePair(20, "CN=127.0.0.1").Certificate);
+                    break;
+                default: throw new ArgumentOutOfRangeException(nameof(change));
+            }
+            await Assert.ThrowsAsync<CliException>(() => client.HealthAsync(ct));
+        });
 
     [Theory]
     [InlineData("the key of another certificate")]
