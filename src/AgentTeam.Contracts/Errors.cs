@@ -41,6 +41,8 @@ public static class ErrorCodes
     public const string ReservationConflict = "reservation_conflict";
     /// <summary>2.1: a task may have at most 20 pull requests (details: task).</summary>
     public const string TooManyPullRequests = "too_many_pull_requests";
+    /// <summary>2.1, from `team pr check` only: GitHub could not be read (details: problem).</summary>
+    public const string GitHubCheckFailed = "github_check_failed";
     public const string WaitTimeout = "wait_timeout";
     public const string ServerUnreachable = "server_unreachable";
     public const string InternalError = "internal_error";

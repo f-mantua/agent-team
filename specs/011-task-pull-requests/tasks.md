@@ -48,8 +48,8 @@ released tasks in done.
 - [x] T022 [P] [US2] Tests in `tests/AgentTeam.Core.Tests/Services/MergeReportTests.cs`: the rule that releases, from done and from review, repeated and simultaneous reports, reopened task, several PRs, closed, merged is final
 - [x] T023 [US2] Recording a report in one write in `src/AgentTeam.Core/Services`; data-model.md `PullRequest.mergeCommit`, `PullRequest.mergedAt`, `PullRequestCheckStatus.lastProblem`
 - [x] T024 [US2] Tests, then code: the reports route, its limits and errors
-- [ ] T025 [P] [US2] Tests in `tests/AgentTeam.Cli.Tests/PullRequests/GitHubReaderTests.cs`: the recorded answers of research.md, a draft, no status line, other statuses, broken text, time out, no `gh`; nothing printed by `gh` gets out
-- [ ] T026 [US2] `src/AgentTeam.Cli/PullRequests/GitHubReader.cs`
+- [x] T025 [P] [US2] Tests in `tests/AgentTeam.Cli.Tests/PullRequests/GitHubReaderTests.cs`: the recorded answers of research.md, a draft, no status line, other statuses, broken text, time out, no `gh`; nothing printed by `gh` gets out
+- [x] T026 [US2] `src/AgentTeam.Cli/PullRequests/GitHubReader.cs`
 - [ ] T027 [US2] Tests, then code: `PullRequestCheck.cs` and `team pr check`, exit codes and texts
 - [ ] T028 [US2] E2E with a fake `gh`: quickstart.md 2 to 6
 

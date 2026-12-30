@@ -36,6 +36,7 @@ public static class ErrorCatalog
         [ErrorCodes.VersionConflict] = (409, 5),
         [ErrorCodes.ReservationConflict] = (409, 5),
         [ErrorCodes.TooManyPullRequests] = (409, 5),
+        [ErrorCodes.GitHubCheckFailed] = (502, 1),
         [ErrorCodes.WaitTimeout] = (204, 10),
         [ErrorCodes.ServerUnreachable] = (503, 20),
         [ErrorCodes.InternalError] = (500, 1),
