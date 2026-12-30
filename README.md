@@ -91,8 +91,12 @@ team health --server "$AGENT_TEAM_SERVER"
 
 Renewal keeps the private key and replaces the public certificate. Each owner installation must
 repeat the import for its port. Export the new public certificate as above and replace the old
-browser trust entry. Existing pins reject the new certificate until refreshed. For a manually
-configured network server, renew the certificate with its issuer and restart with the updated PEM files.
+browser trust entry. Existing pins reject the new certificate until refreshed. Running agents
+pick up the refreshed pin on their next connection. If an expired certificate puts the Compose
+container in a restart loop, check `docker compose logs server` and follow the renewal steps above.
+
+A network server also refuses to start with an expired `--cert` certificate. Renew it with its
+issuer and restart with the updated PEM files.
 
 **Without Docker**: run `team serve` in a terminal of its own and leave it open (data in
 `~/.agent-team`). Use one of the two, not both: they would compete for port 5199.
