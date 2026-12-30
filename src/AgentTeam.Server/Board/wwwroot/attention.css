@@ -1,0 +1,31 @@
+.attention-view { max-width: 860px; margin-inline: auto; }
+.attention-view .banner { margin-bottom: 16px; border-radius: 10px; }
+.attention-list { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.attention-list button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  text-align: left;
+  gap: 12px;
+  padding: var(--pad);
+  border-color: var(--border);
+  box-shadow: var(--shadow);
+}
+.attention-list button:hover { border-color: var(--accent); }
+.attention-copy { display: grid; min-width: 0; gap: 5px; }
+.attention-label { color: var(--accent); font-size: 13px; font-weight: 650; }
+.attention-copy strong { font-size: 16px; white-space: pre-wrap; }
+.attention-list [data-kind=permission] .attention-label { color: var(--bad); }
+.attention-list [data-kind=blocked] .attention-label { color: var(--warn); }
+.attention-list [data-kind=optional] .attention-label { color: var(--teal); }
+.attention-list [aria-hidden] { color: var(--accent); font-size: 20px; }
+@media (max-width: 649px) {
+  .menu { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .menu a { font-size: 11px; min-height: 52px; }
+  .menu .count { left: 61%; }
+}
+@media (min-width: 650px) and (max-width: 1140px) {
+  .menu { gap: 12px; }
+  .menu a { gap: 4px; font-size: 13px; }
+}

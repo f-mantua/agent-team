@@ -7,7 +7,7 @@ namespace AgentTeam.Board.Tests;
 /// <summary>007 US2 (T006): the menu, the routes under /board/{pid} and the focused views (contracts/board-ui.md Menu, Routes).</summary>
 public sealed class NavigationTests(BoardFixture board) : IClassFixture<BoardFixture>
 {
-    private static readonly string[] Items = ["overview", "kanban", "questions", "agents", "feed"];
+    private static readonly string[] Items = ["overview", "attention", "kanban", "questions", "agents", "feed"];
 
     private static ILocator Nav(IPage page, string item) => page.GetByTestId($"nav-{item}");
 
@@ -41,7 +41,7 @@ public sealed class NavigationTests(BoardFixture board) : IClassFixture<BoardFix
     }
 
     [Fact]
-    public async Task The_menu_has_five_items_and_overview_is_the_default_page_as_today()
+    public async Task The_menu_lists_all_views_and_defaults_to_overview()
     {
         var project = await board.SeedProjectAsync("nav-menu");
         var page = await OpenAsync(project);
@@ -105,6 +105,7 @@ public sealed class NavigationTests(BoardFixture board) : IClassFixture<BoardFix
     [Theory]
     [InlineData("/kanban", "kanban", "kanban")]
     [InlineData("/questions", "questions", "questions")]
+    [InlineData("/attention", "attention", "attention")]
     [InlineData("/agents", "agents", "agents")]
     [InlineData("/feed", "feed", "feed-full")]
     public async Task Reloading_a_view_lands_on_the_same_view(string subPath, string item, string testId)

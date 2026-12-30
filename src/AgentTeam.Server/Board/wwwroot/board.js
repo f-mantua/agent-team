@@ -9,6 +9,8 @@ import { createWriter } from "./writer.js";
 // stream. A token the server refuses (401/403) removes its project from the switcher.
 // All data is rendered with textContent (CSP, research.md R8).
 
+import { createAttention } from './attention.js';
+import { bindNavigation, SECTIONS } from './navigation.js';
 import { createAgentView } from './agentview.js';
 import { createAgents } from './agents.js';
 import { UnauthorizedError, createApi } from './api.js';
@@ -53,27 +55,7 @@ function resetConnection() {
   setConnection('connecting');
 }
 
-const SECTIONS = {
-  board: document.querySelector('[data-testid="board"]'),
-  tasks: document.querySelector('.tasks'),
-  team: document.querySelector('[data-testid="team"]'),
-  feed: document.querySelector('[data-testid="feed"]'),
-  questions: document.querySelector('[data-testid="questions"]'),
-  agents: document.querySelector('[data-testid="agents"]'),
-  agentView: document.querySelector('[data-testid="agent-view"]'),
-};
-const navItems = [...document.querySelectorAll('nav [data-view]')];
 const questionsCount = document.querySelector('[data-testid="nav-questions-count"]');
-
-/** Which sections each view shows (the overview is the 002 page). */
-const VISIBLE = {
-  overview: ['tasks', 'team', 'feed'],
-  kanban: ['tasks'],
-  feed: ['feed'],
-  questions: ['questions'],
-  agents: ['agents'],
-  agent: ['agentView'],
-};
 
 // ---------- tokens of the projects of this tab (sessionStorage; in memory when storage is unavailable) ----------
 
@@ -311,12 +293,7 @@ async function start() {
   const agents = createAgents(SECTIONS.agents, { onOpen: (name) => router.go({ view: 'agent', agent: name }) });
   let agentView = null; // created below, once the question handlers exist
 
-  for (const item of navItems) {
-    item.addEventListener('click', (event) => {
-      event.preventDefault();
-      router.go({ view: item.dataset.view });
-    });
-  }
+  const navigate = bindNavigation(router);
 
   function agentNamed(name) {
     return view?.agents.find((a) => a.name === name);
@@ -328,18 +305,8 @@ async function start() {
       router.go({ view: 'agents' }, { replace: true });
       return;
     }
-    const shown = VISIBLE[route.view] ?? VISIBLE.overview;
-    for (const [name, section] of Object.entries(SECTIONS)) {
-      if (name !== 'board') section.hidden = !shown.includes(name);
-    }
-    SECTIONS.board.dataset.view = route.view;
-    SECTIONS.feed.dataset.testid = route.view === 'feed' ? 'feed-full' : 'feed';
-    const current = route.view === 'agent' ? 'agents' : route.view;
-    for (const item of navItems) {
-      item.href = router.href({ view: item.dataset.view });
-      if (item.dataset.view === current) item.setAttribute('aria-current', 'page');
-      else item.removeAttribute('aria-current');
-    }
+    navigate(route);
+    if (route.view === 'attention') attention.render();
     if (route.view === 'agents' && view) loadUsage();
     if (route.view === 'agent' && view) agentView?.show(agentNamed(route.agent), openQuestions, answerMode() === 'answer');
     else agentView?.leave();
@@ -371,7 +338,20 @@ async function start() {
       if (next.length !== openQuestions.length) showQuestions(next);
     },
   };
-  const permissions = createPermissions(document.querySelector('#permissions'), api, guarded, feed, questionHandlers.onUnauthorized);
+  const attention = createAttention(SECTIONS.attention, {
+    disconnected: () => ['reconnecting', 'unauthorized'].includes(conn.dataset.state),
+    tasks: () => view?.tasks ?? [],
+    questions: () => openQuestions,
+    approvals: () => permissions.approvals(),
+    canAnswer: () => Boolean(api.answerToken),
+    openTask: number => detail.open(number),
+    openQuestion(id) {
+      router.go({ view: 'questions' });
+      questionsView.list.focus(id);
+    },
+  });
+  const permissions = createPermissions(document.querySelector('#permissions'), api, guarded, feed, questionHandlers.onUnauthorized,
+    ok => attention.snapshot('approvals', ok));
   const questionsView = createQuestionsView(SECTIONS.questions, questionHandlers);
   agentView = createAgentView(SECTIONS.agentView, {
     api,
@@ -399,6 +379,7 @@ async function start() {
     const now = Date.now();
     const next = all.filter((item) => !timeIsUp(item, now));
     openQuestions = next;
+    attention.render();
     questionsCount.textContent = String(next.length);
     questionsCount.hidden = next.length === 0;
     questionsView.setQuestions(next, answerMode());
@@ -413,7 +394,10 @@ async function start() {
   async function loadQuestions() {
     const mine = projects.current;
     const result = await guarded(() => api.get('/questions/open'));
-    if (result && mine === projects.current && Array.isArray(result.questions)) showQuestions(result.questions);
+    if (mine !== projects.current) return;
+    const valid = Array.isArray(result?.questions);
+    if (valid) showQuestions(result.questions);
+    attention.snapshot('questions', valid);
   }
 
   // Keep the optional usage request independent of status refresh and discard late replies after project changes.
@@ -431,6 +415,7 @@ async function start() {
   function showView(next) {
     const first = view === undefined;
     view = next;
+    attention.snapshot('tasks', true);
     registry.names.set(currentId, view.project.name);
     projectName.textContent = view.project.name;
     document.title = `${view.project.name} · Agent Team board`;
@@ -455,6 +440,7 @@ async function start() {
     delete merged.history;
     view = { ...view, tasks: previous ? view.tasks.map((t) => (t.id === task.id ? merged : t)) : [...view.tasks, merged] };
     kanban.setView(view);
+    attention.render();
   }
 
   const projects = createProjectLifecycle({
@@ -486,6 +472,7 @@ async function start() {
         onUnauthorized(id);
         return false;
       }
+      attention.snapshot('tasks', false);
       if (initial) setConnection('reconnecting');
       return true;
     },
@@ -502,6 +489,7 @@ async function start() {
     answerRefused = false;
     detail.close();
     feed.reset();
+    attention.reset();
     permissions.reset();
     view = undefined;
     agents.setUsage(null);

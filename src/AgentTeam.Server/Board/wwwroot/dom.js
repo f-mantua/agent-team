@@ -73,3 +73,31 @@ export function setOptions(select, options) {
   replaceChildren(select, options.map((o) => el('option', { text: o.label, attrs: { value: o.value } })));
   select.value = options.some((o) => o.value === current) ? current : options[0]?.value ?? '';
 }
+
+/** Preserve focus and typed answers by leaving unchanged rows in place. */
+export function reconcileRows(list, rows, items, key, build, update) {
+  const keep = new Set(items.map(key));
+  for (const [id, row] of rows) {
+    if (keep.has(id)) continue;
+    row.li.remove();
+    rows.delete(id);
+  }
+  let next = list.firstElementChild;
+  for (const item of items) {
+    const id = key(item);
+    let row = rows.get(id);
+    if (!row) {
+      row = build(item);
+      rows.set(id, row);
+    } else update(row, item);
+    if (row.li !== next) list.insertBefore(row.li, next);
+    next = row.li.nextElementSibling;
+  }
+}
+
+/** Focus the destination without activating a decision or adding an extra tab stop. */
+export function focusRow(node) {
+  node.tabIndex = -1;
+  node.focus();
+  node.scrollIntoView({ block: 'center' });
+}

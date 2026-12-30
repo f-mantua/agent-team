@@ -1,5 +1,5 @@
 // One periodic poll per project, with throttled updates between polls after relevant events.
-const EVERY_MS = 5000;
+export const EVERY_MS = 5000;
 const THROTTLE_MS = 1000;
 
 export function createRefresh({ timers, clock, request, periodic, onError }) {

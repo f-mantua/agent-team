@@ -298,7 +298,7 @@ export function createDetail(root, api, guarded, { onUnauthorized, taskNumber = 
       loadTask();
       loadComments();
       loadMessages();
-      input.focus();
+      (api.canWrite ? input : close).focus();
     },
     close: hide,
   };
