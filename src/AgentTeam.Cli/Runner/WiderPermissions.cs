@@ -182,7 +182,7 @@ public static class WiderPermissions
         {
             return false;
         }
-        var head = File.ReadAllText(Path.Combine(folder, "HEAD")).Trim();
+        var head = File.ReadAllText(Path.Combine(folder, "HEAD")).TrimEnd();
         return head.StartsWith("ref:", StringComparison.Ordinal) ? head[4..].TrimStart().StartsWith("refs/", StringComparison.Ordinal)
             : head.Length is 40 or 64 && head.All(char.IsAsciiHexDigit);
     }
@@ -195,6 +195,8 @@ public static class WiderPermissions
             for (var dir = RealPath(path); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
             {
                 var dotGit = Path.Combine(dir, ".git");
+                // A symlink borrows another checkout's metadata, including its worktree backlink.
+                if (new FileInfo(dotGit).LinkTarget is not null) return null;
                 if (IsRepository(dotGit))
                 {
                     return (dir, RealPath(dotGit));
