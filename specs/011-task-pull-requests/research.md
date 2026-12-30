@@ -1,12 +1,13 @@
 # Research: how a merge is noticed
 
-Input for decision 1 of [spec.md](spec.md). Statements about this project were read in the code of main `0bd9a68`.
+Input for decision 1 of [spec.md](spec.md), accepted by the human on 2026-12-30. Statements about this project were read in the code of main `0bd9a68`.
 Statements about GitHub and its `gh` command come from general knowledge, were **not** checked, and are listed at the
 end for confirmation.
 
 ## What the project does today
 
 - A task reaches `done` only from `review` (`TaskService`). The move sends no message, so closing a task already wakes nobody.
+- Clients read task states as a fixed list (`TeamJson`), so an older CLI or runner refuses a state it does not know, such as merged.
 - References, `pr:` included, are set only when a task is created, and the board does not know the state of a PR.
 - The server usually runs in a container, which has neither the user's GitHub sign-in nor the `gh` command.
 - The runners and the console run on the user's PC as the user. A runner is plain code between model turns, so what it does there costs no tokens.
@@ -44,7 +45,7 @@ server. The server applies the closing rule.
 | Requirement | a | b | c | d |
 |---|---|---|---|---|
 | 1. Plain code, no model turn, no message that wakes an agent | Yes | Yes | Yes | Yes, when the human runs it; an agent that runs it is already in a turn |
-| 2. Done with PR and merge commit, only when all are merged | Yes | Yes | Yes | Yes |
+| 2. Closed (now: in merged) with PR and merge commit, only when all are merged | Yes | Yes | Yes | Yes |
 | 3. Closed without merge is shown, not closed | Yes | Yes | Yes | Yes |
 | 4. Catches up after the PC was off | Yes, at the next start | Yes, at the next start | Not alone | Yes, when run |
 | 5. Says when it is not up to date | Yes | Yes | Hard: silence looks like "nothing new" | Yes |
