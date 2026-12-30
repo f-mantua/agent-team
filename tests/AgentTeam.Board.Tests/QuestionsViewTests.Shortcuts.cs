@@ -43,4 +43,29 @@ public sealed partial class QuestionsViewTests
         Assert.Equal(board.ServerUrl, answer.Origin);
         Assert.Equal(expected, System.Text.Json.JsonDocument.Parse(answer.Body!).RootElement.GetProperty("body").GetString());
     }
+
+    [Theory]
+    [InlineData(true, "q-yes")]
+    [InlineData(true, "q-no")]
+    [InlineData(false, "q-quick-yes")]
+    [InlineData(false, "q-quick-no")]
+    public async Task Repeated_click_cannot_answer_a_question_that_just_moved_up(bool permission, string button)
+    {
+        var stub = new QuestionStub();
+        stub.Set(QuestionStub.Question("first", permission: permission), QuestionStub.Question("next", permission: permission));
+        var (page, _) = await OpenAsync(stub);
+        var first = Row(page, "first");
+        var next = Row(page, "next");
+        var box = (await first.GetByTestId(button).BoundingBoxAsync())!;
+        Task Click() => page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        await Click();
+        await Expect(first).ToHaveCountAsync(0);
+        await Click();
+        await Expect(next.GetByTestId("q-error")).ToContainTextAsync("Questions moved");
+        Assert.Equal("first", Assert.Single(stub.Answers).QuestionId);
+        await Task.Delay(1050, TestContext.Current.CancellationToken);
+        await next.GetByTestId(button).ClickAsync();
+        await Expect(next).ToHaveCountAsync(0);
+        Assert.Equal(["first", "next"], stub.Answers.Select(a => a.QuestionId));
+    }
 }
