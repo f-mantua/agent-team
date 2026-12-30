@@ -16,5 +16,5 @@ public static class InstanceLock
     public static IDisposable Recover(string dataDir) => Open(dataDir, FileAccess.ReadWrite, FileShare.None);
 
     private static FileStream Open(string dataDir, FileAccess access, FileShare share) =>
-        new(Path.Combine(dataDir, FileName), FileMode.OpenOrCreate, access, share);
+        FilePermissions.OpenLock(Path.Combine(dataDir, FileName), access, share);
 }

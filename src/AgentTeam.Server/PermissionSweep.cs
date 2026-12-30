@@ -25,7 +25,7 @@ public sealed partial class PermissionSweep(TeamCore core, ILogger<PermissionSwe
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    SweepFailed(e);
+                    SweepFailed(e.GetType().Name);
                 }
             }
         }
@@ -35,6 +35,6 @@ public sealed partial class PermissionSweep(TeamCore core, ILogger<PermissionSwe
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The permission sweep failed for one or more requests; the others were handled, and it tries again at the next tick.")]
-    private partial void SweepFailed(Exception e);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The permission sweep failed for one or more requests; the others were handled, and it tries again at the next tick. Failure type {ExceptionType}.")]
+    private partial void SweepFailed(string exceptionType);
 }

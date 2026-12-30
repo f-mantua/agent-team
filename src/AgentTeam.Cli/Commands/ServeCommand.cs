@@ -56,9 +56,10 @@ public static class ServeCommand
             if (certificate != null) CertificateRenewal.CheckStartup(ctx, certificate, compose);
             if (compose && certificate != null)
             {
-                var probe = Directory.CreateDirectory(Path.Combine(dir, "probe")).FullName;
-                File.WriteAllText(Path.Combine(probe, "server.crt"), certificate.ExportCertificatePem());
-                File.WriteAllText(Path.Combine(probe, "admin.origin"), $"https://127.0.0.1:{portValue}");
+                var probe = Path.Combine(dir, "probe");
+                AgentTeam.Storage.Sqlite.FilePermissions.OwnerOnlyFolder(probe);
+                AdminCommand.WritePrivate(Path.Combine(probe, "server.crt"), certificate.ExportCertificatePem());
+                AdminCommand.WritePrivate(Path.Combine(probe, "admin.origin"), $"https://127.0.0.1:{portValue}");
             }
             var options = new ServerOptions { Port = portValue, Host = hostValue, DataDir = dir, Network = enabled, LocalCompose = compose,
                 Origin = enabled ? new Uri(ctx.Parse.GetValue(origin)!) : null, Certificate = certificate };
@@ -129,9 +130,11 @@ public static class ServeCommand
     {
         try
         {
-            Directory.CreateDirectory(dir);
-            var probe = Path.Combine(dir, $".write-test-{Environment.ProcessId}");
-            File.WriteAllText(probe, "");
+            // Preserve existing permissions so the write probe still detects a read-only folder.
+            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
+            else Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var probe = Path.Combine(dir, $".write-test-{Guid.NewGuid():N}");
+            AdminCommand.WritePrivate(probe, "");
             File.Delete(probe);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)

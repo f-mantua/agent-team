@@ -1320,7 +1320,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         Log("failed", new JsonObject { ["error"] = state.LastError });
         await TellHumanAsync(MessageType.Bug,
             $"Runner of {agent.Name} stopped (failed) after {state.ConsecutiveFailures.ToString(CultureInfo.InvariantCulture)} " +
-            $"failed turn(s). Last error: {state.LastError}. Check `team logs {agent.Name}`, then `team restart {agent.Name}`.", ct);
+            $"failed turn(s). Last error: {SecretRedaction.Clean(state.LastError ?? "")}. Check `team logs {agent.Name}`, then `team restart {agent.Name}`.", ct);
     }
 
     RunnerExit Stop()

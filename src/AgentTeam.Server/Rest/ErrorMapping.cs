@@ -22,8 +22,17 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
         }
         catch (BadHttpRequestException ex)
         {
-            // Malformed JSON, unknown enum, invalid query parameter.
-            var reason = ex.InnerException?.Message ?? ex.Message;
+            // Framework binding messages can quote the submitted value. Keep the reason
+            // and JSON position without echoing any portion of the request.
+            var reason = ex.InnerException is JsonException json
+                ? JsonReason(json)
+                : ex.StatusCode switch
+                {
+                    413 => "Request body too large.",
+                    415 => "Unsupported content type.",
+                    _ when ex.Message.StartsWith("Required parameter ", StringComparison.Ordinal) => "Missing required parameter.",
+                    _ => "Invalid request parameters or body."
+                };
             await WriteAsync(context, ErrorCodes.ValidationError, $"Invalid request: {reason}", null);
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
@@ -32,9 +41,17 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Unhandled error on {Path}", context.Request.Path);
+            logger.LogError("Unhandled {ExceptionType} handling request {TraceId}", ex.GetType().Name, context.TraceIdentifier);
             await WriteAsync(context, ErrorCodes.InternalError, "Internal server error.", null);
         }
+    }
+
+    private static string JsonReason(JsonException problem)
+    {
+        const string reason = "Missing or wrong value in the JSON body";
+        return problem.LineNumber is { } line && problem.BytePositionInLine is { } offset
+            ? $"{reason} at line {line + 1}, byte {offset + 1}."
+            : reason + ".";
     }
 
     public static Task WriteAsync(HttpContext context, string code, string message, JsonObject? details)
@@ -58,6 +75,6 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
             ["message"] = message,
             ["details"] = details?.DeepClone(),
         };
-        return context.Response.WriteAsync(body.ToJsonString(TeamJson.Options));
+        return context.Response.WriteAsync(SecretRedaction.CleanObject(body).ToJsonString(TeamJson.Options));
     }
 }

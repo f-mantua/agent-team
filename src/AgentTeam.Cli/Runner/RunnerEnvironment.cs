@@ -11,6 +11,11 @@ public static class RunnerEnvironment
 
     public static CliInvocation Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent)
     {
+        // Never block a turn or rewrite file paths or permission rules on a shape match.
+        var arguments = invocation.Arguments.ToArray();
+        for (var i = 1; i < arguments.Length; i++)
+            if (arguments[i - 1] is "--model" or "-m")
+                arguments[i] = Contracts.SecretRedaction.Clean(arguments[i]);
         var environment = new Dictionary<string, string>(invocation.Environment, StringComparer.Ordinal)
         {
             [CliEnvironment.AgentVariable] = agent.Agent.Name,
@@ -19,6 +24,6 @@ public static class RunnerEnvironment
             [CliEnvironment.ProjectVariable] = agent.ProjectId,
             [CliEnvironment.ServerVariable] = agent.ServerUrl,
         };
-        return invocation with { Environment = environment };
+        return invocation with { Environment = environment, Arguments = arguments };
     }
 }
