@@ -45,9 +45,10 @@ public sealed class SecretBoundaryTests : IDisposable
     }
 
     [Fact]
-    public void Browser_commands_never_take_a_board_token()
+    public void Browser_commands_keep_the_WSL_launcher_and_hide_tokens_elsewhere()
     {
-        foreach (var platform in Enum.GetValues<BrowserPlatform>())
+        Assert.Equal(2, BrowserOpener.Commands($"https://localhost/board/p#token={token}", BrowserPlatform.Wsl).Count);
+        foreach (var platform in Enum.GetValues<BrowserPlatform>().Where(p => p != BrowserPlatform.Wsl))
             foreach (var command in BrowserOpener.Commands($"https://localhost/board/p#token={token}", platform))
                 Assert.DoesNotContain(token, string.Join(" ", command.Arguments));
     }
@@ -59,7 +60,7 @@ public sealed class SecretBoundaryTests : IDisposable
         var agent = new RunnerAgent("01P", "http://localhost",
             new AgentSpec { Name = "dev", Role = "dev", Cli = "claude", Workdir = home });
         var invocation = new CliInvocation("claude", ["--model", token], home, new Dictionary<string, string>());
-        Assert.Throws<CliException>(() => RunnerEnvironment.Apply(invocation, RunnerFiles.For(home, "01P", "dev"), agent));
+        Assert.DoesNotContain(token, RunnerEnvironment.Apply(invocation, RunnerFiles.For(home, "01P", "dev"), agent).Arguments);
     }
 
     [Theory]

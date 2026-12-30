@@ -61,7 +61,7 @@ public static class Prompts
     public static string MessagesBlock(IReadOnlyList<MessageDto> messages) =>
         FramingLine + "\n<messages>\n" + string.Join("\n", InPromptOrder(messages).Select(Frame)) + "\n</messages>";
 
-    static string Frame(MessageDto m) => SecretRedaction.Clean(new JsonObject
+    static string Frame(MessageDto m) => SecretRedaction.CleanObject(new JsonObject
     {
         ["id"] = m.Id,
         ["type"] = Printer.Lower(m.Type),
@@ -71,7 +71,7 @@ public static class Prompts
         ["priority"] = Printer.Lower(m.Priority),
         ["refs"] = new JsonArray([.. m.Refs.Select(r => (JsonNode)Printer.FormatRef(r))]),
         ["body"] = m.Body,
-    }.ToJsonString(FrameJson));
+    }).ToJsonString(FrameJson);
 
     static readonly JsonSerializerOptions FrameJson = new() { Encoder = JavaScriptEncoder.Default, WriteIndented = false };
 

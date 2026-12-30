@@ -11,9 +11,11 @@ public static class RunnerEnvironment
 
     public static CliInvocation Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent)
     {
-        // Prompts are already scrubbed. Never silently rewrite model or permission flags.
-        if (invocation.Arguments.Any(arg => Contracts.SecretRedaction.Clean(arg) != arg))
-            throw new CliException(Contracts.ErrorCodes.ValidationError, "Refusing a credential-shaped CLI argument.");
+        // Never block a turn or rewrite file paths or permission rules on a shape match.
+        var arguments = invocation.Arguments.ToArray();
+        for (var i = 1; i < arguments.Length; i++)
+            if (arguments[i - 1] == "--model")
+                arguments[i] = Contracts.SecretRedaction.Clean(arguments[i]);
         var environment = new Dictionary<string, string>(invocation.Environment, StringComparer.Ordinal)
         {
             [CliEnvironment.AgentVariable] = agent.Agent.Name,
@@ -22,6 +24,6 @@ public static class RunnerEnvironment
             [CliEnvironment.ProjectVariable] = agent.ProjectId,
             [CliEnvironment.ServerVariable] = agent.ServerUrl,
         };
-        return invocation with { Environment = environment };
+        return invocation with { Environment = environment, Arguments = arguments };
     }
 }

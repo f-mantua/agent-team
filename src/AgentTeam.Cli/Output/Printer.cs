@@ -28,7 +28,7 @@ public sealed class Printer(CliEnvironment env, bool json)
     {
         if (IsJson)
         {
-            env.Out.WriteLine(SecretRedaction.Clean(JsonSerializer.Serialize(error.ToDto(), TeamJson.Options)));
+            env.Out.WriteLine(SecretRedaction.ErrorJson(error.ToDto()));
         }
         else
         {

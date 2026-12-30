@@ -133,6 +133,6 @@ public static class McpErrors
     public static CallToolResult Error(TeamErrorDto error) => new()
     {
         IsError = true,
-        Content = [new TextContentBlock { Text = SecretRedaction.Clean(JsonSerializer.Serialize(error, TeamJson.Options)) }],
+        Content = [new TextContentBlock { Text = SecretRedaction.ErrorJson(error) }],
     };
 }

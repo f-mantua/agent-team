@@ -20,10 +20,20 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
         {
             await WriteAsync(context, ex.Code, ex.Message, ex.Details);
         }
-        catch (BadHttpRequestException)
+        catch (BadHttpRequestException ex)
         {
-            // Binding errors can quote arbitrary request data.
-            await WriteAsync(context, ErrorCodes.ValidationError, "Invalid request.", null);
+            // Framework binding messages can quote the submitted value. Keep the reason
+            // and JSON position without echoing any portion of the request.
+            var reason = ex.InnerException is JsonException json
+                ? $"Invalid JSON at line {json.LineNumber}, byte {json.BytePositionInLine}."
+                : ex.StatusCode switch
+                {
+                    413 => "Request body too large.",
+                    415 => "Unsupported content type.",
+                    _ when ex.Message.StartsWith("Required parameter ", StringComparison.Ordinal) => "Missing required parameter.",
+                    _ => "Invalid request parameters or body."
+                };
+            await WriteAsync(context, ErrorCodes.ValidationError, $"Invalid request: {reason}", null);
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
@@ -57,6 +67,6 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
             ["message"] = message,
             ["details"] = details?.DeepClone(),
         };
-        return context.Response.WriteAsync(SecretRedaction.Clean(body.ToJsonString(TeamJson.Options)));
+        return context.Response.WriteAsync(SecretRedaction.CleanObject(body).ToJsonString(TeamJson.Options));
     }
 }

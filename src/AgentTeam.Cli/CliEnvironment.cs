@@ -157,7 +157,7 @@ public static class BrowserOpener
         // Browser launchers expose argv to other users. Only give them a private redirect file.
         // Windows browsers cannot reliably read a Linux temporary file across WSL.
         var platform = CurrentPlatform();
-        if (platform == BrowserPlatform.Wsl) return false;
+        if (platform == BrowserPlatform.Wsl) return Commands(url, platform).Any(TryRun);
         try
         {
             var path = Path.Combine(Path.GetTempPath(), $"agent-team-{Guid.NewGuid():N}.html");
@@ -216,7 +216,7 @@ public static class BrowserOpener
 
     /// <summary>The commands to try, in order.</summary>
     public static IReadOnlyList<BrowserCommand> Commands(string url, BrowserPlatform platform) =>
-        Contracts.SecretRedaction.Clean(url) != url ? [] : platform switch
+        platform != BrowserPlatform.Wsl && Contracts.SecretRedaction.Clean(url) != url ? [] : platform switch
     {
         BrowserPlatform.Wsl => [new("wslview", [url]), CmdStart("cmd.exe", url)],
         BrowserPlatform.MacOS => [new("open", [url])],

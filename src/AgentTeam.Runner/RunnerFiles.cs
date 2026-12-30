@@ -180,9 +180,8 @@ public sealed partial record RunnerFiles
     public void AppendLog(JsonObject entry)
     {
         EnsureDirectory();
-        var raw = entry.ToJsonString(LogJson);
-        var clean = SecretRedaction.Clean(raw);
-        var bytes = Encoding.UTF8.GetBytes(clean + "\n");
+        var clean = SecretRedaction.CleanObject(entry);
+        var bytes = Encoding.UTF8.GetBytes(clean.ToJsonString(LogJson) + "\n");
         using var logLock = LockLog();
         var current = new FileInfo(LogPath);
         if (current.Exists && current.Length > 0 && current.Length + bytes.Length > LogLimitBytes)
@@ -195,7 +194,7 @@ public sealed partial record RunnerFiles
         }
         try
         {
-            LogObserver?.Invoke(clean == raw ? entry : JsonNode.Parse(clean)!.AsObject());
+            LogObserver?.Invoke(clean);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
