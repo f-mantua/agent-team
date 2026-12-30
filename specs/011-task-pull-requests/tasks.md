@@ -26,18 +26,18 @@ released tasks in done.
 
 **Independent test**: one PR on four tasks in done; four marks, one entry in the list.
 
-- [ ] T010 [P] [US1] Tests in `tests/AgentTeam.Core.Tests/Domain/PullRequestAddressTests.cs`: accepted, normalized and refused addresses
-- [ ] T011 [US1] `src/AgentTeam.Core/Domain/PullRequestAddress.cs`, following data-model.md `PullRequest.url`, `PullRequest.repository` and `PullRequest.number`
-- [ ] T012 [P] [US1] Tests: repository contract for both stores in `tests/AgentTeam.Core.Tests/RepositoryContracts`, migration 0009 on a database with tasks
-- [ ] T013 [US1] `src/AgentTeam.Storage.Sqlite/Migrations/0009_pull_requests.sql`, `Repositories/SqlitePullRequestRepository.cs`, the in-memory double in its own file in `tests/AgentTeam.TestSupport`; data-model.md `PullRequest.state`, `PullRequest.problem`
-- [ ] T014 [US1] Tests in `tests/AgentTeam.Core.Tests/Services/PullRequestLinkTests.cs`: link, repeat, remove, limits, all or nothing, history, no message; `mergeStatus` as a table of states
-- [ ] T015 [US1] `src/AgentTeam.Core/Services/PullRequestService.cs` and `MergeRule.cs`; data-model.md `Task.pullRequests`, `Task.mergeStatus`, `PullRequestCheckStatus.upToDate`
-- [ ] T016 [P] [US1] Tests: REST and MCP contract, board links only read
-- [ ] T017 [US1] `src/AgentTeam.Server/Rest/PullRequestsEndpoints.cs`, `src/AgentTeam.Server/Mcp/PullRequestTools.cs`, `src/AgentTeam.Contracts/Dtos/PullRequests.cs`
-- [ ] T018 [US1] Tests, then code: `team task link|unlink`, `team pr list`, PRs in `team task show` (`src/AgentTeam.Cli/Commands`, `Client/PullRequestClient.cs`)
+- [x] T010 [P] [US1] Tests in `tests/AgentTeam.Core.Tests/Domain/PullRequestAddressTests.cs`: accepted, normalized and refused addresses
+- [x] T011 [US1] `src/AgentTeam.Core/Domain/PullRequestAddress.cs`, following data-model.md `PullRequest.url`, `PullRequest.repository` and `PullRequest.number`
+- [x] T012 [P] [US1] Tests: repository contract for both stores in `tests/AgentTeam.Core.Tests/RepositoryContracts`, migration 0009 on a database with tasks
+- [x] T013 [US1] `src/AgentTeam.Storage.Sqlite/Migrations/0009_pull_requests.sql`, `Repositories/SqlitePullRequestRepository.cs`, the in-memory double in its own file in `tests/AgentTeam.TestSupport`; data-model.md `PullRequest.state`, `PullRequest.problem`
+- [x] T014 [US1] Tests in `tests/AgentTeam.Core.Tests/Services/PullRequestLinkTests.cs`: link, repeat, remove, limits, all or nothing, history, no message; `mergeStatus` as a table of states
+- [x] T015 [US1] `src/AgentTeam.Core/Services/PullRequestService.cs` and `MergeRule.cs`; data-model.md `Task.pullRequests`, `Task.mergeStatus`, `PullRequestCheckStatus.upToDate`
+- [x] T016 [P] [US1] Tests: REST and MCP contract, board links only read
+- [x] T017 [US1] `src/AgentTeam.Server/Rest/PullRequestsEndpoints.cs`, `src/AgentTeam.Server/Mcp/PullRequestTools.cs`, `src/AgentTeam.Contracts/Dtos/PullRequests.cs`
+- [x] T018 [US1] Tests, then code: `team task link|unlink`, `team pr list`, PRs in `team task show` (`src/AgentTeam.Cli/Commands`, `Client/PullRequestClient.cs`)
 - [ ] T019 [US1] After T-59 and T-89. Tests, then code: the mark on card and detail, the list, "not up to date" (`src/AgentTeam.Server/Board/wwwroot/pullrequests.js`), also at 360 px and by keyboard
-- [ ] T020 [US1] `src/AgentTeam.Cli/Templates/TEAM.md`: when to link a PR, what done and Released mean
-- [ ] T021 [US1] E2E: quickstart.md 1
+- [x] T020 [US1] `src/AgentTeam.Cli/Templates/TEAM.md`: when to link a PR, what done and Released mean
+- [x] T021 [US1] E2E: quickstart.md 1, without the board (its part comes with T019)
 
 **Checkpoint**: the human sees what waits for a merge.
 

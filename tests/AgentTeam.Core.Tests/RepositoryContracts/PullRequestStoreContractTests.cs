@@ -61,7 +61,10 @@ public abstract class PullRequestStoreContractTests
         var missing = alpha.PullRequest(1) with { Problem = PullRequestProblem.NotFound };
         var merged = alpha.PullRequest(1) with
         {
-            State = PullRequestState.Merged, MergeCommit = new string('a', 40), MergedAt = T0.AddTicks(1), CheckedAt = T0.AddHours(1),
+            State = PullRequestState.Merged,
+            MergeCommit = new string('a', 40),
+            MergedAt = T0.AddTicks(1),
+            CheckedAt = T0.AddHours(1),
         };
 
         foreach (var expected in new[] { missing, merged })
@@ -138,7 +141,9 @@ public abstract class PullRequestStoreContractTests
         var (store, alpha, beta) = await SeedAsync();
         var failed = new PullRequestCheckStatus(alpha.ProjectId)
         {
-            LastAttemptAt = T0, LastBy = "dev-1", LastProblem = PullRequestCheckProblem.SignedOut,
+            LastAttemptAt = T0,
+            LastBy = "dev-1",
+            LastProblem = PullRequestCheckProblem.SignedOut,
         };
         var succeeded = failed with { Periodic = true, LastSuccessAt = T0.AddMinutes(5), LastProblem = null };
 

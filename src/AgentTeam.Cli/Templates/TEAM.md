@@ -1,5 +1,5 @@
 # TEAM.md — instructions for the agents of project `{{PROJECT_NAME}}`
-<!-- agent-team: TEAM.md template version 1. Keep this line: `team doctor` and `team up` read it to tell you when this file is old. -->
+<!-- agent-team: TEAM.md template version 2. Keep this line: `team doctor` and `team up` read it to tell you when this file is old. -->
 
 This project uses **Agent Team**: several AI agents (Copilot CLI, Claude Code, Codex, …) work
 together as a team, coordinated by a local server and by the human (`human`). These instructions
@@ -139,6 +139,17 @@ Before starting a piece of work, **claim it** with `task claim`: if another agen
 you get `task_already_claimed` and must pick another one. The lead creates and assigns tasks with
 `task add "<title>" --assign <agent>` and `task assign T-3 <agent>`; whoever is assigned a task
 also receives a message of type `task`. A `blocked` task always requires a reason.
+
+If the work is in a pull request, link it to every task it delivers as soon as you know its address,
+so the human sees what waits for a merge:
+
+```sh
+team --as <name> task link https://github.com/<owner>/<repo>/pull/12 T-3 T-4   # task unlink removes it
+team --as <name> pr list                    # what waits for a merge, and what needs the human
+```
+
+`done` means that the work is finished and approved; it may still wait for its merge. *Released* is a
+mark on a task in done: its work is on the main branch and nothing is left to do.
 
 ## 8. Shared contracts
 

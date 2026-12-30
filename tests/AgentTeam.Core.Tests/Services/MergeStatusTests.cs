@@ -105,7 +105,9 @@ public class MergeStatusTests
         var now = t.H.Time.GetUtcNow();
         var check = new PullRequestCheckStatus(t.ProjectId)
         {
-            Periodic = true, LastSuccessAt = now.AddMinutes(-minutesAgo ?? 0), LastProblem = PullRequestCheckProblem.Unreachable,
+            Periodic = true,
+            LastSuccessAt = now.AddMinutes(-minutesAgo ?? 0),
+            LastProblem = PullRequestCheckProblem.Unreachable,
         };
         await t.H.Store.SetCheckAsync(minutesAgo is null ? check with { LastSuccessAt = null } : check);
 

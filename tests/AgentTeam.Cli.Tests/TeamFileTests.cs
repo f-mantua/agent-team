@@ -15,6 +15,7 @@ public sealed class TeamFileTests : IDisposable
     static readonly Dictionary<int, string> Released = new()
     {
         [1] = "b2a23051598f30d6ba30e93e2b6081924a3f273ece2072657b2720d9d7f9336b",
+        [2] = "06c497eb93be676a6fd9acdfec3a32f8873660d2d3d07492ba62ad9b37fe2751",
     };
 
     readonly TempDirs dirs = new();
