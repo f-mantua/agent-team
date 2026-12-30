@@ -172,6 +172,21 @@ public static class WiderPermissions
         GitCheckout(projectRoot) is { } project && GitCheckout(workdir) is { } work
         && string.Equals(project.Common, work.Common, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
+    /// <summary>
+    /// Whether git takes this folder for a repository: a HEAD that names a branch or a commit, `objects` and `refs`. It passes
+    /// over any other `.git` folder and looks above, so that one says nothing (T-82: an empty /tmp/.git).
+    /// </summary>
+    internal static bool IsRepository(string folder)
+    {
+        if (!Directory.Exists(Path.Combine(folder, "objects")) || !Directory.Exists(Path.Combine(folder, "refs")) || !File.Exists(Path.Combine(folder, "HEAD")))
+        {
+            return false;
+        }
+        var head = File.ReadAllText(Path.Combine(folder, "HEAD")).TrimEnd();
+        return head.StartsWith("ref:", StringComparison.Ordinal) ? head[4..].TrimStart().StartsWith("refs/", StringComparison.Ordinal)
+            : head.Length is 40 or 64 && head.All(char.IsAsciiHexDigit);
+    }
+
     /// <summary>The checkout holding <paramref name="path"/>: its root and the repository's common git folder; null if none or forged.</summary>
     static (string Root, string Common)? GitCheckout(string path)
     {
@@ -180,7 +195,9 @@ public static class WiderPermissions
             for (var dir = RealPath(path); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
             {
                 var dotGit = Path.Combine(dir, ".git");
-                if (Directory.Exists(dotGit))
+                // A symlink borrows another checkout's metadata, including its worktree backlink.
+                if (new FileInfo(dotGit).LinkTarget is not null) return null;
+                if (IsRepository(dotGit))
                 {
                     return (dir, RealPath(dotGit));
                 }
@@ -201,8 +218,8 @@ public static class WiderPermissions
                     return null;
                 }
                 var commonFile = Path.Combine(gitDir, "commondir");
-                var common = File.Exists(commonFile) ? File.ReadAllText(commonFile).Trim() : ".";
-                return (dir, RealPath(Relative(gitDir, common)));
+                var common = RealPath(Relative(gitDir, File.Exists(commonFile) ? File.ReadAllText(commonFile).Trim() : "."));
+                return IsRepository(common) ? (dir, common) : null;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)

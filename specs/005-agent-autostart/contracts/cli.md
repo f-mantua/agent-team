@@ -17,7 +17,7 @@ links), `attach`, `runners`, and `logs` of another agent (its own log is allowed
 `run-agent`, `stop`, `restart` (FR-015). Wider permissions (up, restart, run-agent): an agent without `state.json` (first start)
 is compared with the defaults (ask or narrower, no `allow`, no `acceptRisk`, workdir inside the
 project or inside a git worktree of the project's repository, read from the `.git` files with the
-repository's back-link checked, as `git worktree list` does; PR #15 review 5; `deny` only narrows): each thing beyond them is listed (`<name>: first start: permissions
+repository's back-link checked, as `git worktree list` does; a `.git` folder that is no repository, such as an empty one, is passed over as git does; PR #15 review 5; `deny` only narrows): each thing beyond them is listed (`<name>: first start: permissions
 <p>` / `acceptRisk true` / `workdir <w> (outside the project)` / `allow <rule>`) and needs the same
 confirmation as a widening (`--accept-wider` without a terminal) (HOTFIX-005). Terminal output (every command,
 stdout and stderr): control characters (C0, C1) except newline, tab and `\r\n`, Unicode format

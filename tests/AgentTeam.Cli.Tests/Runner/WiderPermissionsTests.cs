@@ -105,6 +105,22 @@ public class WiderPermissionsTests
         Assert.True(p.ExitCode == 0, $"git {string.Join(' ', args)}: {p.StandardError.ReadToEnd()}");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_shared_parent_must_be_a_real_checkout_to_skip_confirmation(bool initialized)
+    {
+        using var dirs = new TempDirs();
+        var project = Directory.CreateDirectory(Path.Combine(dirs.Root, "project")).FullName;
+        var outside = Directory.CreateDirectory(Path.Combine(dirs.Root, "elsewhere")).FullName;
+        if (initialized) Git(dirs.Root, "init", "-q");
+        else Directory.CreateDirectory(Path.Combine(dirs.Root, ".git"));
+
+        var changes = WiderPermissions.ForStart(null, project, Spec(workdir: outside));
+        if (initialized) Assert.Empty(changes);
+        else Assert.Equal([$"first start: workdir {outside} (outside the project)"], changes);
+    }
+
     [Fact]
     public void A_first_start_in_a_git_worktree_of_the_project_s_repository_counts_as_inside()
     {
@@ -141,6 +157,86 @@ public class WiderPermissionsTests
         File.Copy(Path.Combine(worktree, ".git"), Path.Combine(forged, ".git"));
 
         Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: forged)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_symlink_to_another_checkouts_dot_git_does_not_grant_access(bool linkedWorktree)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating symbolic links needs privileges on Windows.");
+        using var dirs = new TempDirs();
+        Git(dirs.Project, "init", "-q");
+        var outside = dirs.NewDir("outside");
+        var marker = Path.Combine(outside, ".git");
+        if (linkedWorktree)
+        {
+            Git(dirs.Project, "commit", "-q", "--allow-empty", "-m", "init");
+            var tree = Path.Combine(dirs.Root, "tree");
+            Git(dirs.Project, "worktree", "add", "-q", "--detach", tree);
+            File.CreateSymbolicLink(marker, Path.Combine(tree, ".git"));
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(marker, Path.Combine(dirs.Project, ".git"));
+        }
+
+        Assert.Single(WiderPermissions.ForStart(null, dirs.Project, Spec(workdir: outside)));
+    }
+
+    [Fact]
+    public void A_HEAD_with_spaces_before_ref_does_not_identify_a_repository()
+    {
+        using var dirs = new TempDirs();
+        Git(dirs.Root, "init", "-q");
+        File.WriteAllText(Path.Combine(dirs.Root, ".git", "HEAD"), "  ref: refs/heads/main\n");
+        Assert.Single(WiderPermissions.ForStart(null, dirs.Project, Spec(workdir: dirs.NewDir("outside"))));
+    }
+
+    /// <summary>What git needs to take a folder for a repository; without one of them it goes on looking above.</summary>
+    [Theory]
+    [InlineData()]
+    [InlineData("objects", "refs")]
+    [InlineData("HEAD", "refs")]
+    [InlineData("HEAD", "objects")]
+    [InlineData("HEAD=nonsense", "objects", "refs")]
+    public void A_dot_git_folder_that_is_no_repository_does_not_count(params string[] content)
+    {
+        // T-82: an empty /tmp/.git made every folder below /tmp the same repository.
+        using var dirs = new TempDirs();
+        var git = Directory.CreateDirectory(Path.Combine(dirs.Root, ".git")).FullName;
+        foreach (var name in content)
+        {
+            if (name.StartsWith("HEAD", StringComparison.Ordinal))
+            {
+                File.WriteAllText(Path.Combine(git, "HEAD"), name == "HEAD" ? "ref: refs/heads/main\n" : "nonsense\n");
+            }
+            else
+            {
+                Directory.CreateDirectory(Path.Combine(git, name));
+            }
+        }
+        var other = dirs.NewDir("other");
+
+        Assert.False(WiderPermissions.InWorktreeOfSameRepository(other, dirs.Project));
+        Assert.Contains("outside the project", Assert.Single(WiderPermissions.ForStart(null, dirs.Project, Spec(workdir: other))), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // HEAD holds the hash of a commit
+    public void Two_folders_of_one_real_repository_count_also_with_an_empty_dot_git_between(bool detached)
+    {
+        using var dirs = new TempDirs();
+        Git(dirs.Root, "init", "-q");
+        Git(dirs.Root, "commit", "-q", "--allow-empty", "-m", "init");
+        if (detached)
+        {
+            Git(dirs.Root, "checkout", "-q", "--detach");
+        }
+        Directory.CreateDirectory(Path.Combine(dirs.Project, ".git"));
+
+        Assert.True(WiderPermissions.InWorktreeOfSameRepository(dirs.NewDir("other"), dirs.Project));
     }
 
     [Theory]
