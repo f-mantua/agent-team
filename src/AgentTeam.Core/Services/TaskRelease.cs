@@ -14,10 +14,20 @@ internal static class TaskRelease
     public static DateTimeOffset? ReleasedAt(BoardTask task, TaskHistoryEntry? lastStatusChange) =>
         task.Status == TaskState.Done && task.ReleasedAt >= (lastStatusChange?.At ?? task.CreatedAt) ? task.ReleasedAt : null;
 
-    /// <summary>Inside the write that read the task: puts it in done with the mark. The caller records the history.</summary>
-    public static async Task<BoardTask> MarkAsync(IStoreSession s, BoardTask task, DateTimeOffset now)
+    /// <summary>
+    /// Inside the write that read the task: puts it in done with the mark. The caller records the history. If the clock
+    /// stepped back after the last change of state, the mark takes the time of that change, or it would not count.
+    /// </summary>
+    public static async Task<BoardTask> MarkAsync(IStoreSession s, BoardTask task, TaskHistoryEntry? lastStatusChange, DateTimeOffset now)
     {
-        var next = task with { Status = TaskState.Done, ReleasedAt = now, Version = task.Version + 1, UpdatedAt = now };
+        var changedAt = lastStatusChange?.At ?? task.CreatedAt;
+        var next = task with
+        {
+            Status = TaskState.Done,
+            ReleasedAt = changedAt > now ? changedAt : now,
+            Version = task.Version + 1,
+            UpdatedAt = now,
+        };
         // Writes are serialized and the task was read inside this one: its version cannot have changed.
         await s.Tasks.UpdateAsync(next, task.Version);
         return next;

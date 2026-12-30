@@ -97,6 +97,8 @@ public sealed record PullRequestResultDto
     /// <summary>40 or 64 hexadecimal characters. Needed when merged, like <see cref="MergedAt"/>; ignored otherwise.</summary>
     public string? MergeCommit { get; init; }
     public DateTimeOffset? MergedAt { get; init; }
+
+    public static bool IsCommit(string? text) => text is { Length: 40 or 64 } && text.All(char.IsAsciiHexDigit);
 }
 
 /// <summary>What a report changed: nothing when it only repeats what was known.</summary>

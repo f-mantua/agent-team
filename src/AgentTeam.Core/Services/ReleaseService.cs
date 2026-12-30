@@ -50,7 +50,7 @@ public sealed class ReleaseService(ITeamStore store, TimeProvider time, EventSer
         {
             return false;
         }
-        await TaskRelease.MarkAsync(s, task, now);
+        await TaskRelease.MarkAsync(s, task, lastStatusChange, now);
         return true;
     }
 }

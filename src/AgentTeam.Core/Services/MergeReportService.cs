@@ -39,7 +39,7 @@ public sealed class MergeReportService(ITeamStore store, TimeProvider time, Even
         }
         foreach (var r in (report.Results ?? []).Where(r => r.State == PullRequestReading.Merged))
         {
-            if (r.MergeCommit is not { Length: 40 or 64 } commit || !commit.All(char.IsAsciiHexDigit))
+            if (!PullRequestResultDto.IsCommit(r.MergeCommit))
             {
                 throw TeamException.Validation("A merge needs its commit: 40 or 64 hexadecimal characters.", ("field", "mergeCommit"));
             }
@@ -101,12 +101,13 @@ public sealed class MergeReportService(ITeamStore store, TimeProvider time, Even
         foreach (var taskId in linked.Links.Where(l => merged.Contains(l.PullRequestId)).Select(l => l.TaskId).Distinct(StringComparer.Ordinal))
         {
             var task = (await s.Tasks.GetAsync(caller.ProjectId, taskId))!;
+            var lastStatusChange = changes.GetValueOrDefault(taskId);
             var pullRequests = linked.Of(taskId);
-            if (!MergeRule.Releases(task.Status, TaskRelease.ReleasedAt(task, changes.GetValueOrDefault(taskId)) is not null, pullRequests))
+            if (!MergeRule.Releases(task.Status, TaskRelease.ReleasedAt(task, lastStatusChange) is not null, pullRequests))
             {
                 continue;
             }
-            var next = await TaskRelease.MarkAsync(s, task, now);
+            var next = await TaskRelease.MarkAsync(s, task, lastStatusChange, now);
             var from = task.Status;
             foreach (var p in pullRequests)
             {
@@ -115,7 +116,7 @@ public sealed class MergeReportService(ITeamStore store, TimeProvider time, Even
                 from = next.Status;
             }
             log.Add(await events.RecordTaskAsync(s, caller.Name, EventKinds.TaskUpdated, next));
-            released.Add(new PullRequestTaskDto { Number = next.DisplayNumber, Title = next.Title, Status = next.Status, ReleasedAt = now });
+            released.Add(new PullRequestTaskDto { Number = next.DisplayNumber, Title = next.Title, Status = next.Status, ReleasedAt = next.ReleasedAt });
         }
         return released;
     }

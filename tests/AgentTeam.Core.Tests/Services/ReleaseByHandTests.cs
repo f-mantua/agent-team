@@ -95,4 +95,20 @@ public class ReleaseByHandTests
 
         Assert.NotNull(Assert.Single(await ReleaseAsync(t, "T-1")).ReleasedAt);
     }
+
+    [Fact]
+    public async Task A_clock_that_steps_back_does_not_hide_the_mark()
+    {
+        var t = await TeamAsync(TaskState.Done);
+        // The task was finished by a clock that was ahead.
+        var done = t.H.Time.GetUtcNow().AddMinutes(10);
+        await t.H.Store.WriteAsync(async s =>
+        {
+            var task = (await s.Tasks.ListAsync(t.ProjectId, new()))[0];
+            await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(t.ProjectId, task.Id, done, "tl", TaskState.Review, TaskState.Done, null, null));
+            return true;
+        });
+
+        Assert.Equal(done, Assert.Single(await ReleaseAsync(t, "T-1")).ReleasedAt);
+    }
 }
