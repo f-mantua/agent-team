@@ -29,6 +29,7 @@ public interface IStoreSession
     IUsageRepository Usage { get; }
     IRunnerLogRepository RunnerLog { get; }
     IPermissionRepository Permissions { get; }
+    IPullRequestRepository PullRequests { get; }
 }
 
 /// <summary>010: permission requests; closed ones are kept.</summary>
