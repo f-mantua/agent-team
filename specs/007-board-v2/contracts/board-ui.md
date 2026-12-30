@@ -40,12 +40,14 @@ when the connection drops, a snapshot fails or an update is more than two pollin
 
 Rows `question-{id}`: `q-asker`, `q-age` (relative, updated every 10 s), `q-expiry` (time left,
 permission only; red under 2 min), `q-thread`, `q-text` (full text, wrapped, escaped).
-- With an answer token: permission → buttons `q-yes`, `q-no`; question → `q-input` + `q-send`
+- With an answer token: permission → buttons `q-yes`, `q-no`; all normal questions offer
+  `q-quick-yes` and `q-quick-no` (send “yes” or “no” in one click). Typing any text disables
+  both shortcuts until the draft is cleared. Only `q-input` + `q-send` submit the draft
   (Enter sends, empty refused). While sending, controls disabled. Errors in `q-error`
   (`already_answered`, `question_expired`, `unauthorized` → "answer link expired or revoked: run
   `team board --web --answer`").
 - Without: a question shows `q-command` = `team answer <id> "<your answer>"` with a copy button `q-copy`; a
-  permission shows two separate commands `q-command-yes` = `team answer <id> yes` and `q-command-no` =
+  permission and a normal question both show two separate commands `q-command-yes` = `team answer <id> yes` and `q-command-no` =
   `team answer <id> no`, each with its own `q-copy-yes` / `q-copy-no` (never `yes|no` in one: a POSIX
   shell would run `yes` as a pipeline and grant by accident); and a
   banner `questions-readonly` explains `team board --web --answer`.

@@ -1,9 +1,10 @@
 // Questions: the list of open questions to the human with their controls (specs/007-board-v2/contracts/board-ui.md
 // "Questions view"), used by the Questions view and by the agent view. A permission is answered with Yes/No, a question
-// with text; without an answer token the row shows the terminal command instead. Rows are kept between refreshes (what
+// with Yes/No or text; without an answer token the row shows the terminal command instead. Rows are kept between refreshes (what
 // was typed stays) and are added, updated and removed by question id. Text only via textContent (R8); hostile characters
 // are shown as escapes.
 
+import { answerControls, setAnswerBusy } from './answer-controls.js';
 import { AnswerUnauthorizedError } from './api.js';
 import { age, avatar, el, escapeText, focusRow, reconcileRows, replaceChildren } from './dom.js';
 import { nameOf } from './feed.js';
@@ -104,9 +105,7 @@ export function createQuestionList(deps) {
 
     function setBusy(busy) {
       row.sending = busy;
-      for (const control of controls.querySelectorAll('button, input')) {
-        if (!control.matches('[data-keep]')) control.disabled = busy;
-      }
+      setAnswerBusy(controls, busy);
     }
 
     async function send(text) {
@@ -153,35 +152,14 @@ export function createQuestionList(deps) {
      * by accident): a permission shows `team answer <id> yes` and `team answer <id> no`, each copied on its own.
      */
     function commandControls() {
-      if (row.item.kind === 'permission') {
-        return [...commandControl(`team answer ${q.id} yes`, 'yes'), ...commandControl(`team answer ${q.id} no`, 'no')];
-      }
-      return commandControl(`team answer ${q.id} "<your answer>"`);
-    }
-
-    function answerControls() {
-      if (item.kind === 'permission') {
-        const yes = el('button', { className: 'button primary', testid: 'q-yes', text: 'Yes', attrs: { type: 'button' } });
-        const no = el('button', { className: 'button', testid: 'q-no', text: 'No', attrs: { type: 'button' } });
-        yes.addEventListener('click', () => send('yes'));
-        no.addEventListener('click', () => send('no'));
-        return [yes, no];
-      }
-      const input = el('input', { className: 'q-input', testid: 'q-input', attrs: { type: 'text', 'aria-label': 'Your answer', autocomplete: 'off' } });
-      const sendButton = el('button', { className: 'button primary', testid: 'q-send', text: 'Send', attrs: { type: 'button' } });
-      sendButton.addEventListener('click', () => send(input.value));
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          send(input.value);
-        }
-      });
-      return [input, sendButton];
+      const choices = [...commandControl(`team answer ${q.id} yes`, 'yes'), ...commandControl(`team answer ${q.id} no`, 'no')];
+      if (row.item.kind !== 'permission') choices.push(...commandControl(`team answer ${q.id} "<your answer>"`));
+      return choices;
     }
 
     /** Answer controls with an answer token, the terminal command without (also for a link found expired). */
     row.renderControls = () => {
-      replaceChildren(controls, canAnswer ? answerControls() : commandControls());
+      replaceChildren(controls, canAnswer ? answerControls(row.item.kind === 'permission', send) : commandControls());
       if (row.sending) setBusy(true);
     };
     row.tick = (now) => {
