@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Two decisions wait for the human, at the top of the spec. The text uses the recommended answers.
+- The human approved both decisions at the top of the spec on 2026-12-30.
 - "What happens today" comes from reading the code. The two possible answers should be the first failing test.

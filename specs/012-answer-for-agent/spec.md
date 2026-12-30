@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft, waiting for the human's decisions (no code before them)
+**Status**: Approved by the human on 2026-12-30, with both decisions as recommended. Not planned yet
 
 **Input**: T-91, "Board: human can answer a question an agent asked the architect, in the architect's place"
 
@@ -30,11 +30,9 @@ Read in the code of main `51fc89d`; nothing was run.
 | Can a board link answer it? | No. An answer link is limited to questions to the human, and a write link cannot answer questions at all |
 | Can the recipient be told without a turn? | Not fully. A quiet message starts no turn, but it is also left out of the messages a managed agent gets at its next turn. It is refused if the recipient's runner has not connected since the server started |
 
-## Decisions for the human
+## Decisions of the human
 
-The spec is written with the recommended answers.
-
-| # | Question | Recommended | Why | Requirements |
+| # | Question | Decision | Why | Requirements |
 |---|---|---|---|---|
 | 1 | Which questions are listed? | Those of the **last 7 days** that nobody answered and the recipient has not replied to in any other way | Agents often reply with a normal message instead of an answer, and such a question stays formally open for ever. Without a limit the list fills with old questions | FR-002, FR-003 |
 | 2 | You answer before the recipient has read the question. Does it still get the question? | **No**: the question is taken out of what it has to handle, and at its next turn it gets one line with the question and your answer | Otherwise the question alone starts a turn, which costs tokens for something already decided | FR-011, FR-012 |
