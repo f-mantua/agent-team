@@ -1,8 +1,7 @@
 # Research: how a merge is noticed
 
 Input for decision 1 of [spec.md](spec.md), accepted by the human on 2026-12-30. Statements about this project were read in the code of main `0bd9a68`.
-Statements about GitHub and its `gh` command come from general knowledge, were **not** checked, and are listed at the
-end for confirmation.
+What was checked about GitHub's `gh` command is at the end; the rest about GitHub is general knowledge.
 
 ## What the project does today
 
@@ -59,10 +58,12 @@ Requirements 2 and 3 do not depend on the option, because the closing rule is in
 thrown away. The server accepts facts ("this PR was merged, with this commit") and not a way of getting them, so (b) for
 public repositories or (c) can be added later without touching the closing rule.
 
-## To confirm before planning
+## Facts about gh
 
-1. `gh` can give, for a PR address, its state, whether it is a draft, and the merge commit and time, in a machine-readable form.
-2. `gh` is signed in for the user that runs `team up`, and the runners find it (on WSL it may be installed only on Windows).
-3. How `gh` reports "not signed in", "no network" and "no such PR", so that the three can be told apart.
-4. The request limit for a signed-in user. One request per open PR every 5 minutes is 12 an hour for each open PR.
-5. Whether the repository will stay public: this decides if (b) is ever an alternative.
+Checked by the architect on 2026-12-30, on the human's PC, with gh 2.106.0 in WSL.
+
+1. The REST call for one PR (`gh api repos/OWNER/REPO/pulls/N`) gives its state (open or closed), whether it is a draft, whether it was merged, and the merge time and commit. Use it rather than `gh pr view`, whose GraphQL calls may be blocked in some environments.
+2. gh is installed and signed in for the user that runs `team up`. A PC without gh must still be handled.
+3. Every failure ends with exit code 1. The HTTP status tells them apart (`gh api -i` prints it): 404 is no such PR or no access, 401 is not signed in, and no status at all is no connection.
+4. A signed-in user has 5000 requests an hour. One open PR checked every 5 minutes uses 12.
+5. The repository is public today, but this must not be taken for granted.
