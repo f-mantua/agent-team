@@ -50,8 +50,7 @@ public sealed class ReleaseService(ITeamStore store, TimeProvider time, EventSer
         {
             return false;
         }
-        // Writes are serialized and the task was read inside this one: its version cannot have changed.
-        await s.Tasks.UpdateAsync(task with { ReleasedAt = now, Version = task.Version + 1, UpdatedAt = now }, task.Version);
+        await TaskRelease.MarkAsync(s, task, now);
         return true;
     }
 }

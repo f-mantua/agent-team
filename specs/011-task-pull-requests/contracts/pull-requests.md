@@ -32,7 +32,8 @@ All under `/api/v2/projects/{projectId}`, with a session token. Board links may 
 ```
 
 `state` is `open`, `draft`, `merged`, `closed` or `notFound`. `merged` needs a commit of 40 or 64 hexadecimal characters and a
-time. The answer lists the PRs whose state changed and the tasks that were released. An unknown id is ignored.
+time. A report has 1 to 1000 results. The answer is `{ pullRequests, released }`: the PRs whose state changed and the tasks that were
+released. Results about an unknown PR, one not linked any more or one on another host are ignored.
 
 | Error | Status | When |
 |---|---|---|

@@ -48,6 +48,7 @@ public static class Routes
     public const string PullRequests = Project + "/pull-requests";
     public const string PullRequestLink = PullRequests + "/link";
     public const string PullRequestUnlink = PullRequests + "/unlink";
+    public const string PullRequestReports = PullRequests + "/reports";
     public const string Contracts = Project + "/contracts";
     public const string Contract = Contracts + "/{name}";
     public const string ContractVersions = Contract + "/versions";

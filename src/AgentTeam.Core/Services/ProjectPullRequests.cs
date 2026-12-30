@@ -24,11 +24,13 @@ internal sealed class ProjectPullRequests
     public static async Task<ProjectPullRequests> LoadAsync(IStoreSession s, string projectId) =>
         new(await s.PullRequests.ListLinkedAsync(projectId), await s.PullRequests.ListLinksAsync(projectId));
 
+    public IReadOnlyList<PullRequest> Of(string taskId) => [.. _byTask[taskId]];
+
     /// <summary>The task with its pull requests and what it waits for; unchanged when it has none.</summary>
     public TaskDto AddTo(TaskDto task)
     {
-        PullRequest[] mine = [.. _byTask[task.Id]];
-        return mine.Length == 0 ? task : task with
+        var mine = Of(task.Id);
+        return mine.Count == 0 ? task : task with
         {
             PullRequests = [.. mine.Select(ToDto)],
             MergeStatus = MergeRule.StatusOf(task.Status, task.ReleasedAt is not null, mine),

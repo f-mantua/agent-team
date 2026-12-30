@@ -78,3 +78,32 @@ public sealed record PullRequestLinkRequest
     public required string Url { get; init; }
     public required IReadOnlyList<string> Tasks { get; init; }
 }
+
+/// <summary>What a check read about one PR.</summary>
+public enum PullRequestReading { Open, Draft, Merged, Closed, NotFound }
+
+/// <summary>What a check found: either the PRs it read, or the problem that stopped it.</summary>
+public sealed record PullRequestReportRequest
+{
+    public IReadOnlyList<PullRequestResultDto>? Results { get; init; }
+    public PullRequestCheckProblem? Problem { get; init; }
+}
+
+public sealed record PullRequestResultDto
+{
+    /// <summary>The id of the PR in this project, from the list.</summary>
+    public required string Id { get; init; }
+    public required PullRequestReading State { get; init; }
+    /// <summary>40 or 64 hexadecimal characters. Needed when merged, like <see cref="MergedAt"/>; ignored otherwise.</summary>
+    public string? MergeCommit { get; init; }
+    public DateTimeOffset? MergedAt { get; init; }
+}
+
+/// <summary>What a report changed: nothing when it only repeats what was known.</summary>
+public sealed record PullRequestReportDto
+{
+    /// <summary>The PRs whose state changed.</summary>
+    public IReadOnlyList<PullRequestDto> PullRequests { get; init; } = [];
+    /// <summary>The tasks released by this report.</summary>
+    public IReadOnlyList<PullRequestTaskDto> Released { get; init; } = [];
+}

@@ -33,6 +33,7 @@ public sealed class TeamCore
         Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
         Releases = new ReleaseService(store, Time, Events);
         PullRequests = new PullRequestService(store, Time, Ids, Events);
+        MergeReports = new MergeReportService(store, Time, Events);
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
         WebBoard = new WebBoardService(store, Time, Tokens, Agents, Boards);
@@ -60,6 +61,7 @@ public sealed class TeamCore
     public TaskService Tasks { get; }
     public ReleaseService Releases { get; }
     public PullRequestService PullRequests { get; }
+    public MergeReportService MergeReports { get; }
     public ContractService Contracts { get; }
     public ReservationService Reservations { get; }
     /// <summary>The human's web board (not to be confused with <see cref="Boards"/>, the task board providers).</summary>

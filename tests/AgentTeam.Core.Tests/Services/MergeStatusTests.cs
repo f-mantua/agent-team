@@ -2,36 +2,13 @@ using AgentTeam.Contracts;
 using AgentTeam.Core.Domain;
 using AgentTeam.TestSupport;
 using static AgentTeam.Contracts.PullRequestState;
-using static AgentTeam.TestSupport.PullRequestStates;
+using static AgentTeam.Core.Tests.Services.PullRequestTeam;
 
 namespace AgentTeam.Core.Tests.Services;
 
 /// <summary>What a task with pull requests waits for, and whether the states are recent (data-model.md Task.mergeStatus).</summary>
 public class MergeStatusTests
 {
-    /// <summary>T-1 moved to <paramref name="state"/>, linked to one pull request for each state given.</summary>
-    private static async Task<Team1> TeamAsync(TaskState state, params PullRequestState[] pullRequests)
-    {
-        var t = await Team1.CreateAsync(("dev-1", "dev", "default"));
-        await t.Core.Tasks.CreateAsync(t["dev-1"], new CreateTaskRequest { Title = "Login" });
-        TaskState[] path = state switch
-        {
-            TaskState.Todo => [],
-            TaskState.Blocked => [TaskState.Blocked],
-            _ => [.. new[] { TaskState.Doing, TaskState.Review, TaskState.Done }.TakeWhile(s => s <= state)],
-        };
-        foreach (var to in path)
-        {
-            await t.Core.Tasks.UpdateStatusAsync(t["dev-1"], "T-1", new UpdateTaskStatusRequest { Status = to, Reason = "because" });
-        }
-        for (var i = 0; i < pullRequests.Length; i++)
-        {
-            await t.Core.PullRequests.LinkAsync(t["dev-1"], new PullRequestLinkRequest { Url = UrlOf(i + 1), Tasks = ["T-1"] });
-            await t.H.Store.SetPullRequestAsync(t.ProjectId, i + 1, pullRequests[i]);
-        }
-        return t;
-    }
-
     private static async Task<MergeStatus?> StatusAsync(Team1 t)
     {
         var task = await t.Core.Tasks.GetAsync(t["dev-1"], "T-1");

@@ -18,5 +18,7 @@ public static class PullRequestsEndpoints
             core.PullRequests.LinkAsync(http.Caller(), request, ct));
         project.MapPost("/pull-requests/unlink", (PullRequestLinkRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.PullRequests.UnlinkAsync(http.Caller(), request, ct));
+        project.MapPost("/pull-requests/reports", (PullRequestReportRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.MergeReports.RecordAsync(http.Caller(), request, ct));
     }
 }
