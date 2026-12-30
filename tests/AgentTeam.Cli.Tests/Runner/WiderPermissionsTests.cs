@@ -159,6 +159,40 @@ public class WiderPermissionsTests
         Assert.Single(WiderPermissions.ForStart(null, repo, Spec(workdir: forged)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_symlink_to_another_checkouts_dot_git_does_not_grant_access(bool linkedWorktree)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating symbolic links needs privileges on Windows.");
+        using var dirs = new TempDirs();
+        Git(dirs.Project, "init", "-q");
+        var outside = dirs.NewDir("outside");
+        var marker = Path.Combine(outside, ".git");
+        if (linkedWorktree)
+        {
+            Git(dirs.Project, "commit", "-q", "--allow-empty", "-m", "init");
+            var tree = Path.Combine(dirs.Root, "tree");
+            Git(dirs.Project, "worktree", "add", "-q", "--detach", tree);
+            File.CreateSymbolicLink(marker, Path.Combine(tree, ".git"));
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(marker, Path.Combine(dirs.Project, ".git"));
+        }
+
+        Assert.Single(WiderPermissions.ForStart(null, dirs.Project, Spec(workdir: outside)));
+    }
+
+    [Fact]
+    public void A_HEAD_with_spaces_before_ref_does_not_identify_a_repository()
+    {
+        using var dirs = new TempDirs();
+        Git(dirs.Root, "init", "-q");
+        File.WriteAllText(Path.Combine(dirs.Root, ".git", "HEAD"), "  ref: refs/heads/main\n");
+        Assert.Single(WiderPermissions.ForStart(null, dirs.Project, Spec(workdir: dirs.NewDir("outside"))));
+    }
+
     /// <summary>What git needs to take a folder for a repository; without one of them it goes on looking above.</summary>
     [Theory]
     [InlineData()]
