@@ -154,9 +154,9 @@ public sealed class QaClassifier81Tests : IDisposable
     [InlineData("truncate -s 0 .gitignore && git add . && git diff --cached", Ignored)]
     [InlineData("git mv -f .gitignore x && git add . && git diff --cached", Ignored + " && git add .gitignore")]
     [InlineData("git rm -q --cached .gitignore; git rm -qf .gitignore; git add . && git diff --cached", Ignored + " && git add .gitignore")]
-    [InlineData("git stash -q && git add . && git diff --cached", "git add . 2>/dev/null; git reset -q; echo x > .gitignore; git add .gitignore; git commit -qm two; " + Ignored)]
+    // Known and not covered, by decision of architect (delegation.md): `git stash -q && git add .` with an older .gitignore,
+    // and `mv src s2 && git add .` with the line /src/.env.
     [InlineData("git checkout -q HEAD -- .gitignore && git add . && git diff --cached", "echo x > .gitignore; git add .gitignore; git commit -qm two; " + Ignored)]
-    [InlineData("mv src s2 && git add . && git diff --cached", "printf '/src/.env\\n' > .gitignore; mv .env src/.env")]
     public void A_relative_of_a_known_bypass_is_for_the_human(string command, string setup)
     {
         Bash(setup);

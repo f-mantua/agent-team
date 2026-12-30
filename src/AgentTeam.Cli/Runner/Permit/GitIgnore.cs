@@ -68,7 +68,7 @@ public sealed class GitIgnore(string root, bool wide = false)
         }
         var negated = line[0] == '!';
         line = negated ? line[1..] : line;
-        var folderOnly = line.EndsWith('/');
+        var folderOnly = line.EndsWith('/') && !line.EndsWith("//", StringComparison.Ordinal);
         line = folderOnly ? line[..^1] : line;
         if (line.Length == 0)
         {
@@ -78,6 +78,11 @@ public sealed class GitIgnore(string root, bool wide = false)
         var start = line.Contains('/') ? "^" : "^(?:.*/)?";
         try
         {
+            if (line.Contains("//", StringComparison.Ordinal) || line.Split('/').Any(p => p != "**" && p.Contains("**", StringComparison.Ordinal))
+                || (line.Length - line.TrimEnd('\\').Length) % 2 == 1)
+            {
+                throw new ArgumentException("a form that git reads in its own way");
+            }
             return Translate(line.TrimStart('/')) is { } pattern
                 ? new(new Regex(start + pattern + @"\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.Singleline), negated, folderOnly)
                 : null;

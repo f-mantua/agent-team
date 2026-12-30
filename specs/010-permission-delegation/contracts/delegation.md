@@ -81,6 +81,11 @@ The check lists what is safe, not what is dangerous. These are therefore also un
   link or of a folder with one) in the same line: it does not exist yet when the line is checked. The same after a command that
   sets a variable, when a rule of the human covers it: the rule covers that command, not what it changes for the others;
 - a copy or a search that follows links (`cp -rL`, `tar h`, `grep -R`) when one of them leads out of the worktree;
+- a wildcard that matches a file with the name of an option (`sort *` with a file `-oTEAM.md`), now or because the line makes, moves
+  or checks out such a file; for `make`, `just` and `dd` also a name with `=`, for `less` and `more` one that starts with `+`. After
+  `./` or a folder a name is only a file: `sort ./*`;
+- a wildcard that has something to match where a pattern, a program, a format or the value of an option is expected
+  (`grep -i .e* a`, `printf ?n PATH`, `nl -s .e* a`): the first name takes that place and the others become files;
 - a file that has the name of a wrapper (`./nohup x`), and for `env` any word with `=` that is not such a harmless variable;
 - `rg --hidden`, `-u`, `--no-ignore`: they reach files that `rg` leaves out; `jobs -x`, which runs its words;
 - `git` in a folder that has a `HEAD` file and no `.git`: git may take it for a repository, and ordinary files in it would name
@@ -101,6 +106,8 @@ that was added to git, and no name says so. For the same reason `git stash -u` o
 the worktree. `git add` is `secrets` too, when it takes a folder, a pattern of the shell or everything (`.`, `-A`, `:/`) and a
 credential file is among what it takes. What `.gitignore` leaves out does not count, unless the same line changes `.gitignore`; with
 `-f`, instead, any file that `.gitignore` leaves out is enough. `git add <file>` without `-f` is checked by the name of the file only.
+An empty folder, and a file that git already has with the same content, do not count. A changed file that git has does, also when
+`.gitignore` names it. A line of `.gitignore` that is not read here (`//`, `***`, `a**b`, a class in a set) leaves nothing out.
 
 `cd` is followed both ways: by the target of a link and, as Bash does for `..`, by its name.
 
@@ -109,7 +116,9 @@ credential file is among what it takes. What `.gitignore` leaves out does not co
 - links that git itself brings into the worktree in the same line (`git checkout x && cat link`, `git stash pop && cat link`): the
   line is checked with the links that are there before it runs;
 - files ignored only by the user's global ignore file or by `.git/info/exclude`, which are not read: `git add -f` of such a file is
-  not noticed, unless its name is that of a credential file. Without `-f` the effect is only a question more.
+  not noticed, unless its name is that of a credential file. Without `-f` the effect is only a question more;
+- a `.gitignore` that stops covering a credential file in the same line without being named: `git stash && git add .` brings back an
+  older one, `mv src s2 && git add .` moves the file away from the line `/src/.env`. Only the lead is asked.
 
 **What is not known is for the human** (decision after the review of slice 2), also reported as `unclear`:
 

@@ -205,6 +205,84 @@ public sealed class Review76LinksTests : IDisposable
         AssertLead("git add src");
     }
 
+    [Fact]
+    public void A_shortened_or_unknown_option_of_cp_may_keep_links()
+    {
+        Link("src/d/l", "../a");
+        foreach (var option in new[] { "--archive", "--arch", "--recurs", "--no-deref", "--link", "--copy-c", "--what-is-this" })
+        {
+            AssertHuman("unclear", $"cp {option} src/d/l l && cat l", "Bash(cp:*)");
+        }
+        AssertHuman("unclear", "cp --what-is-this src/a b && cat b", "Bash(cp:*)");
+        AssertLead("cp --verb --pres=mode src/d/l l && cat l", "Bash(cp:*)");
+        AssertLead("cp --arch src/a b && cat b", "Bash(cp:*)");
+    }
+
+    [Theory] // forms that git reads in its own way: they leave nothing out
+    [InlineData("s**c\n.en**")]
+    [InlineData("//.env")]
+    [InlineData("***/.env\n.e***")]
+    [InlineData(".env\\")]
+    [InlineData(".env\n!b**/**")]
+    public void An_odd_line_of_git_ignore_leaves_nothing_out(string rules)
+    {
+        Text(".git/HEAD", "ref: refs/heads/main");
+        Text(".env");
+        Text(".gitignore", rules);
+        AssertHuman("secrets", "git add .");
+        File.Delete(Path.Combine(_work, ".env"));
+        Text("src/x");
+        if (!rules.Contains('!'))
+        {
+            AssertHuman("secrets", "git add -f src"); // it may leave out anything
+        }
+    }
+
+    [Fact]
+    public async Task Git_add_counts_only_what_git_would_take()
+    {
+        await RunAsync("init", "-q");
+        await RunAsync("config", "user.name", "x");
+        await RunAsync("config", "user.email", "x@localhost");
+        Directory.CreateDirectory(Path.Combine(_work, ".aws", "sso"));
+        AssertLead("git add -A");
+        Text(".aws/sso/token");
+        AssertHuman("secrets", "git add -A");
+        Directory.Delete(Path.Combine(_work, ".aws"), recursive: true);
+
+        Text(".env.example", "KEY=");
+        AssertHuman("secrets", "git add -A");
+        await RunAsync("add", ".env.example");
+        await RunAsync("commit", "-qm", "one");
+        AssertLead("git add -A");
+        AssertLead("git add -f .");
+        Text(".env.example", "KEY=1");
+        AssertHuman("secrets", "git add -A");
+        Text(".gitignore", ".env*\n"); // of no use for a file that git has
+        AssertHuman("secrets", "git add -A");
+        AssertHuman("secrets", "git add .");
+        AssertLead("git add src");
+        Text(".env.example", "KEY=");
+        AssertLead("git add -A");
+
+        await RunAsync("update-index", "--index-version", "4"); // not read: nothing counts as known
+        AssertLead("git add -A");
+        Text(".gitignore", "");
+        AssertHuman("secrets", "git add -A");
+    }
+
+    [Fact] // git skips no blank before `ref:`
+    public void A_head_that_starts_with_a_blank_is_no_repository()
+    {
+        Text("HEAD", "ref: refs/heads/main");
+        Text(".git/HEAD", " ref: refs/heads/main");
+        Text(".git/objects/x");
+        Text(".git/refs/x");
+        AssertHuman("unclear", "git status");
+        Text(".git/HEAD", "ref: refs/heads/main\n");
+        Assert.True(Classify("git status").IsKnownRead);
+    }
+
     [Fact] // case 11
     public void A_rule_covers_a_command_and_not_what_it_changes_for_the_others()
     {
@@ -259,7 +337,6 @@ public sealed class Review76LinksTests : IDisposable
     [InlineData("a\\.log")]
     [InlineData("**")]
     [InlineData("*\n!*/\n!*.log")]
-    [InlineData("s**c")]
     [InlineData("[a")]
     [InlineData("out/\r\n*.log\r\n")]
     [InlineData("/\n*.txt")]

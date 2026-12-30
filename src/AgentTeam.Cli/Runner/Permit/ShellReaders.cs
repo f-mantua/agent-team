@@ -151,12 +151,17 @@ public sealed partial class Classifier
             {
                 Add(Unclear, $"an option of {_shown}");
             }
+            Values(parsed, args);
             return parsed;
         }
 
         void Read(IEnumerable<ShellWord> files) => Paths([.. files], reads: true, deletes: false, _here);
 
-        void Write(ShellWord file) => Paths([file], reads: false, deletes: true, _here);
+        void Write(ShellWord file)
+        {
+            Made(file.Text, operand: true);
+            Paths([file], reads: false, deletes: true, _here);
+        }
 
         void Awk(List<ShellWord> args)
         {
@@ -164,6 +169,7 @@ public sealed partial class Classifier
             {
                 return;
             }
+            Literal([program], "a program");
             if (!SafeAwk().IsMatch(program.Text))
             {
                 Add(Unclear, "an awk program that may run commands or write files");
@@ -190,6 +196,7 @@ public sealed partial class Classifier
                 programs.Add(files[0]);
                 files.RemoveAt(0);
             }
+            Literal(programs, "a program");
             if (!programs.TrueForAll(p => SafeSed().IsMatch(p.Text)))
             {
                 Add(Unclear, "a sed program that may run commands or write files");
@@ -201,8 +208,9 @@ public sealed partial class Classifier
             Paths(files, reads: !edits, deletes: edits, _here);
             foreach (var suffix in parsed.Values("i", "in-place").Where(s => s.Text.Length > 0))
             {
-                // `sed -i.md p TEAM` keeps a copy in TEAM.md.
-                Paths([.. files.Select(f => f with { Text = f.Text + suffix.Text })], reads: false, deletes: true, _here);
+                // `sed -i.md p TEAM` keeps a copy in TEAM.md; so does `sed -i.md p TEA?`, for every name that it matches.
+                var names = files.Where(f => f.Glob).SelectMany(f => _here.SelectMany(h => owner._paths.Expand(f.Text, glob: true, h) ?? []));
+                Paths([.. files.Select(f => f.Text).Concat(names).Select(n => new ShellWord(n + suffix.Text))], reads: false, deletes: true, _here);
             }
         }
 

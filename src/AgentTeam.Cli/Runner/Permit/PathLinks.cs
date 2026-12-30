@@ -1,6 +1,6 @@
 namespace AgentTeam.Cli.Runner.Permit;
 
-/// <summary>Links by their own name, and the files `git add` takes (T-81).</summary>
+/// <summary>Files by their own name, links included, and the files `git add` takes (T-81).</summary>
 public sealed partial class SensitivePaths
 {
     /// <summary><paramref name="path"/> as `cd` of Bash reads it: `..` takes away a name, also that of a link.</summary>
@@ -8,15 +8,15 @@ public sealed partial class SensitivePaths
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(path == "~" || path.StartsWith("~/", StringComparison.Ordinal)
             ? Path.Combine(Home, path[1..].TrimStart('/')) : Path.Combine(cwd, path)));
 
-    /// <summary>Whether <paramref name="path"/> is a link, or a folder with one in it; true when nobody can tell.</summary>
-    public static bool HoldsLink(string path, bool glob, string cwd)
+    /// <summary>Whether <paramref name="path"/> is <paramref name="such"/> a file, or a folder with one in it; true when nobody can tell.</summary>
+    public static bool Holds(string path, bool glob, string cwd, Func<FileSystemInfo, bool> such)
     {
         path = path.TrimEnd('/');
         var cut = path.LastIndexOf('/');
         var name = path[(cut + 1)..];
         if (name is "" or "." or "..")
         {
-            return LinkBelow(Resolve(path.Length == 0 ? "/" : path, cwd));
+            return Below(Resolve(path.Length == 0 ? "/" : path, cwd), such);
         }
         if (glob && cut >= 0 && path[..cut].IndexOfAny(['*', '?', '[']) >= 0)
         {
@@ -25,13 +25,13 @@ public sealed partial class SensitivePaths
         var folder = cut < 0 ? cwd : Resolve(path[..cut] + "/", cwd);
         if (!glob)
         {
-            return IsLinkOrHoldsOne(Path.Combine(folder, name));
+            return IsOrHolds(new FileInfo(Path.Combine(folder, name)), such);
         }
         try
         {
             var match = NameMatch(name);
             return Directory.Exists(folder)
-                && new DirectoryInfo(folder).EnumerateFileSystemInfos().Any(e => match.IsMatch(e.Name) && IsLinkOrHoldsOne(e.FullName));
+                && new DirectoryInfo(folder).EnumerateFileSystemInfos().Any(e => match.IsMatch(e.Name) && IsOrHolds(e, such));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -39,9 +39,23 @@ public sealed partial class SensitivePaths
         }
     }
 
-    static bool IsLinkOrHoldsOne(string path) => new FileInfo(path).LinkTarget is not null || LinkBelow(path);
+    /// <summary>Whether <paramref name="pattern"/> matches a name in <paramref name="folder"/> that is <paramref name="odd"/>.</summary>
+    public static bool AnyMatch(string pattern, string folder, Func<string, bool> odd)
+    {
+        try
+        {
+            var match = NameMatch(pattern);
+            return Directory.Exists(folder) && new DirectoryInfo(folder).EnumerateFileSystemInfos().Any(e => odd(e.Name) && match.IsMatch(e.Name));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
 
-    static bool LinkBelow(string folder)
+    static bool IsOrHolds(FileSystemInfo entry, Func<FileSystemInfo, bool> such) => such(entry) || Below(entry.FullName, such);
+
+    static bool Below(string folder, Func<FileSystemInfo, bool> such)
     {
         if (!Directory.Exists(folder))
         {
@@ -55,11 +69,11 @@ public sealed partial class SensitivePaths
             {
                 foreach (var entry in new DirectoryInfo(current).EnumerateFileSystemInfos())
                 {
-                    if (++seen > MaxFiles || entry.LinkTarget is not null)
+                    if (++seen > MaxFiles || such(entry))
                     {
                         return true;
                     }
-                    if (entry is DirectoryInfo)
+                    if (entry is DirectoryInfo && entry.LinkTarget is null)
                     {
                         pending.Push(entry.FullName);
                     }
@@ -87,7 +101,8 @@ public sealed partial class SensitivePaths
         }
         try
         {
-            var head = File.ReadAllText(Path.Combine(git, "HEAD")).Trim();
+            // git skips no blank at the start.
+            var head = File.ReadAllText(Path.Combine(git, "HEAD")).TrimEnd();
             return head.StartsWith("ref:", StringComparison.Ordinal) ? head[4..].TrimStart().StartsWith("refs/", StringComparison.Ordinal)
                 : head.Length is 40 or 64 && head.All(char.IsAsciiHexDigit);
         }
@@ -112,23 +127,26 @@ public sealed partial class SensitivePaths
 
     /// <summary>
     /// Whether `git add` of <paramref name="starts"/> takes a credential file or, by <paramref name="force"/>, an ignored one.
-    /// <paramref name="unread"/>: `.gitignore` changes in the same line, so it leaves nothing out. Null when there are too many files.
+    /// An empty folder, and a file that git has with the same content, are nothing to take. <paramref name="unread"/>:
+    /// `.gitignore` changes in the same line, so it leaves nothing out. Null when there are too many files.
     /// </summary>
     public bool? Adds(IEnumerable<string> starts, string repository, bool force, bool unread)
     {
         var rules = new GitIgnore(repository, wide: force);
-        var pending = new Stack<string>();
-        foreach (var start in starts.Distinct().Where(s => Path.Exists(s) && s.StartsWith(repository, StringComparison.Ordinal)))
+        var index = new GitIndex(repository);
+        var pending = new Stack<(string Folder, bool Ignored)>();
+        var from = starts.Distinct().Where(s => Path.Exists(s) && s.StartsWith(repository, StringComparison.Ordinal)).ToList();
+        foreach (var start in from)
         {
             var folder = Directory.Exists(start);
             var ignored = !unread && rules.Ignored(start, folder);
-            if (force && ignored)
+            if (folder && (force || !ignored))
+            {
+                pending.Push((start, ignored));
+            }
+            else if (!folder && force && ignored && !index.Unchanged(start))
             {
                 return true;
-            }
-            if (folder && !ignored)
-            {
-                pending.Push(start);
             }
         }
         var seen = 0;
@@ -136,7 +154,7 @@ public sealed partial class SensitivePaths
         {
             try
             {
-                foreach (var entry in new DirectoryInfo(current).EnumerateFileSystemInfos())
+                foreach (var entry in new DirectoryInfo(current.Folder).EnumerateFileSystemInfos())
                 {
                     if (++seen > MaxFiles)
                     {
@@ -148,20 +166,18 @@ public sealed partial class SensitivePaths
                         continue;
                     }
                     var folder = entry is DirectoryInfo;
-                    if (!unread && rules.Matches(entry.FullName, folder))
+                    var ignored = current.Ignored || (!unread && rules.Matches(entry.FullName, folder));
+                    if (ignored && !force)
                     {
-                        if (force)
-                        {
-                            return true;
-                        }
+                        continue;
                     }
-                    else if (IsSecret(entry.FullName))
+                    if (folder)
+                    {
+                        pending.Push((entry.FullName, ignored));
+                    }
+                    else if ((ignored || IsSecret(entry.FullName)) && !index.Unchanged(entry.FullName))
                     {
                         return true;
-                    }
-                    else if (folder)
-                    {
-                        pending.Push(entry.FullName);
                     }
                 }
             }
@@ -170,6 +186,8 @@ public sealed partial class SensitivePaths
                 // git cannot read it either.
             }
         }
-        return false;
+        // `.gitignore` says nothing about a file that git has: its changes are taken.
+        return index.Files.Any(f => IsSecret(f) && from.Exists(s => s == f || f.StartsWith(Path.TrimEndingDirectorySeparator(s) + "/", StringComparison.Ordinal))
+            && File.Exists(f) && !index.Unchanged(f));
     }
 }

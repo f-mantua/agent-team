@@ -52,6 +52,11 @@ public sealed partial class Classifier
             {
                 AddUnknown($"an option of {name} in {_shown}");
             }
+            if (name != "find")
+            {
+                // find reads no word after its folders as a file: `find . -name *.cs` only fails.
+                Values(parsed, args);
+            }
             return parsed;
         }
 

@@ -72,16 +72,16 @@ public sealed partial class Classifier
         /// <summary>Whether it makes a link, or gives one another place, where it can lead elsewhere.</summary>
         bool MakesLinks(string name, List<ShellWord> args)
         {
-            var copies = name is "cp" or "rsync";
-            if (name == "ln" || (name == "cp" && args.Exists(a => a.Text.StartsWith("--s", StringComparison.Ordinal) || ShortOptions(a.Text).Contains('s'))))
+            var kept = name == "cp" ? args.Where(a => a.Text.StartsWith("--", StringComparison.Ordinal)).Select(a => KeepsLinks(a.Text)).ToList() : [];
+            if (name == "ln" || kept.Contains(null) || (name == "cp" && args.Exists(a => a.Text.StartsWith("--s", StringComparison.Ordinal) || ShortOptions(a.Text).Contains('s'))))
             {
                 return true;
             }
-            return (name == "mv" || (copies && args.Exists(a => a.Text is "--recursive" or "--archive" or "--no-dereference" || ShortOptions(a.Text).IndexOfAny(['r', 'R', 'a', 'd', 'P', 'l']) >= 0)))
+            return (name is "mv" or "rsync" || (name == "cp" && (kept.Contains(true) || args.Exists(a => ShortOptions(a.Text).IndexOfAny(['r', 'R', 'a', 'd', 'P', 'l']) >= 0))))
                 && HoldLinks(Sources(name, args));
         }
 
-        bool HoldLinks(List<ShellWord> files) => files.Exists(f => _here.Exists(h => SensitivePaths.HoldsLink(f.Text, f.Glob, h)));
+        bool HoldLinks(List<ShellWord> files) => files.Exists(f => _here.Exists(h => SensitivePaths.Holds(f.Text, f.Glob, h, e => e.LinkTarget is not null)));
 
         /// <summary>The words of a copy but its target.</summary>
         static List<ShellWord> Sources(string name, List<ShellWord> args)

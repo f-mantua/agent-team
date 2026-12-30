@@ -174,6 +174,7 @@ public sealed partial class Classifier
                 _raw = command.Words.Count > 0 ? command.Words[0].Text : null;
                 _piped = command.Before == "|";
                 Command(command);
+                _wrote |= !OnlyReads || _changed;
                 if (command.Words.Count > 0 && command.Words[0].Text == "cd")
                 {
                     ChangeFolder(command.Words, certain: !either && command.Before != "|" && next != "|");
@@ -209,6 +210,7 @@ public sealed partial class Classifier
             }
             if (Covered(words))
             {
+                _wrote = true;
                 Aftermath(words);
                 return;
             }
@@ -221,10 +223,13 @@ public sealed partial class Classifier
             }
             if (Covered(words))
             {
+                _wrote = true;
                 Aftermath(words);
                 return;
             }
+            Brings(words.Skip(1), '-', "an option");
             Invoke(words);
+            Literal(words.Where(_text.Contains), "a pattern or a text");
             if (words.Skip(1).Any(w => HasUrl(w.Text) && !_text.Contains(w)))
             {
                 Add(Network);
@@ -360,6 +365,10 @@ public sealed partial class Classifier
                 return;
             }
             OnlyReads &= !redirect.Writes;
+            if (redirect.Writes)
+            {
+                Made(target, operand: true);
+            }
             if (redirect.Target.Glob || UnknownHome(redirect.Target))
             {
                 Add(Unclear, what);
@@ -382,6 +391,7 @@ public sealed partial class Classifier
             var args = words.Skip(1).ToList();
             var texts = args.Select(a => a.Text).ToList();
             Own(words, name);
+            SpecialWords(name, args);
             if (UnreadCommands.Contains(name))
             {
                 Add(Unclear);
@@ -508,6 +518,10 @@ public sealed partial class Classifier
                     break;
             }
             _changed |= MakesLinks(name, args);
+            if (name is "cp" or "mv" or "rsync")
+            {
+                Moved(Sources(name, args));
+            }
             if (Shells.Contains(name) || Interpreters.Contains(name) || name is "source" or ".")
             {
                 Script(name, args);
@@ -593,6 +607,7 @@ public sealed partial class Classifier
                             var inner = new ShellClassifier(owner, folder);
                             _found.AddRange(inner.Run(text));
                             _changed |= inner._changed;
+                            _odd.UnionWith(inner._odd);
                         }
                     }
                 }
@@ -715,7 +730,14 @@ public sealed partial class Classifier
             }
             else if (verb == "mv")
             {
-                _changed |= HoldLinks([.. args[(i + 1)..].Where(a => !a.Text.StartsWith('-')).SkipLast(1)]);
+                List<ShellWord> moved = [.. args[(i + 1)..].Where(a => !a.Text.StartsWith('-')).SkipLast(1)];
+                _changed |= HoldLinks(moved);
+                Moved(moved);
+            }
+            else if (!reads && GitMoves.Contains(verb))
+            {
+                // Files of another commit, with any name.
+                _odd.UnionWith("-+=");
             }
             if ((!reads || verb is "add" or "commit") && folders.Exists(f => !owner._paths.IsInside(f)))
             {
@@ -956,8 +978,13 @@ public sealed partial class Classifier
         void Paths(List<ShellWord> args, bool reads, bool deletes, List<string> folders, bool whole = false, bool text = false)
         {
             OnlyReads &= reads;
-            foreach (var arg in args.Where(a => !_text.Contains(a)))
+            var end = args.FindIndex(a => a.Text == "--");
+            foreach (var (at, arg) in args.Index().Where(a => !_text.Contains(a.Item)))
             {
+                if (!reads)
+                {
+                    Made(arg.Text, operand: end >= 0 && at > end);
+                }
                 if (UnknownHome(arg))
                 {
                     Add(Unclear, $"the folder {arg.Text}");
