@@ -56,11 +56,11 @@ public sealed class TabCountTests(BoardFixture board) : IClassFixture<BoardFixtu
         await seed.AskHumanAsync(await seed.JoinAsync("dev"), "Ready?", false);
         var page = await board.OpenBoardAsync(project);
         await CheckAsync(page, project, 1);
-        await page.RouteAsync("**/questions/open", route => route.FulfillAsync(new() { Status = 403 }));
+        await page.RouteAsync("**/questions/open", route => route.FulfillAsync(new() { Status = 503 }));
         await CheckAsync(page, project, 0);
         await page.UnrouteAsync("**/questions/open");
         await CheckAsync(page, project, 1);
-        await page.RouteAsync("**/board/view", route => route.FulfillAsync(new() { Status = 401 }));
+        await page.RouteAsync("**/questions/open", route => route.FulfillAsync(new() { Status = 403 }));
         await CheckAsync(page, project, 0);
     }
 }

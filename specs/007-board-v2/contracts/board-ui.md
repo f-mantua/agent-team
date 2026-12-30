@@ -33,6 +33,8 @@ opens the existing question, approval panel or task detail. The destination keep
 existing permissions.
 
 The navigation count `nav-attention-count` excludes optional approvals and hides at zero.
+The browser title uses the same count in parentheses and the tab icon shows a contrasting mark.
+Both indicators and the badge clear on disconnect, loss of access, or stale question or task data.
 Only a fresh list with no entries shows `attention-empty`. The `attention-stale` notice warns
 when the connection drops, a snapshot fails or an update is more than two polling periods old.
 

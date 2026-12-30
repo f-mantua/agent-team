@@ -1,3 +1,4 @@
+import { createAttentionCount } from './attention-count.js';
 import { age, el, escapeText, reconcileRows } from './dom.js';
 import { nameOf } from './feed.js';
 import { timeIsUp, timeLeft } from './questions.js';
@@ -69,7 +70,7 @@ function createRow(entry) {
 }
 
 export function createAttention(root, data) {
-  const count = document.querySelector('[data-testid="nav-attention-count"]');
+  const updateCount = createAttentionCount();
   const list = el('ol', { className: 'attention-list' });
   const warning = el('p', { className: 'banner', testid: 'attention-stale', attrs: { role: 'status' } });
   const empty = el('p', { className: 'empty', testid: 'attention-empty', text: 'Nothing is waiting.' });
@@ -83,12 +84,12 @@ export function createAttention(root, data) {
     const questions = data.questions().filter(item => !timeIsUp(item, now));
     const blocked = data.tasks().filter(task => task.status === 'blocked');
     // Optional approvals do not hold an agent up. Only required items contribute to the badge.
-    const total = questions.length + blocked.length;
-    count.hidden = !total;
-    if (count.textContent !== String(total)) count.textContent = String(total);
+    const overdue = performance.now() - 2 * EVERY_MS;
+    const fresh = key => snapshots.get(key) >= overdue;
+    const reliable = !data.disconnected() && fresh('questions') && fresh('tasks');
+    updateCount(data.project(), reliable ? questions.length + blocked.length : 0);
     if (root.hidden) return;
     const result = entries(data, questions, blocked, now);
-    const overdue = performance.now() - 2 * EVERY_MS;
     const stale = [...snapshots.values()].some(t => t < overdue) || (snapshots.size < 3 && started < overdue);
     const message = stale || data.disconnected() ? 'Updates interrupted. This list may be out of date.'
       : snapshots.size < 3 ? 'Checking for updates…' : '';
@@ -99,7 +100,11 @@ export function createAttention(root, data) {
   }
 
   // One clock for the lifetime of the board, independent of how often the project changes.
-  setInterval(() => { if (!root.hidden) render(); }, 1000);
+  setInterval(() => {
+    if (!root.hidden) render();
+    else if (['tasks', 'questions'].some(key => snapshots.get(key) < performance.now() - 2 * EVERY_MS))
+      updateCount(data.project(), 0);
+  }, 1000);
   return {
     render,
     snapshot(source, ok) {
@@ -111,7 +116,7 @@ export function createAttention(root, data) {
       snapshots.clear();
       rows.clear();
       list.replaceChildren();
-      count.hidden = true;
+      updateCount(null, 0);
     },
   };
 }

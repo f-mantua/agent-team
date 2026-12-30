@@ -235,6 +235,7 @@ async function start() {
       projects.stopUpdates();
       if (name) registry.names.set(projectId, name);
       setConnection('unauthorized');
+      attention.render();
     }
     renderSwitcher();
   }
@@ -339,6 +340,7 @@ async function start() {
     },
   };
   const attention = createAttention(SECTIONS.attention, {
+    project: () => view?.project.name,
     disconnected: () => ['reconnecting', 'unauthorized'].includes(conn.dataset.state),
     tasks: () => view?.tasks ?? [],
     questions: () => openQuestions,
@@ -418,7 +420,6 @@ async function start() {
     attention.snapshot('tasks', true);
     registry.names.set(currentId, view.project.name);
     projectName.textContent = view.project.name;
-    document.title = `${view.project.name} · Agent Team board`;
     kanban.setView(view);
     team.setView(view);
     writer.setView(view);
@@ -510,7 +511,10 @@ async function start() {
       onState: (state) => {
         if (!isCurrent()) return;
         if (state === 'unauthorized') onUnauthorized(currentId);
-        else setConnection(state);
+        else {
+          setConnection(state);
+          attention.render();
+        }
       },
     });
   }
