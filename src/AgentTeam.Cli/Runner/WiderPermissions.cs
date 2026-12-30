@@ -187,6 +187,10 @@ public static class WiderPermissions
             : head.Length is 40 or 64 && head.All(char.IsAsciiHexDigit);
     }
 
+    /// <summary>The folder that a `.git` file names, as it is written there; null when the file says something else.</summary>
+    internal static string? LinkedGitFolder(string dotGitFile) =>
+        File.ReadAllText(dotGitFile).Trim() is var line && line.StartsWith("gitdir:", StringComparison.Ordinal) ? line["gitdir:".Length..].Trim() : null;
+
     /// <summary>The checkout holding <paramref name="path"/>: its root and the repository's common git folder; null if none or forged.</summary>
     static (string Root, string Common)? GitCheckout(string path)
     {
@@ -205,12 +209,11 @@ public static class WiderPermissions
                 {
                     continue;
                 }
-                var line = File.ReadAllText(dotGit).Trim();
-                if (!line.StartsWith("gitdir:", StringComparison.Ordinal))
+                if (LinkedGitFolder(dotGit) is not { } linked)
                 {
                     return null;
                 }
-                var gitDir = RealPath(Relative(dir, line["gitdir:".Length..].Trim()));
+                var gitDir = RealPath(Relative(dir, linked));
                 var back = Path.Combine(gitDir, "gitdir");
                 if (!File.Exists(back) || !string.Equals(RealPath(Relative(gitDir, File.ReadAllText(back).Trim())), RealPath(dotGit),
                         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))

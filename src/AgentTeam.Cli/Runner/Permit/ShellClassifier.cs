@@ -160,18 +160,7 @@ public sealed partial class Classifier
             {
                 return [new(Unclear, problem)];
             }
-            // What runs in the background, or in a pipe, can come after what is written later: all that the line changes counts
-            // from its start. The first round only finds out what that is.
-            if (commands.Any(c => c.Before is "&" or "|"))
-            {
-                Round(commands);
-                _found.Clear();
-                _folders.Clear();
-                _folders.Add(cwd);
-                _here = [cwd];
-                OnlyReads = true;
-                _wrote &= commands.Any(c => c.Before == "&");
-            }
+            LookAhead(commands);
             Round(commands);
             return _found;
         }
@@ -742,25 +731,7 @@ public sealed partial class Classifier
             var first = rest.FirstOrDefault(r => !r.StartsWith('-'));
             // git takes long options cut short: `--outp=x`.
             reads = (GitReaders.Contains(verb) && !rest.Any(r => r.StartsWith("--ou", StringComparison.Ordinal))) || GitLists(verb, rest);
-            if (verb == "add")
-            {
-                GitAdd(args[(i + 1)..], folders);
-            }
-            else if (verb == "commit")
-            {
-                GitCommit(args[(i + 1)..], folders);
-            }
-            else if (verb == "mv")
-            {
-                List<ShellWord> moved = [.. args[(i + 1)..].Where(a => !a.Text.StartsWith('-')).SkipLast(1)];
-                _changed |= HoldLinks(moved);
-                Moved(moved);
-            }
-            else if (!reads && GitMoves.Contains(verb))
-            {
-                // Files of another commit, with any name.
-                _moved = true;
-            }
+            GitFiles(verb, args[(i + 1)..], folders, reads);
             if ((!reads || verb is "add" or "commit") && folders.Exists(f => !owner._paths.IsInside(f)))
             {
                 Add(DeleteOutside);

@@ -55,56 +55,57 @@ public sealed partial class SensitivePaths
 
     static bool IsOrHolds(FileSystemInfo entry, Func<FileSystemInfo, bool> such) => such(entry) || Below(entry.FullName, such);
 
-    static bool Below(string folder, Func<FileSystemInfo, bool> such)
+    static bool Below(string folder, Func<FileSystemInfo, bool> such) =>
+        Directory.Exists(folder) && Walk([(folder, false)], (entry, _) => (such(entry), entry.LinkTarget is null ? false : null), skipUnreadable: false) is not false;
+
+    /// <summary>
+    /// Goes through folders until <paramref name="visit"/> finds what it looks for. It gets each entry with the mark of its folder
+    /// (here: ignored by git), and gives back the mark for what is below, or null not to go there. Null when nobody can tell: too
+    /// many files or, without <paramref name="skipUnreadable"/>, a folder that cannot be read.
+    /// </summary>
+    static bool? Walk(IEnumerable<(string Folder, bool Mark)> from, Func<FileSystemInfo, bool, (bool Found, bool? Below)> visit, bool skipUnreadable)
     {
-        if (!Directory.Exists(folder))
-        {
-            return false;
-        }
-        var pending = new Stack<string>([folder]);
+        var pending = new Stack<(string Folder, bool Mark)>(from);
         var seen = 0;
-        try
+        while (pending.TryPop(out var current))
         {
-            while (pending.TryPop(out var current))
+            try
             {
-                foreach (var entry in new DirectoryInfo(current).EnumerateFileSystemInfos())
+                foreach (var entry in new DirectoryInfo(current.Folder).EnumerateFileSystemInfos())
                 {
-                    if (++seen > MaxFiles || such(entry))
+                    if (++seen > MaxFiles)
+                    {
+                        return null;
+                    }
+                    var (found, below) = visit(entry, current.Mark);
+                    if (found)
                     {
                         return true;
                     }
-                    if (entry is DirectoryInfo && entry.LinkTarget is null)
+                    if (below is { } mark && entry is DirectoryInfo)
                     {
-                        pending.Push(entry.FullName);
+                        pending.Push((entry.FullName, mark));
                     }
                 }
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return true;
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (!skipUnreadable)
+                {
+                    return null;
+                }
+            }
         }
         return false;
     }
 
-    /// <summary>Whether git stops here: a `.git` file, or a folder with `objects`, `refs` and a HEAD that names a branch or a commit.</summary>
+    /// <summary>Whether git stops here: a `.git` file, or a folder that is a repository.</summary>
     static bool HasGit(string folder)
     {
         var git = Path.Combine(folder, ".git");
-        if (File.Exists(git))
-        {
-            return true;
-        }
-        if (!Directory.Exists(Path.Combine(git, "objects")) || !Directory.Exists(Path.Combine(git, "refs")))
-        {
-            return false;
-        }
         try
         {
-            // git skips no blank at the start.
-            var head = File.ReadAllText(Path.Combine(git, "HEAD")).TrimEnd();
-            return head.StartsWith("ref:", StringComparison.Ordinal) ? head[4..].TrimStart().StartsWith("refs/", StringComparison.Ordinal)
-                : head.Length is 40 or 64 && head.All(char.IsAsciiHexDigit);
+            return File.Exists(git) || WiderPermissions.IsRepository(git);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -137,7 +138,7 @@ public sealed partial class SensitivePaths
         var rules = new GitIgnore(repository, wide: force);
         var index = new GitIndex(repository);
         var known = index.Known && !(commit && index.Missing);
-        var pending = new Stack<(string Folder, bool Ignored)>();
+        var pending = new List<(string Folder, bool Ignored)>();
         var from = starts.Distinct().Where(s => Path.Exists(s) && s.StartsWith(repository, StringComparison.Ordinal)).ToList();
         foreach (var start in from)
         {
@@ -145,49 +146,31 @@ public sealed partial class SensitivePaths
             var ignored = !unread && rules.Ignored(start, folder);
             if (folder && (force || !ignored || !known) && !(tracked && known))
             {
-                pending.Push((start, ignored));
+                pending.Add((start, ignored));
             }
             else if (!folder && force && ignored && !index.Unchanged(start))
             {
                 return true;
             }
         }
-        var seen = 0;
-        while (pending.TryPop(out var current))
+        // What git cannot read either is passed over.
+        var takes = Walk(pending, (entry, above) =>
         {
-            try
+            // Of a link git takes the name it leads to, not the file.
+            if (entry.Name == ".git" || entry.LinkTarget is not null)
             {
-                foreach (var entry in new DirectoryInfo(current.Folder).EnumerateFileSystemInfos())
-                {
-                    if (++seen > MaxFiles)
-                    {
-                        return null;
-                    }
-                    // Of a link git takes the name it leads to, not the file.
-                    if (entry.Name == ".git" || entry.LinkTarget is not null)
-                    {
-                        continue;
-                    }
-                    var folder = entry is DirectoryInfo;
-                    var ignored = current.Ignored || (!unread && rules.Matches(entry.FullName, folder));
-                    if (ignored && !force && known)
-                    {
-                        continue;
-                    }
-                    if (folder)
-                    {
-                        pending.Push((entry.FullName, ignored));
-                    }
-                    else if (((ignored && force) || IsSecret(entry.FullName)) && !index.Unchanged(entry.FullName))
-                    {
-                        return true;
-                    }
-                }
+                return (false, null);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            var ignored = above || (!unread && rules.Matches(entry.FullName, entry is DirectoryInfo));
+            if (ignored && !force && known)
             {
-                // git cannot read it either.
+                return (false, null);
             }
+            return (entry is not DirectoryInfo && ((ignored && force) || IsSecret(entry.FullName)) && !index.Unchanged(entry.FullName), ignored);
+        }, skipUnreadable: true);
+        if (takes is not false)
+        {
+            return takes;
         }
         // `.gitignore` says nothing about a file that git has: its changes are taken.
         return index.Files.Any(f => IsSecret(f) && from.Exists(s => s == f || f.StartsWith(Path.TrimEndingDirectorySeparator(s) + "/", StringComparison.Ordinal))

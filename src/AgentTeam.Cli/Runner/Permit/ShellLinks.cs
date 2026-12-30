@@ -92,6 +92,48 @@ public sealed partial class Classifier
         }
 
         /// <summary>
+        /// What runs in the background, or in a pipe, can come after what is written later: all that the line changes counts from
+        /// its start. This first round only finds out what that is.
+        /// </summary>
+        void LookAhead(IReadOnlyList<ShellCommand> commands)
+        {
+            if (commands.Any(c => c.Before is "&" or "|"))
+            {
+                Round(commands);
+                _found.Clear();
+                _folders.Clear();
+                _folders.Add(cwd);
+                _here = [cwd];
+                OnlyReads = true;
+                _wrote &= commands.Any(c => c.Before == "&");
+            }
+        }
+
+        /// <summary>What a git command takes into the repository, and the names and links it brings to the worktree.</summary>
+        void GitFiles(string verb, List<ShellWord> rest, List<string> folders, bool reads)
+        {
+            if (verb == "add")
+            {
+                GitAdd(rest, folders);
+            }
+            else if (verb == "commit")
+            {
+                GitCommit(rest, folders);
+            }
+            else if (verb == "mv")
+            {
+                List<ShellWord> moved = [.. rest.Where(a => !a.Text.StartsWith('-')).SkipLast(1)];
+                _changed |= HoldLinks(moved);
+                Moved(moved);
+            }
+            else if (!reads && GitMoves.Contains(verb))
+            {
+                // Files of another commit, with any name.
+                _moved = true;
+            }
+        }
+
+        /// <summary>
         /// `git add` of a folder takes what is in it, and a later `git diff --cached` or `git log -p` shows that without naming
         /// it: as for `git stash -a`, credentials count, and with `-f` whatever `.gitignore` leaves out.
         /// </summary>

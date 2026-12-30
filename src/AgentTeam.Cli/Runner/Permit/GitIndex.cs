@@ -70,8 +70,7 @@ public sealed class GitIndex
     static string Folder(string repository)
     {
         var git = Path.Combine(repository, ".git");
-        return File.Exists(git) && File.ReadAllText(git).Trim() is var text && text.StartsWith("gitdir:", StringComparison.Ordinal)
-            ? Path.Combine(repository, text[7..].Trim()) : git;
+        return File.Exists(git) && WiderPermissions.LinkedGitFolder(git) is { } linked ? Path.Combine(repository, linked) : git;
     }
 
     /// <summary>Entries of a fixed part, a name and one to eight zeros up to a multiple of eight (gitformat-index).</summary>
