@@ -15,7 +15,9 @@ public sealed class ProjectLifecycleTests(BoardFixture board) : IClassFixture<Bo
         const { createProjectLifecycle } = await import('/board/assets/project.js');
         const log = [];
         const pending = new Map();
-        const register = (fn, delay) => { pending.set(fn, delay); return fn; };
+        let registered;
+        const timerReady = new Promise(resolve => { registered = resolve; });
+        const register = (fn, delay) => { pending.set(fn, delay); registered(); return fn; };
         const cancel = fn => pending.delete(fn);
         const timers = { setTimeout: register, setInterval: register, clearTimeout: cancel, clearInterval: cancel };
         let now = 0;
@@ -80,6 +82,26 @@ public sealed class ProjectLifecycleTests(BoardFixture board) : IClassFixture<Bo
     }
 
     [Fact]
+    public async Task A_refresh_finishing_after_a_switch_cannot_render_the_old_project()
+    {
+        var events = await RunAsync("""
+            let reads = 0;
+            const projects = project(async id => {
+              if (++reads === 2) await held;
+              return { project: { id } };
+            });
+            await projects.start('A');
+            const refresh = projects.current.scheduler.refresh();
+            await Promise.resolve();
+            await projects.start('B');
+            release();
+            await refresh;
+            return log;
+            """);
+        Assert.Equal(["A", "closed", "B"], events);
+    }
+
+    [Fact]
     public async Task Disposal_cancels_the_interval_and_the_throttled_refresh_and_closes_the_stream_once()
     {
         var events = await RunAsync("""
@@ -103,7 +125,7 @@ public sealed class ProjectLifecycleTests(BoardFixture board) : IClassFixture<Bo
         var events = await RunAsync("""
             const projects = project(async () => { throw Error('offline'); });
             const start = projects.start('A');
-            await Promise.resolve();
+            await timerReady;
             log.push(String(pending.size));
             projects.dispose();
             await start;
