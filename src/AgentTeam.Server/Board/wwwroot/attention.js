@@ -19,17 +19,14 @@ function compare(a, b) {
 }
 
 // Only navigation lives here. The original controls enforce the capabilities of the current link.
-function entries(data) {
-  const now = Date.now();
+function entries(data, questions, blocked, now) {
   const result = data.approvals().map(({ permission: p, left, focus }) => ({
     id: p.id, kind: 'optional', deadline: Date.parse(p.undoUntil), open: focus,
     title: `Optional · ${escapeText(p.agent)} · ${left}`,
     text: p.request,
     note: `Approved by ${nameOf(p.answers[0].by)} · ${data.canAnswer() ? 'You can still block it' : 'Blocking requires answer access'}`,
   }));
-  const optional = result.length;
-  for (const item of data.questions()) {
-    if (timeIsUp(item, now)) continue;
+  for (const item of questions) {
     const { id, body, createdAt } = item.question;
     result.push({
       id, kind: item.kind === 'permission' ? 'permission' : 'question',
@@ -38,14 +35,13 @@ function entries(data) {
     });
   }
   result.sort(compare);
-  for (const task of data.tasks()) {
-    if (task.status !== 'blocked') continue;
+  for (const task of blocked) {
     result.push({
       id: task.id, kind: 'blocked', title: `Blocked · ${task.number}`, text: task.title,
       note: task.blockedReason || 'No reason given', open: () => data.openTask(task.number),
     });
   }
-  return { result, count: result.length - optional };
+  return result;
 }
 
 function createRow(entry) {
@@ -83,9 +79,15 @@ export function createAttention(root, data) {
   let started;
 
   function render() {
-    const { result, count: total } = entries(data);
+    const now = Date.now();
+    const questions = data.questions().filter(item => !timeIsUp(item, now));
+    const blocked = data.tasks().filter(task => task.status === 'blocked');
+    // Optional approvals do not hold an agent up. Only required items contribute to the badge.
+    const total = questions.length + blocked.length;
     count.hidden = !total;
     if (count.textContent !== String(total)) count.textContent = String(total);
+    if (root.hidden) return;
+    const result = entries(data, questions, blocked, now);
     const overdue = performance.now() - 2 * EVERY_MS;
     const stale = [...snapshots.values()].some(t => t < overdue) || (snapshots.size < 3 && started < overdue);
     const message = stale || data.disconnected() ? 'Updates interrupted. This list may be out of date.'
@@ -97,7 +99,7 @@ export function createAttention(root, data) {
   }
 
   // One clock for the lifetime of the board, independent of how often the project changes.
-  setInterval(render, 1000);
+  setInterval(() => { if (!root.hidden) render(); }, 1000);
   return {
     render,
     snapshot(source, ok) {

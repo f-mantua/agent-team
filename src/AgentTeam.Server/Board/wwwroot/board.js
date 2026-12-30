@@ -306,6 +306,7 @@ async function start() {
       return;
     }
     navigate(route);
+    if (route.view === 'attention') attention.render();
     if (route.view === 'agents' && view) loadUsage();
     if (route.view === 'agent' && view) agentView?.show(agentNamed(route.agent), openQuestions, answerMode() === 'answer');
     else agentView?.leave();
