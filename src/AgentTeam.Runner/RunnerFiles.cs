@@ -40,12 +40,6 @@ public sealed partial record RunnerFiles
     public long LogLimitBytes { get; init; } = DefaultLogLimitBytes;
 
     public string Agent => Path.GetFileName(Directory);
-
-    /// <summary>The instance's data folder this runner folder is in (`&lt;DataDirectory&gt;/runners/&lt;projectId&gt;/&lt;agent&gt;`).</summary>
-    public string DataDirectory => Path.GetFullPath(Path.Combine(Directory, "..", "..", ".."));
-
-    /// <summary>T-51: the human's own extra certificates and the server's, for the agent's CLI; only when there are both.</summary>
-    public string CertificatesPath => Path.Combine(Directory, "certificates.pem");
     public string RunnerLockPath => Path.Combine(Directory, "runner.lock");
     public string SessionLockPath => Path.Combine(Directory, "session.lock");
     public string StatePath => Path.Combine(Directory, "state.json");

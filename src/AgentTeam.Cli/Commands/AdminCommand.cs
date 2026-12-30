@@ -96,10 +96,7 @@ public static class AdminCommand
                             $"Imported, but could not update {left}. Retry before renewing to avoid importing stale credentials.");
                 }
             }
-            ctx.Printer.Line("Imported local owner access. Trust the public certificate exported from /data/server.crt in your browser before opening the board.");
-            ctx.Printer.Line("Agents started by `team up` trust it by themselves. For the MCP tools in a session you open yourself, set before starting it:");
-            ctx.Printer.Line($"  Claude Code, Copilot CLI: {Runner.RunnerEnvironment.NodeCertificates}={certificateFile}");
-            ctx.Printer.Line($"  Codex CLI: {Runner.RunnerEnvironment.CodexCertificates}={certificateFile}");
+            ctx.Printer.Line(Runner.ServerCertificateTrust.ImportedText(certificateFile));
             return 0;
         }));
         admin.Add(BindCredentials(factory));

@@ -1,9 +1,7 @@
 using System.Diagnostics;
-using System.Net;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using AgentTeam.Cli;
 using AgentTeam.Cli.Config;
+using AgentTeam.TestSupport;
 
 namespace AgentTeam.E2E.Tests;
 
@@ -46,15 +44,7 @@ public sealed class QaComposeScript39Tests
             File.WriteAllText(shim, Docker.ReplaceLineEndings("\n") + "\n");
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            using (var rsa = RSA.Create(2048))
-            {
-                var request = new CertificateRequest("CN=127.0.0.1", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-                var san = new SubjectAlternativeNameBuilder();
-                san.AddIpAddress(IPAddress.Loopback);
-                request.CertificateExtensions.Add(san.Build());
-                using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
-                File.WriteAllText(Path.Combine(data, "server.crt"), certificate.ExportCertificatePem());
-            }
+            File.WriteAllText(Path.Combine(data, "server.crt"), LoopbackCertificate.NewPem());
             File.WriteAllText(Path.Combine(data, "admin.token"), "admin");
             var volume = new CredentialStore(data);
             volume.Save("one", "human", "token-one", Right);
