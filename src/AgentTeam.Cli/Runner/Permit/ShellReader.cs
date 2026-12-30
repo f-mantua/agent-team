@@ -148,12 +148,14 @@ public sealed class ShellReader
                     {
                         throw new Unreadable("it ends in the middle of a word");
                     }
-                    _at++;
-                    if (_text[_at] != '\n')
+                    if (Peek() == '\n')
                     {
-                        _quoted = true;
-                        Append(_text[_at]);
+                        Continuation();
+                        break;
                     }
+                    _at++;
+                    _quoted = true;
+                    Append(_text[_at]);
                     break;
                 case '\'':
                     var close = _text.IndexOf('\'', _at + 1);
@@ -201,6 +203,22 @@ public sealed class ShellReader
         }
     }
 
+    const string JoinedLines = "a line joined to the next one inside a word, a quote or an operator";
+
+    /// <summary>
+    /// Bash removes a backslash-newline before it reads the line, so `$` and `(…)` on its two sides are a substitution, and
+    /// `&gt;` and `&amp;` one operator (T-79). Everything here that looks at the next character would miss that: it is read only
+    /// after a blank between two words, where there is nothing to join.
+    /// </summary>
+    void Continuation()
+    {
+        if (_inWord || _at == 0 || _text[_at - 1] is not (' ' or '\t' or '\n'))
+        {
+            throw new Unreadable(JoinedLines);
+        }
+        _at++;
+    }
+
     void Append(char c)
     {
         _inWord = true;
@@ -223,8 +241,7 @@ public sealed class ShellReader
                     Dollar(inQuotes: true);
                     break;
                 case '\\' when Peek() is '\n':
-                    _at++;
-                    break;
+                    throw new Unreadable(JoinedLines);
                 case '\\' when Peek() is '$' or '`' or '"' or '\\':
                     _word.Append(_text[++_at]);
                     break;
@@ -297,6 +314,11 @@ public sealed class ShellReader
             // `2>`: the number is the stream, not an argument.
             _word.Clear();
             _inWord = false;
+        }
+        if (_word is { Length: > 2 } && _word[0] == '{' && _word[^1] == '}')
+        {
+            // `{PATH}>x`: Bash opens the file and puts the number of the stream in PATH.
+            throw new Unreadable("a variable set by a redirection");
         }
         EndWord();
         var next = Peek();

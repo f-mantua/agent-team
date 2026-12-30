@@ -68,12 +68,25 @@ alias, unbalanced quotes, an unknown tool with no readable inputs, a check that 
 The check lists what is safe, not what is dangerous. These are therefore also unclear:
 
 - any shell form it does not know, every unquoted `{` included, except `{}` and one plain word (`HEAD@{1}`);
+- a line joined to the next one (backslash and line break) anywhere but after a blank between two words: Bash joins them before it
+  reads the line, so `$` and `(…)` on the two sides are a command substitution;
 - an option that is not in the list kept for the command, for programs that run the rest of the line (`timeout`, `nice`,
   `time`, `env`…) and for readers that can also write or run something (`grep`, `rg`, `sort`, `uniq`, `tree`, `less`, `sed`, `awk`…);
 - a `sed` program with more than addresses and `p`, `d`, `q`, `=` or `s` (flags `g`, `p`, `i` and a number), and an `awk`
   program with more than comparisons, names, fields, strings and sums; a program read from a file;
+- a variable set in another way than `NAME=value`: `{NAME}>file`, `printf '%n' NAME`; variables after `time` count as those before a
+  command;
 - an option before the script file of a shell or interpreter that is not known to be harmless for that one;
-- anything after `ln` (or `cp -s`) in the same line: the link does not exist yet when the line is checked;
+- anything after a command that makes a link (`ln`, `cp -s`) or gives one another place (`mv`, `cp -r`, `cp -P`, `rsync -a`, `git mv` of a
+  link or of a folder with one) in the same line: it does not exist yet when the line is checked. The same after a command that
+  sets a variable, when a rule of the human covers it: the rule covers that command, not what it changes for the others;
+- a copy or a search that follows links (`cp -rL`, `tar h`, `grep -R`) when one of them leads out of the worktree;
+- a wildcard that matches a file with the name of an option (`sort *` with a file `-oTEAM.md`), now or because the line makes, moves
+  or checks out such a file; for `make`, `just` and `dd` also a name with `=`, for `less` and `more` one that starts with `+`. After
+  `./` or a folder a name is only a file: `sort ./*`;
+- a wildcard that has something to match where a pattern, a program, a format or the value of an option is expected
+  (`grep -i .e* a`, `printf ?n PATH`, `nl -s .e* a`): the first name takes that place and the others become files;
+- a file that has the name of a wrapper (`./nohup x`), and for `env` any word with `=` that is not such a harmless variable;
 - `rg --hidden`, `-u`, `--no-ignore`: they reach files that `rg` leaves out; `jobs -x`, which runs its words;
 - `git` in a folder that has a `HEAD` file and no `.git`: git may take it for a repository, and ordinary files in it would name
   programs to run; the untracked files of a stash (`git stash show -u`, `stash^3`); names of objects read from a pipe
@@ -90,7 +103,38 @@ every colon (`:0:.env`).
 
 This reads names only. `git show <hash>` of a file, or a `git diff` or `git log -p` without paths, can show a credential file
 that was added to git, and no name says so. For the same reason `git stash -u` or `-a` is `secrets` when a credential file is in
-the worktree.
+the worktree. `git add` is `secrets` too, when it takes a folder, a pattern of the shell or everything (`.`, `-A`, `:/`) and a
+credential file is among what it takes. What `.gitignore` leaves out does not count, unless the same line changes `.gitignore`; with
+`-f`, instead, any file that `.gitignore` leaves out is enough. `git add <file>` without `-f` is checked by the name of the file only.
+An empty folder, and a file that git already has with the same content, do not count. A changed file that git has does, also when
+`.gitignore` names it. A line of `.gitignore` that is not read here (`//`, `***`, `a**b`, a class in a set) leaves nothing out.
+
+`cd` is followed both ways: by the target of a link and, as Bash does for `..`, by its name.
+
+**Known and not covered** (T-81):
+
+- links that git itself brings into the worktree in the same line (`git checkout x && cat link`, `git stash pop && cat link`): the
+  line is checked with the links that are there before it runs;
+- files ignored only by the user's global ignore file or by `.git/info/exclude`, which are not read: `git add -f` of such a file is
+  not noticed, unless its name is that of a credential file. Without `-f` the effect is only a question more;
+- a `.gitignore` that stops covering a credential file in the same line without being named: `git stash && git add .` brings back an
+  older one, `mv src s2 && git add .` moves the file away from the line `/src/.env`. Only the lead is asked.
+- a changed credential file that git brings back in the same line (`git stash pop && git add -A`): only the lead is asked;
+- a command left in the background by one tool call, while a later call changes the files: each call is checked alone;
+- a file `--files0-from=x` of another commit in `git checkout x && wc *`: `wc` shows lines of that file. Only the lead is asked.
+
+An everyday line that asks the human all the same: a wildcard without quotes as the value of an option after a command that may
+write (`dotnet build; dotnet test --filter-class *Name`). With quotes it goes to the lead.
+
+**Background, moves and commits** (T-83):
+
+- in a line with `&` or `|`, what any part makes or changes counts for all parts, also those written before it;
+- after git brings files of another commit (`checkout`, `switch`, `restore`, `stash`, `worktree add`…), a wildcard goes to the lead
+  for `cat`, `ls`, `wc`, `head`, `tail`, `stat` and `nl`, where a name that is an option only changes what they print. For any
+  other program (`sort *` can write over a file) it goes to the human;
+- `git add -u`, `git commit -a` and `git commit <paths>` count a changed credential file that git has, as `git add` does;
+- when `.git/index` cannot be read here (version 4, split, sparse, SHA-256, damaged, or without its checksum), git may have any
+  credential file: one under the added paths counts, also when `.gitignore` names it or it did not change.
 
 **What is not known is for the human** (decision after the review of slice 2), also reported as `unclear`:
 

@@ -309,9 +309,10 @@ public sealed partial class Classifier
         {
             found.Add(new(Unclear, "a search in too many files"));
         }
-        else if (!secrets.TrueForAll(s => covered(s)))
+        else if (secrets.FindAll(s => !covered(s)) is { Count: > 0 } reached)
         {
-            found.Add(new(Secrets, $"{what} (it reaches a credential file)"));
+            found.Add(reached.Exists(_paths.IsSecret) ? new(Secrets, $"{what} (it reaches a credential file)")
+                : new(Unclear, $"{what} (it follows a link out of the worktree)", Unknown: true));
         }
     }
 

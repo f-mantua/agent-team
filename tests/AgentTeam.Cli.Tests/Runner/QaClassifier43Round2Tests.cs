@@ -243,6 +243,7 @@ public sealed class QaClassifier43Round2Tests : IDisposable
     [InlineData("prettier --write src")]
     public void Decided_for_the_lead(string command)
     {
+        File.WriteAllText(Path.Combine(_work, ".gitignore"), ".env\n"); // else `git add -A` takes it (T-81)
         var c = Classify(command);
         Assert.True(c is { Route: ActionRoute.Lead, IsKnownRead: false }, $"{command}: {c}");
     }
