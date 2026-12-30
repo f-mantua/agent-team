@@ -71,6 +71,10 @@ public static class TaskCommands
         {
             extra.Add("depends on " + string.Join(", ", t.DependsOn.Select(d => numbers.GetValueOrDefault(d, d))));
         }
+        if (t.ReleasedAt is not null)
+        {
+            extra.Add("released");
+        }
         return $"{t.Number,-6} {Printer.Lower(t.Status),-8} {t.Assignee ?? "—",-14} {Printer.OneLine(t.Title)}" + (extra.Count > 0 ? $"  ({string.Join("; ", extra)})" : "");
     }
 
@@ -126,7 +130,8 @@ public static class TaskCommands
                 ctx.Printer.Result(t, () =>
                 {
                     ctx.Printer.Line($"{t.Number}  {Printer.OneLine(t.Title)}");
-                    ctx.Printer.Line($"  status: {Printer.Lower(t.Status)}  assigned to: {t.Assignee ?? "—"}  team: {t.Team ?? "—"}  created by: {t.CreatedBy}  version: {t.Version}");
+                    var released = t.ReleasedAt is { } at ? ", released " + LocalTime(at) : "";
+                    ctx.Printer.Line($"  status: {Printer.Lower(t.Status)}{released}  assigned to: {t.Assignee ?? "—"}  team: {t.Team ?? "—"}  created by: {t.CreatedBy}  version: {t.Version}");
                     if (dependencies.Count > 0)
                     {
                         ctx.Printer.Line($"  depends on: {string.Join(", ", dependencies)}");
@@ -148,8 +153,7 @@ public static class TaskCommands
                         foreach (var e in history)
                         {
                             var from = e.FromStatus is { } s ? Printer.Lower(s) + " → " : "";
-                            var at = e.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
-                            ctx.Printer.Line($"  {at}  {e.Actor,-12} {from}{Printer.Lower(e.ToStatus)}"
+                            ctx.Printer.Line($"  {LocalTime(e.At)}  {e.Actor,-12} {from}{Printer.Lower(e.ToStatus)}"
                                 + (e.Assignee is null ? "" : $"  assigned to {e.Assignee}")
                                 + (e.Reason is null ? "" : $"  reason: {Printer.OneLine(e.Reason)}"));
                         }
@@ -255,6 +259,9 @@ public static class TaskCommands
     /// <summary>"dev-1@default" → "dev-1", "human" → "human" (Core address parser; an unparsable value as it is).</summary>
     private static string NameOf(string address) =>
         Core.Domain.Address.TryParse(address, out var a) ? a.Name ?? a.ToString() : address;
+
+    private static string LocalTime(DateTimeOffset at) =>
+        at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
     private static Argument<string> TaskArgument() => new("task") { Description = "Task number (e.g. T-3) or id" };
 

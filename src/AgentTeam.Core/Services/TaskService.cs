@@ -166,6 +166,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         {
             Status = to,
             StatusBeforeBlocked = to == TaskState.Blocked ? task.Status : null,
+            ReleasedAt = null,
             Assignee = task.Status == TaskState.Doing && to == TaskState.Todo ? null
                 : to == TaskState.Doing && task.Assignee is null ? caller.Name
                 : task.Assignee,
@@ -275,6 +276,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         UpdatedAt = t.UpdatedAt,
         StatusChangedAt = lastStatusChange?.At ?? t.CreatedAt,
         BlockedReason = t.Status == TaskState.Blocked && lastStatusChange?.ToStatus == TaskState.Blocked ? lastStatusChange.Reason : null,
+        ReleasedAt = TaskRelease.ReleasedAt(t, lastStatusChange),
         History = history?.Select(h => new TaskHistoryEntryDto
         {
             At = h.At,

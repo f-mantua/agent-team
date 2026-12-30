@@ -45,6 +45,8 @@ public record TaskDto
     public DateTimeOffset StatusChangedAt { get; init; }
     /// <summary>Reason of the transition into blocked, only while blocked; data-model.md Task.blockedReason.</summary>
     public string? BlockedReason { get; init; }
+    /// <summary>2.1: when the finished work was released; only on a task in done (data-model.md Task.releasedAt).</summary>
+    public DateTimeOffset? ReleasedAt { get; init; }
     public IReadOnlyList<TaskHistoryEntryDto>? History { get; init; }
 }
 

@@ -7,20 +7,19 @@ Sizes are checked against `docs/review-checklist.md` when a slice starts; the pl
 
 ## Slice 1a: the mark Released (foundation)
 
-Not started: it waits for the architect's review of the changed plan. The stopped code for a state merged is on the local
-branch `feat/t88-merged-state` and is not reused as it is.
+Releasing by hand and the column Released wait for the human's answer (T007 to T009). Until then only tests set the mark.
 
-- [ ] T001 Protocol 2.1 in `docs/protocol/v2.md` and `docs/protocol/message.schema.json`: the optional field `releasedAt`
-- [ ] T002 Tests in `tests/AgentTeam.Core.Tests/Services/TaskReleaseTests.cs`: only in done, repeated, several at once and all or nothing, reopened, assigned, history, no message, a mark older than the last change of state does not count; version 2.1 in `tests/AgentTeam.Core.Tests/ProtocolTests.cs`
-- [ ] T003 `src/AgentTeam.Core/Services/TaskRelease.cs`, `TaskService.cs`, `src/AgentTeam.Contracts/Dtos/Tasks.cs`; data-model.md `Task.releasedAt`
-- [ ] T004 Tests in `tests/AgentTeam.Storage.Sqlite.Tests/ReleasedMigrationTests.cs` and in the repository contract: migration 0008 on a database with tasks; plan.md "Tests for older versions" 3 and 4
-- [ ] T005 `src/AgentTeam.Storage.Sqlite/Migrations/0008_task_released.sql`, `Repositories/SqliteTaskRepository.cs`; data-model.md `Task.releasedAt`
-- [ ] T006 Tests in `tests/AgentTeam.Server.Tests/Rest/TaskReleaseTests.cs` and `Mcp/TaskToolsTests.cs`: route, tool, errors, plan.md "Tests for older versions" 1 and 2
-- [ ] T007 `src/AgentTeam.Server/Rest/TasksEndpoints.cs`, `src/AgentTeam.Server/Mcp/TaskTools.cs`
-- [ ] T008 Tests, then code: `team task release`, "released" in `team board` and `team task show` (`src/AgentTeam.Cli/Commands/TaskCommands.cs`)
-- [ ] T009 After T-59 and T-89 are merged. Tests in `tests/AgentTeam.Board.Tests`, then `src/AgentTeam.Server/Board/wwwroot/kanban.js` and `detail.js`: the column Released, closed by default, by keyboard and at 360 px; the mark in the detail
+- [x] T001 Protocol 2.1 in `docs/protocol/v2.md` and `docs/protocol/message.schema.json`: the optional field `releasedAt`
+- [x] T002 Tests in `tests/AgentTeam.Core.Tests/Services/TaskReleaseTests.cs`: only in done, reopened, assigned, a mark older than the last change of state does not count; version 2.1 in `tests/AgentTeam.Core.Tests/ProtocolTests.cs`
+- [x] T003 `src/AgentTeam.Core/Services/TaskRelease.cs`, `TaskService.cs`, `src/AgentTeam.Contracts/Dtos/Tasks.cs`; data-model.md `Task.releasedAt`
+- [x] T004 Tests in `tests/AgentTeam.Storage.Sqlite.Tests/ReleasedMarkStorageTests.cs`: migration 0008 on a database with tasks; plan.md "Tests for older versions" 3 and 4
+- [x] T005 `src/AgentTeam.Storage.Sqlite/Migrations/0008_task_released.sql`, `Repositories/SqliteTaskRepository.cs`; data-model.md `Task.releasedAt`
+- [x] T006 Tests in `tests/AgentTeam.Server.Tests/Rest/ReleasedTaskOlderClientTests.cs` (plan.md "Tests for older versions" 1 and 2) and `tests/AgentTeam.Cli.Tests/TaskCommandsTests.cs`, then "released" in `team board` and `team task show` (`src/AgentTeam.Cli/Commands/TaskCommands.cs`)
+- [ ] T007 If the human wants it. Tests in Core and in `tests/AgentTeam.Server.Tests`: only in done, repeated, several at once and all or nothing, history, no message, errors; then releasing by hand in `TaskRelease.cs`, `src/AgentTeam.Server/Rest/TasksEndpoints.cs`, `src/AgentTeam.Server/Mcp/TaskTools.cs`
+- [ ] T008 With T007. Tests, then code: `team task release` (`src/AgentTeam.Cli/Commands/TaskCommands.cs`)
+- [ ] T009 After T-59 and T-89 are merged and the human's answer. Tests in `tests/AgentTeam.Board.Tests`, then `src/AgentTeam.Server/Board/wwwroot/kanban.js` and `detail.js`: the column Released, closed by default, by keyboard and at 360 px; the mark in the detail
 
-**Checkpoint**: finished work can be put aside by hand, and older versions go on working. Until T009 the board shows
+**Checkpoint**: the mark is stored, shown and removed correctly, and older versions go on working. Until T009 the board shows
 released tasks in done.
 
 ## Slice 1b: links and what waits for a merge (US1)

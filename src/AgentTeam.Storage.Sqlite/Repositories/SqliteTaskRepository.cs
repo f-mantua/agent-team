@@ -12,7 +12,7 @@ internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
 {
     private const string Columns =
         "project_id, id, number, title, description, status, status_before_blocked, assignee, team, created_by, " +
-        "refs, external_id, external_url, version, created_at, updated_at";
+        "refs, external_id, external_url, version, created_at, updated_at, released_at";
 
     public async Task<int> NextNumberAsync(string projectId) =>
         Convert.ToInt32(await db.ScalarAsync("SELECT COALESCE(MAX(number), 0) + 1 FROM tasks WHERE project_id = $p",
@@ -23,7 +23,7 @@ internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
         await db.ExecuteAsync($"""
             INSERT INTO tasks ({Columns})
             VALUES ($p, $id, $number, $title, $description, $status, $before, $assignee, $team, $createdBy,
-                $refs, $externalId, $externalUrl, $version, $created, $updated)
+                $refs, $externalId, $externalUrl, $version, $created, $updated, $released)
             """, Params(task));
         await InsertDependenciesAsync(task);
     }
@@ -38,7 +38,7 @@ internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
             UPDATE tasks SET number = $number, title = $title, description = $description, status = $status,
                 status_before_blocked = $before, assignee = $assignee, team = $team, created_by = $createdBy,
                 refs = $refs, external_id = $externalId, external_url = $externalUrl, version = $version,
-                created_at = $created, updated_at = $updated
+                created_at = $created, updated_at = $updated, released_at = $released
             WHERE project_id = $p AND id = $id AND version = $expected
             """, [.. Params(task), ("$expected", expectedVersion)]);
         if (rows != 1)
@@ -150,7 +150,7 @@ internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
         ("$status", Enum(t.Status)), ("$before", EnumOrNull(t.StatusBeforeBlocked)), ("$assignee", t.Assignee),
         ("$team", t.Team), ("$createdBy", t.CreatedBy), ("$refs", Json(t.Refs)), ("$externalId", t.ExternalId),
         ("$externalUrl", t.ExternalUrl), ("$version", t.Version), ("$created", Date(t.CreatedAt)),
-        ("$updated", Date(t.UpdatedAt)),
+        ("$updated", Date(t.UpdatedAt)), ("$released", DateOrNull(t.ReleasedAt)),
     ];
 
     // DependsOn is loaded separately from task_dependencies.
@@ -158,5 +158,8 @@ internal sealed class SqliteTaskRepository(SqliteDb db) : ITaskRepository
         r.Str("id"), r.Str("project_id"), r.Int("number"), r.Str("title"), r.Str("description"),
         r.Enum<TaskState>("status"), r.EnumOrNull<TaskState>("status_before_blocked"), r.StrOrNull("assignee"),
         r.StrOrNull("team"), r.Str("created_by"), [], r.Json<List<MessageRef>>("refs"), r.StrOrNull("external_id"),
-        r.StrOrNull("external_url"), r.Int("version"), r.Date("created_at"), r.Date("updated_at"));
+        r.StrOrNull("external_url"), r.Int("version"), r.Date("created_at"), r.Date("updated_at"))
+    {
+        ReleasedAt = r.DateOrNull("released_at"),
+    };
 }
