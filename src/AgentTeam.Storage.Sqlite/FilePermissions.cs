@@ -9,7 +9,8 @@ public static class FilePermissions
     /// <summary>Creates the folder if needed and makes it accessible to its owner only.</summary>
     public static void OwnerOnlyFolder(string path)
     {
-        Directory.CreateDirectory(path);
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(path);
+        else Directory.CreateDirectory(path, Folder);
         Apply(path, Folder);
     }
 
@@ -20,6 +21,19 @@ public static class FilePermissions
         {
             Apply(path, File);
         }
+    }
+
+    public static FileStream OpenLock(string path, FileAccess access, FileShare share) =>
+        OpenPrivate(path, new() { Mode = FileMode.OpenOrCreate, Access = access, Share = share });
+
+    /// <summary>Apply the private mode at creation, before writing any sensitive content.</summary>
+    public static FileStream CreatePrivate(string path, FileShare share = FileShare.Read, FileOptions options = FileOptions.None) =>
+        OpenPrivate(path, new() { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = share, Options = options });
+
+    private static FileStream OpenPrivate(string path, FileStreamOptions options)
+    {
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = File;
+        return new FileStream(path, options);
     }
 
     private static void Apply(string path, UnixFileMode mode)

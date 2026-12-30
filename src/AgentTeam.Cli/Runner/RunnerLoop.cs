@@ -19,43 +19,6 @@ public enum RunnerExit
     NotAdmitted,
 }
 
-/// <summary>The runner's timings: the spec values by default (FR-010..FR-014); tests scale them down.</summary>
-public sealed record RunnerTimings
-{
-    /// <summary>Wait before retrying a failed turn, by failure number (the last value repeats).</summary>
-    public IReadOnlyList<TimeSpan> TurnBackoff { get; init; } = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2)];
-
-    /// <summary>Wait before trying an unreachable server again (the last value repeats).</summary>
-    public IReadOnlyList<TimeSpan> ServerBackoff { get; init; } = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(8)];
-
-    /// <summary>Consecutive failed turns after which the runner stops in state failed.</summary>
-    public int MaxConsecutiveFailures { get; init; } = 3;
-
-    /// <summary>Window of <see cref="AgentSpec.MaxTurnsPerHour"/>.</summary>
-    public TimeSpan RateWindow { get; init; } = TimeSpan.FromMinutes(60);
-
-    /// <summary>Unit of <see cref="AgentSpec.TurnTimeoutMinutes"/>.</summary>
-    public TimeSpan TurnTimeoutUnit { get; init; } = TimeSpan.FromMinutes(1);
-
-    /// <summary>How often the stop and interrupt files are checked.</summary>
-    public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(1);
-
-    /// <summary>Longest single long-poll on the inbox.</summary>
-    public TimeSpan WaitPerCall { get; init; } = TimeSpan.FromSeconds(60);
-
-    /// <summary>Unit of <see cref="AgentSpec.PermissionTimeoutMinutes"/>: the longest the turn clock pauses for one question.</summary>
-    public TimeSpan PermissionTimeoutUnit { get; init; } = TimeSpan.FromMinutes(1);
-
-    /// <summary>After a turn interrupted by `attach --now`: how long the runner leaves the session lock to attach.</summary>
-    public TimeSpan AttachYield { get; init; } = TimeSpan.FromSeconds(10);
-
-    /// <summary>
-    /// 010 research R5: how often a turn shows the server a sign of life. Well under PermissionService.TurnSilence, after
-    /// which a lead in a turn no longer counts as there.
-    /// </summary>
-    public TimeSpan Heartbeat { get; init; } = TimeSpan.FromSeconds(10);
-}
-
 public sealed record RunnerLoopOptions
 {
     public required RunnerFiles Files { get; init; }
@@ -87,7 +50,7 @@ public sealed record RunnerLoopOptions
 /// One agent's runner (specs/005 FR-006..FR-014, contracts/runner.md): waits for messages in-process, runs one
 /// headless turn of the agent's CLI per batch of messages on the agent's own session, and waits again.
 /// </summary>
-public sealed class RunnerLoop(RunnerLoopOptions options)
+public sealed partial class RunnerLoop(RunnerLoopOptions options)
 {
     enum TurnEnd
     {
@@ -313,6 +276,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             Save(state with { TurnInProgress = false });
         }
 
+        return await ProcessBatchesAsync(ct);
+    }
+
+    async Task<RunnerExit> ProcessBatchesAsync(CancellationToken ct)
+    {
         carried = [];
         while (!StopRequested())
         {
@@ -324,7 +292,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             }
             else
             {
-                if (agent.RotateAbove is long limit && state.ContextTokens > limit && !await RotateAsync(ct)) return Stop();
+                if (agent.RotateAbove is long limit && state.ContextTokens > limit)
+                {
+                    if (!await RotateAsync(ct)) return Stop();
+                    if (carried.Count > 0) continue; // already delivered during rotation, so wait would miss them
+                }
                 Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
                 Log("waiting");
                 messages = await WaitForMessagesAsync(ct);
@@ -484,9 +456,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     async Task<bool> RotateAsync(CancellationToken ct)
     {
-        using (var session = await WaitSessionLockAsync(ct))
+        var (session, held, waited) = await new SessionWait(this).AcquireSessionAsync([], ct);
+        using (session)
         {
             if (session == null || StopRequested()) return false;
+            // Without an attach, scanning the inbox would replay old unacked work after restart.
+            // Attach may have read more messages without acknowledging them since the last poll.
+            carried = waited ? await StillUnackedAsync(held, ct) : held;
             Save(state with
             {
                 SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
@@ -585,25 +561,18 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var sessionRetried = false;
         while (true)
         {
-            if (!await RespectRateLimitAsync(ct))
+            if (await new SessionWait(this).RespectRateLimitAsync(messages, ct) is not { } ready)
             {
                 return TurnEnd.Stop;
             }
+            messages = ready;
             if (!await YieldToAttachAsync(ct))
             {
                 return TurnEnd.Stop;
             }
-            var sessionLock = files.TryLockSession();
-            if (sessionLock is null)
-            {
-                // Someone is attached to the session (team attach): no turn until they leave.
-                Log("attach_wait");
-                sessionLock = await WaitSessionLockAsync(ct);
-                if (sessionLock is null)
-                {
-                    return TurnEnd.Stop;
-                }
-            }
+            FileLock? sessionLock;
+            (sessionLock, messages, _) = await new SessionWait(this).AcquireSessionAsync(messages, ct);
+            if (sessionLock is null) return TurnEnd.Stop;
             TurnReport report;
             int exitCode;
             using (sessionLock)
@@ -761,7 +730,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
     /// <summary>
     /// <paramref name="messages"/> without those acknowledged since delivery (dropped from pendingMessages too), plus
     /// unacknowledged ones no turn has had: an attached session that read its inbox made them delivered, so wait will
-    /// not return them. When the server cannot tell (error, or a full page that may hide some), the batch stays as is.
+    /// not return them. A full inbox page cannot prove that missing IDs were acknowledged.
     /// </summary>
     async Task<List<MessageDto>> StillUnackedAsync(List<MessageDto> messages, CancellationToken ct)
     {
@@ -774,11 +743,9 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         {
             return messages;
         }
-        if (unacked.Count >= RecoveryPage)
-        {
-            return messages;
-        }
+        // A full page can hide older pending IDs. Keep them, but never drop newly delivered IDs.
         var open = unacked.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        if (unacked.Count >= RecoveryPage) open.UnionWith(messages.Select(m => m.Id));
         var inBatch = messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var acked = inBatch.Where(id => !open.Contains(id)).ToHashSet(StringComparer.Ordinal);
         var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !inBatch.Contains(m.Id) && !deliveredToTurn.Contains(m.Id))], ct);
@@ -1272,13 +1239,6 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         return await PollUntilAsync(files.IsSessionLocked, timings.AttachYield, since, ct);
     }
 
-    /// <summary>The session lock once whoever is attached leaves; null on a stop request.</summary>
-    async Task<FileLock?> WaitSessionLockAsync(CancellationToken ct)
-    {
-        FileLock? acquired = null;
-        return await PollUntilAsync(() => (acquired = files.TryLockSession()) is not null, null, time.GetTimestamp(), ct) ? acquired : null;
-    }
-
     // ---- limits, failure, stop ----------------------------------------------------------------------------------
 
     IReadOnlyList<DateTimeOffset> RecentStarts()
@@ -1287,40 +1247,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         return state.TurnStarts.Where(s => s > since).ToList();
     }
 
-    /// <summary>At most maxTurnsPerHour turns in any window (FR-011): pause, tell human once, resume when allowed.</summary>
-    async Task<bool> RespectRateLimitAsync(CancellationToken ct)
-    {
-        var recent = RecentStarts();
-        if (recent.Count < agent.MaxTurnsPerHour)
-        {
-            return true;
-        }
-        var until = recent.Min() + timings.RateWindow;
-        Save(state with { State = RunnerStatus.Paused, Since = time.GetUtcNow(), TurnStarts = recent });
-        Log("paused", new JsonObject { ["until"] = until.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) });
-        await TellHumanAsync(MessageType.Info,
-            $"Runner of {agent.Name} paused: {agent.MaxTurnsPerHour.ToString(CultureInfo.InvariantCulture)} turns in the last " +
-            $"{timings.RateWindow.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes (maxTurnsPerHour). " +
-            $"It resumes by itself at {until.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)} UTC.", ct);
-        while (RecentStarts() is { } starts && starts.Count >= agent.MaxTurnsPerHour)
-        {
-            var wait = starts.Min() + timings.RateWindow - time.GetUtcNow();
-            if (!await DelayAsync(wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(1), ct))
-            {
-                return false;
-            }
-        }
-        Log("resumed");
-        return true;
-    }
-
     async Task FailAsync(CancellationToken ct)
     {
         Save(state with { State = RunnerStatus.Failed, Since = time.GetUtcNow() });
         Log("failed", new JsonObject { ["error"] = state.LastError });
         await TellHumanAsync(MessageType.Bug,
             $"Runner of {agent.Name} stopped (failed) after {state.ConsecutiveFailures.ToString(CultureInfo.InvariantCulture)} " +
-            $"failed turn(s). Last error: {state.LastError}. Check `team logs {agent.Name}`, then `team restart {agent.Name}`.", ct);
+            $"failed turn(s). Last error: {SecretRedaction.Clean(state.LastError ?? "")}. Check `team logs {agent.Name}`, then `team restart {agent.Name}`.", ct);
     }
 
     RunnerExit Stop()
@@ -1417,7 +1350,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         }
     }
 
-    async Task TellHumanAsync(MessageType type, string body, CancellationToken ct)
+    async Task<bool> TellHumanAsync(MessageType type, string body, CancellationToken ct)
     {
         try
         {
@@ -1428,11 +1361,13 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 Thread = $"runner-{agent.Name}",
                 Body = body,
             }, ct);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Best effort: the runner may be failing precisely because the server refuses it.
             Log("tell_human_failed", new JsonObject { ["error"] = AdapterText.OneLine(ex.Message) });
+            return false;
         }
     }
 

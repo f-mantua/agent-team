@@ -110,7 +110,7 @@ public sealed record AtomicJsonFile<T>(string Path, Func<T> Empty) where T : cla
         {
             try
             {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                return AgentTeam.Storage.Sqlite.FilePermissions.OpenLock(path, FileAccess.ReadWrite, FileShare.None);
             }
             catch (IOException) when (DateTime.UtcNow < deadline)
             {

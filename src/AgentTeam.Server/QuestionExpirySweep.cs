@@ -25,7 +25,7 @@ public sealed partial class QuestionExpirySweep(TeamCore core, ILogger<QuestionE
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    SweepFailed(e);
+                    SweepFailed(e.GetType().Name);
                 }
             }
         }
@@ -35,6 +35,6 @@ public sealed partial class QuestionExpirySweep(TeamCore core, ILogger<QuestionE
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The question expiry sweep failed; it tries again at the next tick.")]
-    private partial void SweepFailed(Exception e);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The question expiry sweep failed; it tries again at the next tick. Failure type {ExceptionType}.")]
+    private partial void SweepFailed(string exceptionType);
 }

@@ -52,6 +52,11 @@ public sealed partial class Classifier
             {
                 AddUnknown($"an option of {name} in {_shown}");
             }
+            if (name != "find")
+            {
+                // find reads no word after its folders as a file: `find . -name *.cs` only fails.
+                Values(parsed, args);
+            }
             return parsed;
         }
 
@@ -163,7 +168,7 @@ public sealed partial class Classifier
             }
             if (packs)
             {
-                Search(parsed.Operands, hidden: true, links: false);
+                Search(parsed.Operands, hidden: true, links: parsed.Has("h"));
             }
             Paths(parsed.Operands, reads: true, deletes: false, _here);
         }

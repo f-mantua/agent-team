@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace AgentTeam.Server;
 
@@ -39,6 +40,9 @@ public static class ServerHost
         var builder = WebApplication.CreateSlimBuilder();
         // Environment and appsettings must never add unguarded listeners.
         builder.Configuration.Sources.Clear();
+        // Request diagnostics include raw URLs, and MCP diagnostics can include tool arguments and results.
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.None);
+        builder.Logging.AddFilter("ModelContextProtocol", LogLevel.None);
         if (options.ConfigureWebHost is not null)
         {
             options.ConfigureWebHost(builder.WebHost);

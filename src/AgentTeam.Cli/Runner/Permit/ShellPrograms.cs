@@ -29,7 +29,7 @@ public sealed partial class Classifier
         ["du"] = new("s h a c k m b x S L P 0 d= max-depth= summarize human-readable all total bytes exclude= version help"),
         ["md5sum"] = Sums, ["sha1sum"] = Sums, ["sha256sum"] = Sums, ["sha512sum"] = Sums, ["cksum"] = new(""),
         ["nl"] = new("b= n= w= s= v= i= h= f= version help"),
-        ["od"] = new("c x b d o a v A= t= N= j= w= version help"),
+        ["od"] = new("c x b d o a v A= t= N= j= w? version help"),
         ["hexdump"] = new("C c b x d o v n= s="),
         ["strings"] = new("a f n= t= e= version help"),
         ["column"] = new("t s= N= o= c= x R= table separator= version help"),

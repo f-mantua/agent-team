@@ -177,6 +177,30 @@ public sealed class RealServerTests(BoardFixture board) : IClassFixture<BoardFix
         await Expect(Row(o.Page, question.Id)).ToHaveCountAsync(0, new() { Timeout = 20000 });
     }
 
+    [Theory]
+    [InlineData(1280, 800, true)]
+    [InlineData(360, 740, true)]
+    [InlineData(1280, 800, false)]
+    public async Task Answering_after_the_link_was_revoked_says_why_and_shows_the_command(int width, int height, bool permission)
+    {
+        var o = await OpenAsync(openQuestions: true);
+        await o.Page.SetViewportSizeAsync(width, height);
+        var question = await o.Seed.AskHumanAsync(o.AgentToken, "Bash: ls", permission);
+        var row = Row(o.Page, question.Id);
+        await Expect(row).ToBeVisibleAsync();
+        await o.Seed.RevokeAccessAsync();
+        await Expect(o.Page.GetByTestId("conn")).ToHaveTextAsync("unauthorized", new() { Timeout = 9000 });
+
+        if (permission) await row.GetByTestId("q-yes").ClickAsync();
+        else
+        {
+            await row.GetByTestId("q-input").FillAsync("port 8080");
+            await row.GetByTestId("q-send").ClickAsync();
+        }
+        await Expect(row.GetByTestId("q-error")).ToContainTextAsync("Answer link expired or revoked");
+        await Expect(row.GetByTestId(permission ? "q-command-yes" : "q-command")).ToBeVisibleAsync();
+    }
+
     [Fact]
     public async Task A_revoked_answer_link_is_refused_by_the_server_and_the_page_turns_read_only()
     {

@@ -1,4 +1,3 @@
-using AgentTeam.Cli.Config;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -46,22 +45,7 @@ public sealed class TeamApiClient : IDisposable
     private static SocketsHttpHandler Transport(CliEnvironment env, Uri origin, string? pinnedPem)
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = env.ConnectTimeout };
-        pinnedPem ??= ComposeOwner.Read(env.DataDirectory, origin)?.Certificate;
-        var certPath = Path.Combine(env.DataDirectory, "server.crt");
-        var binding = Path.Combine(env.DataDirectory, "admin.origin");
-        if (origin.Scheme == "https" && origin.Host == "127.0.0.1" && File.Exists(certPath) &&
-            File.Exists(binding) && File.ReadAllText(binding).Trim() == origin.GetLeftPart(UriPartial.Authority))
-            pinnedPem ??= File.ReadAllText(certPath);
-        if (pinnedPem != null)
-        {
-            using var pin = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(pinnedPem);
-            var expected = pin.RawData;
-            handler.SslOptions.RemoteCertificateValidationCallback = (_,certificate,_,errors) =>
-                certificate is System.Security.Cryptography.X509Certificates.X509Certificate2 peer &&
-                (errors & ~System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors) == 0 &&
-                peer.NotBefore.ToUniversalTime() <= DateTime.UtcNow && peer.NotAfter.ToUniversalTime() > DateTime.UtcNow &&
-                peer.RawData.AsSpan().SequenceEqual(expected);
-        }
+        CertificatePin.Configure(handler, env.DataDirectory, origin, pinnedPem);
         return handler;
     }
 

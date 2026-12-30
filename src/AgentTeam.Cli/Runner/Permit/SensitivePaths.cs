@@ -57,11 +57,12 @@ public sealed partial class SensitivePaths(string root)
 
     /// <summary>
     /// Whether git, started in <paramref name="folder"/>, may take a folder without `.git` for a repository: then the settings
-    /// in it, which are ordinary files that anybody may write, name programs to run.
+    /// in it, which are ordinary files that anybody may write, name programs to run. A `.git` that is no repository does not
+    /// stop git (T-82).
     /// </summary>
     public bool InPlantedRepository(string folder)
     {
-        for (var at = folder; at is not null && IsInside(at) && !Path.Exists(Path.Combine(at, ".git")); at = Path.GetDirectoryName(at))
+        for (var at = folder; at is not null && IsInside(at) && !HasGit(at); at = Path.GetDirectoryName(at))
         {
             if (Path.Exists(Path.Combine(at, "HEAD")))
             {
@@ -161,7 +162,8 @@ public sealed partial class SensitivePaths(string root)
 
     /// <summary>
     /// The credential files and folders a recursive search of <paramref name="folder"/> would read; null when it is too large
-    /// to tell. Generated folders are skipped, and so are hidden names and links unless the search takes them.
+    /// to tell. Generated folders are skipped, and so are hidden names and links unless the search takes them; then a link out
+    /// of the worktree is among the files.
     /// </summary>
     public List<string>? SecretsIn(string folder, bool hidden, bool links)
     {
@@ -189,6 +191,10 @@ public sealed partial class SensitivePaths(string root)
                         continue;
                     }
                     var path = link ? WiderPermissions.RealPath(entry.FullName) : entry.FullName;
+                    if (link && !IsInside(path))
+                    {
+                        found.Add(path);
+                    }
                     if (IsSecretName(entry.Name) || (link && IsSecret(path)))
                     {
                         found.Add(path);

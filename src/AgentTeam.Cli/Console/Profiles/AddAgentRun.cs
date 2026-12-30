@@ -252,16 +252,7 @@ public sealed class AddAgentRun(IAddAgentHost host)
         agents.Add(entry);
         // The whole file as `team up` will read it; the new agent as intended is kept to compare with what is read back.
         var intended = AgentsFile.Parse(document, root, path).First(a => a.Name == name);
-        var temp = path + $".{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(temp, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
-            File.Move(temp, path, overwrite: true);
-        }
-        finally
-        {
-            File.Delete(temp);
-        }
+        Commands.AdminCommand.WritePrivate(path, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
         var written = AgentsFile.Load(root).FirstOrDefault(a => a.Name == name);
         if (written is null || written.Workdir != expectedWorkdir)
         {

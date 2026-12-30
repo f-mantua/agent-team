@@ -1,4 +1,5 @@
 using System.Collections;
+using AgentTeam.Storage.Sqlite;
 
 namespace AgentTeam.Cli;
 
@@ -154,14 +155,45 @@ public static class BrowserOpener
     /// <summary>Tries each command for the current platform; true as soon as one succeeds. Never throws.</summary>
     public static bool Open(string url)
     {
-        foreach (var command in Commands(url, CurrentPlatform()))
+        // WSL passes the URL directly despite its visibility in process arguments because
+        // Windows browsers cannot reliably read a redirect file in the Linux temporary folder.
+        var platform = CurrentPlatform();
+        if (platform == BrowserPlatform.Wsl) return Commands(url, platform).Any(TryRun);
+        try
         {
-            if (TryRun(command))
+            using var file = CreateRedirect(url);
+            var path = file.Name;
+            if (OperatingSystem.IsWindows())
             {
-                return true;
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
             }
+            else if (!Commands(path, platform).Any(TryRun)) return false;
+            // Openers may return before the browser reads the file. The CLI also prints the link.
+            Thread.Sleep(TimeSpan.FromSeconds(2));
+            return true;
         }
-        return false;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Keep the URL out of launcher arguments. The caller keeps the file open until the browser has started.</summary>
+    public static FileStream CreateRedirect(string url)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"agent-team-{Guid.NewGuid():N}.html");
+        var file = FilePermissions.CreatePrivate(path, FileShare.Read | FileShare.Delete, FileOptions.DeleteOnClose);
+        try
+        {
+            using var writer = new StreamWriter(file, leaveOpen: true);
+            writer.Write($"<meta name=referrer content=no-referrer><meta http-equiv=refresh content=\"0;url={System.Net.WebUtility.HtmlEncode(url)}\">");
+            return file;
+        }
+        catch
+        {
+            file.Dispose();
+            throw;
+        }
     }
 
     public static BrowserPlatform CurrentPlatform()
@@ -193,8 +225,9 @@ public static class BrowserOpener
             ? BrowserPlatform.Wsl
             : BrowserPlatform.Linux;
 
-    /// <summary>The commands to try, in order.</summary>
-    public static IReadOnlyList<BrowserCommand> Commands(string url, BrowserPlatform platform) => platform switch
+    /// <summary>The commands to try, in order. Token-bearing URLs yield no commands outside WSL.</summary>
+    public static IReadOnlyList<BrowserCommand> Commands(string url, BrowserPlatform platform) =>
+        platform != BrowserPlatform.Wsl && Contracts.SecretRedaction.Clean(url) != url ? [] : platform switch
     {
         BrowserPlatform.Wsl => [new("wslview", [url]), CmdStart("cmd.exe", url)],
         BrowserPlatform.MacOS => [new("open", [url])],

@@ -16,6 +16,11 @@ public static class RunnerEnvironment
     /// <param name="inherited">Reads a variable the CLI would inherit (tests); default: this process's environment.</param>
     public static CliInvocation Apply(CliInvocation invocation, RunnerFiles files, RunnerAgent agent, Func<string, string?>? inherited = null)
     {
+        // Never block a turn or rewrite file paths or permission rules on a shape match.
+        var arguments = invocation.Arguments.ToArray();
+        for (var i = 1; i < arguments.Length; i++)
+            if (arguments[i - 1] is "--model" or "-m")
+                arguments[i] = Contracts.SecretRedaction.Clean(arguments[i]);
         var environment = new Dictionary<string, string>(invocation.Environment, StringComparer.Ordinal)
         {
             [CliEnvironment.AgentVariable] = agent.Agent.Name,
@@ -25,6 +30,6 @@ public static class RunnerEnvironment
             [CliEnvironment.ServerVariable] = agent.ServerUrl,
         };
         ServerCertificateTrust.Apply(environment, files, agent, invocation.WorkingDirectory, inherited ?? Environment.GetEnvironmentVariable);
-        return invocation with { Environment = environment };
+        return invocation with { Environment = environment, Arguments = arguments };
     }
 }

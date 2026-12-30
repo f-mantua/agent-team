@@ -27,6 +27,44 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
         return (page, project);
     }
 
+    [Theory]
+    [InlineData(false, 200)]
+    [InlineData(false, 401)]
+    [InlineData(false, 409)]
+    [InlineData(true, 200)]
+    [InlineData(true, 409)]
+    public async Task Expiring_board_access_does_not_hide_the_answer_result(bool inFlight, int status)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stub = new QuestionStub();
+        stub.Set(QuestionStub.Question("q1"));
+        stub.OnAnswer = async (route, _) =>
+        {
+            await release.Task;
+            if (status == 200) return true;
+            await QuestionStub.FailAsync(route, status, status == 401 ? "unauthorized" : "question_expired", "expired");
+            return false;
+        };
+        var (page, _) = await OpenAsync(stub);
+        var row = Row(page, "q1");
+        var yes = row.GetByTestId("q-yes");
+        await Expect(yes).ToBeVisibleAsync();
+        try
+        {
+            if (inFlight) await page.RunAndWaitForRequestAsync(() => yes.ClickAsync(), "**/questions/q1/answer");
+            await page.RouteAsync("**/board/view", route => QuestionStub.FailAsync(route, 401, "unauthorized", "expired"));
+            await Expect(page.GetByTestId("conn")).ToHaveTextAsync("unauthorized", new() { Timeout = 9000 });
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        if (!inFlight) await yes.ClickAsync();
+        if (status == 200) await Expect(row).ToHaveCountAsync(0);
+        else await Expect(row.GetByTestId("q-error")).ToContainTextAsync(status == 401 ? "Answer link expired" : "question has expired");
+        Assert.Single(stub.Answers);
+    }
+
     [Fact]
     public async Task Rows_show_asker_age_thread_text_and_a_countdown_for_permissions_red_under_two_minutes()
     {
