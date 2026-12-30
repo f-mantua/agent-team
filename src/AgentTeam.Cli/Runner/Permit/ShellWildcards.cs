@@ -6,7 +6,11 @@ namespace AgentTeam.Cli.Runner.Permit;
 /// </summary>
 public sealed partial class Classifier
 {
-    static readonly HashSet<string> GitMoves = Set("checkout switch restore reset rebase merge cherry-pick revert stash bisect apply am pull");
+    static readonly HashSet<string> GitMoves = Set("checkout switch restore reset rebase merge cherry-pick revert stash bisect apply am pull " +
+        "worktree sparse-checkout subtree");
+
+    /// <summary>No option of these writes or runs a program: a name that is an option only changes what they print.</summary>
+    static readonly HashSet<string> HarmlessOptions = Set("cat ls wc head tail stat nl");
 
     static readonly HashSet<string> LinkOptions = Set("archive recursive no-dereference link copy-contents");
     static readonly HashSet<string> PlainCopyOptions = Set(
@@ -20,6 +24,9 @@ public sealed partial class Classifier
 
         /// <summary>An earlier command may have made files: a wildcard can match more than what is there now.</summary>
         bool _wrote;
+
+        /// <summary>git brought files of another commit, whose names are not known here.</summary>
+        bool _moved;
 
         static bool IsOdd(string name, char kind) => kind == '=' ? name.Contains('=') : name.StartsWith(kind);
 
@@ -43,7 +50,7 @@ public sealed partial class Classifier
         }
 
         /// <summary>Unclear when a wildcard matches, or may match when it runs, a name of this <paramref name="kind"/>.</summary>
-        void Brings(IEnumerable<ShellWord> words, char kind, string what)
+        void Brings(IEnumerable<ShellWord> words, char kind, string what, bool harmless = false)
         {
             foreach (var word in words.Where(w => w.Glob))
             {
@@ -51,7 +58,7 @@ public sealed partial class Classifier
                 var first = word.Text.Split('/')[0];
                 var possible = kind == '=' || (first.Length > 0 && (first[0] == kind || first[0] is '*' or '?' or '['));
                 if (possible && first.IndexOfAny(['*', '?', '[']) >= 0
-                    && (_odd.Contains(kind) || _here.Exists(h => SensitivePaths.AnyMatch(first, h, n => IsOdd(n, kind)))))
+                    && (_odd.Contains(kind) || (_moved && !harmless) || _here.Exists(h => SensitivePaths.AnyMatch(first, h, n => IsOdd(n, kind)))))
                 {
                     Add(Unclear, $"{word.Text} in {_shown} can match a file with the name of {what}");
                 }

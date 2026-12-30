@@ -265,8 +265,8 @@ public sealed class Review76LinksTests : IDisposable
         Text(".env.example", "KEY=");
         AssertLead("git add -A");
 
-        await RunAsync("update-index", "--index-version", "4"); // not read: nothing counts as known
-        AssertLead("git add -A");
+        await RunAsync("update-index", "--index-version", "4"); // not read: git may have any (T-83)
+        AssertHuman("secrets", "git add -A");
         Text(".gitignore", "");
         AssertHuman("secrets", "git add -A");
     }

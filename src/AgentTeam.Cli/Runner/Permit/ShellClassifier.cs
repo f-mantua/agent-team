@@ -160,6 +160,24 @@ public sealed partial class Classifier
             {
                 return [new(Unclear, problem)];
             }
+            // What runs in the background, or in a pipe, can come after what is written later: all that the line changes counts
+            // from its start. The first round only finds out what that is.
+            if (commands.Any(c => c.Before is "&" or "|"))
+            {
+                Round(commands);
+                _found.Clear();
+                _folders.Clear();
+                _folders.Add(cwd);
+                _here = [cwd];
+                OnlyReads = true;
+                _wrote &= commands.Any(c => c.Before == "&");
+            }
+            Round(commands);
+            return _found;
+        }
+
+        void Round(IReadOnlyList<ShellCommand> commands)
+        {
             var either = false;
             for (var i = 0; i < commands.Count; i++)
             {
@@ -180,7 +198,6 @@ public sealed partial class Classifier
                     ChangeFolder(command.Words, certain: !either && command.Before != "|" && next != "|");
                 }
             }
-            return _found;
         }
 
         void Add(string category, string? what = null) => _found.Add(new(category, what ?? _shown));
@@ -227,7 +244,7 @@ public sealed partial class Classifier
                 Aftermath(words);
                 return;
             }
-            Brings(words.Skip(1), '-', "an option");
+            Brings(words.Skip(1), '-', "an option", IsPlainName(words[0].Text) && HarmlessOptions.Contains(Name(words[0].Text)));
             Invoke(words);
             Literal(words.Where(_text.Contains), "a pattern or a text");
             if (words.Skip(1).Any(w => HasUrl(w.Text) && !_text.Contains(w)))
@@ -608,6 +625,7 @@ public sealed partial class Classifier
                             _found.AddRange(inner.Run(text));
                             _changed |= inner._changed;
                             _odd.UnionWith(inner._odd);
+                            _moved |= inner._moved;
                         }
                     }
                 }
@@ -728,6 +746,10 @@ public sealed partial class Classifier
             {
                 GitAdd(args[(i + 1)..], folders);
             }
+            else if (verb == "commit")
+            {
+                GitCommit(args[(i + 1)..], folders);
+            }
             else if (verb == "mv")
             {
                 List<ShellWord> moved = [.. args[(i + 1)..].Where(a => !a.Text.StartsWith('-')).SkipLast(1)];
@@ -737,7 +759,7 @@ public sealed partial class Classifier
             else if (!reads && GitMoves.Contains(verb))
             {
                 // Files of another commit, with any name.
-                _odd.UnionWith("-+=");
+                _moved = true;
             }
             if ((!reads || verb is "add" or "commit") && folders.Exists(f => !owner._paths.IsInside(f)))
             {

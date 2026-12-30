@@ -6,7 +6,7 @@ namespace AgentTeam.Cli.Runner.Permit;
 
 /// <summary>
 /// The files git already has, with the hash of their content, from `.git/index` (T-81): `git add` takes nothing of one that did
-/// not change. Only versions 2 and 3 with SHA-1; of any other index no file counts as known, which only makes a question more.
+/// not change. Only a whole index of version 2 or 3 with SHA-1 is read; of any other nobody knows here which files git has.
 /// </summary>
 public sealed class GitIndex
 {
@@ -22,11 +22,22 @@ public sealed class GitIndex
         {
             Read(File.ReadAllBytes(Path.Combine(Folder(repository), "index")));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
+            Missing = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        {
+            Known = false;
             _files.Clear();
         }
     }
+
+    /// <summary>False when there is an index that cannot be read here: git may have any file.</summary>
+    public bool Known { get; private set; } = true;
+
+    /// <summary>There is no index: nothing was added yet, or it is gone and only the last commit says what git has.</summary>
+    public bool Missing { get; private set; }
 
     /// <summary>The whole paths of the files git has.</summary>
     public IEnumerable<string> Files => _files.Keys.Select(f => Path.Combine(_root, f));
@@ -66,10 +77,14 @@ public sealed class GitIndex
     /// <summary>Entries of a fixed part, a name and one to eight zeros up to a multiple of eight (gitformat-index).</summary>
     void Read(ReadOnlySpan<byte> bytes)
     {
-        if (!bytes.StartsWith("DIRC"u8) || BinaryPrimitives.ReadUInt32BigEndian(bytes[4..]) is not (2 or 3))
+#pragma warning disable CA5350 // the hash git puts at the end
+        if (bytes.Length < 32 || !bytes.StartsWith("DIRC"u8) || BinaryPrimitives.ReadUInt32BigEndian(bytes[4..]) is not (2 or 3)
+            || !SHA1.HashData(bytes[..^20]).AsSpan().SequenceEqual(bytes[^20..]))
+#pragma warning restore CA5350
         {
-            return;
+            throw new InvalidDataException("an index of another kind, or a damaged one");
         }
+        bytes = bytes[..^20];
         var count = BinaryPrimitives.ReadUInt32BigEndian(bytes[8..]);
         var rest = bytes[12..];
         for (var i = 0u; i < count; i++)
@@ -78,11 +93,18 @@ public sealed class GitIndex
             var start = FixedPart + ((flags & 0x4000) != 0 ? 2 : 0);
             var length = rest[start..].IndexOf((byte)0);
             ArgumentOutOfRangeException.ThrowIfNegative(length);
-            if ((flags & 0x3000) == 0) // else one side of a conflict
-            {
-                _files[Encoding.UTF8.GetString(rest.Slice(start, length))] = rest.Slice(HashAt, 20).ToArray();
-            }
+            // One side of a conflict is never the same as the file.
+            _files[Encoding.UTF8.GetString(rest.Slice(start, length))] = (flags & 0x3000) == 0 ? rest.Slice(HashAt, 20).ToArray() : [];
             rest = rest[((start + length + 8) & ~7)..];
+        }
+        while (rest.Length >= 8)
+        {
+            // An extension in small letters changes what the entries mean: `link` of a split index, `sdir` of a sparse one.
+            if (rest[0] is < (byte)'A' or > (byte)'Z')
+            {
+                throw new InvalidDataException("an extension that must be understood");
+            }
+            rest = rest[(8 + (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(rest[4..]), int.MaxValue - 8))..];
         }
     }
 }

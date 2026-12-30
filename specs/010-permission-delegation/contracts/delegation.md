@@ -119,6 +119,22 @@ An empty folder, and a file that git already has with the same content, do not c
   not noticed, unless its name is that of a credential file. Without `-f` the effect is only a question more;
 - a `.gitignore` that stops covering a credential file in the same line without being named: `git stash && git add .` brings back an
   older one, `mv src s2 && git add .` moves the file away from the line `/src/.env`. Only the lead is asked.
+- a changed credential file that git brings back in the same line (`git stash pop && git add -A`): only the lead is asked;
+- a command left in the background by one tool call, while a later call changes the files: each call is checked alone;
+- a file `--files0-from=x` of another commit in `git checkout x && wc *`: `wc` shows lines of that file. Only the lead is asked.
+
+An everyday line that asks the human all the same: a wildcard without quotes as the value of an option after a command that may
+write (`dotnet build; dotnet test --filter-class *Name`). With quotes it goes to the lead.
+
+**Background, moves and commits** (T-83):
+
+- in a line with `&` or `|`, what any part makes or changes counts for all parts, also those written before it;
+- after git brings files of another commit (`checkout`, `switch`, `restore`, `stash`, `worktree add`…), a wildcard goes to the lead
+  for `cat`, `ls`, `wc`, `head`, `tail`, `stat` and `nl`, where a name that is an option only changes what they print. For any
+  other program (`sort *` can write over a file) it goes to the human;
+- `git add -u`, `git commit -a` and `git commit <paths>` count a changed credential file that git has, as `git add` does;
+- when `.git/index` cannot be read here (version 4, split, sparse, SHA-256, damaged, or without its checksum), git may have any
+  credential file: one under the added paths counts, also when `.gitignore` names it or it did not change.
 
 **What is not known is for the human** (decision after the review of slice 2), also reported as `unclear`:
 

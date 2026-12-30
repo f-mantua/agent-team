@@ -101,19 +101,43 @@ public sealed partial class Classifier
             var options = (end < 0 ? rest : rest[..end]).FindAll(a => a.Text.StartsWith('-')).ConvertAll(a => a.Text);
             List<ShellWord> files = [.. rest.Where((a, i) => (end >= 0 && i > end) || (!a.Text.StartsWith('-') && i != end))];
             // git takes long options cut short.
-            var force = options.Exists(o => o.StartsWith("--f", StringComparison.Ordinal) || ShortOptions(o).Contains('f'));
-            var all = options.Exists(o => o.StartsWith("--a", StringComparison.Ordinal) || ShortOptions(o).Contains('A'));
+            var force = Given(options, "--f", 'f');
+            var listed = Given(options, "--pathspec-fr");
+            var all = listed || Given(options, "--a", 'A') || Given(options, "--no-i") || Given(options, "--inter", 'i');
+            // Only files that git has already.
+            var tracked = !all && (Given(options, "--u", 'u') || Given(options, "--ren") || Given(options, "--pa", 'p') || Given(options, "--e", 'e'));
+            Takes("add", files, folders, whole: listed || (files.Count == 0 && (all || tracked)), force, tracked);
+        }
+
+        /// <summary>`git commit -a` and `git commit file` take what changed in the files that git has, without a `git add`.</summary>
+        void GitCommit(List<ShellWord> rest, List<string> folders)
+        {
+            var end = rest.FindIndex(a => a.Text == "--");
+            // After one of these letters comes a value: `-mall`.
+            var options = (end < 0 ? rest : rest[..end]).FindAll(a => a.Text.StartsWith('-'))
+                .ConvertAll(a => ShortOptions(a.Text) is { Length: > 0 } letters ? "-" + letters.Split('m', 'C', 'c', 'F', 't', 'S', 'u')[0] : a.Text);
+            List<ShellWord> files = [.. rest.Where((a, i) => (end >= 0 && i > end) || (!a.Text.StartsWith('-') && i != end && !_text.Contains(a)))];
+            var whole = options.Contains("--all") || Given(options, "--pa", 'p') || Given(options, "--inter", 'a');
+            Takes("commit", files, folders, whole, force: false, tracked: true);
+        }
+
+        static bool Given(List<string> options, string start, char letter = '\0') =>
+            options.Exists(o => o.StartsWith(start, StringComparison.Ordinal) || ShortOptions(o).Contains(letter));
+
+        /// <summary><paramref name="whole"/>: all of the repository. <paramref name="tracked"/>: only files that git has.</summary>
+        void Takes(string verb, List<ShellWord> files, List<string> folders, bool whole, bool force, bool tracked)
+        {
             foreach (var folder in folders)
             {
                 var root = owner._paths.RepositoryOf(folder);
-                List<string>? starts = files.Count == 0 ? (all ? [root] : []) : [];
+                List<string> starts = whole ? [root] : [];
                 foreach (var file in files)
                 {
                     var plain = PathspecMagic().Replace(file.Text, "");
                     // `:/` is the root, `:!x` all but x, and git expands a quoted pattern itself, at any depth.
                     var magic = file.Text.StartsWith(':');
                     var pattern = !file.Glob && plain.IndexOfAny(['*', '?', '[']) >= 0;
-                    if (magic || (pattern && force))
+                    if (magic || (pattern && (force || tracked)))
                     {
                         starts.Add(magic ? root : folder);
                     }
@@ -122,10 +146,10 @@ public sealed partial class Classifier
                         starts.AddRange(found);
                     }
                 }
-                switch (owner._paths.Adds(starts, root, force, _ignoreChanged))
+                switch (owner._paths.Adds(starts, root, force, _ignoreChanged, tracked, commit: verb == "commit"))
                 {
                     case null:
-                        Add(Unclear, "git add of too many files");
+                        Add(Unclear, $"git {verb} of too many files");
                         break;
                     case true:
                         Add(Secrets, $"{_shown} (it takes a credential file{(force ? " or one that .gitignore leaves out" : "")})");

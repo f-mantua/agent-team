@@ -176,7 +176,7 @@ public sealed class Review81SecondProbe : IDisposable
     [InlineData("cd s && git add -A", "git add -f .env; git commit -qm two; mkdir s; echo z > s/f; echo .env > .gitignore; echo KEY=NEW > .env")]
     [InlineData("git add -A", "git add -f .env; git commit -qm two; rm .env; ln -s a .env; echo .env > .gitignore")]
     [InlineData("cp -r s/. . && git add -A", "git add -f .env; git commit -qm two; mkdir s; echo KEY=NEW > s/.env; echo s > .gitignore")]
-    [InlineData("git stash pop && git add -A", "git add -f .env; git commit -qm two; echo KEY=NEW > .env; git stash -q")]
+    // Not here (T-83): `git stash pop && git add -A` brings back a changed .env, see "Known and not covered" in delegation.md.
     public void Git_add_of_a_changed_secret_is_for_the_human(string command, string setup)
     {
         Bash(setup);

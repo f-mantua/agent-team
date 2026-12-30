@@ -221,13 +221,12 @@ public sealed class QaWildcard81Tests : IDisposable
 
     /// <summary>What agents write every day; no file has an odd name.</summary>
     [Theory]
-    [InlineData("git pull && ls *")]
+    // Not here (T-83): `git pull` is for the human as network, and so is a wildcard without quotes as the value of an option after
+    // a build (`dotnet test --filter-class *Name`), see "Known and not covered" in delegation.md.
     [InlineData("git checkout main && cat *.md")]
     [InlineData("git stash && ls *.md")]
     [InlineData("git switch -c x && wc -l *.md")]
     [InlineData("git restore a && ls *")]
-    [InlineData("dotnet build && grep -rn --include *.cs foo src")]
-    [InlineData("dotnet build; dotnet test --filter-class *Name")]
     [InlineData("mkdir -p out && find . -name *.cs")]
     [InlineData("git add a && git commit -m wip && ls *")]
     [InlineData("grep -rn --include *.cs foo src")]

@@ -128,19 +128,22 @@ public sealed partial class SensitivePaths
     /// <summary>
     /// Whether `git add` of <paramref name="starts"/> takes a credential file or, by <paramref name="force"/>, an ignored one.
     /// An empty folder, and a file that git has with the same content, are nothing to take. <paramref name="unread"/>:
-    /// `.gitignore` changes in the same line, so it leaves nothing out. Null when there are too many files.
+    /// `.gitignore` changes in the same line, so it leaves nothing out. <paramref name="tracked"/>: only files that git
+    /// has are taken; <paramref name="commit"/>: also those of the last commit, when there is no index. When the index cannot be
+    /// read, git may have every credential file, ignored or not. Null when there are too many files.
     /// </summary>
-    public bool? Adds(IEnumerable<string> starts, string repository, bool force, bool unread)
+    public bool? Adds(IEnumerable<string> starts, string repository, bool force, bool unread, bool tracked = false, bool commit = false)
     {
         var rules = new GitIgnore(repository, wide: force);
         var index = new GitIndex(repository);
+        var known = index.Known && !(commit && index.Missing);
         var pending = new Stack<(string Folder, bool Ignored)>();
         var from = starts.Distinct().Where(s => Path.Exists(s) && s.StartsWith(repository, StringComparison.Ordinal)).ToList();
         foreach (var start in from)
         {
             var folder = Directory.Exists(start);
             var ignored = !unread && rules.Ignored(start, folder);
-            if (folder && (force || !ignored))
+            if (folder && (force || !ignored || !known) && !(tracked && known))
             {
                 pending.Push((start, ignored));
             }
@@ -167,7 +170,7 @@ public sealed partial class SensitivePaths
                     }
                     var folder = entry is DirectoryInfo;
                     var ignored = current.Ignored || (!unread && rules.Matches(entry.FullName, folder));
-                    if (ignored && !force)
+                    if (ignored && !force && known)
                     {
                         continue;
                     }
@@ -175,7 +178,7 @@ public sealed partial class SensitivePaths
                     {
                         pending.Push((entry.FullName, ignored));
                     }
-                    else if ((ignored || IsSecret(entry.FullName)) && !index.Unchanged(entry.FullName))
+                    else if (((ignored && force) || IsSecret(entry.FullName)) && !index.Unchanged(entry.FullName))
                     {
                         return true;
                     }
