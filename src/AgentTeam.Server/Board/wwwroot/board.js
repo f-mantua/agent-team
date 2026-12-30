@@ -479,6 +479,10 @@ async function start() {
     },
   });
 
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) projects.schedule();
+  });
+
   document.addEventListener('board:event', ({ detail: event }) => {
     if ((event.kind === 'task.created' || event.kind === 'task.updated') && event.subjectId) applyTask(event.subjectId);
     if (VIEW_EVENTS.test(event.kind)) projects.schedule();
