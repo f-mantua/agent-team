@@ -5,7 +5,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Task board: `team board` and `team task add/show/claim/assign/move/comment/comments/link/unlink`.</summary>
+/// <summary>Task board: `team board` and `team task add/show/claim/assign/move/comment/comments/link/unlink/release`.</summary>
 public static class TaskCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)

@@ -10,14 +10,13 @@ namespace AgentTeam.Core.Services;
 /// </summary>
 public sealed class PullRequestService(ITeamStore store, TimeProvider time, IIdGenerator ids, EventService events)
 {
-    public const int MaxTasksPerRequest = 50;
     public const int MaxPerTask = 20;
 
     /// <summary>Links the pull request to every task, or to none. A link that is already there stays as it is.</summary>
     public async Task<LinkedPullRequestDto> LinkAsync(Agent caller, PullRequestLinkRequest request, CancellationToken ct = default)
     {
         var address = Check(request);
-        return await ChangeAsync(caller, request.Tasks, "linked PR", async s =>
+        return await ChangeAsync(caller, request.Tasks, async s =>
         {
             var known = await s.PullRequests.FindByUrlAsync(caller.ProjectId, address.Url);
             var pullRequest = known ?? new PullRequest(caller.ProjectId, ids.NewId(), address.Url, address.Repository, address.Number);
@@ -30,12 +29,14 @@ public sealed class PullRequestService(ITeamStore store, TimeProvider time, IIdG
         {
             if (!await s.PullRequests.LinkAsync(new TaskPullRequest(caller.ProjectId, task.Id, pullRequest.Id, caller.Name, time.GetUtcNow())))
             {
-                return false;
+                return null;
             }
-            // Thrown inside the write: the links made so far are undone.
-            return (await s.PullRequests.ListLinksAsync(caller.ProjectId)).Count(l => l.TaskId == task.Id) <= MaxPerTask ? true
-                : throw TeamException.Conflict(ErrorCodes.TooManyPullRequests,
+            if ((await s.PullRequests.ListLinksAsync(caller.ProjectId)).Count(l => l.TaskId == task.Id) > MaxPerTask)
+            {
+                throw TeamException.Conflict(ErrorCodes.TooManyPullRequests,
                     $"{task.DisplayNumber} already has {MaxPerTask} pull requests, the most a task can have.", ("task", task.DisplayNumber));
+            }
+            return $"linked PR {pullRequest.Url}";
         }, ct);
     }
 
@@ -43,10 +44,11 @@ public sealed class PullRequestService(ITeamStore store, TimeProvider time, IIdG
     public async Task<LinkedPullRequestDto> UnlinkAsync(Agent caller, PullRequestLinkRequest request, CancellationToken ct = default)
     {
         var address = Check(request);
-        return await ChangeAsync(caller, request.Tasks, "removed PR",
+        return await ChangeAsync(caller, request.Tasks,
             async s => await s.PullRequests.FindByUrlAsync(caller.ProjectId, address.Url)
                 ?? throw TeamException.Validation("This pull request was never linked to a task of this project.", ("field", "url")),
-            (s, task, pullRequest) => s.PullRequests.UnlinkAsync(caller.ProjectId, task.Id, pullRequest.Id), ct);
+            async (s, task, pullRequest) => await s.PullRequests.UnlinkAsync(caller.ProjectId, task.Id, pullRequest.Id)
+                ? $"removed PR {pullRequest.Url}" : null, ct);
     }
 
     /// <summary>Every linked pull request once, oldest first, with its tasks, and how recent the states are.</summary>
@@ -70,34 +72,18 @@ public sealed class PullRequestService(ITeamStore store, TimeProvider time, IIdG
 
     private static PullRequestAddress Check(PullRequestLinkRequest request)
     {
-        if (request.Tasks is not { Count: >= 1 and <= MaxTasksPerRequest })
-        {
-            throw TeamException.Validation($"Name 1 to {MaxTasksPerRequest} tasks.", ("field", "tasks"));
-        }
+        TaskBatch.Check(request.Tasks);
         return PullRequestAddress.Parse(request.Url);
     }
 
-    /// <summary>
-    /// One write: finds the pull request, applies the change to each task and records the ones that changed. Any error
-    /// leaves everything as it was.
-    /// </summary>
-    private async Task<LinkedPullRequestDto> ChangeAsync(Agent caller, IReadOnlyList<string> tasks, string what,
-        Func<IStoreSession, Task<PullRequest>> find, Func<IStoreSession, BoardTask, PullRequest, Task<bool>> change, CancellationToken ct)
+    /// <summary>One write: finds the pull request and applies the change to each task (see <see cref="TaskBatch"/>).</summary>
+    private async Task<LinkedPullRequestDto> ChangeAsync(Agent caller, IReadOnlyList<string> tasks,
+        Func<IStoreSession, Task<PullRequest>> find, Func<IStoreSession, BoardTask, PullRequest, Task<string?>> change, CancellationToken ct)
     {
         var (dto, recorded) = await store.WriteAsync(async s =>
         {
             var pullRequest = await find(s);
-            var changed = new List<TeamEvent>();
-            foreach (var number in tasks.Select(t => t ?? ""))
-            {
-                var task = await s.FindTaskAsync(caller.ProjectId, number) ?? throw TaskService.NotFound(number);
-                if (await change(s, task, pullRequest))
-                {
-                    await s.Tasks.AddHistoryAsync(new TaskHistoryEntry(caller.ProjectId, task.Id, time.GetUtcNow(), caller.Name,
-                        task.Status, task.Status, task.Assignee, $"{what} {pullRequest.Url}"));
-                    changed.Add(await events.RecordTaskAsync(s, caller.Name, EventKinds.TaskUpdated, task));
-                }
-            }
+            var changed = await TaskBatch.ApplyAsync(s, events, time.GetUtcNow(), caller, tasks, task => change(s, task, pullRequest));
             var linked = await ProjectPullRequests.LoadAsync(s, caller.ProjectId);
             return ((await WithTasksAsync(s, caller.ProjectId, linked, [pullRequest]))[0], changed);
         }, ct);

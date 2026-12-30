@@ -58,6 +58,12 @@ public sealed record ClaimTaskRequest(int? ExpectedVersion = null);
 
 public sealed record AssignTaskRequest(string Assignee, int? ExpectedVersion = null);
 
+/// <summary>2.1: marks tasks in done as Released: 1 to 50 tasks, all or nothing.</summary>
+public sealed record ReleaseTasksRequest
+{
+    public required IReadOnlyList<string> Tasks { get; init; }
+}
+
 public sealed record UpdateTaskStatusRequest
 {
     public required TaskState Status { get; init; }

@@ -41,6 +41,7 @@ public class ToolCatalogTests
         { McpToolNames.LinkPullRequest, ["url", "tasks"], ["url", "tasks"] },
         { McpToolNames.UnlinkPullRequest, ["url", "tasks"], ["url", "tasks"] },
         { McpToolNames.ListPullRequests, [], [] },
+        { McpToolNames.ReleaseTasks, ["tasks"], ["tasks"] },
     };
 
     [Fact]

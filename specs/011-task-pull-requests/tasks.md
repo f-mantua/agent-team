@@ -7,7 +7,7 @@ Sizes are checked against `docs/review-checklist.md` when a slice starts; the pl
 
 ## Slice 1a: the mark Released (foundation)
 
-The human chose the closed column (T009). Releasing by hand is still open and is not built (T007, T008). Until then only tests set the mark.
+The human chose the closed column (T009). The human then approved releasing by hand too (T007, T008), built after slice 1b.
 
 - [x] T001 Protocol 2.1 in `docs/protocol/v2.md` and `docs/protocol/message.schema.json`: the optional field `releasedAt`
 - [x] T002 Tests in `tests/AgentTeam.Core.Tests/Services/TaskReleaseTests.cs`: only in done, reopened, assigned, a mark older than the last change of state does not count; version 2.1 in `tests/AgentTeam.Core.Tests/ProtocolTests.cs`
@@ -15,8 +15,8 @@ The human chose the closed column (T009). Releasing by hand is still open and is
 - [x] T004 Tests in `tests/AgentTeam.Storage.Sqlite.Tests/ReleasedMarkStorageTests.cs`: migration 0008 on a database with tasks; plan.md "Tests for older versions" 3 and 4
 - [x] T005 `src/AgentTeam.Storage.Sqlite/Migrations/0008_task_released.sql`, `Repositories/SqliteTaskRepository.cs`; data-model.md `Task.releasedAt`
 - [x] T006 Tests in `tests/AgentTeam.Server.Tests/Rest/ReleasedTaskOlderClientTests.cs` (plan.md "Tests for older versions" 1 and 2) and `tests/AgentTeam.Cli.Tests/TaskCommandsTests.cs`, then "released" in `team board` and `team task show` (`src/AgentTeam.Cli/Commands/TaskCommands.cs`)
-- [ ] T007 If the human wants it. Tests in Core and in `tests/AgentTeam.Server.Tests`: only in done, repeated, several at once and all or nothing, history, no message, errors; then releasing by hand in `TaskRelease.cs`, `src/AgentTeam.Server/Rest/TasksEndpoints.cs`, `src/AgentTeam.Server/Mcp/TaskTools.cs`
-- [ ] T008 With T007. Tests, then code: `team task release` (`src/AgentTeam.Cli/Commands/TaskCommands.cs`)
+- [x] T007 Tests in Core and in `tests/AgentTeam.Server.Tests`: only in done, repeated, several at once and all or nothing, history, no message, errors; then releasing by hand in `ReleaseService.cs`, `src/AgentTeam.Server/Rest/TasksEndpoints.cs`, `src/AgentTeam.Server/Mcp/TaskTools.cs`
+- [x] T008 Tests, then code: `team task release` (`src/AgentTeam.Cli/Commands/PullRequestCommands.cs`)
 - [ ] T009 After T-59 and T-89 are merged. Tests in `tests/AgentTeam.Board.Tests`, then `src/AgentTeam.Server/Board/wwwroot/kanban.js` and `detail.js`: the column Released, closed by default, by keyboard and at 360 px; the mark in the detail
 
 **Checkpoint**: the mark is stored, shown and removed correctly, and older versions go on working. Until T009 the board shows

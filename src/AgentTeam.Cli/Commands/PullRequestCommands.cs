@@ -5,7 +5,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Pull requests on tasks: `team task link|unlink`, `team pr list` and their part of `team task show`.</summary>
+/// <summary>Pull requests on tasks: `team task link|unlink|release`,`team pr list` and their part of `team task show`.</summary>
 internal static class PullRequestCommands
 {
     public static Command Build(CommandFactory f)
@@ -24,18 +24,39 @@ internal static class PullRequestCommands
         return command;
     }
 
-    /// <summary>`link` and `unlink`, for the command `team task`.</summary>
+    /// <summary>`link`, `unlink` and `release`, for the command `team task`.</summary>
     public static IEnumerable<Command> ForTask(CommandFactory f)
     {
         yield return Change(f, "link", "Link a pull request to the tasks it delivers", PullRequestClient.LinkPullRequestAsync);
         yield return Change(f, "unlink", "Remove a pull request from tasks", PullRequestClient.UnlinkPullRequestAsync);
+        yield return Release(f);
     }
+
+    private static Command Release(CommandFactory f)
+    {
+        var tasks = TasksArgument();
+        var command = f.Create("release", "Mark tasks in done as Released: their work is on the main branch", async (ctx, ct) =>
+        {
+            var (api, project) = await ctx.AuthenticatedAsync(ct);
+            using (api)
+            {
+                var released = await api.ReleaseTasksAsync(project.Id, ctx.Parse.GetValue(tasks)!, ct);
+                ctx.Printer.Result(released, () => ctx.Printer.Line($"Released: {string.Join(", ", released.Select(t => t.Number))}."));
+            }
+            return 0;
+        });
+        command.Add(tasks);
+        return command;
+    }
+
+    private static Argument<string[]> TasksArgument() =>
+        new("tasks") { Description = "Task numbers (e.g. T-3 T-4) or ids", Arity = ArgumentArity.OneOrMore };
 
     private static Command Change(CommandFactory f, string name, string description,
         Func<TeamApiClient, string, PullRequestLinkRequest, CancellationToken, Task<LinkedPullRequestDto>> call)
     {
         var url = new Argument<string>("url") { Description = "Address of the pull request" };
-        var tasks = new Argument<string[]>("tasks") { Description = "Task numbers (e.g. T-3 T-4) or ids", Arity = ArgumentArity.OneOrMore };
+        var tasks = TasksArgument();
         var command = f.Create(name, description, async (ctx, ct) =>
         {
             var (api, project) = await ctx.AuthenticatedAsync(ct);

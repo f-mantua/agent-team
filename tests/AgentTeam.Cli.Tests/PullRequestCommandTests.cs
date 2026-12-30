@@ -44,6 +44,23 @@ public class PullRequestCommandTests
     }
 
     [Fact]
+    public async Task Release_marks_tasks_in_done_and_says_which()
+    {
+        var (h, _) = await SetupAsync();
+        await using var _ = h;
+        await h.RunAsync("task", "add", "Task 3");
+
+        var refused = await h.RunAsync("task", "release", "T-1", "T-3");
+        var released = await h.RunAsync("task", "release", "T-1", "T-2");
+        var json = (await h.RunAsync("task", "release", "T-1", "--json")).Json<List<TaskDto>>();
+
+        Assert.Equal(5, refused.ExitCode);
+        Assert.StartsWith("error[invalid_transition]: T-3 is in todo", refused.Error);
+        Assert.Equal((0, "Released: T-1, T-2."), (released.ExitCode, released.Out.Trim()));
+        Assert.NotNull(Assert.Single(json).ReleasedAt);
+    }
+
+    [Fact]
     public async Task Link_errors_have_their_exit_codes()
     {
         var (h, _) = await SetupAsync(1);

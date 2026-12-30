@@ -33,6 +33,25 @@ public class PullRequestToolTests
     }
 
     [Fact]
+    public async Task Release_tasks_over_mcp()
+    {
+        await using var app = await TestApp.StartAsync();
+        var (_, dev, tester) = await app.TwoAgentsAsync();
+        await using var _ = dev;
+        await using var __ = tester;
+        (await dev.CallAsync(McpToolNames.CreateTask, new { title = "Login" })).Ok<TaskDto>();
+        (await dev.CallAsync(McpToolNames.ReleaseTasks, new { tasks = new[] { "T-1" } })).Error(ErrorCodes.InvalidTransition);
+        foreach (var status in new[] { "doing", "review", "done" })
+        {
+            (await dev.CallAsync(McpToolNames.UpdateTaskStatus, new { id = "T-1", status })).Ok<TaskDto>();
+        }
+
+        var released = (await tester.CallAsync(McpToolNames.ReleaseTasks, new { tasks = new[] { "T-1" } })).Ok<List<TaskDto>>();
+
+        Assert.NotNull(Assert.Single(released).ReleasedAt);
+    }
+
+    [Fact]
     public async Task Errors_have_the_same_codes_as_rest()
     {
         await using var app = await TestApp.StartAsync();

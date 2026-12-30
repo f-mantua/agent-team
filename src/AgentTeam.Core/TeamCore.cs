@@ -31,6 +31,7 @@ public sealed class TeamCore
         Questions = new QuestionService(store, Time, Notifier, Messaging, Events);
         Permissions = new PermissionService(store, Time, Ids, Agents, Messaging, Events);
         Tasks = new TaskService(store, Time, Ids, Boards, Messaging, Events);
+        Releases = new ReleaseService(store, Time, Events);
         PullRequests = new PullRequestService(store, Time, Ids, Events);
         Contracts = new ContractService(store, Time, Messaging, Events);
         Reservations = new ReservationService(store, Time, Ids, Events);
@@ -57,6 +58,7 @@ public sealed class TeamCore
     public QuestionService Questions { get; }
     public PermissionService Permissions { get; }
     public TaskService Tasks { get; }
+    public ReleaseService Releases { get; }
     public PullRequestService PullRequests { get; }
     public ContractService Contracts { get; }
     public ReservationService Reservations { get; }

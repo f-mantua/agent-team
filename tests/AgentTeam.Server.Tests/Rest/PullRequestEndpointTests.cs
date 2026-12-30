@@ -25,6 +25,9 @@ public class PullRequestEndpointTests
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, string route, string pid, string url, params string[] tasks) =>
         client.PostJsonAsync(Api.P(route, pid), new PullRequestLinkRequest { Url = url, Tasks = tasks });
 
+    private static Task<HttpResponseMessage> ReleaseAsync(HttpClient client, string pid, params string[] tasks) =>
+        client.PostJsonAsync(Api.P(Routes.TasksRelease, pid), new ReleaseTasksRequest { Tasks = tasks });
+
     private static async Task<JsonObject> JsonAsync(HttpResponseMessage res)
     {
         Assert.Equal(200, (int)res.StatusCode);
@@ -99,6 +102,24 @@ public class PullRequestEndpointTests
     }
 
     [Fact]
+    public async Task Any_member_releases_tasks_in_done()
+    {
+        var (app, pid, _, dev) = await SetupAsync();
+        await using var _ = app;
+        await HttpAssert.ErrorAsync(await ReleaseAsync(dev, pid, "T-1"), 409, ErrorCodes.InvalidTransition);
+        await HttpAssert.ErrorAsync(await ReleaseAsync(dev, pid), 400, ErrorCodes.ValidationError);
+        foreach (var status in new[] { TaskState.Doing, TaskState.Review, TaskState.Done })
+        {
+            (await dev.PostJsonAsync(Api.P(Routes.TaskStatus, pid, ("taskId", "T-1")), new UpdateTaskStatusRequest { Status = status })).EnsureSuccessStatusCode();
+        }
+
+        var res = await ReleaseAsync(dev, pid, "T-1");
+
+        Assert.Equal(200, (int)res.StatusCode);
+        Assert.NotNull(Assert.Single(await res.ReadAsync<List<TaskDto>>()).ReleasedAt);
+    }
+
+    [Fact]
     public async Task A_board_link_reads_the_list_and_changes_nothing()
     {
         var (app, pid, human, dev) = await SetupAsync();
@@ -114,6 +135,7 @@ public class PullRequestEndpointTests
             board.DefaultRequestHeaders.Add("Origin", "http://localhost");
             await HttpAssert.ErrorAsync(await PostAsync(board, Routes.PullRequestLink, pid, Url, "T-2"), 401, ErrorCodes.Unauthorized);
             await HttpAssert.ErrorAsync(await PostAsync(board, Routes.PullRequestUnlink, pid, Url, "T-1"), 401, ErrorCodes.Unauthorized);
+            await HttpAssert.ErrorAsync(await ReleaseAsync(board, pid, "T-1"), 401, ErrorCodes.Unauthorized);
         }
         await HttpAssert.ErrorAsync(await app.Client.GetAsync(Api.P(Routes.PullRequests, pid), TestContext.Current.CancellationToken),
             401, ErrorCodes.Unauthorized);

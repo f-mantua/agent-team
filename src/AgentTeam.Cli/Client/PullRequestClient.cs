@@ -2,7 +2,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Client;
 
-/// <summary>The calls about pull requests (specs/011-task-pull-requests/contracts/pull-requests.md).</summary>
+/// <summary>The calls about pull requests and released tasks (specs/011-task-pull-requests/contracts/pull-requests.md).</summary>
 internal static class PullRequestClient
 {
     public static Task<PullRequestListDto> ListPullRequestsAsync(this TeamApiClient api, string projectId, CancellationToken ct) =>
@@ -13,6 +13,9 @@ internal static class PullRequestClient
 
     public static Task<LinkedPullRequestDto> UnlinkPullRequestAsync(this TeamApiClient api, string projectId, PullRequestLinkRequest request, CancellationToken ct) =>
         api.PostAsync<LinkedPullRequestDto>(Path(Routes.PullRequestUnlink, projectId), request, ct);
+
+    public static Task<List<TaskDto>> ReleaseTasksAsync(this TeamApiClient api, string projectId, IReadOnlyList<string> tasks, CancellationToken ct) =>
+        api.PostAsync<List<TaskDto>>(Path(Routes.TasksRelease, projectId), new ReleaseTasksRequest { Tasks = tasks }, ct);
 
     private static string Path(string route, string projectId) => Routes.Fill(route, ("projectId", projectId));
 }

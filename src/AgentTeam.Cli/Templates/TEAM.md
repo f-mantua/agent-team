@@ -149,7 +149,8 @@ team --as <name> pr list                    # what waits for a merge, and what n
 ```
 
 `done` means that the work is finished and approved; it may still wait for its merge. *Released* is a
-mark on a task in done: its work is on the main branch and nothing is left to do.
+mark on a task in done: its work is on the main branch and nothing is left to do. Set it with
+`team --as <name> task release T-3 T-4` only when you know that the work was merged.
 
 ## 8. Shared contracts
 
