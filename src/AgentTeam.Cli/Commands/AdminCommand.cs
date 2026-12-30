@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using AgentTeam.Cli.Client;
@@ -19,12 +18,7 @@ public static class AdminCommand
         if (!File.Exists(cert) && !File.Exists(key))
         {
             using var rsa = RSA.Create(3072);
-            var request = new CertificateRequest("CN=127.0.0.1",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
-            var san = new SubjectAlternativeNameBuilder();
-            san.AddIpAddress(IPAddress.Loopback);
-            request.CertificateExtensions.Add(san.Build());
-            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
-            using var generated = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddDays(365));
+            using var generated = CertificateRenewal.Issue(rsa, DateTimeOffset.UtcNow);
             WritePrivate(key,rsa.ExportPkcs8PrivateKeyPem());
             WritePrivate(cert,generated.ExportCertificatePem());
         }
@@ -101,6 +95,7 @@ public static class AdminCommand
         }));
         admin.Add(BindCredentials(factory));
         admin.Add(ResetHuman(factory));
+        admin.Add(CertificateRenewal.Build(factory));
         return admin;
     }
 
@@ -152,7 +147,7 @@ public static class AdminCommand
         return command;
     }
 
-    private static IDisposable Alone(string dir)
+    internal static IDisposable Alone(string dir)
     {
         try
         {

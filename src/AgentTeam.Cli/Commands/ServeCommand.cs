@@ -51,20 +51,9 @@ public static class ServeCommand
             if (enabled && (!Uri.TryCreate(ctx.Parse.GetValue(origin), UriKind.Absolute, out _) ||
                 (!compose && (ctx.Parse.GetValue(cert) == null || ctx.Parse.GetValue(key) == null))))
                 throw new CliException(ErrorCodes.ValidationError, "Supply --origin https://host:port, --cert and --key.");
-            X509Certificate2? LoadCertificate()
-            {
-                if (!enabled) return null;
-                try
-                {
-                    if (compose) return AdminCommand.ComposeCertificate(dir);
-                    return X509Certificate2.CreateFromPemFile(ctx.Parse.GetValue(cert)!,ctx.Parse.GetValue(key)!);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
-                {
-                    throw new CliException(ErrorCodes.ValidationError, "Cannot load TLS certificate or private key.");
-                }
-            }
-            using var certificate = LoadCertificate();
+            using var certificate = enabled
+                ? LoadCertificate(compose, dir, ctx.Parse.GetValue(cert), ctx.Parse.GetValue(key)) : null;
+            if (certificate != null) CertificateRenewal.CheckStartup(ctx, certificate, compose);
             if (compose && certificate != null)
             {
                 var probe = Directory.CreateDirectory(Path.Combine(dir, "probe")).FullName;
@@ -109,6 +98,18 @@ public static class ServeCommand
         command.Add(host);
         command.Add(dataDir);
         return command;
+    }
+
+    private static X509Certificate2 LoadCertificate(bool compose, string dir, string? cert, string? key)
+    {
+        try
+        {
+            return compose ? AdminCommand.ComposeCertificate(dir) : X509Certificate2.CreateFromPemFile(cert!, key!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            throw new CliException(ErrorCodes.ValidationError, "Cannot load TLS certificate or private key.");
+        }
     }
 
     /// <summary>True for localhost and loopback IPs; <paramref name="valid"/> says whether the value is an accepted address at all.</summary>
