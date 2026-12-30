@@ -6,7 +6,8 @@ What was checked about GitHub's `gh` command is at the end; the rest about GitHu
 ## What the project does today
 
 - A task reaches `done` only from `review` (`TaskService`). The move sends no message, so closing a task already wakes nobody.
-- Clients read task states as a fixed list (`TeamJson`), so an older CLI or runner refuses a state it does not know, such as merged.
+- Clients read task states as a fixed list (`TeamJson`), so an older CLI or runner refuses a state it does not know. They ignore a field they do not know.
+- An older server also fails on an unknown task state (`SqliteValues.ParseEnum`), but ignores unknown columns, tables and migrations.
 - References, `pr:` included, are set only when a task is created, and the board does not know the state of a PR.
 - The server usually runs in a container, which has neither the user's GitHub sign-in nor the `gh` command.
 - The runners and the console run on the user's PC as the user. A runner is plain code between model turns, so what it does there costs no tokens.
@@ -44,7 +45,7 @@ server. The server applies the closing rule.
 | Requirement | a | b | c | d |
 |---|---|---|---|---|
 | 1. Plain code, no model turn, no message that wakes an agent | Yes | Yes | Yes | Yes, when the human runs it; an agent that runs it is already in a turn |
-| 2. Closed (now: in merged) with PR and merge commit, only when all are merged | Yes | Yes | Yes | Yes |
+| 2. Closed (now: released) with PR and merge commit, only when all are merged | Yes | Yes | Yes | Yes |
 | 3. Closed without merge is shown, not closed | Yes | Yes | Yes | Yes |
 | 4. Catches up after the PC was off | Yes, at the next start | Yes, at the next start | Not alone | Yes, when run |
 | 5. Says when it is not up to date | Yes | Yes | Hard: silence looks like "nothing new" | Yes |
@@ -90,13 +91,19 @@ Recorded by the architect on 2026-12-30 with `gh api -i repos/f-mantua/agent-tea
 
 - **Decision**: the server, in one write, on facts reported by the CLI.
 - **Rationale**: two checks at once cannot both record a merge, and another way of noticing a merge can report the same facts.
-- **Rejected**: the CLI moves the tasks with the existing command. Two runners would race, and every client would need the rule.
+- **Rejected**: the CLI releases the tasks with the existing command. Two runners would race, and every client would need the rule.
 
-### How the state is shown to older clients
+### What comes after done
 
-- **Decision** (architect): a compatible addition. The client declares the version it knows in a header, and the server shows `done` to those below 2.1.
-- **Rationale**: clients released so far send no version, so "no header" identifies them exactly.
-- **Rejected**: a new major version, which would force every CLI and runner to be updated together with the server.
+- **Decision** (human): a mark, Released, on the task in done.
+- **Rationale**: older clients and older servers ignore it, so nothing is translated or refused, and going back to an older server needs no backup.
+- **Rejected**: a new state `merged`, planned first. Older clients would need a translation, and an older server could not read the database any more.
+
+### When a mark counts
+
+- **Decision**: while the task is in done and its state has not changed after the mark was set.
+- **Rationale**: an older server reopens a task without clearing a column it does not know. Without this rule the old mark would come back when the task is done again.
+- **Rejected**: deleting outdated marks at start, a second place with the same rule.
 
 ### How runners on one PC avoid double checks
 

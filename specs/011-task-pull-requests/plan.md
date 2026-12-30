@@ -2,12 +2,12 @@
 
 **Branch**: `docs/t88-pr-link-spec` (documents) | **Date**: 2026-12-30 | **Spec**: [spec.md](spec.md)
 
-**Input**: the spec with the human's four decisions of 2026-12-30, and the architect's decision on compatibility.
+**Input**: the spec with the human's four decisions of 2026-12-30. Changed the same day: Released is a mark on a task in done, not a state. No code before the architect has reviewed this version.
 
 ## Summary
 
 The server keeps the PRs linked to tasks and the last known state of each. It gets facts about them ("merged, with this
-commit") and applies one rule that moves finished tasks to the new state `merged`. It never contacts GitHub.
+commit") and applies one rule that marks finished tasks as Released. It never contacts GitHub.
 
 The facts come from the user's PC: `team pr check` reads each PR through the signed-in `gh` and reports to the server.
 The periodic check is the same code on a timer, beside a runner or the console.
@@ -18,7 +18,7 @@ The periodic check is the same code on a timer, beside a runner or the console.
 
 **Primary Dependencies**: none new. `gh` is an optional program on the user's PC, found on PATH at run time
 
-**Storage**: SQLite, migration `0008_pull_requests.sql` (0008 is free on every branch known here)
+**Storage**: SQLite, migrations `0008_task_released.sql` (one nullable column) and `0009_pull_requests.sql` (new tables). Both numbers are free on every branch known here
 
 **Testing**: xUnit v3 on Microsoft Testing Platform, `FakeTimeProvider`, `InMemoryTeamStore`, Playwright for the board, a fake `gh` program that gives the recorded answers of research.md for end to end. No test contacts GitHub
 
@@ -37,11 +37,11 @@ The periodic check is the same code on a timer, beside a runner or the console.
 | Principle | How the plan meets it |
 |---|---|
 | I. Protocol-First | Protocol 2.1, a minor version, is written in `docs/protocol/v2.md` before the code |
-| II. One Core, thin adapters | Linking, the closing rule and the marks are in Core. The CLI only reads `gh` and reports. Showing `done` to an older client is presentation, so it stays in the server's REST adapter |
-| III. Agent-Agnostic | Linking, unlinking and listing exist in CLI and MCP. **Exception**: checking is CLI only, see Complexity Tracking |
-| IV. TDD | In `tasks.md` each test task will come before its implementation |
+| II. One Core, thin adapters | Linking, the closing rule and the marks are in Core. Whether a mark counts is decided there too. The CLI only reads `gh` and reports |
+| III. Agent-Agnostic | Linking, unlinking, listing and releasing by hand exist in CLI and MCP. **Exception**: checking is CLI only, see Complexity Tracking |
+| IV. TDD | In `tasks.md` each test task comes before its implementation |
 | V. Local-First, YAGNI | `gh` is optional: without it everything works except the check. No provider abstraction for other hosts, only a place to add one |
-| VI. Durability | Links, removals and moves are in the task history and are events. PRs are not deleted |
+| VI. Durability | Links, removals and releases are in the task history and are events. PRs are not deleted |
 | VII. Human in Command | Only the human turns the periodic check on. A person's move is never overwritten |
 | VIII. Maintainability | Seven files involved are over 400 lines or near it: see "Files that must not grow" |
 
@@ -52,10 +52,10 @@ Checked again after the design: same result, one exception.
 Details: [data-model.md](data-model.md), [contracts/pull-requests.md](contracts/pull-requests.md). Choices and
 alternatives: [research.md](research.md).
 
-1. **One write decides.** Recording a merge and moving its tasks happen in one database write, which also makes two checks at once harmless.
-2. **Only a new merge moves a task.** The rule runs when a PR changes to merged, never on a PR already recorded. That covers repeated checks and reopened tasks with no extra memory.
-3. **Links in the history need no new shape.** An assignment is already a history entry whose state does not change, with a reason. A link and a removal use the same form.
-4. **Older clients.** The client sends the protocol version it knows. Without it, or below 2.1, the server writes `done` where the state is `merged`.
+1. **One write decides.** Recording a merge and releasing its tasks happen in one database write, which also makes two checks at once harmless.
+2. **Only a new merge releases a task.** The rule runs when a PR changes to merged, never on a PR already recorded. That covers repeated checks and reopened tasks with no extra memory.
+3. **Links in the history need no new shape.** An assignment is already a history entry whose state does not change, with a reason. A link, a removal and a release use the same form.
+4. **The mark is only a time.** `releasedAt` on the task, valid while the task stays in done. PR and commit are on the link and in the history, so they are not stored twice. Clients and servers that do not know the field see a task in done.
 5. **The PC agrees with itself through a file.** Several runners share a lock and the time of the last check in the data folder, so the check runs once per PC even while the server is restarting.
 
 ## Project Structure
@@ -72,11 +72,13 @@ specs/011-task-pull-requests/
 ### Source Code
 
 ```text
-src/AgentTeam.Contracts/         Enums.cs (Merged, version 2.1), Dtos/PullRequests.cs, Dtos/Tasks.cs, Routes.cs
+src/AgentTeam.Contracts/         Enums.cs (version 2.1), Dtos/PullRequests.cs, Dtos/Tasks.cs, Routes.cs
 src/AgentTeam.Core/              Domain/PullRequestAddress.cs, Services/PullRequestService.cs, Services/MergeRule.cs,
-                                 Services/TaskService.cs (two transitions), Abstractions/IStore.cs
-src/AgentTeam.Storage.Sqlite/    Migrations/0008_pull_requests.sql, Repositories/SqlitePullRequestRepository.cs
-src/AgentTeam.Server/            Rest/PullRequestsEndpoints.cs, Rest/OlderClients.cs, Mcp/PullRequestTools.cs,
+                                 Services/TaskRelease.cs (when a mark counts, releasing by hand),
+                                 Services/TaskService.cs (reopening clears the mark), Abstractions/IStore.cs
+src/AgentTeam.Storage.Sqlite/    Migrations/0008_task_released.sql, Migrations/0009_pull_requests.sql,
+                                 Repositories/SqliteTaskRepository.cs, Repositories/SqlitePullRequestRepository.cs
+src/AgentTeam.Server/            Rest/PullRequestsEndpoints.cs, Rest/TasksEndpoints.cs, Mcp/PullRequestTools.cs,
                                  Board/wwwroot/pullrequests.js, kanban.js, detail.js
 src/AgentTeam.Cli/               PullRequests/{GitHubReader,PullRequestCheck,PeriodicCheck,CheckTurn}.cs,
                                  Client/PullRequestClient.cs, Commands/PullRequestCommands.cs, Commands/TaskCommands.cs
@@ -95,30 +97,25 @@ tests/                           beside each project, plus tests/AgentTeam.E2E.T
 | `InMemoryTeamStore.cs` | 501 | The new repository's test double is its own file |
 | `TeamApiClient.cs` | 467 | `PullRequestClient` is a separate type that uses the client |
 | `ConsoleHost.cs` | 338 | One call |
-| `TaskService.cs` | 305 | Only the table of allowed moves changes |
+| `TaskService.cs` | 305 | Reopening clears the mark, and the task sent out gets one field. Releasing is a type of its own |
 
 T-72 and the other refactorings may move these numbers. They are measured again when each slice starts.
 
-## Tests for older clients (asked by the architect)
+## Tests for older versions
 
-A request without the version header stands for every client released so far. For REST:
+Nothing is translated for older versions, so the tests prove that nothing is needed:
 
-1. Reads a task in merged, alone, in a list and on the board: it gets `done`, also in the history and as the last change.
-2. Filters by `done`: it gets the tasks in done and in merged.
-3. Moves a task to merged: refused with `client_too_old`. The task does not change, and the message says to update.
-4. Reopens a task in merged: it works, as from done.
-5. The same requests with version 2.1 get and accept `merged`. A malformed version counts as an older client.
-6. The answer to an older client is read by the 2.0 form of the task type, kept in the tests, to prove that it can be parsed.
-
-The CLI of today refuses the word `merged` by itself before it asks the server, listing the states it knows. That is
-clear enough, and cannot be changed in versions already released.
+1. **Older client**: the 2.0 form of the task type, kept in the tests, reads a released task alone, in a list and in the board view, and finds it in done.
+2. **Older client reopens** a released task: it works, and the mark is gone.
+3. **Older server**: on a database with both migrations and a released task, the task statements of today, kept in the tests, read, add and change tasks.
+4. **Forward again**: a task reopened and finished by those older statements is not shown as released, although the column still has a time. One that was not touched still is.
+5. By hand, before the release: the previous server version on a copy of a real database (quickstart.md).
 
 ## Contact points with T-61
 
 T-88 does not grow for it. T-61 finds here:
 
-- `merged` as one of the states that end a task. Its "closed with a reason" must be designed together with it: same column or not, same reopening, same treatment in dependencies and in "hide finished";
-- one function that says whether a state counts as finished, introduced here and used by dependencies and the board, to extend instead of copying;
+- a mark on a task in done, which leaves the states alone. Its "closed with a reason" can follow the same pattern: same reopening, and a place on the board beside the released ones;
 - the task's `mergeStatus`, from which it can write the line "PR not merged yet".
 
 ## Slices
@@ -127,19 +124,22 @@ Each slice is handed off on its own, with its tests green and useful as it is.
 
 | Slice | Content | Requirements | Size (estimate) |
 |---|---|---|---|
-| 1a | Protocol 2.1, the state merged by hand, older clients, CLI, MCP and the board column | FR-024 to FR-027 | S |
+| 1a | Protocol 2.1, the mark Released by hand, tests for older versions, CLI, MCP, and the released tasks apart on the board | FR-024 to FR-027 | S |
 | 1b | Links, marks, the list on board and CLI, text for agents in `TEAM.md` | FR-001 to FR-011 | M |
 | 2 | Reading `gh`, `team pr check`, the closing rule | FR-012 to FR-015, FR-017 to FR-023 | M |
 | 3 | The periodic check, its switch, `team doctor` | FR-016 | S |
 
 1a starts with the server, CLI and MCP. The board parts of 1a and 1b touch `kanban.js` and `detail.js`, and are made after
-T-59 and T-89 are merged (architect's decision).
+T-59 and T-89 are merged (architect's decision). Until then the board shows released tasks in done, as an older one does.
+
+**The released tasks on the board**: the last column, Released, closed by default. Closed, it is narrow and shows only the
+number; open, it lists the tasks, latest first. It closes again when the page is reloaded, as "hide done" does. A separate archive page was
+rejected: it needs navigation of its own and hides how much was released.
 
 ## Risks
 
-- **What `gh` prints** may differ between versions. The reader accepts only the fields it needs, treats everything else as "unexpected answer" and moves nothing. The architect recorded real answers (research.md). A draft and a missing connection could not be reproduced, so their tests rest on what is documented.
+- **What `gh` prints** may differ between versions. The reader accepts only the fields it needs, treats everything else as "unexpected answer" and changes no task. The architect recorded real answers (research.md). A draft and a missing connection could not be reproduced, so their tests rest on what is documented.
 - **An old runner beside a new server** goes on working, but does not check PRs. The board then says that the state is not up to date.
-- **Database**: once a task is in merged, an older server cannot read it. Going back to an older version needs the backup, and the release notes say so.
 
 ## Complexity Tracking
 

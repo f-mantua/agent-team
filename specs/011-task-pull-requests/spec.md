@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft. On 2026-12-30 the human accepted decisions 1 to 3 and proposed decision 4, and the architect agreed. The architect approved the plan the same day.
+**Status**: Draft. On 2026-12-30 the human accepted decisions 1 to 3 and chose decision 4: a mark named Released, not a new state. The architect reviews the changed plan before any code is written.
 
 **Input**: T-88, "Link a PR to its tasks: show it on the board, and close the tasks after the merge without using tokens"
 
@@ -14,27 +14,28 @@ The human cannot see on the board that a task is finished and its pull request (
 merge nobody updates the task. This feature:
 
 1. links PRs to tasks, and shows on the board which ones wait for the human's merge;
-2. notices the merge with plain code, never with a model turn, and moves the finished tasks to a new state, **merged**.
+2. notices the merge with plain code, never with a model turn, and marks the finished tasks as **Released**.
 
-| State | Meaning | Who moves a task there |
+| On the board | Meaning | Who does it |
 |---|---|---|
 | review | The team is checking the work | The agent, as today |
 | done | The work is finished and approved. With an open PR, it waits for the human's merge | The team, as today |
-| **merged** (new) | The PR is merged: nothing is left to do | Plain code, or a person or an agent by hand |
+| done, **Released** (new mark) | The PR is merged: nothing is left to do. The board shows these tasks apart | Plain code, or a person or an agent by hand |
 
-A task without a PR ends in done, as today.
+A task without a PR ends in done, as today. It is released only if somebody marks it.
 
 ## Decisions
 
 | # | Question | Decision | Why | Requirements |
 |---|---|---|---|---|
 | 1 | How is a merge noticed? | **d, then a**: first a command that checks all linked PRs, then the same check run periodically on the user's PC | No new credential, no public address, works with private repositories. The command is useful alone, and the periodic check only calls it | FR-014 to FR-016 |
-| 2 | Which tasks does a merge move? | **Only tasks in review or done**. A task in todo, doing or blocked is not moved, and is shown to the human as "PR merged, task still open" | A task delivered in slices is in doing when its first PR is merged: closing it would hide the remaining work | FR-018, FR-020 |
+| 2 | Which tasks does a merge release? | **Only tasks in review or done**. A task in todo, doing or blocked does not change, and is shown to the human as "PR merged, task not released" | A task delivered in slices is in doing when its first PR is merged: closing it would hide the remaining work | FR-018, FR-020 |
 | 3 | Is the periodic check on from the start? | **Off until the human turns it on**, once per project | It contacts GitHub in the background with the human's own sign-in | FR-016 |
-| 4 | Is there a state after done? | **Yes, merged** (proposed by the human) | Done then says "finished, still to be merged", and merged says "nothing left". Review keeps one meaning: work being checked | FR-007, FR-018, FR-024 to FR-027 |
+| 4 | What comes after done? | **A mark, Released, on the task in done** (chosen by the human). Not a new state | The board gets lighter, and done alone says "finished, still to be merged". Older servers, CLIs and runners ignore the mark and see done, so going back to an older version needs no backup | FR-007, FR-018, FR-024 to FR-027 |
 
-The human accepted decision 2 as "only tasks in review", before the state merged was proposed. Done is added because it
-is now the usual state before a merge. Review stays, for a PR merged before anybody moved its task to done.
+The human accepted decision 2 as "only tasks in review", before anything after done was proposed. Done is added
+because it is the usual state before a merge. Review stays, for a PR merged before anybody moved its task to done: that
+task moves to done and is released in one step.
 
 The options for decision 1, compared in full in [research.md](research.md):
 
@@ -60,34 +61,35 @@ its four tasks.
 **Acceptance Scenarios**:
 
 1. **Given** a task in done, **When** an agent links an open PR to it, **Then** the card and the detail say "waiting for merge" with a link to the PR.
-2. **Given** one task in review, one in done with an open PR, one in done without a PR and one in merged, **When** the human looks at the board, **Then** the four are clearly different.
+2. **Given** one task in review, one in done with an open PR, one in done without a PR and one released, **When** the human looks at the board, **Then** the four are clearly different.
 3. **Given** one PR linked to four tasks in done, **When** the human opens the list of PRs waiting for a merge, **Then** the PR is there once, with the four tasks.
 4. **Given** a task in done with two PRs, one merged and one open, **When** the human opens the detail, **Then** both are there, each with its own state, and the task waits for a merge.
 5. **Given** an address that is not https, or contains markup or a user name, **When** somebody links it, **Then** it is refused, the error says why, and the task does not change.
 6. **Given** a wrong link, **When** somebody removes it, **Then** the mark disappears and the history shows who linked and who removed it.
 7. **Given** a task in doing or review with an open PR, **When** the human looks at the board, **Then** the PR is shown, but the task is not marked as waiting for merge.
-8. **Given** a task in done whose PR was merged, **When** somebody moves it to merged by hand, **Then** it leaves the list, and the history shows who moved it.
+8. **Given** a task in done whose PR was merged, **When** somebody marks it Released by hand, **Then** it leaves the list, and the history shows who marked it.
+9. **Given** ten released tasks, **When** the human opens the board, **Then** they do not fill the done column: their number is visible, and one action shows them.
 
 ---
 
-### User Story 2 - Merged work moves by itself when I ask for a check (Priority: P1)
+### User Story 2 - Merged work is released when I ask for a check (Priority: P1)
 
-After merging, the human runs one command. Every task finished by a merged PR moves to merged.
+After merging, the human runs one command. Every task finished by a merged PR is released.
 
 **Why this priority**: it ends the manual clean-up, and is the part the periodic check builds on.
 
 **Independent Test**: with a simulated GitHub, merge a PR linked to one task in done and one in review, and run the check
-twice. Both tasks are in merged after the first run, the second changes nothing, and no agent received a message.
+twice. Both tasks are in done and released after the first run, the second changes nothing, and no agent received a message.
 
 **Acceptance Scenarios**:
 
-1. **Given** a task in done, or still in review, whose only PR was merged, **When** the check runs, **Then** the task is in merged, and the history shows the PR, the merge commit and that it was automatic.
-2. **Given** a task in done with two PRs, **When** only one is merged, **Then** the task stays in done; **When** the second is merged too, **Then** it is in merged.
+1. **Given** a task in done, or still in review, whose only PR was merged, **When** the check runs, **Then** the task is in done and released, and the history shows the PR, the merge commit and that it was automatic.
+2. **Given** a task in done with two PRs, **When** only one is merged, **Then** the task is not released; **When** the second is merged too, **Then** it is.
 3. **Given** a PR closed without a merge, **When** the check runs, **Then** its tasks do not move and are shown as needing the human.
 4. **Given** a merge already recorded, **When** the check runs again, **Then** no task, history or event changes.
-5. **Given** a task in merged that is reopened and later reaches done again, **When** the check runs, **Then** the old merge does not move it a second time.
-6. **Given** a task in doing or blocked whose PR was merged, **When** the check runs, **Then** the task does not move and is shown as "PR merged, task still open".
-7. **Given** GitHub is not reachable, or nobody is signed in, **When** the check runs, **Then** it says so, moves nothing, and the board says since when the state is not up to date.
+5. **Given** a released task that is reopened and later reaches done again, **When** the check runs, **Then** it has no mark, and the old merge does not release it a second time.
+6. **Given** a task in doing or blocked whose PR was merged, **When** the check runs, **Then** the task does not change and is shown as "PR merged, task not released".
+7. **Given** GitHub is not reachable, or nobody is signed in, **When** the check runs, **Then** it says so, changes no task, and the board says since when the state is not up to date.
 
 ---
 
@@ -97,12 +99,12 @@ With the periodic check on, tasks follow their PRs within minutes. After the PC 
 
 **Why this priority**: it removes the last manual step, but needs story 2.
 
-**Independent Test**: turn the check on, merge a PR while nothing runs, start the team. The task is in merged after the
+**Independent Test**: turn the check on, merge a PR while nothing runs, start the team. The task is released after the
 first check, with no model turn and no message.
 
 **Acceptance Scenarios**:
 
-1. **Given** the check is on and the team runs on the PC, **When** a linked PR is merged, **Then** its finished tasks are in merged within 10 minutes.
+1. **Given** the check is on and the team runs on the PC, **When** a linked PR is merged, **Then** its finished tasks are released within 10 minutes.
 2. **Given** PRs merged while the PC was off, **When** the team starts, **Then** the first check records all of them.
 3. **Given** several agents run on the same PC, **When** a check is due, **Then** it is made once, not once per agent.
 4. **Given** no linked PR is open, **When** a check is due, **Then** GitHub is not contacted.
@@ -111,16 +113,17 @@ first check, with no model turn and no message.
 
 ### Edge Cases
 
-- **Merged before it was linked**: the next check records the merge like any other, so a task in review or done moves to merged.
-- **A task reaches review or done with only PRs merged earlier** (the next slice is ready, its PR not linked yet): it does not move by itself, because only a merge recorded while the task is in review or done moves it. It is shown as "PR merged, task still open".
-- **A task was in done before this feature**: it stays there. Nothing is converted.
+- **Merged before it was linked**: the next check records the merge like any other, so a task in review or done is released.
+- **A task reaches review or done with only PRs merged earlier** (the next slice is ready, its PR not linked yet): it is not released by itself, because only a merge recorded while the task is in review or done does that. It is shown as "PR merged, task not released".
+- **A task was in done before this feature**: it stays there without the mark. Nothing is converted. Several can be marked by hand with one command.
 - **The board hides finished tasks**: a task in done that waits for a merge is not hidden with them.
-- **A task depends on one in done or merged**: both count as finished, as done does today.
+- **A task depends on a released one**: it is in done, so it counts as finished, as today.
+- **The server goes back to an older version, and later forward again**: the older one shows released tasks as done. Afterwards the marks are still there, except on tasks that were reopened meanwhile.
 - **A closed PR is reopened**: the command sees it and it counts as open again. The periodic check reads only open PRs, so it does not notice.
 - **A draft PR**: it is shown as a draft, and does not wait for a merge.
 - **A PR that GitHub does not show** (deleted, or no access): that PR says it could not be checked. The others are checked normally.
 - **Two checks at once, or somebody moves the task meanwhile**: the merge is recorded once, and a person's move is never overwritten.
-- **A PR on another host**: it can be linked and is shown as "not checked automatically". Its tasks are moved to merged by hand.
+- **A PR on another host**: it can be linked and is shown as "not checked automatically". Its tasks are released by hand.
 - **The same PR written in two ways** (its files page, a trailing slash): it is one PR.
 
 ## Requirements *(mandatory)*
@@ -141,7 +144,7 @@ first check, with no model turn and no message.
 - **FR-007**: A task in done MUST be marked "waiting for merge" when it has at least one open PR, and no linked PR is a draft, closed without a merge, or impossible to check. A PR linked but not checked yet counts as open.
 - **FR-008**: The card and the detail MUST show the mark, and each PR with its state (not checked yet, open, draft, merged, closed without merge, could not be checked) and a link. The difference MUST NOT rely on colour alone.
 - **FR-009**: The human MUST be able to see in one place, on the board and in the CLI, all PRs waiting for a merge, each once with its tasks.
-- **FR-010**: The same place MUST show what needs the human: PRs closed without a merge, and tasks not in merged although all their PRs are ("PR merged, task still open").
+- **FR-010**: The same place MUST show what needs the human: PRs closed without a merge, and tasks not released although all their PRs are merged ("PR merged, task not released").
 - **FR-011**: The board MUST show when the state of the PRs was last checked successfully. While a linked PR that can be checked is open and that time is missing or more than 15 minutes old, it MUST say that the state is not up to date.
 
 **Noticing a merge**
@@ -153,28 +156,28 @@ first check, with no model turn and no message.
 - **FR-016**: The human MUST be able to turn a periodic check on and off for the project; it is off by default. While on, it MUST run at the start of the team and then every 5 minutes, once per PC, as long as an agent's runner or the console runs there. No agent may turn it on.
 - **FR-017**: A check MUST NOT contact GitHub when it has no PR to read (the command reads those not merged yet, the periodic check only the open ones), and MUST contact only GitHub, whatever address was linked.
 
-**Moving to merged**
+**Releasing**
 
-- **FR-018**: When a merge is recorded for a task in review or done and all its PRs are merged, the task MUST move to merged.
-- **FR-019**: The history of that move MUST show the PRs, the merge commits, that it was automatic, and who ran the check.
-- **FR-020**: A task in todo, doing or blocked MUST NOT be moved by a merge. A PR closed without a merge MUST NOT move any task.
-- **FR-021**: A merge MUST be recorded once. Repeating a check, or running two at once, MUST NOT add history or events, nor move again a task that somebody reopened.
-- **FR-022**: When GitHub cannot be reached, refuses the sign-in or answers something unexpected, nothing MUST be moved, and the last known state MUST stay visible with its time.
-- **FR-023**: The rule that moves a task to merged MUST be the same whatever reports the merge, so that another way of noticing it can be added later.
+- **FR-018**: When a merge is recorded for a task in review or done and all its PRs are merged, the task MUST be marked Released. A task in review MUST move to done in the same step.
+- **FR-019**: The history MUST show the PRs, the merge commits, that it was automatic, and who ran the check.
+- **FR-020**: A task in todo, doing or blocked MUST NOT be changed by a merge. A PR closed without a merge MUST NOT change any task.
+- **FR-021**: A merge MUST be recorded once. Repeating a check, or running two at once, MUST NOT add history or events, nor release again a task that somebody reopened.
+- **FR-022**: When GitHub cannot be reached, refuses the sign-in or answers something unexpected, no task MUST change, and the last known state MUST stay visible with its time.
+- **FR-023**: The rule that releases a task MUST be the same whatever reports the merge, so that another way of noticing it can be added later.
 
-**The state merged**
+**The mark Released**
 
-- **FR-024**: Merged MUST be a task state on every surface: CLI, MCP, board, filters and history. On the board it MUST have its own column after done.
-- **FR-025**: A person or an agent MUST be able to move a task from done to merged by hand. A task in merged MUST be reopenable like one in done. Moving a task to merged MUST NOT send a message.
-- **FR-026**: Every rule that treats done as finished MUST treat merged the same way: dependencies, and hiding finished tasks. A task in done that waits for a merge MUST stay visible.
-- **FR-027**: An older CLI or runner that does not know the state MUST keep working: it sees a task in merged as done, and can reopen it like one in done. When it tries to move a task to merged, it MUST be refused with an error that says it must be updated.
+- **FR-024**: Released MUST be a mark, with its time, on a task in done. It MUST NOT be a state. CLI, MCP, board and history MUST show it. Every rule about done MUST apply to a released task unchanged.
+- **FR-025**: A person or an agent MUST be able to mark tasks in done as Released by hand, several at once. Reopening a task MUST remove the mark. Marking MUST NOT send a message.
+- **FR-026**: The board MUST show released tasks apart from the others in done. By default it MUST show only how many they are, and list them, latest first, with one action. A task in done that waits for a merge MUST stay visible when finished tasks are hidden.
+- **FR-027**: An older CLI, runner or server MUST keep working, and see a released task as a task in done. Going back to an older server MUST NOT need a backup.
 
 ### Relation to T-61 (task closing status)
 
 - The two are independent: either can be built first, and neither needs the other.
 - T-61 shows what is missing to close a task and leaves GitHub out. This feature supplies one line of that list, "PR not merged yet", and never sets the verdicts, the test result or the current commit of T-61.
-- A merge moves a task to merged even when T-61's list has open lines, since T-61 decided that nothing blocks a move. The human who merged has decided.
-- T-61 also ends tasks "with a reason" (fixed elsewhere, no longer needed), shown differently from done. That is not merged: the ways a task can end must be designed as one set, whichever is built first.
+- A merge releases a task even when T-61's list has open lines, since T-61 decided that nothing blocks closing a task. The human who merged has decided.
+- T-61 also ends tasks "with a reason" (fixed elsewhere, no longer needed), shown differently from done. That is not Released. How the board shows the ways a task can end must be designed as one set, whichever is built first.
 - Whichever is built second uses the other's place in the task detail, instead of adding a second one.
 
 ### Key Entities
@@ -188,20 +191,21 @@ first check, with no model turn and no message.
 ### Measurable Outcomes
 
 - **SC-001**: The human finds every PR that waits for a merge within 10 seconds of opening the board.
-- **SC-002**: With the periodic check on and the team running, 95% of merges move their finished tasks within 10 minutes. A task whose PRs are all merged is either in merged or shown to the human.
-- **SC-003**: From the merge to the state merged, there are no model turns and no messages to agents.
+- **SC-002**: With the periodic check on and the team running, 95% of merges release their finished tasks within 10 minutes. A task whose PRs are all merged is either released or shown to the human.
+- **SC-003**: From the merge to the mark Released, there are no model turns and no messages to agents.
 - **SC-004**: Ten checks in a row after a merge leave the same tasks, history and events as one.
-- **SC-005**: No task is ever moved while GitHub cannot be reached, and the board says so within 15 minutes.
+- **SC-005**: No task ever changes because of a merge while GitHub cannot be reached, and the board says so within 15 minutes.
 - **SC-006**: A search of the server's data, the board and all logs, after successful and failed checks, finds no GitHub credential.
 - **SC-007**: A project that links no PR causes no contact with GitHub, and its tasks end in done as before.
+- **SC-008**: After going back to the previous server version and forward again, every task can be read in both, and no task was lost or changed.
 
 ## Assumptions
 
 These are choices made while writing, not decisions of the human.
 
-1. **Done means approved by the team.** Who moves a task from review to done does not change. If nobody does before the merge, the merge moves it from review.
-2. **A report of a merge is trusted like any other change to a task.** Any agent can move a task to done and to merged by hand, so a false report gives it no new power, and the history names who made it.
-3. **The new state is a compatible addition to the protocol** (a minor version; the architect's decision): a client says which version it knows, and one that does not know merged is shown done. It is written in `docs/protocol/` before the code, and the plan includes tests with an older client.
+1. **Done means approved by the team.** Who moves a task from review to done does not change. If nobody does before the merge, the merge does it.
+2. **A report of a merge is trusted like any other change to a task.** Any agent can move a task to done and release it by hand, so a false report gives it no new power, and the history names who made it.
+3. **The mark is a new optional field**, so the protocol gets a minor version. Older clients ignore fields they do not know, as the protocol already demands. It is written in `docs/protocol/` before the code.
 4. Only PRs on github.com are checked. Its enterprise servers and other hosts are not.
 5. The PR's title is not read or shown: the titles of its tasks are enough, and it is less untrusted text.
 6. A PR mentioned in a message or in the references of an older task does not become a link by itself.
@@ -212,6 +216,6 @@ These are choices made while writing, not decisions of the human.
 
 | Slice | Content | Needs |
 |---|---|---|
-| 1 | The state merged, moved by hand, and story 1: links, marks and the list | Nothing |
-| 2 | Story 2: the check command and the automatic move to merged (option d) | Slice 1 |
+| 1 | The mark Released, set by hand, and story 1: links, what waits for a merge, and the list | Nothing |
+| 2 | Story 2: the check command and the automatic mark (option d) | Slice 1 |
 | 3 | Story 3: the periodic check (option a) | Slice 2 |
