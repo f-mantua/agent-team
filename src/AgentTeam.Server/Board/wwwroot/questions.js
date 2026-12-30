@@ -1,3 +1,4 @@
+import { createRowGuard } from './row-guard.js';
 // Questions: the list of open questions to the human with their controls (specs/007-board-v2/contracts/board-ui.md
 // "Questions view"), used by the Questions view and by the agent view. A permission is answered with Yes/No, a question
 // with Yes/No or text; without an answer token the row shows the terminal command instead. Rows are kept between refreshes (what
@@ -72,7 +73,16 @@ export function failureText(error) {
 export function createQuestionList(deps) {
   const list = el('ul', { className: 'question-rows', testid: 'questions-list' });
   const rows = new Map();
+  const guard = createRowGuard(list);
   let canAnswer = false;
+
+  function remove(id) {
+    const row = rows.get(id);
+    if (!row) return;
+    guard.guardFrom(row.li);
+    row.li.remove();
+    rows.delete(id);
+  }
 
   function buildRow(item) {
     const q = item.question;
@@ -106,6 +116,11 @@ export function createQuestionList(deps) {
     function setBusy(busy) {
       row.sending = busy;
       setAnswerBusy(controls, busy);
+    }
+
+    function choose(text) {
+      if (guard.moved(li)) return showError('Questions moved. Check the question and try again.');
+      return send(text);
     }
 
     async function send(text) {
@@ -159,7 +174,7 @@ export function createQuestionList(deps) {
 
     /** Answer controls with an answer token, the terminal command without (also for a link found expired). */
     row.renderControls = () => {
-      replaceChildren(controls, canAnswer ? answerControls(row.item.kind === 'permission', send) : commandControls());
+      replaceChildren(controls, canAnswer ? answerControls(row.item.kind === 'permission', send, choose) : commandControls());
       if (row.sending) setBusy(true);
     };
     row.tick = (now) => {
@@ -183,10 +198,7 @@ export function createQuestionList(deps) {
       else row.tick(now);
     }
     // FR-002: a permission whose time is up ends here at once (the server's list and `question.closed` come later, 5-10 s).
-    for (const id of ended) {
-      rows.get(id)?.li.remove();
-      rows.delete(id);
-    }
+    for (const id of ended) remove(id);
     if (ended.length > 0) deps.onExpired?.(ended);
   }, 1000);
 
@@ -205,16 +217,15 @@ export function createQuestionList(deps) {
       canAnswer = answerable;
       const now = Date.now();
       const open = questions.filter(item => !timeIsUp(item, now));
+      const changed = Array.from(list.children).find((li, i) => rows.get(open[i]?.question.id)?.li !== li);
+      if (changed) guard.guardFrom(changed);
       reconcileRows(list, rows, open, item => item.question.id, buildRow, (row, item) => {
         row.item = item;
         if (accessChanged) row.renderControls();
       });
     },
     /** Drops a row at once (after our own answer; the next refresh would too). */
-    remove(id) {
-      rows.get(id)?.li.remove();
-      rows.delete(id);
-    },
+    remove,
   };
 }
 

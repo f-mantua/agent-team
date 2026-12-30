@@ -1,6 +1,6 @@
 import { el } from './dom.js';
 
-export function answerControls(permission, send) {
+export function answerControls(permission, send, choose) {
   function button(id, label, action, primary = false) {
     const node = el('button', { className: primary ? 'button primary' : 'button',
       testid: 'q-' + id, text: label, attrs: { type: 'button' } });
@@ -9,8 +9,8 @@ export function answerControls(permission, send) {
   }
 
   const prefix = permission ? '' : 'quick-';
-  const yes = button(prefix + 'yes', 'Yes', () => send('yes'), permission);
-  const no = button(prefix + 'no', 'No', () => send('no'));
+  const yes = button(prefix + 'yes', 'Yes', () => choose('yes'), permission);
+  const no = button(prefix + 'no', 'No', () => choose('no'));
   if (permission) return [yes, no];
 
   const input = el('input', { className: 'q-input', testid: 'q-input',
