@@ -17,5 +17,8 @@ internal static class PullRequestClient
     public static Task<List<TaskDto>> ReleaseTasksAsync(this TeamApiClient api, string projectId, IReadOnlyList<string> tasks, CancellationToken ct) =>
         api.PostAsync<List<TaskDto>>(Path(Routes.TasksRelease, projectId), new ReleaseTasksRequest { Tasks = tasks }, ct);
 
+    public static Task<PullRequestReportDto> ReportPullRequestsAsync(this TeamApiClient api, string projectId, PullRequestReportRequest report, CancellationToken ct) =>
+        api.PostAsync<PullRequestReportDto>(Path(Routes.PullRequestReports, projectId), report, ct);
+
     private static string Path(string route, string projectId) => Routes.Fill(route, ("projectId", projectId));
 }

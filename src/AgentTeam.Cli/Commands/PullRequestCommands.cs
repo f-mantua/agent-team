@@ -5,7 +5,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Pull requests on tasks: `team task link|unlink|release`,`team pr list` and their part of `team task show`.</summary>
+/// <summary>Pull requests on tasks: `team task link|unlink|release`, `team pr list` and their part of `team task show`.</summary>
 internal static class PullRequestCommands
 {
     public static Command Build(CommandFactory f)
@@ -21,6 +21,7 @@ internal static class PullRequestCommands
             }
             return 0;
         }));
+        command.Add(PullRequestCheckCommand.Build(f));
         return command;
     }
 
@@ -83,10 +84,16 @@ internal static class PullRequestCommands
         }
         var waits = task.MergeStatus is { } status ? $" ({TextOf(status)})" : "";
         printer.Line($"  pull requests{waits}:");
-        var width = WidthOf(pullRequests);
+        PrintRows(printer, pullRequests, "    ");
+    }
+
+    /// <summary>One line for each: its state and address.</summary>
+    public static void PrintRows(Printer printer, IReadOnlyList<PullRequestDto> pullRequests, string indent)
+    {
+        var width = pullRequests.Count == 0 ? 0 : WidthOf(pullRequests);
         foreach (var pr in pullRequests)
         {
-            printer.Line("    " + Row(pr, width));
+            printer.Line(indent + Row(pr, width));
         }
     }
 
@@ -125,6 +132,10 @@ internal static class PullRequestCommands
         else if (!check.UpToDate)
         {
             printer.Line("Never checked" + old);
+        }
+        if (check.LastProblem is { } problem)
+        {
+            printer.Line("The last check failed: " + PullRequestCheckCommand.TextOf(problem));
         }
     }
 
