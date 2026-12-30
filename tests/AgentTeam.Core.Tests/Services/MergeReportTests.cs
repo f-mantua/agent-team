@@ -56,6 +56,20 @@ public class MergeReportTests
     }
 
     [Theory]
+    [InlineData(TaskState.Done)]
+    [InlineData(TaskState.Review)]
+    public async Task The_move_and_the_mark_have_the_same_time(TaskState from)
+    {
+        var t = await TeamAsync(from, PullRequestState.Open);
+        t.H.Time.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
+
+        await ReportAsync(t, PullRequestReading.Merged, 1);
+
+        var task = await TaskAsync(t);
+        Assert.Equal((task.History![^1].At, task.History[^1].At), (task.ReleasedAt, task.UpdatedAt));
+    }
+
+    [Theory]
     [InlineData(TaskState.Todo)]
     [InlineData(TaskState.Doing)]
     [InlineData(TaskState.Blocked)]
