@@ -8,7 +8,7 @@ namespace AgentTeam.Cli.Commands;
 /// <summary>The `--web`, `--no-open` and `--revoke` options of `team board`.</summary>
 public sealed class BoardWebOptions
 {
-    public Option<bool> Write { get; } = new("--write") { Description = "Grant board task, comment and directive access for eight hours" };
+    public Option<bool> Write { get; } = new("--write") { Description = "Allow task updates, comments, messages and urgent directives for eight hours" };
     public Option<bool> Qr { get; } = new("--qr") { Description = "Print a private single-project QR code (HTTPS only)" };
     public Option<bool> Web { get; } = new("--web") { Description = "Open the live web board in the browser (human only)" };
     public Option<bool> NoOpen { get; } = new("--no-open") { Description = "With --web: only print the link" };
