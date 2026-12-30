@@ -17,6 +17,7 @@ import { createPermissions } from './permissions.js';
 import { createFeed } from './feed.js';
 import { createKanban } from './kanban.js';
 import { createQuestionsView, timeIsUp } from './questions.js';
+import { createProjectLifecycle } from './project.js';
 import { createRouter, parsePath } from './router.js';
 import { openStream } from './sse.js';
 import { createTeam } from './team.js';
@@ -24,9 +25,6 @@ import { createTeam } from './team.js';
 const UNAUTHORIZED_TEXT =
   'This board link is not valid any more. Run `team board --web` in the project folder to get a new one.';
 const RECONNECTING_TEXT = 'Connection to the server lost. Reconnecting…';
-const RETRY_MS = [1000, 2000, 5000, 10000];
-const REFRESH_EVERY_MS = 5000;
-const REFRESH_THROTTLE_MS = 1000;
 const VIEW_EVENTS = /^(task\.|message\.|agent\.|reservation\.|question\.)/;
 const TOKEN_KEY = (projectId) => `agent-team.board-token.${projectId}`;
 const PROJECTS_KEY = 'agent-team.board-projects';
@@ -217,8 +215,6 @@ function publish(event) {
   document.dispatchEvent(new CustomEvent('board:event', { detail: event }));
 }
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /**
  * True when the address bar carries a link's fragment (`token` or `p`): every capability read from the fragment is
  * taken by `takeFragment` at load, and nothing else may read it.
@@ -247,16 +243,14 @@ async function start() {
   const api = createApi(currentId, token, answerTokenOf(currentId));
   const writer = createWriter(api);
 
-  // `run` identifies the loaded project: whatever a previous project still has in flight is ignored when it answers.
-  let run = 0;
   let view;
-  let stopProject = () => {};
 
   function onUnauthorized(projectId) {
     // The token no longer works: the project leaves the switcher (the current one stays in it until the user moves on).
     const name = registry.names.get(projectId);
     forget(projectId);
     if (projectId === currentId) {
+      projects.stopUpdates();
       if (name) registry.names.set(projectId, name);
       setConnection('unauthorized');
     }
@@ -265,12 +259,14 @@ async function start() {
 
   /** Runs a call; 401/403 switch the page to `unauthorized`. Other errors are returned as null. */
   async function guarded(call) {
-    const mine = run;
+    const mine = projects.current;
+    if (!mine) return null;
     const projectId = currentId;
     try {
-      return await call();
+      const result = await call();
+      return mine === projects.current ? result : null;
     } catch (error) {
-      if (error instanceof UnauthorizedError && mine === run) onUnauthorized(projectId);
+      if (error instanceof UnauthorizedError && mine === projects.current) onUnauthorized(projectId);
       return null;
     }
   }
@@ -356,7 +352,7 @@ async function start() {
 
   // The same handlers for the Questions view and the questions of the agent view.
   const questionHandlers = {
-    answer: (id, text) => api.answer(id, text),
+    answer: (id, text) => projects.answer(() => api.answer(id, text)),
     onAnswered: (id) => {
       showQuestions(openQuestions.filter((item) => item.question.id !== id));
       loadQuestions();
@@ -415,19 +411,19 @@ async function start() {
 
   /** The open questions; a server without the endpoint (or a failure) keeps what was shown. */
   async function loadQuestions() {
-    const mine = run;
+    const mine = projects.current;
     const result = await guarded(() => api.get('/questions/open'));
-    if (result && mine === run && Array.isArray(result.questions)) showQuestions(result.questions);
+    if (result && mine === projects.current && Array.isArray(result.questions)) showQuestions(result.questions);
   }
 
   // Keep the optional usage request independent of status refresh and discard late replies after project changes.
   let usageRun;
   async function loadUsage() {
-    const mine = run;
+    const mine = projects.current;
     if (usageRun === mine) return;
     usageRun = mine;
     const snapshot = await guarded(() => api.get('/usage'));
-    if (mine !== run) return;
+    if (mine !== projects.current) return;
     usageRun = undefined;
     agents.setUsage(snapshot);
   }
@@ -451,9 +447,9 @@ async function start() {
 
   /** task.created / task.updated: re-fetch that task and show it at once (open dependencies come with the refresh). */
   async function applyTask(taskId) {
-    const mine = run;
+    const mine = projects.current;
     const task = await guarded(() => api.get(`/tasks/${encodeURIComponent(taskId)}`));
-    if (!task || mine !== run || !view) return;
+    if (!task || mine !== projects.current || !view) return;
     const previous = view.tasks.find((t) => t.id === task.id);
     const merged = { ...task, openDependencies: previous?.openDependencies ?? [] };
     delete merged.history;
@@ -461,18 +457,46 @@ async function start() {
     kanban.setView(view);
   }
 
-  let scheduleRefresh = () => {};
-  document.addEventListener('board:event', ({ detail: event }) => {
-    if ((event.kind === 'task.created' || event.kind === 'task.updated') && event.subjectId) applyTask(event.subjectId);
-    if (VIEW_EVENTS.test(event.kind)) scheduleRefresh();
+  const projects = createProjectLifecycle({
+    timers: window,
+    clock: performance,
+    reset: resetProject,
+    read: () => api.get('/board/view'),
+    render(next, initial, midpoint) {
+      permissions.syncClock(next.generatedAt, midpoint);
+      if (initial) {
+        api.use(currentId, registry.tokens.get(currentId), answerTokenOf(currentId), storageGet(WRITE_KEY(currentId)));
+        writer.reset(next.project);
+      }
+      showView(next);
+    },
+    ready() {
+      permissions.start();
+      loadQuestions();
+      return feed.start();
+    },
+    periodic: () => permissions.refresh(),
+    refreshRelated() {
+      if (router.route.view === 'agents') loadUsage();
+      return loadQuestions();
+    },
+    subscribe: followProject,
+    onError(error, id, initial) {
+      if (error instanceof UnauthorizedError) {
+        onUnauthorized(id);
+        return false;
+      }
+      if (initial) setConnection('reconnecting');
+      return true;
+    },
   });
 
-  /** Loads the project `currentId` with its token and follows it; a switch stops it (`stopProject`) and starts another. */
-  async function loadProject() {
-    stopProject();
-    stopProject = () => {};
-    const mine = ++run;
-    const projectId = currentId;
+  document.addEventListener('board:event', ({ detail: event }) => {
+    if ((event.kind === 'task.created' || event.kind === 'task.updated') && event.subjectId) applyTask(event.subjectId);
+    if (VIEW_EVENTS.test(event.kind)) projects.schedule();
+  });
+
+  function resetProject(projectId) {
     api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId));
     writer.reset();
     answerRefused = false;
@@ -485,86 +509,20 @@ async function start() {
     showQuestions([]);
     resetConnection();
     renderSwitcher();
+  }
 
-    async function readView() {
-      const start = performance.now();
-      const next = await api.get('/board/view');
-      if (mine === run && next.project.id === projectId) {
-        permissions.syncClock(next.generatedAt, (start + performance.now()) / 2);
-      }
-      return next;
-    }
-
-    // Board view: initial load with retry, then a refresh every 5 s and (throttled) after relevant events.
-    for (let attempt = 0; view === undefined; attempt += 1) {
-      try {
-        const next = await readView();
-        if (mine !== run) return;
-        if (next.project.id !== projectId) throw new Error("Unexpected board project");
-        api.use(projectId, registry.tokens.get(projectId), answerTokenOf(projectId), storageGet(WRITE_KEY(projectId)));
-        writer.reset(next.project);
-        showView(next);
-      } catch (error) {
-        if (mine !== run) return;
-        if (error instanceof UnauthorizedError) {
-          onUnauthorized(projectId);
-          return;
-        }
-        setConnection('reconnecting');
-        await delay(RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]);
-        if (mine !== run) return;
-      }
-    }
-
-    permissions.start();
-    loadQuestions();
-    let refreshing = false;
-    let refreshTimer = null;
-    let lastRefresh = Date.now();
-    async function refresh() {
-      refreshTimer = null;
-      if (refreshing || unauthorized || mine !== run) return;
-      refreshing = true;
-      if (router.route.view === 'agents') loadUsage();
-      lastRefresh = Date.now();
-      const [next] = await Promise.all([guarded(readView), loadQuestions()]);
-      refreshing = false;
-      if (next && mine === run) showView(next);
-    }
-    scheduleRefresh = () => {
-      if (mine !== run || refreshTimer !== null) return;
-      refreshTimer = setTimeout(refresh, Math.max(0, REFRESH_THROTTLE_MS - (Date.now() - lastRefresh)));
-    };
-    const interval = setInterval(() => {
-      if (unauthorized || mine !== run) clearInterval(interval);
-      else {
-        permissions.refresh();
-        refresh();
-      }
-    }, REFRESH_EVERY_MS);
-    let stream = null;
-    stopProject = () => {
-      clearInterval(interval);
-      if (refreshTimer !== null) clearTimeout(refreshTimer);
-      refreshTimer = null;
-      stream?.close();
-    };
-
-    await feed.start();
-    if (mine !== run) return;
-
-    stream = openStream({
+  function followProject(isCurrent) {
+    return openStream({
       url: `${api.base}/events/stream`,
       token: api.token,
       lastEventId: view.lastEventId ?? null,
       onEvent: (event) => {
-        if (mine === run) publish(event);
+        if (isCurrent()) publish(event);
       },
       onState: (state) => {
-        if (mine !== run) return;
-        if (state === 'unauthorized') onUnauthorized(projectId);
+        if (!isCurrent()) return;
+        if (state === 'unauthorized') onUnauthorized(currentId);
         else setConnection(state);
-        if (unauthorized) stream?.close();
       },
     });
   }
@@ -592,13 +550,13 @@ async function start() {
     currentId = next;
     // The same view of the other project (an agent that is not there falls back to the agents list once it is loaded).
     history.replaceState(history.state, '', router.href(router.route));
-    loadProject();
+    projects.start(currentId);
   });
 
   router.start();
   renderSwitcher();
   loadOtherNames();
-  await loadProject();
+  await projects.start(currentId);
 }
 
 start();

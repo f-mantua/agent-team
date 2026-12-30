@@ -2,6 +2,7 @@
 // Resumes with Last-Event-ID after a disconnect; retries 1 s, 2 s, 5 s, then every 10 s.
 
 const BACKOFF_MS = [1000, 2000, 5000, 10000];
+export const retryDelay = attempt => BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
 
 /** Incremental SSE parser: push text chunks, get one callback per complete frame {id, event, data}. */
 export function createSseParser(onFrame) {
@@ -99,7 +100,7 @@ export function openStream({ url, token, lastEventId = null, onEvent, onState })
         return;
       }
       onState('reconnecting');
-      const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)];
+      const delay = retryDelay(attempt);
       attempt += 1;
       await new Promise((resolve) => setTimeout(resolve, delay));
     }

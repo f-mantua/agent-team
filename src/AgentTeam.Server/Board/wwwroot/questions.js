@@ -63,7 +63,7 @@ export function failureText(error) {
 }
 
 /**
- * `deps.answer(id, text)` sends an answer; `deps.onAnswered(id)` runs after a successful one (the list drops the row at
+ * `deps.answer(id, text)` returns false if the project changed during submission; `deps.onAnswered(id)` runs after a successful one (the list drops the row at
  * once); `deps.onUnauthorized()` when the answer link is refused; `deps.onStale()` when the question was closed under
  * us (the caller refreshes the list); `deps.onExpired(ids)` when permissions ran out of time on this page (the caller drops
  * them from its own list and counts).
@@ -118,16 +118,17 @@ export function createQuestionList(deps) {
       showError('');
       setBusy(true);
       try {
-        await deps.answer(q.id, text.trim());
+        if (!await deps.answer(q.id, text.trim())) return;
       } catch (failure) {
         showError(failureText(failure));
         if (failure instanceof AnswerUnauthorizedError) {
           deps.onUnauthorized();
         } else {
-          setBusy(false);
           if (failure?.code === 'already_answered' || failure?.code === 'question_expired') deps.onStale();
         }
         return;
+      } finally {
+        setBusy(false);
       }
       deps.onAnswered(q.id);
     }
