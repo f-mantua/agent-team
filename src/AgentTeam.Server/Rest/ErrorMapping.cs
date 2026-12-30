@@ -25,7 +25,7 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
             // Framework binding messages can quote the submitted value. Keep the reason
             // and JSON position without echoing any portion of the request.
             var reason = ex.InnerException is JsonException json
-                ? $"Invalid JSON at line {json.LineNumber}, byte {json.BytePositionInLine}."
+                ? JsonReason(json)
                 : ex.StatusCode switch
                 {
                     413 => "Request body too large.",
@@ -44,6 +44,14 @@ public sealed class ErrorMapping(RequestDelegate next, ILogger<ErrorMapping> log
             logger.LogError("Unhandled {ExceptionType} handling request {TraceId}", ex.GetType().Name, context.TraceIdentifier);
             await WriteAsync(context, ErrorCodes.InternalError, "Internal server error.", null);
         }
+    }
+
+    private static string JsonReason(JsonException problem)
+    {
+        const string reason = "Missing or wrong value in the JSON body";
+        return problem.LineNumber is { } line && problem.BytePositionInLine is { } offset
+            ? $"{reason} at line {line + 1}, byte {offset + 1}."
+            : reason + ".";
     }
 
     public static Task WriteAsync(HttpContext context, string code, string message, JsonObject? details)

@@ -9,7 +9,7 @@ namespace AgentTeam.Contracts;
 public static partial class SecretRedaction
 {
     // Only four bits of the final character carry data. Match after escapes as well as delimiters.
-    [GeneratedRegex(@"(?:(?<![A-Za-z0-9_-])|(?<=\\[nrt]|\\u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2}|\[[0-9;]*m))[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![A-Za-z0-9_-])")]
+    [GeneratedRegex(@"(?:(?<![A-Za-z0-9_-])|(?<=\\[bfnrt]|\\u[0-9a-fA-F]{4}|\\[0-7]{3}|(?:\\x|%25|%)[0-9a-fA-F]{2}|\[[0-9;:?]*[A-Za-z]|\x1B\([A-Za-z]))[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![A-Za-z0-9_-])")]
     private static partial Regex Credential();
 
     public static string Clean(string text) => Credential().Replace(text, static match =>
@@ -38,7 +38,20 @@ public static partial class SecretRedaction
         switch (node)
         {
             case JsonObject obj:
-                foreach (var child in obj.Select(pair => pair.Value).ToArray()) Visit(child);
+                foreach (var (key, child) in obj.ToArray())
+                {
+                    var masked = Clean(key);
+                    if (masked != key)
+                    {
+                        // Different keys may redact to the same name, including a literal "[redacted]".
+                        var unique = masked;
+                        for (var suffix = 2; obj.ContainsKey(unique); suffix++)
+                            unique = $"{masked}#{suffix}";
+                        obj.Remove(key);
+                        obj.Add(unique, child);
+                    }
+                    Visit(child);
+                }
                 break;
             case JsonArray array:
                 for (var i = 0; i < array.Count; i++) Visit(array[i]);
