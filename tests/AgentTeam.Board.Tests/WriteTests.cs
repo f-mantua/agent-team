@@ -165,6 +165,7 @@ public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
         });
         await send.ClickAsync();
         await Expect(page.Locator("#writer output")).ToContainTextAsync("Could not confirm delivery");
+        Assert.Single(await seed.InboxAsync(alice));
         await page.UnrouteAsync("**/messages");
         await preview.ClickAsync();
         await send.EvaluateAsync("el => { el.click(); el.click(); }");

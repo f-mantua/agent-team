@@ -43,6 +43,33 @@ public sealed class AgentViewTests(BoardFixture board) : IClassFixture<BoardFixt
     }
 
     [Fact]
+    public async Task Message_agent_starts_a_normal_draft_for_only_that_agent()
+    {
+        var project = await board.SeedProjectAsync("compose", write: true);
+        var seed = new ProjectSeed(board, project);
+        await seed.CreateTeamAsync("frontend");
+        var alice = await seed.JoinAsync("alice", team: "frontend");
+        var bob = await seed.JoinAsync("bob");
+        var page = await board.OpenBoardAsync(project);
+        await page.SetViewportSizeAsync(360, 800);
+        await page.GetByTestId("message-kind").SelectOptionAsync("directive");
+        await page.GetByTestId("directive-to").Locator("summary").ClickAsync();
+        await page.GetByTestId("to-@all").CheckAsync();
+        await GoToAgentAsync(page, "alice");
+        await Expect(page.GetByTestId("av-compose")).ToBeVisibleAsync();
+        await page.GetByTestId("av-compose").PressAsync("Enter");
+        await Expect(page.GetByTestId("directive-body")).ToBeFocusedAsync();
+        await Expect(page.GetByTestId("message-kind")).ToHaveValueAsync("info");
+        await Expect(page.GetByTestId("directive-to").Locator("summary")).ToHaveTextAsync("Recipients: alice@frontend");
+        await page.Keyboard.TypeAsync("Please check the layout");
+        await page.GetByTestId("preview").ClickAsync();
+        await page.GetByTestId("send").ClickAsync();
+        await Expect(page.Locator("#writer output")).ToHaveTextAsync("Sent");
+        Assert.Equal(MessageType.Info, Assert.Single(await seed.InboxAsync(alice)).Type);
+        Assert.Empty(await seed.InboxAsync(bob));
+    }
+
+    [Fact]
     public async Task The_agents_list_shows_role_cli_status_task_unread_and_open_questions_per_agent()
     {
         var o = await OpenAsync(openQuestions: q =>
@@ -77,6 +104,7 @@ public sealed class AgentViewTests(BoardFixture board) : IClassFixture<BoardFixt
         await GoToAgentAsync(o.Page, "fe-dev");
 
         var view = o.Page.GetByTestId("agent-view");
+        await Expect(view.GetByTestId("av-compose")).ToBeHiddenAsync();
         await Expect(view.GetByTestId("av-name")).ToHaveTextAsync("fe-dev");
         await Expect(view).ToContainTextAsync("dev");
         await Expect(view).ToContainTextAsync("claude");

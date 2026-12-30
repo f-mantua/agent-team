@@ -112,5 +112,20 @@ export function createWriter(api) {
     }
   }
 
-  return { reset, setView };
+  function compose(address) {
+    if (!api.canWrite || project?.id !== api.projectId || directive.querySelector('fieldset').disabled) return;
+    if (draft?.warning) {
+      info.textContent = draft.warning + ' Resolve this draft before messaging another agent.';
+      confirm.querySelector('#cancel').focus();
+      return;
+    }
+    if (!recipients.selectOnly(address)) return;
+    cancel();
+    directive.elements.kind.value = 'info';
+    info.textContent = '';
+    directive.elements.body.focus();
+    directive.scrollIntoView({ block: 'center' });
+  }
+
+  return { reset, setView, compose };
 }
