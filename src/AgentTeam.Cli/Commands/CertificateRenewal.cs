@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
 
@@ -19,7 +20,16 @@ internal static class CertificateRenewal
         return request.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(365));
     }
 
-    internal static string? Warning(X509Certificate2 cert, DateTimeOffset now, bool compose)
+    internal static void CheckStartup(CommandContext ctx, X509Certificate2 cert, bool compose)
+    {
+        var now = ctx.Env.Time.GetUtcNow();
+        if (Warning(cert, now, compose) is not { } warning) return;
+        if (cert.NotAfter.ToUniversalTime() <= now.UtcDateTime)
+            throw new CliException(ErrorCodes.ValidationError, warning);
+        ctx.Env.Error.WriteLine($"warning: {warning}");
+    }
+
+    private static string? Warning(X509Certificate2 cert, DateTimeOffset now, bool compose)
     {
         var expiry = cert.NotAfter.ToUniversalTime();
         if (expiry > now.UtcDateTime.AddDays(30)) return null;
@@ -34,11 +44,9 @@ internal static class CertificateRenewal
         var dir = ctx.Env.DataDirectory;
         try
         {
-            var pem = Uri.TryCreate(ctx.ServerUrl, UriKind.Absolute, out var origin)
-                ? ComposeOwner.Read(dir, origin)?.Certificate : null;
-            var local = Path.Combine(dir, "server.crt");
-            if (pem == null && !File.Exists(local)) return null;
-            using var cert = X509Certificate2.CreateFromPem(pem ?? File.ReadAllText(local));
+            if (!Uri.TryCreate(ctx.ServerUrl, UriKind.Absolute, out var origin) ||
+                CertificatePin.Saved(dir, origin)?.Invoke() is not { } pem) return null;
+            using var cert = X509Certificate2.CreateFromPem(pem);
             return Warning(cert, ctx.Env.Time.GetUtcNow(), true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or System.Text.Json.JsonException)

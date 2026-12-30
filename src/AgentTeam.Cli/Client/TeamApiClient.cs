@@ -1,4 +1,3 @@
-using AgentTeam.Cli.Config;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -46,41 +45,7 @@ public sealed class TeamApiClient : IDisposable
     private static SocketsHttpHandler Transport(CliEnvironment env, Uri origin, string? pinnedPem)
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = env.ConnectTimeout };
-        // A runner can outlive a renewal. Re-read the same trust source on every new TLS
-        // connection, never falling back to another source if a pin disappears.
-        Func<string?>? readPin = null;
-        if (pinnedPem != null)
-            readPin = () => pinnedPem;
-        else if (ComposeOwner.Read(env.DataDirectory, origin) != null)
-            readPin = () => ComposeOwner.Read(env.DataDirectory, origin)?.Certificate;
-        else if (origin.Scheme == "https" && origin.Host == "127.0.0.1")
-        {
-            var certPath = Path.Combine(env.DataDirectory, "server.crt");
-            var binding = Path.Combine(env.DataDirectory, "admin.origin");
-            bool Bound() => File.Exists(binding) && File.ReadAllText(binding).Trim() == origin.GetLeftPart(UriPartial.Authority);
-            if (File.Exists(certPath) && Bound())
-                readPin = () => Bound() ? File.ReadAllText(certPath) : null;
-        }
-        if (readPin != null)
-        {
-            handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
-            {
-                if (certificate is not System.Security.Cryptography.X509Certificates.X509Certificate2 peer ||
-                    (errors & ~System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors) != 0 ||
-                    peer.NotBefore.ToUniversalTime() > DateTime.UtcNow || peer.NotAfter.ToUniversalTime() <= DateTime.UtcNow)
-                    return false;
-                try
-                {
-                    if (readPin() is not { } pem) return false;
-                    using var pin = System.Security.Cryptography.X509Certificates.X509Certificate2.CreateFromPem(pem);
-                    return peer.RawDataMemory.Span.SequenceEqual(pin.RawDataMemory.Span);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or System.Security.Cryptography.CryptographicException)
-                {
-                    return false;
-                }
-            };
-        }
+        CertificatePin.Configure(handler, env.DataDirectory, origin, pinnedPem);
         return handler;
     }
 
