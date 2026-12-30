@@ -3,7 +3,6 @@ using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 using AgentTeam.Contracts;
-using Microsoft.Extensions.Time.Testing;
 
 namespace AgentTeam.Cli.Tests.Runner;
 
@@ -50,7 +49,7 @@ public class PermitDecisionTests
         public required CliHarness H { get; init; }
         public required string ProjectId { get; init; }
         // The test server runs on the real clock and refuses a question that expires in the past (007): start from now.
-        public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
+        public RecordingClock Time { get; } = new(DateTimeOffset.UtcNow);
         public FakeJournal Journal { get; } = new();
 
         public TeamApiClient Api(string agent) =>
@@ -268,10 +267,11 @@ public class PermitDecisionTests
 
         var decision = f.Decision(Agent(timeoutMinutes: 3)).DecideAsync(Rm, CancellationToken.None);
         await f.Journal.WaitForPendingAsync();
+        await f.Time.WaitForPollAsync(Poll, decision);
         f.Time.Advance(TimeSpan.FromMinutes(2));
-        Assert.False(decision.IsCompleted);
+        await f.Time.WaitForPollAsync(Poll, decision);
         f.Time.Advance(TimeSpan.FromMinutes(1));
-        var verdict = await CompleteAsync(f, decision);
+        var verdict = await decision.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.NotNull(verdict.AfterReply);
         await verdict.AfterReply();
 

@@ -208,9 +208,8 @@ public partial class RunnerLoopTests
 
         public RunnerState State => Files.ReadState()!;
 
-        public List<JsonObject> Log() => File.Exists(Files.LogPath)
-            ? File.ReadAllLines(Files.LogPath).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList()
-            : [];
+        public List<JsonObject> Log() => new RunnerLog(Files).ReadNew()
+            .Select(line => (JsonObject)JsonNode.Parse(line)!).ToList();
 
         public List<string> Events() => Log().Where(e => (string?)e["kind"] == "runner").Select(e => (string)e["event"]!).ToList();
 

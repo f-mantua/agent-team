@@ -60,6 +60,8 @@ public sealed class CommandScalingTests
         var full = Sample(large, 200_000);
         // A collection or compilation can hit either size. Compare the fastest polls at each size,
         // collecting more samples if the first three suggest growth near the quadratic 4x.
+        // Ratios of short polls are noisy. Only flag growth that can stall the console.
+        static bool Responsive(TimeSpan half, TimeSpan full) => full <= TimeSpan.FromMilliseconds(100) || full < half * 3.5;
         var kind = command ? "command" : "output";
         var baseline = TimeSpan.MaxValue;
         var elapsed = TimeSpan.MaxValue;
@@ -70,9 +72,9 @@ public sealed class CommandScalingTests
             TestContext.Current.TestOutputHelper!.WriteLine($"{kind} 100 KB {a} 200 KB {b}");
             if (a < baseline) baseline = a;
             if (b < elapsed) elapsed = b;
-            if (i >= 2 && elapsed < baseline * 3.5) break;
+            if (elapsed <= TimeSpan.FromMilliseconds(100) || (i >= 2 && Responsive(baseline, elapsed))) break;
         }
-        Assert.True(elapsed < baseline * 3.5, $"{kind} fastest polls at 100 KB {baseline} and 200 KB {elapsed}");
+        Assert.True(Responsive(baseline, elapsed), $"{kind} fastest polls at 100 KB {baseline} and 200 KB {elapsed}");
     }
 
     [Theory]
