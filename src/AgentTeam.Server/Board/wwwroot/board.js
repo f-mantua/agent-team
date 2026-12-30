@@ -250,7 +250,7 @@ async function start() {
     const name = registry.names.get(projectId);
     forget(projectId);
     if (projectId === currentId) {
-      projects.dispose();
+      projects.stopUpdates();
       if (name) registry.names.set(projectId, name);
       setConnection('unauthorized');
     }
@@ -260,6 +260,7 @@ async function start() {
   /** Runs a call; 401/403 switch the page to `unauthorized`. Other errors are returned as null. */
   async function guarded(call) {
     const mine = projects.current;
+    if (!mine) return null;
     const projectId = currentId;
     try {
       const result = await call();

@@ -23,16 +23,22 @@ async function answer(isCurrent, send) {
   }
 }
 
+function closeUpdates(visit) {
+  visit?.cancelRetry?.();
+  visit?.scheduler?.dispose();
+  visit?.stream?.close();
+}
+
 // Each visit owns its timers and stream. A project ID alone cannot distinguish A → B → A.
 export function createProjectLifecycle({ timers, clock, read, reset, render, ready, refreshRelated, periodic, subscribe, onError }) {
   let current;
 
-  function dispose() {
+  // Board access and answer access are separate. A 401 stops polling but leaves the displayed visit in place.
+  let displayed;
+  function stopUpdates() {
     const previous = current;
     current = undefined;
-    previous?.cancelRetry?.();
-    previous?.scheduler?.dispose();
-    previous?.stream?.close();
+    closeUpdates(previous);
   }
 
   async function snapshot(visit, initial) {
@@ -45,8 +51,9 @@ export function createProjectLifecycle({ timers, clock, read, reset, render, rea
   }
 
   async function start(id) {
-    dispose();
+    stopUpdates();
     const visit = { id };
+    displayed = visit;
     current = visit;
     reset(id);
     for (let attempt = 0; current === visit; attempt++) {
@@ -71,10 +78,11 @@ export function createProjectLifecycle({ timers, clock, read, reset, render, rea
   }
 
   return {
-    start, dispose,
+    start, stopUpdates,
+    dispose() { displayed = undefined; stopUpdates(); },
     answer(send) {
-      const visit = current;
-      return answer(() => visit && current === visit, send);
+      const visit = displayed;
+      return answer(() => visit && displayed === visit, send);
     },
     get current() { return current; },
     schedule: () => current?.scheduler?.schedule(),

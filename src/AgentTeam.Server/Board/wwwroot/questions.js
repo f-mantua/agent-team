@@ -124,10 +124,11 @@ export function createQuestionList(deps) {
         if (failure instanceof AnswerUnauthorizedError) {
           deps.onUnauthorized();
         } else {
-          setBusy(false);
           if (failure?.code === 'already_answered' || failure?.code === 'question_expired') deps.onStale();
         }
         return;
+      } finally {
+        setBusy(false);
       }
       deps.onAnswered(q.id);
     }
