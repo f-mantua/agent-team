@@ -34,11 +34,10 @@ public static class AdminCommand
     internal static void WritePrivate(string path, string value)
     {
         var temp = path + "." + Guid.NewGuid().ToString("N");
-        var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows()) settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         try
         {
-            using (var output = new StreamWriter(temp, settings)) output.Write(value);
+            using (var file = FilePermissions.CreatePrivate(temp))
+            using (var output = new StreamWriter(file)) output.Write(value);
             File.Move(temp, path, true);
         }
         finally { File.Delete(temp); }

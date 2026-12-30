@@ -129,6 +129,7 @@ public static class ServeCommand
     {
         try
         {
+            // Preserve existing permissions so the write probe still detects a read-only folder.
             if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
             else Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var probe = Path.Combine(dir, $".write-test-{Guid.NewGuid():N}");

@@ -23,9 +23,15 @@ public static class FilePermissions
         }
     }
 
-    public static FileStream OpenLock(string path, FileAccess access, FileShare share)
+    public static FileStream OpenLock(string path, FileAccess access, FileShare share) =>
+        OpenPrivate(path, new() { Mode = FileMode.OpenOrCreate, Access = access, Share = share });
+
+    /// <summary>Apply the private mode at creation, before writing any sensitive content.</summary>
+    public static FileStream CreatePrivate(string path, FileShare share = FileShare.Read, FileOptions options = FileOptions.None) =>
+        OpenPrivate(path, new() { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = share, Options = options });
+
+    private static FileStream OpenPrivate(string path, FileStreamOptions options)
     {
-        var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = access, Share = share };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = File;
         return new FileStream(path, options);
     }
