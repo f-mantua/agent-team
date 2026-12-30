@@ -291,6 +291,7 @@ public sealed class QaClassifier43Tests : IDisposable
     [InlineData("python3 scripts/x.py")]
     public void Everyday_commands_do_not_need_the_human(string command)
     {
+        File.WriteAllText(Path.Combine(_work, ".gitignore"), ".env\n"); // else `git add -A` takes it (T-81)
         var c = Classify(command);
         Assert.True(c.Route != ActionRoute.Human, $"{command}: {c}");
     }

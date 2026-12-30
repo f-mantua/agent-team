@@ -76,6 +76,28 @@ certificate for the selected HTTPS port. For browser access, export the public c
 `docker compose cp server:/data/server.crt ./server.crt` and trust it on that computer.
 Repeat the import after replacing the certificate. Keep the key and owner token private.
 
+The generated Compose certificate lasts 365 days. Startup and `team doctor --server "$AGENT_TEAM_SERVER"`
+warn during the last 30 days. Doctor checks your saved certificate, so run it periodically even
+if the server stays online. To renew before or after expiry, run these commands from the trusted
+Compose directory with the original published port and volume.
+
+```bash
+docker compose stop server
+docker compose run --rm --no-deps server admin renew-compose --data-dir /data
+docker compose up -d server
+team admin import-compose --server "$AGENT_TEAM_SERVER"
+team health --server "$AGENT_TEAM_SERVER"
+```
+
+Renewal keeps the private key and replaces the public certificate. Each owner installation must
+repeat the import for its port. Export the new public certificate as above and replace the old
+browser trust entry. Existing pins reject the new certificate until refreshed. Running agents
+pick up the refreshed pin on their next connection. If an expired certificate puts the Compose
+container in a restart loop, check `docker compose logs server` and follow the renewal steps above.
+
+A network server also refuses to start with an expired `--cert` certificate. Renew it with its
+issuer and restart with the updated PEM files.
+
 **Without Docker**: run `team serve` in a terminal of its own and leave it open (data in
 `~/.agent-team`). Use one of the two, not both: they would compete for port 5199.
 
@@ -389,6 +411,10 @@ team board --web --answer     # also answer the agents' questions and permission
 team board --web --write      # also create, assign, move and comment on tasks, and send directives
 team board --web --revoke     # revoke every board link of the project
 ```
+
+On WSL, opening the browser automatically passes the board URL and its token to the Windows
+launcher. Anyone who can inspect its process arguments may see the token. Use
+`team board --web --no-open` and paste the link into your browser to avoid that exposure.
 
 Run it as the human in the project folder (agents get `human_only`). The link carries a revocable
 board token in the URL fragment: treat it as a password. With the default server it works only on

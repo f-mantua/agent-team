@@ -29,6 +29,8 @@ public sealed record DoctorReport(IReadOnlyList<CliCheck> Clis, IReadOnlyList<Ag
     /// <summary>Unix: how turns get their own process group, `setsid`, `perl` or `missing`; null on Windows.</summary>
     public string? Isolation { get; init; }
 
+    public string? CertificateWarning { get; init; }
+
     public bool AllAgentsCanStart => Agents.All(a => a.CanStart);
 }
 
@@ -109,6 +111,7 @@ public static class Doctor
     public static IReadOnlyList<string> Format(DoctorReport report)
     {
         var lines = new List<string>();
+        if (report.CertificateWarning is { } warning) lines.Add($"warning: {warning}");
         foreach (var c in report.Clis)
         {
             var detail = c.Ok
@@ -158,6 +161,7 @@ public static class DoctorCommand
                 ? AgentsFile.Load(found.Root)
                 : [];
             var report = await Doctor.CheckAsync(agents, new PathProbe(ctx.Env), OperatingSystem.IsWindows(), ct);
+            report = report with { CertificateWarning = CertificateRenewal.CheckPin(ctx) };
             ctx.Printer.Result(report, () =>
             {
                 foreach (var line in Doctor.Format(report))

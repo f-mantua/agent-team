@@ -51,7 +51,9 @@ public sealed class AttachSession(
             files.LogEvent("attached");
             try
             {
-                return await host.RunInteractiveAsync(invocation(), ct);
+                var cli = invocation();
+                say($"Attached to {files.Agent}. Messages and directives queue until you exit this CLI. The runner resumes automatically.");
+                return await host.RunInteractiveAsync(cli, ct);
             }
             finally
             {

@@ -51,11 +51,7 @@ public static class ProjectCommands
                 else
                 {
                     var path = Path.Combine(ctx.Env.DataDirectory, "admin.token");
-                    var temp = path + "." + Guid.NewGuid().ToString("N");
-                    var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-                    if (!OperatingSystem.IsWindows()) settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-                    using (var output = new StreamWriter(temp,settings)) output.Write(result.Token);
-                    File.Move(temp,path,true);
+                    AdminCommand.WritePrivate(path, result.Token);
                 }
             }
             else

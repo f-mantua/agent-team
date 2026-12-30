@@ -120,6 +120,10 @@ public sealed partial class Classifier
     [GeneratedRegex(@"[A-Za-z_]\w*")]
     private static partial Regex VariableName();
 
+    /// <summary>`%n` in the format of printf: it puts a number in the variable its argument names.</summary>
+    [GeneratedRegex(@"%[-+ #0'*.0-9]*[hjlLtz]*n")]
+    private static partial Regex PrintfCount();
+
     /// <summary>What stands before the path in a pathspec: `:(glob)`, `:!`, `:/`.</summary>
     [GeneratedRegex(@"^:(?:\([^)]*\)|[/!^]+:?)?")]
     private static partial Regex PathspecMagic();
@@ -142,7 +146,7 @@ public sealed partial class Classifier
         List<string> _here = [cwd];
         string _shown = "";
         string? _raw;
-        bool _piped, _linked, _nested;
+        bool _piped, _nested, _ignoreChanged;
 
         /// <summary>Words that are text by their place: a commit message, the pattern of a search.</summary>
         readonly HashSet<ShellWord> _text = new(ReferenceEqualityComparer.Instance);
@@ -156,6 +160,13 @@ public sealed partial class Classifier
             {
                 return [new(Unclear, problem)];
             }
+            LookAhead(commands);
+            Round(commands);
+            return _found;
+        }
+
+        void Round(IReadOnlyList<ShellCommand> commands)
+        {
             var either = false;
             for (var i = 0; i < commands.Count; i++)
             {
@@ -169,40 +180,27 @@ public sealed partial class Classifier
                 _shown = string.Join(' ', command.Assignments.Select(a => $"{a.Key}={a.Value}").Concat(command.Words.Select(w => w.Text)));
                 _raw = command.Words.Count > 0 ? command.Words[0].Text : null;
                 _piped = command.Before == "|";
-                if (_linked)
-                {
-                    // The link is not there yet, so nobody can say where its name leads.
-                    Add(Unclear, "a link made in the same line");
-                }
                 Command(command);
+                _wrote |= !OnlyReads || _changed;
                 if (command.Words.Count > 0 && command.Words[0].Text == "cd")
                 {
                     ChangeFolder(command.Words, certain: !either && command.Before != "|" && next != "|");
                 }
             }
-            return _found;
         }
 
         void Add(string category, string? what = null) => _found.Add(new(category, what ?? _shown));
 
         void AddUnknown(string what) => _found.Add(new(Unclear, what, Unknown: true));
 
-        void ChangeFolder(IReadOnlyList<ShellWord> words, bool certain)
-        {
-            var to = words.Skip(1).Where(w => w.Text is not ("-P" or "-L" or "--")).ToList();
-            if (to.Count > 1 || to.Any(w => w.Glob || w.Text.StartsWith('-')) || _folders.Count > MaxFolders)
-            {
-                Add(Unclear, "the folder it runs in");
-                return;
-            }
-            var target = to.Count == 0 ? "~" : to[0].Text;
-            var moved = _here.Select(h => SensitivePaths.Resolve(target, h)).Distinct().ToList();
-            _folders.UnionWith(moved);
-            _here = certain ? moved : [.. _folders];
-        }
-
         void Command(ShellCommand command)
         {
+            var words = command.Words.ToList();
+            if (_changed && (command.Redirects.Count > 0 || !Covered(words)))
+            {
+                // It is not there yet, so nobody can say where the name of a link leads.
+                Add(Unclear, "a link or a variable made in the same line");
+            }
             foreach (var (name, value) in command.Assignments)
             {
                 Variable(name, value);
@@ -212,19 +210,32 @@ public sealed partial class Classifier
                 Redirect(redirect);
             }
             OnlyReads &= command.Assignments.Count == 0;
-            var words = command.Words.ToList();
-            if (words.Count == 0 || owner._allowed.Command([.. words.Select(w => w.Text)]))
+            if (words.Count == 0)
             {
+                return;
+            }
+            if (Covered(words))
+            {
+                _wrote = true;
+                Aftermath(words);
                 return;
             }
             var given = words.Count;
             var clear = Unwrap(words);
             OnlyReads &= clear && words.Count == given;
-            if (!clear || words.Count == 0 || owner._allowed.Command([.. words.Select(w => w.Text)]))
+            if (!clear || words.Count == 0)
             {
                 return;
             }
+            if (Covered(words))
+            {
+                _wrote = true;
+                Aftermath(words);
+                return;
+            }
+            Brings(words.Skip(1), '-', "an option", IsPlainName(words[0].Text) && HarmlessOptions.Contains(Name(words[0].Text)));
             Invoke(words);
+            Literal(words.Where(_text.Contains), "a pattern or a text");
             if (words.Skip(1).Any(w => HasUrl(w.Text) && !_text.Contains(w)))
             {
                 Add(Network);
@@ -240,8 +251,7 @@ public sealed partial class Classifier
                 return;
             }
             var (word, name) = (words[0].Text, Name(words[0].Text));
-            var slash = word.LastIndexOfAny(['/', '\\']);
-            if (slash >= 0 && word[..slash] is not ("/bin" or "/usr/bin" or "/usr/local/bin" or "/sbin" or "/usr/sbin"))
+            if (!IsPlainName(word))
             {
                 // A file, not a program of the system: inside the worktree it is a script of the project.
                 OnlyReads = false;
@@ -289,7 +299,7 @@ public sealed partial class Classifier
         /// <summary>Removes `nohup`, `env X=1`, `timeout 60` and the like. False when nothing is left to look at.</summary>
         bool Unwrap(List<ShellWord> words)
         {
-            while (words.Count > 0 && Wrappers.TryGetValue(Name(words[0].Text), out var options))
+            while (words.Count > 0 && IsPlainName(words[0].Text) && Wrappers.TryGetValue(Name(words[0].Text), out var options))
             {
                 var wrapper = Name(words[0].Text);
                 if (options.Parse(words[1..], leading: true) is not { } parsed || parsed.Options.Exists(o => o.Value is { Glob: true }))
@@ -310,15 +320,22 @@ public sealed partial class Classifier
                 }
                 words.Clear();
                 words.AddRange(parsed.Operands);
+                while (wrapper == "time" && words.Count > 0 && ShellReader.Assignment(words[0].Text) is { } timed)
+                {
+                    // Variables for the keyword of Bash; the program /usr/bin/time would run a file with this name.
+                    Variable(timed.Key, timed.Value.Contains('/') ? null : timed.Value);
+                    words.RemoveAt(0);
+                }
                 if (wrapper == "env")
                 {
                     if (words is [{ Text: "-" }, ..])
                     {
                         words.RemoveAt(0);
                     }
-                    while (words.Count > 0 && ShellReader.Assignment(words[0].Text) is { } set)
+                    // For env any word with `=` is a variable, whatever its name.
+                    while (words.Count > 0 && words[0].Text.Split('=', 2) is [var set, var value])
                     {
-                        Variable(set.Key, set.Value);
+                        Variable(set, value);
                         words.RemoveAt(0);
                     }
                     if (words.Count == 0)
@@ -354,6 +371,10 @@ public sealed partial class Classifier
                 return;
             }
             OnlyReads &= !redirect.Writes;
+            if (redirect.Writes)
+            {
+                Made(target, operand: true);
+            }
             if (redirect.Target.Glob || UnknownHome(redirect.Target))
             {
                 Add(Unclear, what);
@@ -363,6 +384,7 @@ public sealed partial class Classifier
             {
                 var file = SensitivePaths.Resolve(target, folder);
                 owner.AddPath(_found, file, what, redirect.Writes, redirect.Writes);
+                _ignoreChanged |= redirect.Writes && Path.GetFileName(file) == ".gitignore";
                 Named(file, what, reads: !redirect.Writes, deletes: redirect.Writes);
             }
         }
@@ -375,6 +397,7 @@ public sealed partial class Classifier
             var args = words.Skip(1).ToList();
             var texts = args.Select(a => a.Text).ToList();
             Own(words, name);
+            SpecialWords(name, args);
             if (UnreadCommands.Contains(name))
             {
                 Add(Unclear);
@@ -402,7 +425,8 @@ public sealed partial class Classifier
                     Add(Unclear, $"an option of {name}");
                 }
             }
-            else if (name is "read" or "mapfile" or "readarray" || (name == "printf" && texts.Exists(t => t.StartsWith("-v", StringComparison.Ordinal)))
+            else if (name is "read" or "mapfile" or "readarray"
+                || (name == "printf" && (texts.Exists(t => t.StartsWith("-v", StringComparison.Ordinal)) || PrintfCount().IsMatch(texts.Find(t => t != "--")?.Replace("%%", "") ?? "")))
                 || (name == "wait" && texts.Exists(t => ShortOptions(t).Contains('p'))))
             {
                 Add(Unclear, "a variable with a value that cannot be read here");
@@ -499,7 +523,11 @@ public sealed partial class Classifier
                     }
                     break;
             }
-            _linked |= name == "ln" || (name == "cp" && texts.Exists(t => t.StartsWith("--s", StringComparison.Ordinal) || ShortOptions(t).Contains('s')));
+            _changed |= MakesLinks(name, args);
+            if (name is "cp" or "mv" or "rsync")
+            {
+                Moved(Sources(name, args));
+            }
             if (Shells.Contains(name) || Interpreters.Contains(name) || name is "source" or ".")
             {
                 Script(name, args);
@@ -514,18 +542,16 @@ public sealed partial class Classifier
             }
             if (Copiers.Contains(name) || name is "rsync" or "mv")
             {
-                Contents(args);
+                Contents([.. args.Where(a => !a.Text.StartsWith('-')).Union(Operands(name, args))]);
             }
             if (name == "rsync" || (name == "cp" && texts.Exists(t => t is "--recursive" or "--archive" || ShortOptions(t).IndexOfAny(['r', 'R', 'a']) >= 0)))
             {
-                var operands = Operands(name, args);
-                var targetFirst = args.Exists(a => a.Text.StartsWith("--t", StringComparison.Ordinal) || (name == "cp" && ShortOptions(a.Text).Contains('t')));
-                Search(targetFirst ? operands : operands[..^Math.Min(1, operands.Count)], hidden: true, links: false);
+                Search(Sources(name, args), hidden: true, links: name == "cp" && texts.Exists(t => t == "--dereference" || ShortOptions(t).Contains('L')));
             }
             if (Copiers.Contains(name))
             {
                 Paths(args, reads: false, deletes: false, _here);
-                Destination(args);
+                Destination(name, args);
                 return;
             }
             Paths(args, reads, deletes, _here, WholeFolder.Contains(name) && !reads, text: TextCommands.Contains(name));
@@ -538,7 +564,7 @@ public sealed partial class Classifier
         /// <summary>`cp -r pack/. .` writes what is in the folder, whatever its own name.</summary>
         void Contents(List<ShellWord> args)
         {
-            foreach (var folder in args.Where(a => !a.Text.StartsWith('-')).SelectMany(a => _here.Select(h => SensitivePaths.Resolve(a.Text, h))))
+            foreach (var folder in args.SelectMany(a => _here.Select(h => SensitivePaths.Resolve(a.Text, h))))
             {
                 if (folder != owner._paths.Root && SensitivePaths.HoldsSettings(folder))
                 {
@@ -586,7 +612,9 @@ public sealed partial class Classifier
                         {
                             var inner = new ShellClassifier(owner, folder);
                             _found.AddRange(inner.Run(text));
-                            _linked |= inner._linked;
+                            _changed |= inner._changed;
+                            _odd.UnionWith(inner._odd);
+                            _moved |= inner._moved;
                         }
                     }
                 }
@@ -703,6 +731,7 @@ public sealed partial class Classifier
             var first = rest.FirstOrDefault(r => !r.StartsWith('-'));
             // git takes long options cut short: `--outp=x`.
             reads = (GitReaders.Contains(verb) && !rest.Any(r => r.StartsWith("--ou", StringComparison.Ordinal))) || GitLists(verb, rest);
+            GitFiles(verb, args[(i + 1)..], folders, reads);
             if ((!reads || verb is "add" or "commit") && folders.Exists(f => !owner._paths.IsInside(f)))
             {
                 Add(DeleteOutside);
@@ -909,7 +938,7 @@ public sealed partial class Classifier
         }
 
         /// <summary>`cp a b dir`: only the last one is written, or the folder of `-t`.</summary>
-        void Destination(List<ShellWord> args)
+        void Destination(string name, List<ShellWord> args)
         {
             // `-rt dir`: the letters may also be the value of another option, so the last word counts too.
             foreach (var (cluster, at) in args.Select((a, n) => (ShortOptions(a.Text), n)).Where(a => a.Item1.IndexOf('t') > 0).ToList())
@@ -931,14 +960,24 @@ public sealed partial class Classifier
             {
                 Paths([target], reads: false, deletes: true, _here);
             }
+            if (i < 0 && Operands(name, args).LastOrDefault() is { } last && last != target)
+            {
+                // `cp a -- -l`
+                Paths([last], reads: false, deletes: true, _here);
+            }
         }
 
         /// <summary>Every argument may name a file, also after `=`, `:`, `@` or a short option.</summary>
         void Paths(List<ShellWord> args, bool reads, bool deletes, List<string> folders, bool whole = false, bool text = false)
         {
             OnlyReads &= reads;
-            foreach (var arg in args.Where(a => !_text.Contains(a)))
+            var end = args.FindIndex(a => a.Text == "--");
+            foreach (var (at, arg) in args.Index().Where(a => !_text.Contains(a.Item)))
             {
+                if (!reads)
+                {
+                    Made(arg.Text, operand: end >= 0 && at > end);
+                }
                 if (UnknownHome(arg))
                 {
                     Add(Unclear, $"the folder {arg.Text}");
@@ -962,6 +1001,7 @@ public sealed partial class Classifier
                         foreach (var file in files)
                         {
                             owner.AddPath(_found, file, _shown, writes: !reads, mayDelete: deletes && file != "/dev/null");
+                            _ignoreChanged |= !reads && Path.GetFileName(file) == ".gitignore";
                             if (!text)
                             {
                                 Named(file, _shown, reads, deletes);
@@ -995,12 +1035,13 @@ public sealed partial class Classifier
 
         static IEnumerable<string> Candidates(string text)
         {
+            if (text.Length > 0)
+            {
+                // Also `-l`: after `--` it is a name.
+                yield return text;
+            }
             if (!text.StartsWith('-'))
             {
-                if (text.Length > 0)
-                {
-                    yield return text;
-                }
                 if (text.StartsWith('@') && text.Length > 1)
                 {
                     yield return text[1..];

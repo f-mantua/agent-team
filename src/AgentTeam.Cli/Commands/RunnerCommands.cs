@@ -433,18 +433,7 @@ public static class RunnerCommands
                 }
                 ctx.Printer.Result(new JsonArray(rows.Select(r => (JsonNode)r.Json).ToArray()), () =>
                 {
-                    string[] header = ["AGENT", "STATE", "CLI", "SESSION", "LAST TURN", "TURNS/H", "PERMISSION", "ERROR"];
-                    if (usage is null)
-                    {
-                        header[^1] += "  (usage unavailable)";
-                    }
-                    var cells = rows.Select(r => r.Cells).Prepend(header).ToList();
-                    var widths = Enumerable.Range(0, header.Length - 1).Select(i => cells.Max(c => c[i].Length)).ToList();
-                    foreach (var row in cells)
-                    {
-                        var padded = row.Take(header.Length - 1).Select((c, i) => c.PadRight(widths[i])).Append(row[^1]);
-                        ctx.Printer.Line(string.Join("  ", padded).TrimEnd());
-                    }
+                    RunnerTable.Write(ctx, rows.Select(r => r.Cells), usage is not null);
                     if (usage is not null)
                     {
                         ctx.Printer.Line($"Usage today (UTC) as of {usage.AsOf.UtcDateTime:u}");
