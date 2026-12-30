@@ -5,6 +5,7 @@ using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Contracts;
 using AgentTeam.FakeCli;
+using static AgentTeam.E2E.Tests.ScenarioLog;
 
 namespace AgentTeam.E2E.Tests;
 
@@ -500,9 +501,6 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
 
     private async Task<AgentStatus> StatusAsync(string agent) =>
         (await h.TeamAsync(dir, "--json", "members")).Json<List<AgentDto>>().Single(a => a.Name == agent).Status;
-
-    private static List<JsonObject> Log(RunnerFiles files) =>
-        File.ReadAllLines(files.LogPath).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
 
     private static async Task Eventually(Func<bool> condition, string what, int seconds = 15)
     {

@@ -4,6 +4,7 @@ using AgentTeam.Cli;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Contracts;
 using AgentTeam.FakeCli;
+using static AgentTeam.E2E.Tests.ScenarioLog;
 
 namespace AgentTeam.E2E.Tests;
 
@@ -725,9 +726,6 @@ public sealed class RunnerProcessScenarioTests : IAsyncLifetime
         await Eventually(() => Starts().Count == 2 && dev.ReadState() is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn on another agent's answer");
         Assert.Single(Log(dev), e => (string?)e["event"] == "permission_answer");
     }
-
-    private static List<JsonObject> Log(RunnerFiles files) =>
-        File.ReadAllLines(files.LogPath).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList();
 
     // ---- T-11: PR #14 review findings (red until fixed) --------------------------------------------------------
 

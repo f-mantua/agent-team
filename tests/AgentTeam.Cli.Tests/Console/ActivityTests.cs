@@ -3,6 +3,7 @@ using AgentTeam.Cli.Console.Model;
 using AgentTeam.Contracts;
 using AgentTeam.Runner;
 using Microsoft.Extensions.Time.Testing;
+using static AgentTeam.Cli.Tests.Console.ActivityLogFixture;
 
 namespace AgentTeam.Cli.Tests.Console;
 
@@ -16,13 +17,7 @@ public sealed class ActivityTests : IDisposable
 
     public void Dispose() => dirs.Dispose();
 
-    RunnerFiles Files(string cli)
-    {
-        var files = RunnerFiles.For(dirs.DataDir, "p1", "be-dev", time);
-        files.EnsureDirectory();
-        files.WriteAgent(new RunnerAgent("p1", "http://s", new AgentSpec { Name = "be-dev", Role = "dev", Cli = cli, Workdir = "/w" }));
-        return files;
-    }
+    RunnerFiles Files(string cli) => Create(dirs, cli, time);
 
     static List<(ActivityKind, string)> Read(RunnerFiles files)
     {
@@ -30,20 +25,6 @@ public sealed class ActivityTests : IDisposable
         log.Poll();
         return [.. log.Activities.Select(a => (a.Kind, a.Text))];
     }
-
-    static string Use(string tool, string argument, string value) => new JsonObject
-    {
-        ["type"] = "assistant",
-        ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "tool_use", ["name"] = tool, ["input"] = new JsonObject { [argument] = value } }) },
-    }.ToJsonString();
-
-    /// <summary>As claude writes it: the output twice, in the result and in tool_use_result.</summary>
-    static string Result(string output, bool error = false) => new JsonObject
-    {
-        ["type"] = "user",
-        ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "tool_result", ["content"] = output, ["is_error"] = error }) },
-        ["tool_use_result"] = new JsonObject { ["stdout"] = output },
-    }.ToJsonString();
 
     [Theory]
     [InlineData("Test run summary: Failed!\n  total: 111\n  failed: 1\n  succeeded: 109\n  skipped: 1", "109 passed  ✗ 1 failed")]
