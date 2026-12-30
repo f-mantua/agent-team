@@ -19,46 +19,6 @@ public enum RunnerExit
     NotAdmitted,
 }
 
-/// <summary>The runner's timings: the spec values by default (FR-010..FR-014); tests scale them down.</summary>
-public sealed record RunnerTimings
-{
-    /// <summary>Wait before retrying a failed turn, by failure number (the last value repeats).</summary>
-    public IReadOnlyList<TimeSpan> TurnBackoff { get; init; } = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2)];
-
-    /// <summary>Wait before trying an unreachable server again (the last value repeats).</summary>
-    public IReadOnlyList<TimeSpan> ServerBackoff { get; init; } = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(8)];
-
-    /// <summary>Consecutive failed turns after which the runner stops in state failed.</summary>
-    public int MaxConsecutiveFailures { get; init; } = 3;
-
-    /// <summary>Window of <see cref="AgentSpec.MaxTurnsPerHour"/>.</summary>
-    public TimeSpan RateWindow { get; init; } = TimeSpan.FromMinutes(60);
-
-    /// <summary>Unit of <see cref="AgentSpec.TurnTimeoutMinutes"/>.</summary>
-    public TimeSpan TurnTimeoutUnit { get; init; } = TimeSpan.FromMinutes(1);
-
-    /// <summary>How often the stop and interrupt files are checked.</summary>
-    public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(1);
-
-    /// <summary>Longest single long-poll on the inbox.</summary>
-    public TimeSpan WaitPerCall { get; init; } = TimeSpan.FromSeconds(60);
-
-    /// <summary>Unit of <see cref="AgentSpec.PermissionTimeoutMinutes"/>: the longest the turn clock pauses for one question.</summary>
-    public TimeSpan PermissionTimeoutUnit { get; init; } = TimeSpan.FromMinutes(1);
-
-    /// <summary>After a turn interrupted by `attach --now`: how long the runner leaves the session lock to attach.</summary>
-    public TimeSpan AttachYield { get; init; } = TimeSpan.FromSeconds(10);
-
-    public TimeSpan AttachRefresh { get; init; } = TimeSpan.FromSeconds(30);
-    public TimeSpan AttachNotice { get; init; } = TimeSpan.FromMinutes(5);
-
-    /// <summary>
-    /// 010 research R5: how often a turn shows the server a sign of life. Well under PermissionService.TurnSilence, after
-    /// which a lead in a turn no longer counts as there.
-    /// </summary>
-    public TimeSpan Heartbeat { get; init; } = TimeSpan.FromSeconds(10);
-}
-
 public sealed record RunnerLoopOptions
 {
     public required RunnerFiles Files { get; init; }
@@ -90,7 +50,7 @@ public sealed record RunnerLoopOptions
 /// One agent's runner (specs/005 FR-006..FR-014, contracts/runner.md): waits for messages in-process, runs one
 /// headless turn of the agent's CLI per batch of messages on the agent's own session, and waits again.
 /// </summary>
-public sealed class RunnerLoop(RunnerLoopOptions options)
+public sealed partial class RunnerLoop(RunnerLoopOptions options)
 {
     enum TurnEnd
     {
@@ -316,6 +276,11 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
             Save(state with { TurnInProgress = false });
         }
 
+        return await ProcessBatchesAsync(ct);
+    }
+
+    async Task<RunnerExit> ProcessBatchesAsync(CancellationToken ct)
+    {
         carried = [];
         while (!StopRequested())
         {
@@ -491,7 +456,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
 
     async Task<bool> RotateAsync(CancellationToken ct)
     {
-        var (session, held, waited) = await AcquireSessionAsync([], ct);
+        var (session, held, waited) = await new SessionWait(this).AcquireSessionAsync([], ct);
         using (session)
         {
             if (session == null || StopRequested()) return false;
@@ -596,7 +561,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         var sessionRetried = false;
         while (true)
         {
-            if (await RespectRateLimitAsync(messages, ct) is not { } ready)
+            if (await new SessionWait(this).RespectRateLimitAsync(messages, ct) is not { } ready)
             {
                 return TurnEnd.Stop;
             }
@@ -606,7 +571,7 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
                 return TurnEnd.Stop;
             }
             FileLock? sessionLock;
-            (sessionLock, messages, _) = await AcquireSessionAsync(messages, ct);
+            (sessionLock, messages, _) = await new SessionWait(this).AcquireSessionAsync(messages, ct);
             if (sessionLock is null) return TurnEnd.Stop;
             TurnReport report;
             int exitCode;
@@ -1274,98 +1239,12 @@ public sealed class RunnerLoop(RunnerLoopOptions options)
         return await PollUntilAsync(files.IsSessionLocked, timings.AttachYield, since, ct);
     }
 
-    // Inbox reads mark messages delivered. Keep the refreshed batch and persist its IDs for crash recovery.
-    async Task<(FileLock? Session, List<MessageDto> Batch, bool Waited)> AcquireSessionAsync(List<MessageDto> batch, CancellationToken ct, bool rateLimited = false)
-    {
-        var session = files.TryLockSession();
-        if (session is not null) return (session, batch, false);
-        Log("attach_wait");
-        if (!rateLimited && state.State != RunnerStatus.Starting)
-            Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
-        var since = time.GetTimestamp();
-        var notified = false;
-        var directiveNotified = false;
-        bool TryAcquire() => (session = files.TryLockSession()) is not null;
-        while (!StopRequested())
-        {
-            var directive = batch.Any(m => m.Type == MessageType.Directive);
-            if (batch.Count > 0 && !directiveNotified && (directive || !notified && time.GetElapsedTime(since) >= timings.AttachNotice))
-            {
-                if (TryAcquire()) break;
-                var count = batch.Count.ToString(CultureInfo.InvariantCulture);
-                var held = batch.Count == 1 ? "message" : "messages";
-                var detail = directive ? ", including a directive" : "";
-                await ObserveAttachAsync(async token =>
-                {
-                    if (await TellHumanAsync(MessageType.Info,
-                        $"{agent.Name} is attached with {count} {held} waiting{detail}. Exit the attached CLI to let the runner resume.", token))
-                    {
-                        notified = true;
-                        directiveNotified = directive;
-                    }
-                }, ct);
-            }
-            if (!await PollUntilAsync(TryAcquire, timings.AttachRefresh, time.GetTimestamp(), ct) || session is not null) break;
-            var wasEmpty = batch.Count == 0;
-            await ObserveAttachAsync(async token => { batch = await StillUnackedAsync(batch, token); }, ct);
-            if (wasEmpty) since = time.GetTimestamp();
-        }
-        return (session, batch, true);
-    }
-
-    // A slow server must not leave the runner stuck on a notice after detach or a stop request.
-    async Task ObserveAttachAsync(Func<CancellationToken, Task> observe, CancellationToken ct)
-    {
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        bounded.CancelAfter(TimeSpan.FromSeconds(2));
-        try
-        {
-            await observe(bounded.Token);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            Log("attach_observation_timeout");
-        }
-    }
-
     // ---- limits, failure, stop ----------------------------------------------------------------------------------
 
     IReadOnlyList<DateTimeOffset> RecentStarts()
     {
         var since = time.GetUtcNow() - timings.RateWindow;
         return state.TurnStarts.Where(s => s > since).ToList();
-    }
-
-    /// <summary>At most maxTurnsPerHour turns in any window (FR-011): pause, tell human once, resume when allowed.</summary>
-    async Task<List<MessageDto>?> RespectRateLimitAsync(List<MessageDto> batch, CancellationToken ct)
-    {
-        var recent = RecentStarts();
-        if (recent.Count < agent.MaxTurnsPerHour)
-        {
-            return batch;
-        }
-        var until = recent.Min() + timings.RateWindow;
-        Save(state with { State = RunnerStatus.Paused, Since = time.GetUtcNow(), TurnStarts = recent });
-        Log("paused", new JsonObject { ["until"] = until.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) });
-        await TellHumanAsync(MessageType.Info,
-            $"Runner of {agent.Name} paused: {agent.MaxTurnsPerHour.ToString(CultureInfo.InvariantCulture)} turns in the last " +
-            $"{timings.RateWindow.TotalMinutes.ToString(CultureInfo.InvariantCulture)} minutes (maxTurnsPerHour). " +
-            $"It resumes by itself at {until.UtcDateTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture)} UTC.", ct);
-        while (RecentStarts() is { } starts && starts.Count >= agent.MaxTurnsPerHour)
-        {
-            var wait = starts.Min() + timings.RateWindow - time.GetUtcNow();
-            if (!await PollUntilAsync(files.IsSessionLocked, wait, time.GetTimestamp(), ct)) return null;
-            if (!files.IsSessionLocked()) continue;
-
-            // Observe the whole attach, even if the limit expires meanwhile. Release the lock
-            // immediately on detach so another attach can start during the remaining pause.
-            var (session, refreshed, _) = await AcquireSessionAsync(batch, ct, rateLimited: true);
-            if (session is null) return null;
-            session.Dispose();
-            batch = refreshed;
-        }
-        Log("resumed");
-        return batch;
     }
 
     async Task FailAsync(CancellationToken ct)
