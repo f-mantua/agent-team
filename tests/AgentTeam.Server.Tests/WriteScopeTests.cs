@@ -45,6 +45,7 @@ public class WriteScopeTests
             Assert.Equal(HttpStatusCode.Forbidden, (await w.PostJsonAsync(url, msg with { NoWake = true })).StatusCode);
         }
         Assert.Equal(HttpStatusCode.Forbidden, (await w.PostJsonAsync(url, msg with { IdempotencyKey = null })).StatusCode);
+        await AssertBoardCannotJoinThreadsAsync(alice, w, url, msg);
         var replies = await Task.WhenAll(w.PostJsonAsync(url, msg), w.PostJsonAsync(url, msg));
         Assert.Single(replies, x => x.StatusCode == HttpStatusCode.Created);
         Assert.Single(replies, x => x.StatusCode == HttpStatusCode.OK);
@@ -55,6 +56,22 @@ public class WriteScopeTests
         Assert.Equal(m.Id, (await replies[1].ReadAsync<MessageDto>()).Id);
         clock.Advance(TimeSpan.FromHours(8));
         Assert.Equal(HttpStatusCode.Unauthorized, (await w.PostJsonAsync(url, msg)).StatusCode);
+    }
+
+    private static async Task AssertBoardCannotJoinThreadsAsync(
+        HttpClient agent, HttpClient writer, string url, SendMessageRequest message)
+    {
+        var question = await (await agent.PostJsonAsync(url, new SendMessageRequest
+        {
+            To = ["human"], Type = MessageType.Question, Thread = "perm-alice", Body = "Allow this action?"
+        })).ReadAsync<MessageDto>();
+
+        var reply = await writer.PostJsonAsync(url, message with { ReplyTo = question.Id, IdempotencyKey = "reply" });
+        var thread = await writer.PostJsonAsync(url, message with { Thread = question.Thread, IdempotencyKey = "thread" });
+        var other = await writer.PostJsonAsync(url, message with { Thread = "release", IdempotencyKey = "other" });
+
+        Assert.Equal([HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden],
+            new[] { reply.StatusCode, thread.StatusCode, other.StatusCode });
     }
 
     [Fact]

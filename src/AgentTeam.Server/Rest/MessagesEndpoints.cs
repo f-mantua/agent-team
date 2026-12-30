@@ -15,6 +15,7 @@ public static class MessagesEndpoints
     public const int MaxWaitSeconds = 120;
 
     private static bool BoardCanSend(SendMessageRequest request) =>
+        request.Thread is null && request.ReplyTo is null &&
         !string.IsNullOrWhiteSpace(request.IdempotencyKey) &&
         (request.Type == MessageType.Directive ||
          request is { Type: MessageType.Info, Priority: Priority.Normal, NoWake: not true });
@@ -26,7 +27,7 @@ public static class MessagesEndpoints
         {
             if (http.CallerTokenKind() == TokenKind.Write && !BoardCanSend(request))
                 throw TeamException.Of(ErrorCodes.DirectiveForbidden,
-                    "Board sends require a directive or normal message and an idempotency key.");
+                    "Board sends require a directive or normal message with an idempotency key. Omit thread and replyTo.");
             var res = await core.Messaging.SendAsync(http.Caller(), request, ct);
             return res.Created
                 ? TypedResults.Created(Routes.Fill(Routes.Message, ("projectId", projectId), ("messageId", res.Message.Id)), res.Message)
