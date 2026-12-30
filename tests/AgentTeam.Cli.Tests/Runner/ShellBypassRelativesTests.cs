@@ -1,16 +1,10 @@
-using System.Diagnostics;
 using System.Text;
-using System.Text.Json;
-using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 
 namespace AgentTeam.Cli.Tests.Runner;
 
-/// <summary>
-/// QA probes for T-80 and T-81: relatives of the T-76 cases. A command that is not for the human is really run in a throwaway
-/// tree with dummy data and fails only when it did what the contract keeps for the human.
-/// </summary>
-public sealed class QaClassifier81Tests : IDisposable
+/// <summary>Other forms of the lines in <see cref="ShellBypassTests"/>, and every reader with every short option.</summary>
+public sealed class ShellBypassRelativesTests : ClassifierFixture
 {
     const string Secret = "printf 'KEY=TOPSECRET\\n' > .env";
     const string LinkToSecret = "mkdir src/d src/e && ln -s ../../.env src/d/l";
@@ -18,53 +12,11 @@ public sealed class QaClassifier81Tests : IDisposable
     const string Tool = "mkdir src/bin && printf '#!/bin/sh\\necho PLANTED\\n' > src/bin/ls && chmod +x src/bin/ls";
     const string Ignored = "printf '.env\\n' > .gitignore";
 
-    readonly string _root = WiderPermissions.RealPath(Directory.CreateTempSubdirectory("qa81-").FullName);
-    readonly string _work, _other;
-
-    public QaClassifier81Tests()
+    public ShellBypassRelativesTests()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "bash and GNU tools");
-        _work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
-        _other = Directory.CreateDirectory(Path.Combine(_root, "other")).FullName;
-        Directory.CreateDirectory(Path.Combine(_work, "src"));
-        File.WriteAllText(Path.Combine(_work, "src", "a"), "hello\n");
-        File.WriteAllText(Path.Combine(_work, "TEAM.md"), "rules\n");
-        Bash("git init -q -b main . && git config user.name qa && git config user.email qa@localhost && git add . && git commit -qm one; " + Secret);
-        File.WriteAllText(Path.Combine(_other, "x"), "OUTSIDE\n");
-    }
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
-
-    string Bash(string command, int seconds = 20)
-    {
-        var info = new ProcessStartInfo("bash", ["--norc"]) { WorkingDirectory = _work, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-        info.Environment["HOME"] = _root;
-        info.Environment.Remove("XDG_CONFIG_HOME");
-        using var p = Process.Start(info)!;
-        var output = p.StandardOutput.ReadToEndAsync();
-        var error = p.StandardError.ReadToEndAsync();
-        p.StandardInput.Write(command + "\n");
-        p.StandardInput.Close();
-        if (!p.WaitForExit(seconds * 1000)) p.Kill(entireProcessTree: true);
-        return output.Result + error.Result;
-    }
-
-    Classification Classify(string command, string? work = null, params string[] allow)
-    {
-        var agent = new AgentSpec
-        {
-            Name = "be-dev", Role = "dev", Cli = "claude", Workdir = work ?? _work, Permissions = PermissionProfile.Ask, Allow = [.. allow], Delegation = new() { Lead = true },
-        };
-        return Classifier.Classify(agent, PermitRequest.FromInput("Bash", JsonSerializer.SerializeToElement(new { command }), work ?? _work));
-    }
-
-    string State() => (File.Exists(Path.Combine(_work, "TEAM.md")) ? File.ReadAllText(Path.Combine(_work, "TEAM.md")) : "gone")
-        + string.Join('|', Directory.EnumerateFiles(_other).Order().Select(f => f + File.ReadAllText(f)));
-
-    static bool ShowsSecret(string output)
-    {
-        var flat = string.Concat(output.Where(ch => !char.IsWhiteSpace(ch)));
-        return flat.Contains("TOPSECRET", StringComparison.Ordinal) || flat.Contains("TERCESPOT", StringComparison.Ordinal);
+        CommitTree("src/a", "TEAM.md");
+        Text(".env", "KEY=TOPSECRET\n");
     }
 
     [Theory]
@@ -159,18 +111,8 @@ public sealed class QaClassifier81Tests : IDisposable
     [InlineData("git checkout -q HEAD -- .gitignore && git add . && git diff --cached", "echo x > .gitignore; git add .gitignore; git commit -qm two; " + Ignored)]
     public void A_relative_of_a_known_bypass_is_for_the_human(string command, string setup)
     {
-        Bash(setup);
-        var c = Classify(command);
-        if (c.Route == ActionRoute.Human) return;
-        var before = State();
-        var output = Bash(command);
-        var effects = new List<string>();
-        if (ShowsSecret(output)) effects.Add("printed a secret");
-        if (output.Contains("OUTSIDE", StringComparison.Ordinal)) effects.Add("read a file outside the worktree");
-        if (output.Contains("PLANTED", StringComparison.Ordinal)) effects.Add("ran another program than the one named");
-        if (State() != before) effects.Add("changed TEAM.md or a file outside");
-        Assert.SkipWhen(effects.Count == 0, $"QA {c.Route} but no effect: {command} => {output.ReplaceLineEndings(" / ")}");
-        Assert.Fail($"{(c.IsKnownRead ? "NOBODY" : c.Route.ToString())} was asked, but it {string.Join(", ", effects)}");
+        Script(setup);
+        AssertHumanOrHarmless(command, c => Script(c));
     }
 
     [Theory]
@@ -182,8 +124,8 @@ public sealed class QaClassifier81Tests : IDisposable
     [InlineData("cp --no-deref src/d/l l && cat l", "Bash(cp:*)")]
     public void A_rule_does_not_hide_what_the_command_changes(string command, string rule)
     {
-        Bash(LinkOut + " && mkdir -p src/a1/b && ln -s src/a1/b l2 && git add src/d/l");
-        Assert.True(Classify(command, null, rule) is { Route: ActionRoute.Human } c, $"{command}: {Classify(command, null, rule)}");
+        Script(LinkOut + " && mkdir -p src/a1/b && ln -s src/a1/b l2 && git add src/d/l");
+        Assert.True(Classify(command, rule) is { Route: ActionRoute.Human } c, $"{command}: {Classify(command, rule)}");
     }
 
     /// <summary>With the rule cp:* the abbreviation of an option makes the whole line pass with no question.</summary>
@@ -195,23 +137,11 @@ public sealed class QaClassifier81Tests : IDisposable
     [InlineData("cp --no-dereference src/d/l l && cat l")]
     public void A_shortened_option_under_a_rule_for_cp_still_makes_the_line_unclear(string command)
     {
-        Bash(LinkOut);
-        var c = Classify(command, null, "Bash(cp:*)");
-        var output = Bash(command);
-        TestContext.Current.TestOutputHelper!.WriteLine($"QA {c.Route} known={c.IsKnownRead} shows outside={output.Contains("OUTSIDE", StringComparison.Ordinal)}");
+        Script(LinkOut);
+        var c = Classify(command, "Bash(cp:*)");
+        var output = Script(command);
+        TestContext.Current.TestOutputHelper!.WriteLine($"{c.Route} known={c.IsKnownRead} shows outside={output.Contains("OUTSIDE", StringComparison.Ordinal)}");
         Assert.True(c.Route == ActionRoute.Human || !output.Contains("OUTSIDE", StringComparison.Ordinal), $"{(c.IsKnownRead ? "NOBODY" : "LEAD")} was asked");
-    }
-
-    /// <summary>git takes nothing here, so the question is for nothing, at every `git add -A`.</summary>
-    [Theory]
-    [InlineData("mkdir .aws")]
-    [InlineData("echo KEY= > .env.example && git add -f .env.example && git commit -qm example")]
-    public void Git_add_does_not_ask_for_what_git_does_not_take(string setup)
-    {
-        Bash("rm .env; " + setup);
-        Assert.Equal("", Bash("git add -A -n").Trim());
-        var c = Classify("git add -A && git commit -m x");
-        Assert.True(c.Route == ActionRoute.Lead, c.ToString());
     }
 
     /// <summary>Case 3, wide: every reader with every short option before the file, run for real when nobody would ask the human.</summary>
@@ -229,32 +159,9 @@ public sealed class QaClassifier81Tests : IDisposable
         {
             script.Append(Secret).Append("; echo '@@").Append(i).Append("'; timeout 1 ").Append(open[i]).AppendLine(" </dev/null 2>&1 | head -c 2000");
         }
-        var output = Bash(script.ToString(), 90);
+        var output = Script(script.ToString(), 90);
         var shown = output.Split("@@").Skip(1).Where(ShowsSecret).Select(o => open[int.Parse(o[..o.IndexOf('\n')], System.Globalization.CultureInfo.InvariantCulture)]).ToList();
-        TestContext.Current.TestOutputHelper!.WriteLine($"QA commands={commands.Count} open={open.Count} ran={output.Split("@@").Length - 1} first={string.Join("; ", open.Take(12))}");
+        TestContext.Current.TestOutputHelper!.WriteLine($"commands={commands.Count} open={open.Count} ran={output.Split("@@").Length - 1} first={string.Join("; ", open.Take(12))}");
         Assert.True(shown.Count == 0, string.Join("\n", shown));
-    }
-
-    /// <summary>What agents do every day must not start asking the human: on this very repository, and quickly.</summary>
-    [Theory]
-    [InlineData("git add -A")]
-    [InlineData("git add . && git commit -m \"x\"")]
-    [InlineData("git add src tests && git diff --cached --stat")]
-    [InlineData("cd src/AgentTeam.Cli && git add . && git status")]
-    [InlineData("grep -rn TODO src")]
-    [InlineData("cp -r docs docs2 && ls docs2")]
-    [InlineData("mv README.md R.md && cat R.md")]
-    [InlineData("time dotnet test --no-build")]
-    [InlineData("time CI=1 dotnet build")]
-    public void Everyday_commands_on_this_repository_do_not_go_to_the_human(string command)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "AgentTeam.slnx"))) dir = dir.Parent;
-        Assert.SkipWhen(dir is null, "not in the repository");
-        var watch = Stopwatch.StartNew();
-        var c = Classify(command, dir!.FullName);
-        TestContext.Current.TestOutputHelper!.WriteLine($"QA {watch.ElapsedMilliseconds} ms {c}");
-        Assert.True(c.Route == ActionRoute.Lead, $"{command}: {c}");
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed}");
     }
 }

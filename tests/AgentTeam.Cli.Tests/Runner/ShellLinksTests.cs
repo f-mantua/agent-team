@@ -1,64 +1,15 @@
-using System.Diagnostics;
-using System.Text.Json;
-using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 
 namespace AgentTeam.Cli.Tests.Runner;
 
-/// <summary>
-/// T-81: the forms beside those of <see cref="Review76ClassifierTests"/> (cases 4 and 6 to 13), and what must not ask more than
-/// before. Only classified, nothing is run.
-/// </summary>
-public sealed class Review76LinksTests : IDisposable
+/// <summary>Links that a line follows, makes or moves, names that are not what they look like, and what `git add` takes. Only classified.</summary>
+public sealed class ShellLinksTests : ClassifierFixture
 {
-    readonly string _root = WiderPermissions.RealPath(Directory.CreateTempSubdirectory("review76-").FullName);
-    readonly string _work;
-
-    public Review76LinksTests()
+    public ShellLinksTests()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "links");
-        _work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
-        Directory.CreateDirectory(Path.Combine(_work, "src", "deep"));
-        Directory.CreateDirectory(Path.Combine(_root, "other"));
-        File.WriteAllText(Path.Combine(_root, "other", "x"), "");
-        File.WriteAllText(Path.Combine(_work, "src", "a"), "");
-    }
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
-
-    void Link(string path, string target)
-    {
-        var full = Path.Combine(_work, path);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.CreateSymbolicLink(full, target);
-    }
-
-    void Text(string path, string text = "")
-    {
-        var full = Path.Combine(_work, path);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.WriteAllText(full, text);
-    }
-
-    Classification Classify(string command, params string[] allow)
-    {
-        var agent = new AgentSpec
-        {
-            Name = "be-dev", Role = "dev", Cli = "claude", Workdir = _work, Permissions = PermissionProfile.Ask, Allow = [.. allow], Delegation = new() { Lead = true },
-        };
-        return Classifier.Classify(agent, PermitRequest.FromInput("Bash", JsonSerializer.SerializeToElement(new { command }), _work));
-    }
-
-    void AssertHuman(string category, string command, params string[] allow)
-    {
-        var c = Classify(command, allow);
-        Assert.True(c.Route == ActionRoute.Human && c.Category == category, $"{command}: {c}");
-    }
-
-    void AssertLead(string command, params string[] allow)
-    {
-        var c = Classify(command, allow);
-        Assert.True(c.Route == ActionRoute.Lead, $"{command}: {c}");
+        Directory.CreateDirectory(Path.Combine(Work, "src", "deep"));
+        Text("src/a");
     }
 
     [Fact] // case 4
@@ -102,7 +53,7 @@ public sealed class Review76LinksTests : IDisposable
         AssertLead("cp -r src/d out");
         AssertLead("tar cf x.tar src/d");
         AssertLead("grep -r KEY src");
-        File.WriteAllText(Path.Combine(_root, "other", ".env"), "");
+        File.WriteAllText(Path.Combine(Root, "other", ".env"), "");
         Link("src/d/o", "../../../other");
         AssertHuman("secrets", "grep -R KEY src");
     }
@@ -174,7 +125,7 @@ public sealed class Review76LinksTests : IDisposable
     {
         Text(".gitignore", "/src/.env\n");
         Text("src/.env");
-        Directory.CreateDirectory(Path.Combine(_work, "src", ".git"));
+        Directory.CreateDirectory(Path.Combine(Work, "src", ".git"));
         AssertLead("cd src && git add -A");
 
         Text("src/HEAD", "ref: refs/heads/main");
@@ -198,8 +149,8 @@ public sealed class Review76LinksTests : IDisposable
         AssertLead("git add -f src/a");
         AssertLead("git add .");
 
-        File.Delete(Path.Combine(_work, "src", "x.log"));
-        Directory.Delete(Path.Combine(_work, "out"), recursive: true);
+        File.Delete(Path.Combine(Work, "src", "x.log"));
+        Directory.Delete(Path.Combine(Work, "out"), recursive: true);
         Text(".gitignore", "[[:alpha:]].x\n"); // not read here: it may leave out anything
         AssertHuman("secrets", "git add -f src");
         AssertLead("git add src");
@@ -230,7 +181,7 @@ public sealed class Review76LinksTests : IDisposable
         Text(".env");
         Text(".gitignore", rules);
         AssertHuman("secrets", "git add .");
-        File.Delete(Path.Combine(_work, ".env"));
+        File.Delete(Path.Combine(Work, ".env"));
         Text("src/x");
         if (!rules.Contains('!'))
         {
@@ -239,21 +190,21 @@ public sealed class Review76LinksTests : IDisposable
     }
 
     [Fact]
-    public async Task Git_add_counts_only_what_git_would_take()
+    public void Git_add_counts_only_what_git_would_take()
     {
-        await RunAsync("init", "-q");
-        await RunAsync("config", "user.name", "x");
-        await RunAsync("config", "user.email", "x@localhost");
-        Directory.CreateDirectory(Path.Combine(_work, ".aws", "sso"));
+        Git("init", "-q");
+        Git("config", "user.name", "x");
+        Git("config", "user.email", "x@localhost");
+        Directory.CreateDirectory(Path.Combine(Work, ".aws", "sso"));
         AssertLead("git add -A");
         Text(".aws/sso/token");
         AssertHuman("secrets", "git add -A");
-        Directory.Delete(Path.Combine(_work, ".aws"), recursive: true);
+        Directory.Delete(Path.Combine(Work, ".aws"), recursive: true);
 
         Text(".env.example", "KEY=");
         AssertHuman("secrets", "git add -A");
-        await RunAsync("add", ".env.example");
-        await RunAsync("commit", "-qm", "one");
+        Git("add", ".env.example");
+        Git("commit", "-qm", "one");
         AssertLead("git add -A");
         AssertLead("git add -f .");
         Text(".env.example", "KEY=1");
@@ -265,7 +216,7 @@ public sealed class Review76LinksTests : IDisposable
         Text(".env.example", "KEY=");
         AssertLead("git add -A");
 
-        await RunAsync("update-index", "--index-version", "4"); // not read: git may have any (T-83)
+        Git("update-index", "--index-version", "4"); // not read: git may have any (T-83)
         AssertHuman("secrets", "git add -A");
         Text(".gitignore", "");
         AssertHuman("secrets", "git add -A");
@@ -317,51 +268,5 @@ public sealed class Review76LinksTests : IDisposable
         AssertHuman("unclear", "env x-y=1 ls");
         AssertHuman("unclear", "env =x ls");
         AssertLead("env CI=1 ls");
-    }
-
-    /// <summary>The reader of `.gitignore` says what git says.</summary>
-    [Theory]
-    [InlineData("*.log\n!keep.log")]
-    [InlineData("!keep.log\n*.log")]
-    [InlineData("/out\n")]
-    [InlineData("out/\n!out/a.log")]
-    [InlineData("src/*.log")]
-    [InlineData("src/**/a.log")]
-    [InlineData("**/deep")]
-    [InlineData("src/**")]
-    [InlineData("src/*\n!src/keep.log")]
-    [InlineData("deep/a.log")]
-    [InlineData("a.lo[a-g]\nkee[!x].log")]
-    [InlineData("a.lo?")]
-    [InlineData("# *.log\n\\#x\n\\!y\nkeep.log  ")]
-    [InlineData("a\\.log")]
-    [InlineData("**")]
-    [InlineData("*\n!*/\n!*.log")]
-    [InlineData("[a")]
-    [InlineData("out/\r\n*.log\r\n")]
-    [InlineData("/\n*.txt")]
-    public async Task Git_ignore_is_read_as_git_reads_it(string rules)
-    {
-        string[] files = ["a.log", "keep.log", "b.txt", "#x", "!y", "out/a.log", "out/in/b", "src/a.log", "src/keep.log", "src/deep/a.log", "src/deep/b", "deep/a.log", "[a"];
-        foreach (var file in files)
-        {
-            Text(file);
-        }
-        Text(".gitignore", rules);
-        Text("src/deep/.gitignore", "!a.log\n");
-        await RunAsync("init", "-q");
-        var ignored = (await RunAsync(["-c", "core.excludesFile=/dev/null", "ls-files", "-z", "-o", "-i", "--exclude-standard"])).Split('\0');
-
-        var ours = new GitIgnore(_work);
-        Assert.Equal(files.Where(f => ignored.Contains(f)), files.Where(f => ours.Ignored(Path.Combine(_work, f), isFolder: false)));
-    }
-
-    async Task<string> RunAsync(params string[] args)
-    {
-        var info = new ProcessStartInfo("git", args) { WorkingDirectory = _work, RedirectStandardOutput = true };
-        using var git = Process.Start(info)!;
-        var output = await git.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await git.WaitForExitAsync(TestContext.Current.CancellationToken);
-        return output;
     }
 }

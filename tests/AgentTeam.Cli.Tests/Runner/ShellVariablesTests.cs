@@ -1,33 +1,10 @@
-using System.Text.Json;
-using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 
 namespace AgentTeam.Cli.Tests.Runner;
 
-/// <summary>
-/// T-80 (cases 2, 3 and 5 of the T-76 review): variables set without an assignment, options whose value is optional, and
-/// variables after `time`. Only classified, nothing is run.
-/// </summary>
-public sealed class Review76VariablesTests : IDisposable
+/// <summary>Variables set without an assignment or after `time`, and options whose value is optional. Only classified.</summary>
+public sealed class ShellVariablesTests : ClassifierFixture
 {
-    readonly string _work = WiderPermissions.RealPath(Directory.CreateTempSubdirectory("review76-").FullName);
-
-    public void Dispose() => Directory.Delete(_work, recursive: true);
-
-    AgentSpec Agent() => new()
-    {
-        Name = "be-dev", Role = "dev", Cli = "claude", Workdir = _work, Permissions = PermissionProfile.Ask, Delegation = new() { Lead = true },
-    };
-
-    Classification Classify(string command) =>
-        Classifier.Classify(Agent(), PermitRequest.FromInput("Bash", JsonSerializer.SerializeToElement(new { command }), _work));
-
-    void AssertHuman(string category, string command)
-    {
-        var c = Classify(command);
-        Assert.True(c.Route == ActionRoute.Human && c.Category == category && !c.IsKnownRead, $"{command}: {c}");
-    }
-
     [Theory]
     [InlineData("printf '%n' PATH; ls")]
     [InlineData("printf -- '%n' PATH; ls")]

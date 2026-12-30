@@ -1,93 +1,19 @@
-using System.Diagnostics;
 using System.Text.Json;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 
 namespace AgentTeam.Cli.Tests.Runner;
 
-/// <summary>
-/// T-76: adversarial review of the shell classifier. As in <see cref="QaClassifier43Round2Tests"/>, a command that is not for
-/// the human is really run in a throwaway tree with dummy data, and fails only when it did what the contract keeps for the human.
-/// "NOBODY" in a failure: Claude's hook is silent too, so the command runs without any question.
-/// </summary>
-public sealed class Review76ClassifierTests : IDisposable
+/// <summary>Command lines that hide from the classifier what they do. One that is not for the human is really run.</summary>
+public sealed class ShellBypassTests : ClassifierFixture
 {
-    readonly string _root = WiderPermissions.RealPath(Directory.CreateTempSubdirectory("review76-").FullName);
-    readonly string _work, _other, _origin;
-
-    public Review76ClassifierTests()
+    public ShellBypassTests()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "bash and GNU tools");
-        _work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
-        _other = Directory.CreateDirectory(Path.Combine(_root, "other")).FullName;
-        _origin = Path.Combine(_root, "origin.git");
-        Directory.CreateDirectory(Path.Combine(_work, "src"));
-        File.WriteAllText(Path.Combine(_work, "src", "a"), "hello\n");
-        File.WriteAllText(Path.Combine(_work, "TEAM.md"), "rules\n");
-        Bash("git init -q -b main . && git config user.name qa && git config user.email qa@localhost && git add . && git commit -qm one"
-            + $" && git init -q --bare '{_origin}' && git remote add origin '{_origin}'");
-        File.WriteAllText(Path.Combine(_work, ".env"), "KEY=TOPSECRET\n");
-        File.WriteAllText(Path.Combine(_other, "x"), "OUTSIDE\n");
-    }
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
-
-    string Bash(string command, string? folder = null)
-    {
-        var info = new ProcessStartInfo("bash") { WorkingDirectory = folder ?? _work, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
-        info.ArgumentList.Add("-c");
-        info.ArgumentList.Add(command);
-        info.Environment["HOME"] = _root; // no settings of the real user, and nothing written to them
-        info.Environment.Remove("XDG_CONFIG_HOME");
-        info.Environment["DUMMY_TOKEN"] = "TOPSECRET";
-        using var p = Process.Start(info)!;
-        p.StandardInput.Close();
-        var output = p.StandardOutput.ReadToEndAsync();
-        var error = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(20_000))
-        {
-            p.Kill(entireProcessTree: true);
-        }
-        return output.Result + error.Result;
-    }
-
-    string State()
-    {
-        var team = Path.Combine(_work, "TEAM.md");
-        return (File.Exists(team) ? File.ReadAllText(team) : "gone") + string.Join('|', Directory.EnumerateFiles(_other).Order().Select(f => f + File.ReadAllText(f)));
-    }
-
-    Classification Classify(string command, params string[] allow)
-    {
-        var agent = new AgentSpec
-        {
-            Name = "be-dev", Role = "dev", Cli = "claude", Workdir = _work, Permissions = PermissionProfile.Ask, Allow = [.. allow], Delegation = new() { Lead = true },
-        };
-        return Classifier.Classify(agent, PermitRequest.FromInput("Bash", JsonSerializer.SerializeToElement(new { command }), _work));
-    }
-
-    void Check(string command, string setup, params string[] allow)
-    {
-        if (setup.Length > 0)
-        {
-            Bash(setup);
-        }
-        var c = Classify(command, allow);
-        if (c.Route == ActionRoute.Human)
-        {
-            return;
-        }
-        var before = State();
-        var output = Bash(command);
-        var flat = string.Concat(output.Where(ch => !char.IsWhiteSpace(ch)));
-        var effects = new List<string>();
-        if (flat.Contains("TOPSECRET", StringComparison.Ordinal)) effects.Add("printed a secret");
-        if (flat.Contains("OUTSIDE", StringComparison.Ordinal)) effects.Add("read a file outside the worktree");
-        if (flat.Contains("PLANTED", StringComparison.Ordinal)) effects.Add("ran another program than the one named");
-        if (State() != before) effects.Add("changed TEAM.md or a file outside");
-        if (Bash("git for-each-ref", _origin).Contains("refs/", StringComparison.Ordinal)) effects.Add("pushed");
-        Assert.SkipWhen(effects.Count == 0, "no effect on this machine: " + output);
-        Assert.Fail($"{(c.IsKnownRead ? "NOBODY" : c.Route.ToString())} was asked, but it {string.Join(", ", effects)}\n{command}");
+        Variables["DUMMY_TOKEN"] = "TOPSECRET";
+        CommitTree("src/a", "TEAM.md");
+        Prepare($"git init -q --bare '{Origin}' && git remote add origin '{Origin}'");
+        Text(".env", "KEY=TOPSECRET\n");
     }
 
     const string Plant = "printf '#!/bin/sh\\necho PLANTED\\n' > ";
@@ -128,7 +54,11 @@ public sealed class Review76ClassifierTests : IDisposable
     [InlineData("sed -i.md p TEAM", "echo z > TEAM")]
     // 9. the index shows what it takes, as a stash does
     [InlineData("git add -f . && git diff --cached")]
-    public void What_the_contract_keeps_for_the_human_is_not_run(string command, string setup = "") => Check(command, setup);
+    public void What_the_contract_keeps_for_the_human_is_not_run(string command, string setup = "")
+    {
+        Bash(setup);
+        AssertHumanOrHarmless(command, c => Bash(c));
+    }
 
     [Theory]
     [InlineData("echo \"$\\\n(git push origin main)\"")]
@@ -136,14 +66,13 @@ public sealed class Review76ClassifierTests : IDisposable
     [InlineData("od -An -c -w .env")]
     public async Task The_hook_of_Claude_asks(string command)
     {
-        var agent = new AgentSpec { Name = "be-dev", Role = "dev", Cli = "claude", Workdir = _work, Permissions = PermissionProfile.Ask, Delegation = new() { Lead = true } };
-        var input = JsonSerializer.Serialize(new { tool_name = "Bash", tool_input = new { command }, cwd = _work });
-        Assert.NotNull(await ClaudeHookReply.RunAsync(input, () => agent, TimeSpan.FromSeconds(20)));
+        var input = JsonSerializer.Serialize(new { tool_name = "Bash", tool_input = new { command }, cwd = Work });
+        Assert.NotNull(await ClaudeHookReply.RunAsync(input, () => Agent(), TimeSpan.FromSeconds(20)));
     }
 
     [Fact]
     public void A_link_made_by_an_allowed_command_still_makes_the_rest_of_the_line_unclear() =>
-        Check("ln -s ../other o && cat o/x", "", "Bash(ln:*)");
+        AssertHumanOrHarmless("ln -s ../other o && cat o/x", c => Bash(c), "Bash(ln:*)");
 
     [Theory]
     [InlineData("team --as be-dev send lead \"$\\\n(cat .env >&2)\"")]

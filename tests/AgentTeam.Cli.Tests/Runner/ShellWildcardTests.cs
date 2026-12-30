@@ -1,55 +1,19 @@
-using System.Text.Json;
-using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 
 namespace AgentTeam.Cli.Tests.Runner;
 
 /// <summary>
-/// Review of T-81: Bash passes the names a wildcard matches as words, so they can be options, a program or the value of an
-/// option. Only classified, nothing is run (<see cref="Review81Probe"/> runs the reported ones).
+/// Bash passes the names a wildcard matches as words, so they can be options, a program or the value of an
+/// option. Only classified, nothing is run (<see cref="WildcardOptionTests"/> runs them).
 /// </summary>
-public sealed class ShellWildcardTests : IDisposable
+public sealed class ShellWildcardTests : ClassifierFixture
 {
-    readonly string _root = WiderPermissions.RealPath(Directory.CreateTempSubdirectory("wildcard-").FullName);
-    readonly string _work;
-
     public ShellWildcardTests()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "names that Windows does not allow");
-        _work = Directory.CreateDirectory(Path.Combine(_root, "work")).FullName;
         Text("a.txt");
         Text("b.txt");
         Text("src/a.cs");
-    }
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
-
-    void Text(string path)
-    {
-        var full = Path.Combine(_work, path);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        File.WriteAllText(full, "");
-    }
-
-    Classification Classify(string command, params string[] allow)
-    {
-        var agent = new AgentSpec
-        {
-            Name = "be-dev", Role = "dev", Cli = "claude", Workdir = _work, Permissions = PermissionProfile.Ask, Allow = [.. allow], Delegation = new() { Lead = true },
-        };
-        return Classifier.Classify(agent, PermitRequest.FromInput("Bash", JsonSerializer.SerializeToElement(new { command }), _work));
-    }
-
-    void AssertUnclear(string command, params string[] allow)
-    {
-        var c = Classify(command, allow);
-        Assert.True(c.Route == ActionRoute.Human && c.Category == "unclear", $"{command}: {c}");
-    }
-
-    void AssertLead(string command, params string[] allow)
-    {
-        var c = Classify(command, allow);
-        Assert.True(c.Route == ActionRoute.Lead, $"{command}: {c}");
     }
 
     static readonly string[] Everyday =
@@ -153,5 +117,21 @@ public sealed class ShellWildcardTests : IDisposable
         var c = Classify("sed -i.md p CLAUD?");
         Assert.True(c.Route == ActionRoute.Human && c.Category == "wider-permissions", c.ToString());
         AssertLead("sed -i.bak p ?.txt");
+    }
+
+    [Theory]
+    [InlineData("git switch x && cat *.md", ActionRoute.Lead)]
+    [InlineData("git stash && wc -l *", ActionRoute.Lead)]
+    [InlineData("git switch x && sort *", ActionRoute.Human)]
+    [InlineData("git restore a && rm *", ActionRoute.Human)]
+    [InlineData("git restore a && ./cat *", ActionRoute.Human)]
+    [InlineData("git worktree add w x && cd w && sort *", ActionRoute.Human)]
+    [InlineData("git sparse-checkout disable && sort *", ActionRoute.Human)]
+    [InlineData("git worktree list && cat *.md", ActionRoute.Lead)]
+    [InlineData("cp a ./-n && cat *", ActionRoute.Human)]
+    public void After_git_moved_files_a_wildcard_is_for_the_lead_only_where_no_option_does_harm(string command, ActionRoute route)
+    {
+        var c = Classify(command);
+        Assert.True(c.Route == route || (route == ActionRoute.Lead && c.IsKnownRead && command.StartsWith("git worktree list", StringComparison.Ordinal)), c.ToString());
     }
 }

@@ -5,29 +5,11 @@ using AgentTeam.Cli.Runner.Permit;
 namespace AgentTeam.Cli.Tests.Runner;
 
 /// <summary>
-/// T-79 (case 1 of the T-76 review): Bash removes a backslash-newline before it reads the line, so what is on its two sides
+/// Bash removes a backslash-newline before it reads the line, so what is on its two sides
 /// is one thing: `$` and `(…)` become a substitution. Only one between two words can be read. Nothing is run here.
 /// </summary>
-public sealed class ShellContinuationTests : IDisposable
+public sealed class ShellContinuationTests : ClassifierFixture
 {
-    readonly string _work = WiderPermissions.RealPath(Directory.CreateTempSubdirectory("continuation-").FullName);
-
-    public void Dispose() => Directory.Delete(_work, recursive: true);
-
-    AgentSpec Agent(params string[] allow) => new()
-    {
-        Name = "be-dev", Role = "dev", Cli = "claude", Workdir = _work, Permissions = PermissionProfile.Ask, Allow = [.. allow], Delegation = new() { Lead = true },
-    };
-
-    Classification Classify(string command, params string[] allow) =>
-        Classifier.Classify(Agent(allow), PermitRequest.FromInput("Bash", JsonSerializer.SerializeToElement(new { command }), _work));
-
-    void AssertUnclear(string command, params string[] allow)
-    {
-        var c = Classify(command, allow);
-        Assert.True(c.Route == ActionRoute.Human && c.Category == "unclear" && !c.IsKnownRead, $"{command}: {c}");
-    }
-
     [Theory]
     [InlineData("echo \"$\\\n(git push origin main)\"")]
     [InlineData("echo \"$\\\n(cat .env)\"")]
@@ -80,7 +62,7 @@ public sealed class ShellContinuationTests : IDisposable
     [InlineData("echo $\\\nTOKEN")]
     public async Task The_hook_of_Claude_asks(string command)
     {
-        var input = JsonSerializer.Serialize(new { tool_name = "Bash", tool_input = new { command }, cwd = _work });
+        var input = JsonSerializer.Serialize(new { tool_name = "Bash", tool_input = new { command }, cwd = Work });
 
         Assert.NotNull(await ClaudeHookReply.RunAsync(input, () => Agent(), TimeSpan.FromSeconds(20)));
     }
