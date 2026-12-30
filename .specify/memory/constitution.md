@@ -71,6 +71,24 @@ what happened.
   (waiting or working).
 Rationale: agents are collaborators; the human remains responsible for decisions.
 
+### VIII. Maintainability
+- Code MUST be maintainable by someone new to it: one responsibility per class, dependencies on
+  abstractions where a second implementation or a test double is needed, names that say what a
+  thing does.
+- A change MUST NOT grow a large file or a large method further: source files over 400 lines and
+  methods over 60 lines are frozen; new behaviour goes into a new, focused type. The gate
+  enforces a size ratchet that may only go down.
+- A rule, convention or helper MUST exist once: before writing code, look for what already does
+  it and reuse or extend it. This applies to tests too: shared setup lives in fixtures and
+  builders, and tests are named after the behaviour they prove, not after a review round.
+- Every change leaves the code it touches at least as clean as it found it (boy-scout rule);
+  larger clean-ups become their own tasks instead of being mixed into a fix.
+- Every pull request gets a structural review against `docs/review-checklist.md` as well as a
+  correctness review; a structural BLOCKING finding stops the merge like a failing test.
+Rationale: many agents change the same code in parallel; without explicit limits each change is
+locally reasonable and the whole drifts into large classes and duplicated rules that no one can
+safely change (the 2026-12-29 maintainability review).
+
 ## Technical Constraints
 
 - Platform: .NET 11 (STS, supported until November 2028; Dependabot also proposes new .NET major
@@ -119,4 +137,4 @@ the project, with a version update:
 - MINOR: a new principle or section, or a substantial expansion;
 - PATCH: clarifications and non-semantic corrections.
 
-**Version**: 1.4.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-12-07
+**Version**: 1.5.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-12-30
