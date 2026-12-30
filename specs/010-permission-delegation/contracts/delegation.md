@@ -104,6 +104,13 @@ credential file is among what it takes. What `.gitignore` leaves out does not co
 
 `cd` is followed both ways: by the target of a link and, as Bash does for `..`, by its name.
 
+**Known and not covered** (T-81):
+
+- links that git itself brings into the worktree in the same line (`git checkout x && cat link`, `git stash pop && cat link`): the
+  line is checked with the links that are there before it runs;
+- files ignored only by the user's global ignore file or by `.git/info/exclude`, which are not read: `git add -f` of such a file is
+  not noticed, unless its name is that of a credential file. Without `-f` the effect is only a question more.
+
 **What is not known is for the human** (decision after the review of slice 2), also reported as `unclear`:
 
 - a program that is not in the lists of the runner (`ShellPrograms.cs`), and an option of a listed program that is not listed;
