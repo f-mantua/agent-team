@@ -126,6 +126,59 @@ public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
     }
 
     [Fact]
+    public async Task Retrying_a_normal_message_delivers_once_to_each_agent_and_shows_info_in_the_feed()
+    {
+        var p = await board.SeedProjectAsync("normal", write: true);
+        var seed = new ProjectSeed(board, p);
+        var alice = await seed.JoinAsync("alice");
+        var bob = await seed.JoinAsync("bob");
+        var page = await board.OpenBoardAsync(p);
+        await page.SetViewportSizeAsync(360, 800);
+        var mode = page.GetByTestId("message-kind");
+        await Expect(mode).ToHaveValueAsync("info");
+        await Expect(page.Locator("#writer")).ToContainTextAsync("uses tokens");
+        await page.GetByTestId("directive-to").Locator("summary").ClickAsync();
+        await page.GetByTestId("to-alice@default").CheckAsync();
+        await page.GetByTestId("to-bob@default").CheckAsync();
+        await page.GetByTestId("directive-body").FillAsync("When convenient");
+        var preview = page.GetByTestId("preview");
+        var send = page.GetByTestId("send");
+        await preview.ClickAsync();
+        await Expect(send).ToHaveTextAsync("Send message");
+        await Expect(page.GetByTestId("confirm").Locator("p")).ToContainTextAsync("Message");
+        var normal = await send.EvaluateAsync<string>("el => getComputedStyle(el).backgroundColor");
+        await mode.PressAsync("ArrowDown");
+        await Expect(send).ToBeHiddenAsync();
+        await preview.ClickAsync();
+        await Expect(send).ToHaveTextAsync("Send urgent directive");
+        await Expect(page.GetByTestId("confirm").Locator("p")).ToContainTextAsync("Urgent directive");
+        Assert.NotEqual(normal, await send.EvaluateAsync<string>("el => getComputedStyle(el).backgroundColor"));
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        await mode.PressAsync("ArrowUp");
+        await preview.ClickAsync();
+
+        await page.RouteAsync("**/messages", async route =>
+        {
+            if (route.Request.Method != "POST") { await route.ContinueAsync(); return; }
+            await route.FetchAsync();
+            await route.AbortAsync();
+        });
+        await send.ClickAsync();
+        await Expect(page.Locator("#writer output")).ToContainTextAsync("Could not confirm delivery");
+        await page.UnrouteAsync("**/messages");
+        await preview.ClickAsync();
+        await send.EvaluateAsync("el => { el.click(); el.click(); }");
+        await Expect(page.Locator("#writer output")).ToHaveTextAsync("Sent");
+        var message = Assert.Single(await seed.InboxAsync(alice));
+        Assert.Equal(message.Id, Assert.Single(await seed.InboxAsync(bob)).Id);
+        Assert.Equal(MessageType.Info, message.Type);
+        Assert.Equal(Priority.Normal, message.Priority);
+        var row = page.GetByTestId($"msg-{message.Id}");
+        await Expect(row.GetByTestId("feed-type")).ToHaveTextAsync("info");
+        await Expect(row.GetByTestId("feed-priority")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
     public async Task Writer_can_create_and_preview_directives_then_downgrade()
     {
         var p = await board.SeedProjectAsync("write", write: true);
@@ -137,6 +190,7 @@ public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
         await Expect(page.GetByTestId("card-T-1")).ToContainTextAsync("Mobile task");
         await page.GetByTestId("directive-to").Locator("summary").ClickAsync();
         await page.GetByTestId("to-alice@default").CheckAsync();
+        await page.GetByTestId("message-kind").SelectOptionAsync("directive");
         await page.GetByTestId("directive-body").FillAsync("<b>plain text</b>");
         await page.GetByTestId("preview").ClickAsync();
         await Expect(page.GetByTestId("confirm")).ToContainTextAsync("<b>plain text</b>");
@@ -149,6 +203,7 @@ public sealed class WriteTests(BoardFixture board) : IClassFixture<BoardFixture>
         var directive = Assert.Single(await seed.InboxAsync(alice));
         Assert.Equal(MessageType.Directive, directive.Type);
         Assert.Equal(Priority.Urgent, directive.Priority);
+        await Expect(page.GetByTestId("message-kind")).ToHaveValueAsync("info");
         await page.GetByTestId("card-T-1").ClickAsync();
         await page.GetByTestId("assign-name").SelectOptionAsync("alice");
         await page.GetByTestId("assign").ClickAsync();

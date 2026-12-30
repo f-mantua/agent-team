@@ -13,6 +13,7 @@ public sealed class DirectiveRecipientsTests(BoardFixture board) : IClassFixture
 
     private static async Task SendAsync(IPage page, string body)
     {
+        await page.GetByTestId("message-kind").SelectOptionAsync("directive");
         await page.GetByTestId("directive-body").FillAsync(body);
         await page.GetByTestId("preview").ClickAsync();
         await page.GetByTestId("send").ClickAsync();

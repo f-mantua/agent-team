@@ -37,17 +37,24 @@
       <button class="button" data-testid="new-submit">Create</button>
     </fieldset></form>
     <form id="directive"><fieldset>
-      <legend>Human directive</legend>
+      <legend>Send to agents</legend>
+      <label>Send as
+        <select name="kind" data-testid="message-kind" aria-describedby="message-help">
+          <option value="info">Message</option>
+          <option value="directive">Urgent directive</option>
+        </select>
+      </label>
+      <p class="muted" id="message-help">A message can wait until current work finishes. For a waiting agent with a runner, it starts a turn and uses tokens. A directive takes priority over current work.</p>
       <details class="recipients" data-testid="directive-to">
         <summary>Choose recipients</summary>
         <div class="recipient-list" role="group" aria-label="Recipients"></div>
       </details>
-      <textarea required name="body" placeholder="Directive" aria-label="Directive" data-testid="directive-body"></textarea>
+      <textarea required name="body" placeholder="Write to the selected agents" aria-label="Message body" data-testid="directive-body"></textarea>
       <button class="button" data-testid="preview">Preview</button>
       <div id="confirm" data-testid="confirm" hidden>
         <p></p>
         <button type="button" class="button" id="cancel" data-testid="cancel">Cancel</button>
-        <button type="button" class="button primary" id="send" data-testid="send">Send urgent directive</button>
+        <button type="button" class="button primary" id="send" data-testid="send">Send message</button>
       </div>
     </fieldset></form>
     <output aria-live="polite"></output>

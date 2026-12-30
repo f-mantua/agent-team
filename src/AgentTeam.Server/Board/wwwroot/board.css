@@ -108,7 +108,7 @@ time, .count, .usage { font-variant-numeric: tabular-nums; }
 .badge:is(.status-review, .type-question) { --tone: var(--warn); }
 .badge:is(.status-blocked, .status-offline, .turn-outcome.failed, .type-bug) { --tone: var(--bad); }
 .badge:is(.type-directive, .type-task) { --tone: var(--accent); }
-.badge:is(.priority-high, .priority-urgent), #send { color: var(--panel); background: var(--bad); }
+.badge:is(.priority-high, .priority-urgent), #send.urgent { color: var(--panel); background: var(--bad); }
 
 /* Project, connection and view navigation */
 .topbar {
@@ -371,7 +371,7 @@ button.close { min-width: 44px; font-size: 26px; padding: 0; }
 #writer output:empty { display: none; }
 #directive textarea { flex-basis: 100%; min-height: 84px; }
 #directive fieldset { justify-content: flex-end; }
-#confirm { width: 100%; padding: 16px; border-radius: 10px; background: color-mix(in srgb, var(--bad) 6%, var(--panel)); }
+#confirm { width: 100%; padding: 16px; border-radius: 10px; background: var(--sunken); }
 #confirm p { white-space: pre-wrap; margin-bottom: 8px; }
 #confirm button { margin-top: 6px; }
 .recipients { flex: 1 1 100%; min-width: 0; border: 1px solid var(--control); border-radius: 9px; background: var(--bg); }

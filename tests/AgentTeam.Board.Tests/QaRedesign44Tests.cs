@@ -375,7 +375,7 @@ public sealed class QaRedesign44Tests(BoardFixture board) : IClassFixture<BoardF
         await page.Keyboard.PressAsync("Escape");
         await Expect(page.GetByTestId("task-detail")).ToBeHiddenAsync();
 
-        // Directive to one of three agents
+        await page.GetByTestId("message-kind").PressAsync("ArrowDown");
         var summary = page.GetByTestId("directive-to").Locator("summary");
         await summary.FocusAsync();
         await page.Keyboard.PressAsync("Enter");
