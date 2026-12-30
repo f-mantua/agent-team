@@ -67,3 +67,33 @@ Checked by the architect on 2026-12-30, on the human's PC, with gh 2.106.0 in WS
 3. Every failure ends with exit code 1. The HTTP status tells them apart (`gh api -i` prints it): 404 is no such PR or no access, 401 is not signed in, and no status at all is no connection.
 4. A signed-in user has 5000 requests an hour. One open PR checked every 5 minutes uses 12.
 5. The repository is public today, but this must not be taken for granted.
+
+## Design choices for the plan
+
+### Who applies the closing rule
+
+- **Decision**: the server, in one write, on facts reported by the CLI.
+- **Rationale**: two checks at once cannot both record a merge, and another way of noticing a merge can report the same facts.
+- **Rejected**: the CLI moves the tasks with the existing command. Two runners would race, and every client would need the rule.
+
+### How the state is shown to older clients
+
+- **Decision** (architect): a compatible addition. The client declares the version it knows in a header, and the server shows `done` to those below 2.1.
+- **Rationale**: clients released so far send no version, so "no header" identifies them exactly.
+- **Rejected**: a new major version, which would force every CLI and runner to be updated together with the server.
+
+### How runners on one PC avoid double checks
+
+- **Decision**: a lock file and the time of the last check in the data folder of the PC.
+- **Rationale**: the rule is "once per PC", and each PC may or may not have `gh`. It follows the runner's own lock files.
+- **Rejected**: a turn given by the server for the whole project. A PC without `gh` could take it and leave the others out.
+
+### Where the commands live
+
+- **Decision**: linking is `team task link`; reading GitHub is `team pr check`.
+- **Rationale**: agents already run `team task` without asking, and linking is something agents do. Using the human's sign-in stays outside that rule.
+
+### What a link is in the existing model
+
+- **Decision**: new tables. The `refs` and `externalUrl` of a task stay as they are.
+- **Rationale**: a PR belongs to several tasks and has a state of its own; a reference is a text inside one task.

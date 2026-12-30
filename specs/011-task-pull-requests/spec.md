@@ -167,7 +167,7 @@ first check, with no model turn and no message.
 - **FR-024**: Merged MUST be a task state on every surface: CLI, MCP, board, filters and history. On the board it MUST have its own column after done.
 - **FR-025**: A person or an agent MUST be able to move a task from done to merged by hand. A task in merged MUST be reopenable like one in done. Moving a task to merged MUST NOT send a message.
 - **FR-026**: Every rule that treats done as finished MUST treat merged the same way: dependencies, and hiding finished tasks. A task in done that waits for a merge MUST stay visible.
-- **FR-027**: An older CLI or runner that does not know the state MUST keep working: it sees a task in merged as done. When it tries to move a task to or from merged, it MUST be refused with an error that says it must be updated.
+- **FR-027**: An older CLI or runner that does not know the state MUST keep working: it sees a task in merged as done, and can reopen it like one in done. When it tries to move a task to merged, it MUST be refused with an error that says it must be updated.
 
 ### Relation to T-61 (task closing status)
 
