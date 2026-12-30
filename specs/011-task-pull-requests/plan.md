@@ -132,7 +132,7 @@ Each slice is handed off on its own, with its tests green and useful as it is.
 1a starts with the server, CLI and MCP. The board parts of 1a and 1b touch `kanban.js` and `detail.js`, and are made after
 T-59 and T-89 are merged (architect's decision). Until then the board shows released tasks in done, as an older one does.
 
-**The released tasks on the board**: the last column, Released, closed by default. Closed, it is narrow and shows only the
+**The released tasks on the board** (chosen by the human): the last column, Released, closed by default. Closed, it is narrow and shows only the
 number; open, it lists the tasks, latest first. It closes again when the page is reloaded, as "hide done" does. A separate archive page was
 rejected: it needs navigation of its own and hides how much was released.
 
