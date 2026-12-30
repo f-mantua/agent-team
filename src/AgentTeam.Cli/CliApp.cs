@@ -94,6 +94,7 @@ public static class CliApp
             .. QuestionCommands.Build(factory),
             WatchCommand.Build(factory),
             .. TaskCommands.Build(factory),
+            PullRequestCommands.Build(factory),
             ContractCommands.Build(factory),
             .. ReservationCommands.Build(factory),
             TeamCommands.Build(factory),

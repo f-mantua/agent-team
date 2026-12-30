@@ -47,6 +47,7 @@ public static class McpSetup
             .WithTools<PermissionTools>(ToolJson)
             .WithTools<TaskTools>(ToolJson)
             .WithTools<CommentTools>(ToolJson)
+            .WithTools<PullRequestTools>(ToolJson)
             .WithTools<ContractTools>(ToolJson)
             .WithTools<ReservationTools>(ToolJson);
         return services;

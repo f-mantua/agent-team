@@ -38,6 +38,9 @@ public class ToolCatalogTests
         { McpToolNames.ListComments, ["task"], ["task"] },
         { McpToolNames.ListPermissions, ["open"], [] },
         { McpToolNames.AnswerPermission, ["permissionId", "verdict", "reason"], ["permissionId", "verdict", "reason"] },
+        { McpToolNames.LinkPullRequest, ["url", "tasks"], ["url", "tasks"] },
+        { McpToolNames.UnlinkPullRequest, ["url", "tasks"], ["url", "tasks"] },
+        { McpToolNames.ListPullRequests, [], [] },
     };
 
     [Fact]

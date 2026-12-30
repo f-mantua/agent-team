@@ -5,7 +5,7 @@ using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Commands;
 
-/// <summary>Task board: `team board` and `team task add/show/claim/assign/move/comment/comments`.</summary>
+/// <summary>Task board: `team board` and `team task add/show/claim/assign/move/comment/comments/link/unlink`.</summary>
 public static class TaskCommands
 {
     public static IEnumerable<Command> Build(CommandFactory f)
@@ -19,6 +19,10 @@ public static class TaskCommands
         task.Add(Move(f));
         task.Add(Comment(f));
         task.Add(Comments(f));
+        foreach (var command in PullRequestCommands.ForTask(f))
+        {
+            task.Add(command);
+        }
         yield return task;
     }
 
@@ -140,6 +144,7 @@ public static class TaskCommands
                     {
                         ctx.Printer.Line($"  refs: {string.Join(" · ", t.Refs.Select(Printer.FormatRef))}");
                     }
+                    PullRequestCommands.PrintOf(ctx.Printer, t);
                     if (t.Description.Length > 0)
                     {
                         ctx.Printer.Line();
@@ -260,7 +265,7 @@ public static class TaskCommands
     private static string NameOf(string address) =>
         Core.Domain.Address.TryParse(address, out var a) ? a.Name ?? a.ToString() : address;
 
-    private static string LocalTime(DateTimeOffset at) =>
+    internal static string LocalTime(DateTimeOffset at) =>
         at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
     private static Argument<string> TaskArgument() => new("task") { Description = "Task number (e.g. T-3) or id" };

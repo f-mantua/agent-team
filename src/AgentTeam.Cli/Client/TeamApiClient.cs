@@ -360,13 +360,13 @@ public sealed class TeamApiClient : IDisposable
 
     private static string P(string template, string projectId) => Routes.Fill(template, ("projectId", projectId));
 
-    private async Task<T> GetAsync<T>(string path, CancellationToken ct)
+    internal async Task<T> GetAsync<T>(string path, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, path);
         return await ReadAsync<T>(await SendAsync(req, ct), ct);
     }
 
-    private async Task<T> PostAsync<T>(string path, object body, CancellationToken ct)
+    internal async Task<T> PostAsync<T>(string path, object body, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, options: TeamJson.Options) };
         return await ReadAsync<T>(await SendAsync(req, ct), ct);
