@@ -5,7 +5,7 @@
 // are shown as escapes.
 
 import { AnswerUnauthorizedError } from './api.js';
-import { age, avatar, el, escapeText, replaceChildren } from './dom.js';
+import { age, avatar, el, escapeText, focusRow, reconcileRows, replaceChildren } from './dom.js';
 import { nameOf } from './feed.js';
 
 const URGENT_SECONDS = 120;
@@ -214,6 +214,10 @@ export function createQuestionList(deps) {
 
   return {
     element: list,
+    focus(id) {
+      const row = rows.get(id);
+      if (row) focusRow(row.li);
+    },
     get count() {
       return rows.size;
     },
@@ -221,29 +225,12 @@ export function createQuestionList(deps) {
     setQuestions(questions, answerable) {
       const accessChanged = canAnswer !== answerable;
       canAnswer = answerable;
-      const keep = new Set(questions.map((item) => item.question.id));
-      for (const [id, row] of rows) {
-        if (!keep.has(id)) {
-          row.li.remove();
-          rows.delete(id);
-        }
-      }
       const now = Date.now();
-      let next = list.firstElementChild;
-      for (const item of questions) {
-        if (timeIsUp(item, now)) continue; // a refresh that still lists a permission past its time does not bring it back
-        let row = rows.get(item.question.id);
-        if (!row) {
-          row = buildRow(item);
-          rows.set(item.question.id, row);
-        } else {
-          row.item = item;
-          if (accessChanged) row.renderControls();
-        }
-        // Reattaching even the same node blurs its input. Leave rows in server order in place.
-        if (row.li !== next) list.insertBefore(row.li, next);
-        next = row.li.nextElementSibling;
-      }
+      const open = questions.filter(item => !timeIsUp(item, now));
+      reconcileRows(list, rows, open, item => item.question.id, buildRow, (row, item) => {
+        row.item = item;
+        if (accessChanged) row.renderControls();
+      });
     },
     /** Drops a row at once (after our own answer; the next refresh would too). */
     remove(id) {

@@ -1,12 +1,12 @@
 // Routes of the web board (specs/007-board-v2/contracts/board-ui.md "Routes"): the views live under the project,
-// `/board/{pid}` (overview) · `/kanban` · `/questions` · `/agents` · `/agents/{name}` · `/feed`. The server gives the
+// `/board/{pid}` (overview) · `/attention` · `/kanban` · `/questions` · `/agents` · `/agents/{name}` · `/feed`. The server gives the
 // same page for every sub-path; this module decides the view from `location.pathname`, moves with pushState and
 // follows back/forward. Anything it does not know is the overview. A token is never part of a path.
 
-const VIEWS = ['kanban', 'questions', 'agents', 'feed'];
+const VIEWS = ['attention', 'kanban', 'questions', 'agents', 'feed'];
 const SAFE_NAME = /^[A-Za-z0-9_-]+$/;
 
-/** `{ projectId, view, agent? }` of a pathname; `view` is 'overview' | 'kanban' | 'questions' | 'agents' | 'agent' | 'feed'. */
+/** `{ projectId, view, agent? }` of a pathname; `view` is 'overview' | 'attention' | 'kanban' | 'questions' | 'agents' | 'agent' | 'feed'. */
 export function parsePath(pathname) {
   const segments = pathname.split('/').filter(Boolean);
   let projectId = '';

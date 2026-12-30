@@ -1,5 +1,5 @@
 import { AnswerUnauthorizedError } from './api.js';
-import { el, escapeText } from './dom.js';
+import { el, escapeText, focusRow } from './dom.js';
 import { nameOf } from './feed.js';
 
 // The same answers arrive in snapshots, SSE and the block response. Keep each decision
@@ -26,7 +26,7 @@ function record(feed, p) {
   }
 }
 
-export function createPermissions(root, api, guarded, feed, onUnauthorized) {
+export function createPermissions(root, api, guarded, feed, onUnauthorized, onSnapshot) {
   const list = root.querySelector('.question-rows');
   const notice = root.querySelector('output');
   const windows = new Map();
@@ -50,7 +50,8 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
     for (const row of windows.values()) {
       const seconds = Math.ceil((row.until - now) / 1000);
       // A fast browser clock must never close a window the server still accepts.
-      row.time.textContent = seconds > 0 ? seconds + 's left' : 'ending';
+      row.left = seconds > 0 ? seconds + 's left' : null;
+      row.time.textContent = row.left ?? 'ending';
     }
     root.hidden = !windows.size && !notice.textContent;
   }
@@ -119,7 +120,7 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
         el('span', { text: lead.by + ' approved · ' + escapeText(lead.reason) }),
         api.answerToken ? button : 'Blocking requires answer access.'));
     const until = Date.parse(p.undoUntil);
-    windows.set(p.id, { node, time, until });
+    windows.set(p.id, { node, time, until, permission: p });
     node.dataset.until = String(until);
     const later = Array.from(list.children).find(child => Number(child.dataset.until) > until);
     list.insertBefore(node, later ?? null);
@@ -143,7 +144,8 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
   async function refresh() {
     const mine = ++revision;
     const open = await guarded(() => api.get('/permissions?open=true&limit=200'));
-    if (mine !== revision || !open) return;
+    if (mine !== revision) return;
+    if (!open) return onSnapshot(false);
     const pending = open.filter(p => p.state === 'undo');
     for (const id of windows.keys()) {
       if (!pending.some(p => p.id === id)) remove(id);
@@ -155,9 +157,15 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized) {
       record(feed, p);
     }
     tick();
+    onSnapshot(true);
   }
 
   return {
+    approvals() {
+      return [...windows.values()].filter(row => row.left)
+        .sort((a, b) => a.until - b.until)
+        .map(({ permission, left, node }) => ({ permission, left, focus: () => focusRow(node) }));
+    },
     // Estimate server time at the request midpoint, then count elapsed time independently of the device clock.
     syncClock(generatedAt, midpoint) {
       const serverTime = Date.parse(generatedAt);

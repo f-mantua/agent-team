@@ -4,7 +4,7 @@ Stable `data-testid` attributes for Playwright tests.
 
 ## Menu (`nav`)
 
-Items `nav-overview` (default), `nav-kanban`, `nav-questions` (with `nav-questions-count`, hidden
+Items `nav-overview` (default), `nav-attention` (Needs attention), `nav-kanban`, `nav-questions` (with `nav-questions-count`, hidden
 at 0), `nav-agents`, `nav-feed`; the current one has `aria-current="page"`. The 006 project
 switcher stays in the header; switching project keeps the current view (agent view → Agents of the
 new project when the agent does not exist there).
@@ -20,9 +20,21 @@ new project when the agent does not exist there).
 
 ## Routes
 
-`/board/{pid}` overview (today's page) · `/kanban` · `/questions` · `/agents` · `/agents/{name}` ·
+`/board/{pid}` overview (today's page) · `/attention` · `/kanban` · `/questions` · `/agents` · `/agents/{name}` ·
 `/feed` (all under `/board/{pid}`). Menu clicks use `pushState`; back/forward re-render; reload
 lands on the same view. Unknown sub-path → overview. No token ever in the path or query.
+
+## Needs attention (`attention`)
+
+The current project’s permission requests and optional lead approval windows appear first,
+earliest deadline first. A required answer takes precedence on a tie. Open questions to the
+human follow, oldest first, then blocked tasks with their reasons. Each `attention-{id}`
+opens the existing question, approval panel or task detail. The destination keeps the link’s
+existing permissions.
+
+The navigation count `nav-attention-count` excludes optional approvals and hides at zero.
+Only a fresh list with no entries shows `attention-empty`. The `attention-stale` notice warns
+when the connection drops, a snapshot fails or an update is more than two polling periods old.
 
 ## Questions view (`questions`)
 

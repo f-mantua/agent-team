@@ -7,6 +7,7 @@
   <title>Agent Team board</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/board/assets/board.css">
+  <link rel="stylesheet" href="/board/assets/attention.css">
   <script type="module" src="/board/assets/board.js"></script>
 </head>
 <body>
@@ -17,6 +18,7 @@
     <span class="conn" data-testid="conn" data-state="connecting">connecting</span>
     <nav class="menu" data-testid="nav" aria-label="Views">
       <a href="#" data-testid="nav-overview" data-view="overview"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Overview</a>
+      <a href="#" data-testid="nav-attention" data-view="attention"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3z M12 9v5 M12 16v2"/></svg>Needs attention <span class="count" data-testid="nav-attention-count" hidden></span></a>
       <a href="#" data-testid="nav-kanban" data-view="kanban"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M9 4v16 M15 4v16"/></svg>Kanban</a>
       <a href="#" data-testid="nav-questions" data-view="questions"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 18H3V4h18v14h-9l-5 4v-4z M10 9a2 2 0 1 1 3 1.7L12 12 M12 14.5h.01"/></svg>Questions <span class="count" data-testid="nav-questions-count" hidden></span></a>
       <a href="#" data-testid="nav-agents" data-view="agents"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M1 20a7 6 0 0 1 14 0 M16 5a3.5 3.5 0 0 1 0 7 M17 15q5 0 5 5"/></svg>Agents</a>
@@ -52,6 +54,7 @@
   </section>
   <p class="banner" data-testid="conn-message" hidden></p>
   <main class="board" data-testid="board" data-view="overview">
+    <section class="panel attention-view" data-testid="attention" aria-label="Needs attention" hidden></section>
     <section class="panel questions-view" data-testid="questions" aria-label="Questions" hidden></section>
     <section class="panel agents-view" data-testid="agents" aria-label="Agents" hidden></section>
     <section class="panel agent-view" data-testid="agent-view" aria-label="Agent" hidden></section>
