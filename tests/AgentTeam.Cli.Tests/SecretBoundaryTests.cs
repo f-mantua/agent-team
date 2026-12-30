@@ -53,13 +53,15 @@ public sealed class SecretBoundaryTests : IDisposable
                 Assert.DoesNotContain(token, string.Join(" ", command.Arguments));
     }
 
-    [Fact]
-    public void A_credential_cannot_become_a_resume_argument_or_a_model_flag()
+    [Theory]
+    [InlineData("-m")]
+    [InlineData("--model")]
+    public void A_credential_cannot_become_a_resume_argument_or_a_model_flag(string flag)
     {
         Assert.False(CodexAdapter.IsThreadId("A" + token[1..]));
         var agent = new RunnerAgent("01P", "http://localhost",
             new AgentSpec { Name = "dev", Role = "dev", Cli = "claude", Workdir = home });
-        var invocation = new CliInvocation("claude", ["--model", token], home, new Dictionary<string, string>());
+        var invocation = new CliInvocation("claude", [flag, token], home, new Dictionary<string, string>());
         Assert.DoesNotContain(token, RunnerEnvironment.Apply(invocation, RunnerFiles.For(home, "01P", "dev"), agent).Arguments);
     }
 

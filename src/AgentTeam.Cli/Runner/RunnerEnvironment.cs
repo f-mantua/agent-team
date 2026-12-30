@@ -14,7 +14,7 @@ public static class RunnerEnvironment
         // Never block a turn or rewrite file paths or permission rules on a shape match.
         var arguments = invocation.Arguments.ToArray();
         for (var i = 1; i < arguments.Length; i++)
-            if (arguments[i - 1] == "--model")
+            if (arguments[i - 1] is "--model" or "-m")
                 arguments[i] = Contracts.SecretRedaction.Clean(arguments[i]);
         var environment = new Dictionary<string, string>(invocation.Environment, StringComparer.Ordinal)
         {
