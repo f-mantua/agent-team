@@ -63,4 +63,32 @@ public sealed class TabCountTests(BoardFixture board) : IClassFixture<BoardFixtu
         await page.RouteAsync("**/questions/open", route => route.FulfillAsync(new() { Status = 403 }));
         await CheckAsync(page, project, 0);
     }
+
+    [Fact]
+    public async Task Throttled_timers_keep_the_count_until_visibility_triggers_a_fresh_snapshot()
+    {
+        var project = await board.SeedProjectAsync("tab-throttle");
+        var stub = new QuestionStub();
+        stub.Set(QuestionStub.Question("one", permission: false));
+        var page = await board.NewPageAsync();
+        await stub.InstallAsync(page);
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(project.AccessUrl);
+        await CheckAsync(page, project, 1);
+        await page.EvaluateAsync("""
+            () => {
+              window.titles = [];
+              new MutationObserver(() => titles.push(document.title))
+                .observe(document.querySelector('title'), { childList: true, subtree: true, characterData: true });
+              Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+            }
+            """);
+        await page.RunAndWaitForResponseAsync(() => page.Clock.FastForwardAsync(60_000),
+            response => response.Url.EndsWith("/questions/open", StringComparison.Ordinal));
+        await CheckAsync(page, project, 1);
+        Assert.Empty(await page.EvaluateAsync<string[]>("titles"));
+        stub.Set();
+        await page.EvaluateAsync("() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }");
+        await Expect(page).ToHaveTitleAsync($"{project.Name} · Agent Team board", new() { Timeout = 3000 });
+    }
 }
