@@ -96,12 +96,9 @@ public sealed partial class GitHubReader(Func<IReadOnlyList<string>, Cancellatio
         : answer.ExitCode == 4 || answer.Error.Contains("gh auth login", StringComparison.Ordinal) ? PullRequestCheckProblem.SignedOut
         : PullRequestCheckProblem.Unreachable;
 
-    private static string? BodyOf(string output)
-    {
-        var text = output.ReplaceLineEndings("\n");
-        var end = text.IndexOf("\n\n", StringComparison.Ordinal);
-        return end < 0 ? null : text[(end + 2)..];
-    }
+    /// <summary>What follows the first empty line, unchanged: the text of a pull request may contain any character.</summary>
+    private static string? BodyOf(string output) =>
+        EndOfHeaders().Match(output) is { Success: true } end ? output[(end.Index + end.Length)..] : null;
 
     /// <summary>Null unless every field that is used has the form expected.</summary>
     private static PullRequestResultDto? Read(string id, string body)
@@ -134,4 +131,7 @@ public sealed partial class GitHubReader(Func<IReadOnlyList<string>, Cancellatio
 
     [GeneratedRegex(@"\AHTTP/[0-9.]+ ([0-9]{3})\b")]
     private static partial Regex StatusLine();
+
+    [GeneratedRegex(@"\r?\n\r?\n")]
+    private static partial Regex EndOfHeaders();
 }

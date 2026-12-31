@@ -46,6 +46,20 @@ public class GitHubReaderTests
         }, Assert.Single(report.Results!));
     }
 
+    [Theory]
+    [InlineData(0x0085)]
+    [InlineData(0x2028)]
+    [InlineData(0x2029)]
+    public async Task A_line_separator_in_the_description_does_not_stop_the_check(int character)
+    {
+        var body = PullRequest("open").Replace("{\"number\"", $"{{\"body\":\"a{(char)character}b\",\"number\"", StringComparison.Ordinal);
+        Assert.Contains((char)character, body);
+
+        var report = await ReadAsync(new ProgramResult(0, body, ""));
+
+        Assert.Equal(PullRequestReading.Open, Assert.Single(report.Results!).State);
+    }
+
     public static TheoryData<string, string, int, PullRequestCheckProblem> Problems => new()
     {
         { Response("401 Unauthorized", """{"message":"Bad credentials"}"""), "gh: Bad credentials (HTTP 401)", 1, PullRequestCheckProblem.SignedOut },

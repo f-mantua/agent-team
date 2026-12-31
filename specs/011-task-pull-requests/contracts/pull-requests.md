@@ -60,7 +60,7 @@ results as REST. There is no tool for checks (see the plan's Complexity Tracking
 | `team pr periodic on\|off` | The human's switch |
 
 - `team board` and `team task show` say "released" beside the state done.
-- `team task …` is already among the commands an agent runs without asking, so linking and releasing cause no permission question. `team pr check` is not added there: it uses the human's GitHub sign-in.
+- `team task …` is already among the commands an agent runs without asking, so linking and releasing cause no permission question. `team pr list` only reads and is added to them. `team pr check` is not: it uses the human's GitHub sign-in.
 - `team pr check` exits 0 when GitHub was read, even if nothing changed, and 1 with a clear reason (`github_check_failed`, `details.problem`) when it was not.
 
 ## Reading GitHub

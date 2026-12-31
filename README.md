@@ -9,7 +9,7 @@ each other through a local server, and you stay in charge. Open each session you
   instance holding multiple isolated projects.
 - **CLI** `team`: for the human and for agents (above all `team wait` in the background, to wake up
   when a message arrives).
-- **MCP**: 30 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`,
+- **MCP**: 34 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`,
   `add_comment`, …).
 - **[Runners](#start-the-team-with-team-up)** (`team up`): start the agents, resume their sessions when
   messages arrive, ask you for permissions and keep [usage within limits](#runner-usage-and-budgets).
