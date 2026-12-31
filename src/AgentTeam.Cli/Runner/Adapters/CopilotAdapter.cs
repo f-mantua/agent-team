@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using AgentTeam.Cli.Runner.Permit;
+using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Runner;
 
@@ -13,8 +14,10 @@ public sealed class CopilotAdapter : ICliAdapter
     /// <summary>Tools offered to a `readonly` agent: reading and searching, and the shell for `team` and read-only commands.</summary>
     public static readonly IReadOnlyList<string> ReadOnlyTools = ["view", "grep", "glob", "bash"];
 
-    public string Cli => "copilot";
-    public string ExecutableName => "copilot";
+    public ProviderDescriptor Descriptor { get; } = new("copilot", CliKind.Copilot,
+        SessionIdSource.Runner, CanAskPermission: true, RequiresCopilotHook: true);
+    public string Cli => Descriptor.Id;
+    public string ExecutableName => Descriptor.Id;
     public Version MinimumVersion { get; } = new(1, 0, 100);
 
     /// <summary>
@@ -23,7 +26,7 @@ public sealed class CopilotAdapter : ICliAdapter
     /// </summary>
     public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent)
     {
-        var errors = AdapterText.CommonErrors(agent);
+        var errors = AdapterText.CommonErrors(agent, Descriptor.SupportsReasoningEffort);
         for (var j = 0; j < agent.Allow.Count; j++)
         {
             var rule = agent.Allow[j];

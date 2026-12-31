@@ -55,8 +55,10 @@ public sealed record TurnReport
 /// <summary>One agent CLI (Claude Code, Copilot CLI): pure translation, no process and no I/O (contracts/adapters.md).</summary>
 public interface ICliAdapter
 {
-    /// <summary>Value of <see cref="AgentSpec.Cli"/> this adapter serves: `claude`, `copilot`.</summary>
-    string Cli { get; }
+    ProviderDescriptor Descriptor { get; }
+
+    /// <summary>Value of <see cref="AgentSpec.Cli"/> this adapter serves.</summary>
+    string Cli => Descriptor.Id;
 
     /// <summary>Executable name looked up on PATH (without extension).</summary>
     string ExecutableName { get; }
@@ -85,7 +87,7 @@ public interface ICliAdapter
     /// True when the CLI chooses the session id (Codex `thread_id`): the runner starts the first turn without an id and
     /// takes it from <see cref="SessionIdFrom"/> while the turn streams (008 research R1). False: the runner chooses.
     /// </summary>
-    bool SessionIdFromCli => false;
+    bool SessionIdFromCli => Descriptor.Session == SessionIdSource.Cli;
 
     /// <summary>The session id a stdout line reports (Codex `thread.started`), else null. Only used when <see cref="SessionIdFromCli"/>.</summary>
     string? SessionIdFrom(string stdoutLine) => null;

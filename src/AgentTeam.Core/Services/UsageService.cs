@@ -6,7 +6,7 @@ namespace AgentTeam.Core.Services;
 
 public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingService messaging)
 {
-    internal const string Shared = "@claude";
+    private const string Shared = ProviderPolicy.SharedScope;
     private const string Limit = "Claude five-hour limit";
 
     public Task ClearLimitAsync(Agent caller, CancellationToken ct)
@@ -32,8 +32,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
         if (limits.TokensPerHour <= 0 || limits.TokensPerDay <= 0 ||
             new[] { limits.UsdPerHour, limits.UsdPerDay }.Any(n => n is decimal d && (d <= 0 || decimal.Round(d,6) != d)))
             throw TeamException.Validation("Use positive whole tokens and positive USD with at most six decimal places.");
-        if (provider != null && (provider is not ("claude" or "codex") ||
-            provider != "claude" && (limits.UsdPerDay != null || limits.UsdPerHour != null)))
+        if (provider != null && !ProviderPolicy.For(provider).Accepts(limits))
             throw TeamException.Validation("The runner cannot report this metric.");
     }
 
@@ -121,7 +120,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
                 // details.attempt = "used": the runner drops this id (e.g. retired behind a lost held reply) and admits a new one.
                 throw TeamException.Validation("Attempt already used.", ("attempt", "used"));
             var holds = (await s.Usage.HoldsAsync(p))
-                .Where(h => (h.Scope == agent || h.Scope == Shared && request.Provider == "claude") &&
+                .Where(h => (h.Scope == agent || h.Scope == Shared && ProviderPolicy.For(request.Provider).SharesHold) &&
                     (h.Hold.RetryAt == null || h.Hold.RetryAt > time.GetUtcNow())).Select(h => h.Hold).ToList();
             if (holds.Count > 0)
             {
@@ -177,7 +176,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
                 throw TeamException.Validation("Unknown or conflicting completion.");
             if (a.Finish == null)
             {
-                if (finish.ClaudeLimit && a.Start.Provider == "claude" && finish.State == "failed" &&
+                if (finish.ClaudeLimit && ProviderPolicy.For(a.Start.Provider).SharesHold && finish.State == "failed" &&
                     (finish.ResetAt == null || finish.ResetAt > time.GetUtcNow()))
                 {
                     var previous = (await s.Usage.HoldsAsync(p)).FirstOrDefault(h => h.Scope == Shared).Hold;
@@ -258,7 +257,7 @@ public sealed class UsageService(ITeamStore store, TimeProvider time, MessagingS
                 Metric("contextTokens", latest.Where(l => agent == null || l.Agent == agent).Select(l => l.Context), true),
                 today.Count, rows.Count(a => a.Finish!.CompletedAt > hour), coverage,
                 holds.Where(h => agent == null || h.Scope == agent || h.Scope == Shared &&
-                    names.Any(a => a.Name == agent && a.CliKind == CliKind.Claude)).Select(h => h.Hold).ToList());
+                    names.Any(a => a.Name == agent && ProviderPolicy.For(a.CliKind).SharesHold)).Select(h => h.Hold).ToList());
         }
         return new(now, names.ToDictionary(a => a.Name, a => Summary(a.Name)), caller.IsHuman ? Summary(null) : null);
     }

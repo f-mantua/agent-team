@@ -186,13 +186,7 @@ public static class RunnerCommands
     }
 
     /// <summary>The kind a runner joins with: its adapter's CLI (008: codex was joining as claude).</summary>
-    public static CliKind KindOf(string cli) => cli switch
-    {
-        "copilot" => CliKind.Copilot,
-        "codex" => CliKind.Codex,
-        "claude" => CliKind.Claude,
-        _ => CliKind.Other,
-    };
+    public static CliKind KindOf(string cli) => Adapters.Find(cli)?.Descriptor.Kind ?? CliKind.Other;
 
     private static async Task<TeamApiClient> JoinAsync(CommandContext ctx, string projectId, AgentSpec agent, CancellationToken ct)
     {
@@ -582,7 +576,8 @@ public static class RunnerCommands
     /// <summary>Copilot asks through a global hook file: installed when a Copilot agent uses ask or edits.</summary>
     private static void InstallCopilotHook(CommandContext ctx, IReadOnlyList<AgentSpec> agents, string team)
     {
-        if (!agents.Any(a => a.Cli == "copilot" && a.Permissions is PermissionProfile.Ask or PermissionProfile.Edits))
+        if (!agents.Any(a => Adapters.Find(a.Cli)?.Descriptor.RequiresCopilotHook == true &&
+            a.Permissions is PermissionProfile.Ask or PermissionProfile.Edits))
         {
             return;
         }

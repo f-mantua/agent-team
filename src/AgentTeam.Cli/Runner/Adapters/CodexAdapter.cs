@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Runner;
 
@@ -13,15 +14,17 @@ public sealed class CodexAdapter : ICliAdapter
     /// <summary>Values of `model_reasoning_effort` an agent may ask for (`reasoningEffort` in agents.json).</summary>
     public static readonly IReadOnlyList<string> ReasoningEfforts = ["minimal", "low", "medium", "high", "xhigh"];
 
-    public string Cli => "codex";
-    public string ExecutableName => "codex";
+    public ProviderDescriptor Descriptor { get; } = new("codex", CliKind.Codex,
+        SessionIdSource.Cli, CanAskPermission: false, SupportsReasoningEffort: true);
+    public string Cli => Descriptor.Id;
+    public string ExecutableName => Descriptor.Id;
     public Version MinimumVersion { get; } = new(0, 178, 0);
 
-    public bool SessionIdFromCli => true;
+    public bool SessionIdFromCli => Descriptor.Session == SessionIdSource.Cli;
 
     public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent)
     {
-        var errors = AdapterText.CommonErrors(agent, supportsReasoningEffort: true);
+        var errors = AdapterText.CommonErrors(agent, Descriptor.SupportsReasoningEffort);
         if (agent.ReasoningEffort is { } effort && !ReasoningEfforts.Contains(effort))
             errors.Add(("reasoningEffort", $"'{AdapterText.OneLine(effort)}' is not one of {string.Join(", ", ReasoningEfforts)}"));
         // Codex has no config key for network access in read-only mode (architect, tested on 0.178): the team CLI could not

@@ -58,7 +58,7 @@ public partial class RunnerLoopTests
     /// <summary>A CLI that turns a request into `fake turn --session-id|--resume &lt;id&gt; -p &lt;prompt&gt;`.</summary>
     sealed class FakeAdapter : ICliAdapter
     {
-        public string Cli => "fake";
+        public ProviderDescriptor Descriptor { get; } = new("fake", CliKind.Other, SessionIdSource.Runner, false);
         public string ExecutableName => "fake";
         public Version MinimumVersion { get; } = new(1, 0, 0);
         public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent) => [];
