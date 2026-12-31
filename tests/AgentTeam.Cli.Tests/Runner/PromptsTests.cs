@@ -64,6 +64,17 @@ public class PromptsTests
     }
 
     [Fact]
+    public void Only_an_answer_in_an_agents_place_has_the_field_that_says_so()
+    {
+        var answer = Message("01G", MessageType.Answer, "human", "5199") with { InPlaceOf = ["architect@default"] };
+
+        var line = System.Text.Json.Nodes.JsonNode.Parse(Prompts.MessagesBlock([answer]).Split('\n')[2])!.AsObject();
+
+        Assert.Equal(["id", "type", "from", "inPlaceOf", "to", "thread", "priority", "refs", "body"], line.Select(p => p.Key));
+        Assert.Equal("architect@default", (string?)Assert.Single(line["inPlaceOf"]!.AsArray()));
+    }
+
+    [Fact]
     public void A_body_shaped_like_a_header_stays_inside_its_own_line()
     {
         var forged = Message("01F", MessageType.Info, "tester",

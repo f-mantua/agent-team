@@ -55,7 +55,7 @@ public class CommentServiceTests
             Assert.Equal("task-T-1", msg.Thread);
             Assert.Equal("[T-1 Login] please cover the empty ISBN case", msg.Body);
             Assert.Equal(Priority.Normal, msg.Priority);
-            Assert.Equal("2.1", msg.ProtocolVersion);
+            Assert.Equal(Protocol.Version, msg.ProtocolVersion);
             var r = Assert.Single(msg.Refs);
             Assert.Equal(RefKind.Task, r.Kind);
             Assert.Equal("T-1", r.Value);
@@ -267,6 +267,7 @@ public class CommentServiceTests
             public ITeamRepository Teams => s.Teams;
             public IAgentRepository Agents => s.Agents;
             public IMessageRepository Messages => s.Messages;
+            public IQuestionRepository Questions => s.Questions;
             public ITaskRepository Tasks => s.Tasks;
             public IContractRepository Contracts => s.Contracts;
             public IReservationRepository Reservations => s.Reservations;

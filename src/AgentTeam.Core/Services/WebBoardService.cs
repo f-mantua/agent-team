@@ -206,20 +206,27 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
     /// <summary>
     /// 007: the questions addressed to the human that nobody answered and that have not expired, oldest first. Human
     /// (session or board link). Reads only. `permission` when the thread starts with `perm-` (team permit), else `question`.
+    /// 012: apart, the questions between agents.
     /// </summary>
     public async Task<OpenQuestionsDto> OpenQuestionsAsync(Agent caller, CancellationToken ct = default)
     {
         RequireHuman(caller);
         var now = time.GetUtcNow();
-        var (questions, byName) = await store.ReadAsync(async s =>
-            (await s.Messages.OpenQuestionsToHumanAsync(caller.ProjectId, now),
+        var (questions, (between, older), byName) = await store.ReadAsync(async s =>
+            (await s.Questions.OpenToHumanAsync(caller.ProjectId, now),
+                await s.Questions.OpenBetweenAgentsAsync(caller.ProjectId, now, now - QuestionService.ListedFor),
                 (await s.Agents.ListAsync(caller.ProjectId)).ToDictionary(a => a.Name)), ct);
         return new OpenQuestionsDto([.. questions.Select(q => new OpenQuestionDto
         {
             Question = MessagingService.ToDto(q, byName),
             Kind = q.Thread.StartsWith("perm-", StringComparison.Ordinal) ? OpenQuestionKind.Permission : OpenQuestionKind.Question,
             ExpiresAt = q.ExpiresAt,
-        })]);
+        })])
+        {
+            BetweenAgents = new AgentQuestionsDto([.. between.Select(q => new AgentQuestionDto(MessagingService.ToDto(q, byName), q.ExpiresAt,
+                [.. q.Recipients.Where(name => name != AnswerRule.NameOf(q.From)).Select(name => byName[name])
+                    .Select(a => new QuestionRecipientDto(a.Address, agents.DeriveStatus(a), a.LeftAt is not null))]))], older),
+        };
     }
 
     internal static void RequireHuman(Agent caller)

@@ -5,6 +5,9 @@ namespace AgentTeam.Storage.Sqlite.Tests;
 
 public sealed class MigrationsTests : IDisposable
 {
+    internal const int Latest = 10;
+    private static readonly string[] AllVersions = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+
     private readonly TempDataDir _dir = new();
 
     // Domain tables from data-model.md: all of them must have project_id.
@@ -29,7 +32,7 @@ public sealed class MigrationsTests : IDisposable
         Assert.True(File.Exists(_dir.DatabasePath));
         using var c = OpenRaw(_dir);
         Assert.Equal("wal", Strings(c, "PRAGMA journal_mode").Single());
-        Assert.Equal(["1", "2", "3", "4", "5", "6", "7", "8", "9"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(AllVersions, Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     [Fact]
@@ -63,7 +66,7 @@ public sealed class MigrationsTests : IDisposable
         }
 
         using var c = OpenRaw(_dir);
-        Assert.Equal(["1", "2", "3", "4", "5", "6", "7", "8", "9"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(AllVersions, Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 
     /// <summary>007 T002: messages.expires_at, agent_tokens.expires_at, runner_log_lines and runner_turns; data of 0003 stays.</summary>
@@ -81,7 +84,7 @@ public sealed class MigrationsTests : IDisposable
                 VALUES ('p1', 'm1', '1.1', 'human', '[]', '[]', 'question', 't', 'normal', 'b', '[]', 't');
             """);
 
-        Assert.Equal(6, MigrationRunner.Apply(c));
+        Assert.Equal(Latest - 3, MigrationRunner.Apply(c));
 
         Assert.Equal(["board"], Strings(c, "SELECT kind FROM agent_tokens"));
         Assert.Equal([""], Strings(c, "SELECT COALESCE(expires_at, '') FROM agent_tokens"));
@@ -110,7 +113,7 @@ public sealed class MigrationsTests : IDisposable
             INSERT INTO agent_tokens (project_id, agent, token_hash, created_at) VALUES ('p1', 'human', 'h1', 't');
             """);
 
-        Assert.Equal(7, MigrationRunner.Apply(c));
+        Assert.Equal(Latest - 2, MigrationRunner.Apply(c));
 
         Assert.Equal(["session"], Strings(c, "SELECT kind FROM agent_tokens"));
         Exec(c, "INSERT INTO agent_tokens (project_id, agent, token_hash, created_at) VALUES ('p1', 'human', 'h2', 't')");
@@ -146,7 +149,7 @@ public sealed class MigrationsTests : IDisposable
                 VALUES ('p1', 't1', 1, 'Login', '', 'done', 'default', 'human', '[]', 4, 't', 't', 'r');
             """);
 
-        Assert.Equal(1, MigrationRunner.Apply(c));
+        Assert.Equal(Latest - 8, MigrationRunner.Apply(c));
 
         Assert.Equal(["t1 done 4 r"], Strings(c, "SELECT id || ' ' || status || ' ' || version || ' ' || released_at FROM tasks"));
         Exec(c, """
@@ -157,14 +160,33 @@ public sealed class MigrationsTests : IDisposable
             Exec(c, "INSERT INTO pull_requests (project_id, id, url, state) VALUES ('p1', 'pr2', 'https://git.example.org/1', 'unchecked')"));
     }
 
+    /// <summary>The older server is represented by the statement it runs (before migration 0010): keep it as it is.</summary>
+    [Fact]
+    public void Migration_0010_keeps_messages_and_an_older_server_still_adds_them()
+    {
+        const string olderInsert = """
+            INSERT INTO messages (project_id, id, protocol_version, from_agent, to_raw, recipients, type, thread,
+                reply_to, priority, body, refs, idempotency_key, created_at, expires_at)
+            VALUES ('p1', $id, '2.1', 'human', '["dev-1"]', '["dev-1"]', 'info', 't', NULL, 'normal', 'b', '[]', NULL, 't', NULL)
+            """;
+        using var c = OpenAsLeftBy(9);
+        Exec(c, "INSERT INTO projects (id, name, board_provider, created_at) VALUES ('p1', 'shop', 'local', 't')");
+        Exec(c, olderInsert, ("$id", "m1"));
+
+        Assert.Equal(Latest - 9, MigrationRunner.Apply(c));
+        Exec(c, olderInsert, ("$id", "m2"));
+
+        Assert.Equal(["m1 -", "m2 -"], Strings(c, "SELECT id || ' ' || COALESCE(in_place_of, '-') FROM messages ORDER BY id"));
+    }
+
     [Fact]
     public void Runner_applies_pending_migrations_only_once()
     {
         Directory.CreateDirectory(_dir.Path);
         using var c = OpenRaw(_dir);
 
-        Assert.Equal(9, MigrationRunner.Apply(c));
+        Assert.Equal(Latest, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
-        Assert.Equal(["1", "2", "3", "4", "5", "6", "7", "8", "9"], Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
+        Assert.Equal(AllVersions, Strings(c, "SELECT version FROM schema_migrations ORDER BY version"));
     }
 }

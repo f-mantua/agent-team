@@ -32,7 +32,7 @@ public sealed record ReceiptDto
     public DateTimeOffset? AckedAt { get; init; }
 }
 
-/// <summary>Message envelope v1.2 (docs/protocol/message.schema.json).</summary>
+/// <summary>Message envelope v2.2 (docs/protocol/message.schema.json).</summary>
 public sealed record MessageDto
 {
     public required string Id { get; init; }
@@ -51,6 +51,8 @@ public sealed record MessageDto
     public required DateTimeOffset CreatedAt { get; init; }
     /// <summary>1.2: only on a question; it cannot be answered after this moment.</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
+    /// <summary>2.2: the agents the human replaced with this answer; only the server sets it.</summary>
+    public IReadOnlyList<string>? InPlaceOf { get; init; }
     /// <summary>State for the reader (inbox reads only).</summary>
     public ReceiptDto? Receipt { get; init; }
     /// <summary>Per-recipient state (sender only).</summary>

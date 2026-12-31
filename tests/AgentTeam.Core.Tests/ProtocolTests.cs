@@ -32,7 +32,20 @@ public class ProtocolTests
         Schema.Evaluate(JsonDocument.Parse(message.ToJsonString()).RootElement).IsValid;
 
     [Fact]
-    public void Current_protocol_version_is_2_1() => Assert.Equal("2.1", Protocol.Version);
+    public void Current_protocol_version_is_2_2() => Assert.Equal("2.2", Protocol.Version);
+
+    /// <summary>012: an answer of the human in an agent's place names whom it replaces; the envelope schema knows it.</summary>
+    [Fact]
+    public void Schema_accepts_inPlaceOf_with_at_least_one_address()
+    {
+        var answer = CommentMessage("2.2");
+        answer["type"] = "answer";
+        answer["inPlaceOf"] = new JsonArray("architect@default");
+
+        Assert.True(Valid(answer));
+        answer["inPlaceOf"] = new JsonArray();
+        Assert.False(Valid(answer));
+    }
 
     /// <summary>007: a question may carry expiresAt (set by `team permit`); the envelope schema knows it.</summary>
     [Fact]
@@ -60,11 +73,12 @@ public class ProtocolTests
     [InlineData("1.2")]
     [InlineData("2.0")]
     [InlineData("2.1")]
+    [InlineData("2.2")]
     public void Schema_accepts_comment_messages_of_every_minor_version(string version) =>
         Assert.True(Valid(CommentMessage(version)));
 
     [Theory]
-    [InlineData("2.2")]
+    [InlineData("2.3")]
     [InlineData("1.3")]
     [InlineData("1.10")]
     public void Schema_rejects_unknown_protocol_versions(string version) =>
@@ -77,7 +91,7 @@ public class ProtocolTests
             "t", null, Priority.Normal, "hi", [], null, DateTimeOffset.UnixEpoch);
         var old = fresh with { ProtocolVersion = "1.0" };
 
-        Assert.Equal("2.1", fresh.ToDto().ProtocolVersion);
+        Assert.Equal("2.2", fresh.ToDto().ProtocolVersion);
         Assert.Equal("1.0", old.ToDto().ProtocolVersion);
     }
 }

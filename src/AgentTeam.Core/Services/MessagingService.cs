@@ -13,6 +13,7 @@ public sealed record SendResult(MessageDto Message, bool Created);
 public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGenerator ids, IInboxNotifier notifier, EventService events, SessionPolicy sessions)
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Project, string Name), bool> quietReaders = new();
+    private readonly AnswerRule answers = new(time, events);
 
     public Task<SendResult> SendAsync(Agent caller, SendMessageRequest request, CancellationToken ct = default) =>
         SendCoreAsync(caller, request, false, ct);
@@ -66,6 +67,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         if (request.NoWake == true && recipients.Any(r => !quietReaders.ContainsKey((caller.ProjectId, r))))
             throw TeamException.Validation("All recipients must first connect with a quiet-info capable runner.");
         Message? original = null;
+        IReadOnlyList<string>? inPlaceOf = null;
         if (request.ReplyTo is not null)
         {
             original = await s.Messages.GetAsync(caller.ProjectId, request.ReplyTo)
@@ -76,9 +78,9 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
                 throw TeamException.Validation("An 'answer' must reply (replyTo) to a message of type 'question'.",
                     ("field", "replyTo"));
             }
-            if (request.Type == MessageType.Answer && caller.IsHuman && original.Recipients.Contains(Names.HumanAgent))
+            if (request.Type == MessageType.Answer)
             {
-                await RequireOpenQuestionAsync(s, original);
+                inPlaceOf = await answers.CheckAsync(s, caller, original, recipients);
             }
         }
         else if (request.Type == MessageType.Answer)
@@ -94,66 +96,15 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         {
             NoWake = request.NoWake == true,
             ExpiresAt = request.ExpiresAt,
+            InPlaceOf = inPlaceOf,
         };
         if (!reserved) sessions.CountMessage(caller);
         await s.Messages.InsertAsync(message);
         var dto = ToDto(message, agents);
         var e = await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageSent, id, dto);
-        var closed = await RecordQuestionClosedAsync(s, caller, message, original);
+        var closed = await answers.RecordClosedAsync(s, caller, message, original);
         return new Sent(message, dto, e, closed);
     }
-
-    /// <summary>
-    /// 007: the human's answer or the asker's expiry notice closes a question to the human: one question.closed event
-    /// (data { questionId, state }), so every open board drops it without polling. Null for any other message.
-    /// </summary>
-    private async Task<TeamEvent?> RecordQuestionClosedAsync(IStoreSession s, Agent caller, Message message, Message? original)
-    {
-        if (original is not { Type: MessageType.Question } || !original.Recipients.Contains(Names.HumanAgent))
-        {
-            return null;
-        }
-        var state = message.Type == MessageType.Answer && caller.IsHuman ? "answered"
-            : message.Type == MessageType.Status && message.From == original.From && message.Body == ExpiryNotice.Body(original.Id) ? "expired"
-            : null;
-        return state is null
-            ? null
-            : await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.QuestionClosed, original.Id,
-                new { questionId = original.Id, state });
-    }
-
-    /// <summary>
-    /// 007 (research R6): the human answers a question to the human once and not after it ended. Runs inside the send's
-    /// write, so two answers at once leave exactly one. already_answered carries who answered and when;
-    /// question_expired carries the expiresAt or the id of the expiry notice.
-    /// </summary>
-    private async Task RequireOpenQuestionAsync(IStoreSession s, Message question)
-    {
-        var replies = await s.Messages.ListRepliesAsync(question.ProjectId, question.Id);
-        if (replies.FirstOrDefault(r => r.Type == MessageType.Answer && r.From == Names.HumanAgent) is { } answered)
-        {
-            throw TeamException.Conflict(ErrorCodes.AlreadyAnswered,
-                $"question {question.Id} was already answered by {answered.From} at {answered.CreatedAt:u}.",
-                ("questionId", question.Id), ("answeredBy", answered.From), ("answeredAt", answered.CreatedAt.ToString("O")));
-        }
-        var notice = replies.FirstOrDefault(r => r.Type == MessageType.Status && r.From == question.From
-            && r.Body == ExpiryNotice.Body(question.Id));
-        if (notice is not null)
-        {
-            throw TeamException.Conflict(ErrorCodes.QuestionExpired,
-                $"question {question.Id} expired at {(question.ExpiresAt ?? notice.CreatedAt):u}{DeniedNote(question)}.",
-                ("questionId", question.Id), ("noticeId", notice.Id));
-        }
-        if (question.ExpiresAt is { } expiresAt && time.GetUtcNow() >= expiresAt)
-        {
-            throw TeamException.Conflict(ErrorCodes.QuestionExpired,
-                $"question {question.Id} expired at {expiresAt:u}{DeniedNote(question)}.",
-                ("questionId", question.Id), ("expiresAt", expiresAt.ToString("O")));
-        }
-    }
-
-    private static string DeniedNote(Message question) =>
-        question.Thread.StartsWith("perm-", StringComparison.Ordinal) ? " (permission denied)" : "";
 
     /// <summary>After the commit: publishes the message.sent event and wakes up the recipients' waits.</summary>
     internal void Publish(Sent sent)
@@ -307,6 +258,10 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     internal static MessageDto ToDto(Message m, Dictionary<string, Agent> agents, Receipt? forReader = null, IReadOnlyList<Receipt>? forSender = null) =>
         m.ToDto(forReader, forSender) with
         {
-            Recipients = [.. m.Recipients.Select(r => agents.TryGetValue(r, out var a) ? a.Address : r)],
+            Recipients = Addresses(m.Recipients, agents),
+            InPlaceOf = m.InPlaceOf is null ? null : Addresses(m.InPlaceOf, agents),
         };
+
+    private static List<string> Addresses(IReadOnlyList<string> names, Dictionary<string, Agent> agents) =>
+        [.. names.Select(n => agents.TryGetValue(n, out var a) ? a.Address : n)];
 }

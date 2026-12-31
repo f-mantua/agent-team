@@ -81,7 +81,7 @@ public static class QuestionCommands
             using (api)
             {
                 var (question, message) = await SendAnswerAsync(api, project.Id, ctx.Parse.GetValue(id)!, ctx.Parse.GetValue(text)!, ct);
-                ctx.Printer.Result(message, () => ctx.Printer.Line($"Answer [{message.Id}] sent to {question.From}  thread={message.Thread}"));
+                ctx.Printer.Result(message, () => ctx.Printer.Line($"Answer [{message.Id}] sent to {question.From}{Printer.InPlaceOf(message, " ")}  thread={message.Thread}"));
             }
             return 0;
         });

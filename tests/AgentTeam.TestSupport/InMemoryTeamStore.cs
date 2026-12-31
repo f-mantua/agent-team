@@ -96,6 +96,7 @@ public sealed class InMemoryTeamStore : ITeamStore
     {
         public IPermissionRepository Permissions => s.Permissions;
         public IPullRequestRepository PullRequests => s.PullRequests;
+        public IQuestionRepository Questions => new InMemoryQuestions([.. s.Messages.Values], s.Events, s.Permissions);
 
         public IUsageRepository Usage => this;
         public Task<UsagePolicy> PolicyAsync(string project, string agent) => R(s.Policies.GetValueOrDefault((project, agent)) ?? new());
@@ -387,26 +388,6 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId) =>
             R<IReadOnlyList<Message>>([.. s.Messages.Values
                 .Where(m => m.ProjectId == projectId && m.ReplyTo == messageId)
-                .OrderBy(m => m.Id, StringComparer.Ordinal)]);
-
-        public Task<IReadOnlyList<Message>> OpenQuestionsToHumanAsync(string projectId, DateTimeOffset now) =>
-            R<IReadOnlyList<Message>>([.. s.Messages.Values
-                .Where(m => m.ProjectId == projectId && m.Type == MessageType.Question
-                    && s.Receipts.ContainsKey((projectId, m.Id, Names.HumanAgent))
-                    && (m.ExpiresAt is null || m.ExpiresAt > now)
-                    && !s.Messages.Values.Any(a => a.ProjectId == projectId && a.ReplyTo == m.Id
-                        && ((a.Type == MessageType.Answer && a.From == Names.HumanAgent)
-                            || (a.Type == MessageType.Status && a.From == m.From && a.Body == ExpiryNotice.Body(m.Id)))))
-                .OrderBy(m => m.Id, StringComparer.Ordinal)]);
-
-        public Task<IReadOnlyList<Message>> ExpiredQuestionsToAnnounceAsync(DateTimeOffset now) =>
-            R<IReadOnlyList<Message>>([.. s.Messages.Values
-                .Where(m => m.Type == MessageType.Question && m.ExpiresAt is { } e && e <= now
-                    && s.Receipts.ContainsKey((m.ProjectId, m.Id, Names.HumanAgent))
-                    && !s.Messages.Values.Any(a => a.ProjectId == m.ProjectId && a.ReplyTo == m.Id
-                        && ((a.Type == MessageType.Answer && a.From == Names.HumanAgent)
-                            || (a.Type == MessageType.Status && a.From == m.From && a.Body == ExpiryNotice.Body(m.Id))))
-                    && !s.Events.Any(ev => ev.ProjectId == m.ProjectId && ev.Kind == EventKinds.QuestionClosed && ev.SubjectId == m.Id))
                 .OrderBy(m => m.Id, StringComparer.Ordinal)]);
 
         public Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter) =>

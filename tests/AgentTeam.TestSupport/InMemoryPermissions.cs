@@ -24,6 +24,12 @@ internal sealed class InMemoryPermissions : IPermissionRepository
 
     public Task<Permission?> GetAsync(string projectId, string id) => Task.FromResult(Items.GetValueOrDefault((projectId, id)));
 
+    public Permission? FindByLeadQuestion(string projectId, string questionId) =>
+        Items.Values.FirstOrDefault(p => p.ProjectId == projectId && p.LeadQuestionId == questionId);
+
+    public Task<Permission?> FindByLeadQuestionAsync(string projectId, string questionId) =>
+        Task.FromResult(FindByLeadQuestion(projectId, questionId));
+
     public Task<IReadOnlyList<Permission>> ListAsync(string projectId, bool openOnly, string? team, string? agent, int limit) =>
         Task.FromResult<IReadOnlyList<Permission>>([.. Items.Values
             .Where(p => p.ProjectId == projectId && (!openOnly || p.IsOpen()) && (team is null || p.Team == team) && (agent is null || p.Agent == agent))

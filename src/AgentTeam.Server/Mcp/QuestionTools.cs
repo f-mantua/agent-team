@@ -40,7 +40,8 @@ public sealed class QuestionTools(TeamCore core, McpSessions sessions)
 
     [McpServerTool(Name = McpToolNames.Answer)]
     [Description("Answer a question you received (a message of type 'question'): the answer goes to whoever asked it, " +
-        "in the same thread. Then acknowledge the question with ack_messages.")]
+        "in the same thread. Then acknowledge the question with ack_messages. Refused with already_answered when the human " +
+        "has already answered in your place: the error has that answer; follow it and do not answer again.")]
     public Task<CallToolResult> Answer(
         McpServer server,
         [Description("Id of the 'question' message you are answering.")] string questionId,

@@ -17,7 +17,7 @@ each other through a local server, and you stay in charge. Open each session you
 - **[Web board](#web-board)** (`team board --web`): live kanban, open questions, agents and message
   feed, also [from your phone](#private-phone-access) on a private network.
 
-Protocol specification: [`docs/protocol/v2.md`](docs/protocol/v2.md) (version 2.1), which builds on
+Protocol specification: [`docs/protocol/v2.md`](docs/protocol/v2.md) (version 2.2), which builds on
 [`v1.md`](docs/protocol/v1.md). Specs, plans and contracts of every feature: [`specs/`](specs/).
 Security model: [`SECURITY.md`](SECURITY.md). Roadmap: [`ROADMAP.md`](ROADMAP.md).
 
@@ -148,7 +148,8 @@ team board --web --qr --answer --no-open
 Check the powers and expiry before scanning. Widen the terminal to the printed column count.
 Treat links and QR codes as passwords. Anyone with a copy inherits the granted actions.
 Read lasts 24 hours. Add `--answer` to answer questions or `--write` to create, assign,
-move and comment on tasks and send messages or urgent directives. Both grants default to eight hours.
+move and comment on tasks, send messages or urgent directives and answer questions between agents.
+Both grants default to eight hours.
 Use `team sessions` and `team revoke ID` to disconnect one device.
 
 ### Upgrading existing projects to protocol v2
@@ -430,7 +431,7 @@ says the terminal is too small. Text from agents, logs and permission files is s
 team board --web              # creates a board link, prints it and opens it in your browser
 team board --web --no-open    # only print the link (e.g. to open it on another browser)
 team board --web --answer     # also answer the agents' questions and permission requests
-team board --web --write      # manage tasks, comment, and send messages or urgent directives
+team board --web --write      # manage tasks, comment, send messages or urgent directives, answer questions between agents
 team board --web --revoke     # revoke every board link of the project
 ```
 
@@ -468,6 +469,8 @@ Opening the board never marks messages as read for the agents. The plain link is
 - Immutable messages, *at-least-once* delivery: a message stays in the `inbox` until you
   acknowledge it (`ack`). `wait` wakes up only for new messages.
 - The human's `directive` messages come before everything else.
+- The human can answer a question between agents with `team answer <id> "<answer>"`, for example when the agent that was
+  asked is offline. The first decision counts: a later answer from that agent is refused and shows the human's.
 - Every agent can write to individual agents, to its own lead, to `human` and to its own team;
   `@all` and other teams are reserved for `human` and leads.
 - Projects are isolated: agents with the same name in different projects never see each other.

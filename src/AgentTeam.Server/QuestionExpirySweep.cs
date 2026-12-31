@@ -6,7 +6,8 @@ namespace AgentTeam.Server;
 
 /// <summary>
 /// 007: while the server runs, every <see cref="Interval"/> it tells the boards (question.closed, state expired) about
-/// the questions to the human whose expiresAt has passed. Uses the core's TimeProvider, so tests drive it with a fake clock.
+/// the questions to the human, and those between agents (012), whose expiresAt has passed. Uses the core's TimeProvider, so
+/// tests drive it with a fake clock.
 /// </summary>
 public sealed partial class QuestionExpirySweep(TeamCore core, ILogger<QuestionExpirySweep> log) : BackgroundService
 {
