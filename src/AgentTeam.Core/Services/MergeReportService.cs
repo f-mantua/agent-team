@@ -37,6 +37,15 @@ public sealed class MergeReportService(ITeamStore store, TimeProvider time, Even
         {
             throw TeamException.Validation($"Report 1 to {MaxResults} results, or the problem that stopped the check.", ("field", "results"));
         }
+        // JSON lets any number through.
+        if (report.Problem is { } problem && !Enum.IsDefined(problem))
+        {
+            throw TeamException.Validation("Unknown problem.", ("field", "problem"));
+        }
+        if ((report.Results ?? []).Any(r => !Enum.IsDefined(r.State)))
+        {
+            throw TeamException.Validation("Unknown state of a pull request.", ("field", "state"));
+        }
         foreach (var r in (report.Results ?? []).Where(r => r.State == PullRequestReading.Merged))
         {
             if (!PullRequestResultDto.IsCommit(r.MergeCommit))

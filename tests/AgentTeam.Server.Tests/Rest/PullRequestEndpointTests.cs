@@ -153,7 +153,9 @@ public class PullRequestEndpointTests
         await JsonAsync(await ReportAsync(dev, pid, new { problem = "signedOut" }));
 
         Assert.Equal("signedOut", (string)(await GetAsync(dev, Api.P(Routes.PullRequests, pid)))["check"]!["lastProblem"]!);
-        foreach (var wrong in new object[] { new { }, new { problem = "tired" }, new { results = new[] { new { id = "a", state = "merged" } } } })
+        // JSON lets any number through as an enum value.
+        foreach (var wrong in new object[] { new { }, new { problem = "tired" }, new { problem = 99 },
+            new { results = new[] { new { id = "a", state = "merged" } } }, new { results = new[] { new { id = "a", state = 99 } } } })
         {
             await HttpAssert.ErrorAsync(await ReportAsync(dev, pid, wrong), 400, ErrorCodes.ValidationError);
         }

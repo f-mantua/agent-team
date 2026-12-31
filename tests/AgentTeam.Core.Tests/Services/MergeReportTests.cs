@@ -273,6 +273,8 @@ public class MergeReportTests
         { "mergeCommit", new() { Results = [Result("a", PullRequestReading.Merged) with { MergeCommit = Commit[1..] }] } },
         { "mergeCommit", new() { Results = [Result("a", PullRequestReading.Merged) with { MergeCommit = "g" + Commit[1..] }] } },
         { "mergedAt", new() { Results = [Result("a", PullRequestReading.Merged) with { MergedAt = null }] } },
+        { "state", new() { Results = [Result("a", (PullRequestReading)99)] } },
+        { "problem", new() { Problem = (PullRequestCheckProblem)99 } },
     };
 
     [Theory]
@@ -288,6 +290,7 @@ public class MergeReportTests
 
         Assert.Equal((ErrorCodes.ValidationError, field), (error.Code, error.Details!["field"]!.ToString()));
         Assert.Null((await TaskAsync(t)).ReleasedAt);
-        Assert.Null((await ListAsync(t)).Check.LastSuccessAt);
+        var check = (await ListAsync(t)).Check;
+        Assert.Equal((null, null), (check.LastSuccessAt, check.LastProblem));
     }
 }

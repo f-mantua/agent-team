@@ -35,7 +35,7 @@ released tasks in done.
 - [x] T016 [P] [US1] Tests: REST and MCP contract, board links only read
 - [x] T017 [US1] `src/AgentTeam.Server/Rest/PullRequestsEndpoints.cs`, `src/AgentTeam.Server/Mcp/PullRequestTools.cs`, `src/AgentTeam.Contracts/Dtos/PullRequests.cs`
 - [x] T018 [US1] Tests, then code: `team task link|unlink`, `team pr list`, PRs in `team task show` (`src/AgentTeam.Cli/Commands`, `Client/PullRequestClient.cs`)
-- [ ] T019 [US1] After T-59 and T-89. Tests, then code: the mark on card and detail, the list, "not up to date" (`src/AgentTeam.Server/Board/wwwroot/pullrequests.js`), also at 360 px and by keyboard
+- [ ] T019 [US1] After T-59 and T-89. Tests, then code: the mark on card and detail, the list, "not up to date" (`src/AgentTeam.Server/Board/wwwroot/pullrequests.js`), also at 360 px and by keyboard. Here and in the detail of T009, addresses are shown without the characters that reverse text (such as U+202E), as the CLI does
 - [x] T020 [US1] `src/AgentTeam.Cli/Templates/TEAM.md`: when to link a PR, what done and Released mean
 - [x] T021 [US1] E2E: quickstart.md 1, without the board (its part comes with T019)
 
