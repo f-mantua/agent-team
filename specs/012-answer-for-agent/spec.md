@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Approved by the human on 2026-12-30, with both decisions as recommended. Not planned yet
+**Status**: Approved by the human on 2026-12-30, with both decisions as recommended. Plan of 2026-12-31 waits for the architect's review
 
 **Input**: T-91, "Board: human can answer a question an agent asked the architect, in the architect's place"
 
