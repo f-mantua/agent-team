@@ -23,6 +23,11 @@ public sealed class EventService(ITeamStore store, TimeProvider time, IIdGenerat
         return teamEvent;
     }
 
+    /// <summary>task.created or task.updated: the task's number, state and assignee.</summary>
+    public Task<TeamEvent> RecordTaskAsync(IStoreSession session, string actor, string kind, BoardTask task) =>
+        RecordAsync(session, task.ProjectId, actor, kind, task.Id,
+            new { number = task.DisplayNumber, status = task.Status, assignee = task.Assignee });
+
     public void Publish(IEnumerable<TeamEvent> events)
     {
         foreach (var e in events)

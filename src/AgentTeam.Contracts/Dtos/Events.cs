@@ -25,6 +25,10 @@ public static class EventKinds
     public const string TaskCreated = "task.created";
     public const string TaskUpdated = "task.updated";
     public const string TaskCommented = "task.commented";
+    /// <summary>011: a linked pull request changed state. Data: the <see cref="PullRequestDto"/>.</summary>
+    public const string PullRequestUpdated = "pullrequest.updated";
+    /// <summary>011: a problem of the checks appeared or ended. Data: { lastProblem }, absent when it ended.</summary>
+    public const string PullRequestCheck = "pullrequest.check";
     public const string ContractPublished = "contract.published";
     public const string ReservationCreated = "reservation.created";
     public const string ReservationReleased = "reservation.released";

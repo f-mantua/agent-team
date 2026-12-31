@@ -96,11 +96,14 @@ public sealed class E2EHarness : IAsyncDisposable
 
     public string NewProjectDir(string name) => Directory.CreateDirectory(Path.Combine(Root, name)).FullName;
 
+    /// <summary>PATH of the `team` commands; none by default, so they find no program.</summary>
+    public string? PathVariable { get; set; }
+
     public CliEnvironment Env(string cwd) => new()
     {
         CurrentDirectory = cwd,
         UserHome = Home,
-        Variables = new Dictionary<string, string?> { [CliEnvironment.HomeVariable] = Path.Combine(Home, ".agent-team") },
+        Variables = new Dictionary<string, string?> { [CliEnvironment.HomeVariable] = Path.Combine(Home, ".agent-team"), ["PATH"] = PathVariable },
         MaxWaitPerCall = TimeSpan.FromSeconds(5),
     };
 

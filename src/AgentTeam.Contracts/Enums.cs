@@ -1,9 +1,9 @@
 namespace AgentTeam.Contracts;
 
-/// <summary>Protocol version carried in every message (docs/protocol/v1.md §9).</summary>
+/// <summary>Protocol version carried in every message (docs/protocol/v1.md §9, v2.md).</summary>
 public static class Protocol
 {
-    public const string Version = "2.0";
+    public const string Version = "2.1";
 }
 
 public enum MessageType { Task, Status, Handoff, Bug, Question, Answer, Contract, Directive, Ack, Info, Comment }

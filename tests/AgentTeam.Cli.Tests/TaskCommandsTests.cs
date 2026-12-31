@@ -1,4 +1,5 @@
 using AgentTeam.Contracts;
+using AgentTeam.TestSupport;
 
 namespace AgentTeam.Cli.Tests;
 
@@ -66,6 +67,33 @@ public class TaskCommandsTests
         Assert.Contains("API missing", show.Out);
         Assert.Equal([TaskState.Todo, TaskState.Doing, TaskState.Blocked], showJson.History!.Select(e => e.ToStatus));
         Assert.Equal(4, missing.ExitCode);
+    }
+
+    [Fact]
+    public async Task A_released_task_says_so_in_board_and_show()
+    {
+        await using var h = await CliHarness.StartAsync();
+        var pid = await h.SetupProjectAsync();
+        foreach (var title in new[] { "Login", "Logout" })
+        {
+            await h.RunAsync("task", "add", title);
+        }
+        foreach (var state in new[] { "doing", "review", "done" })
+        {
+            await h.RunAsync("task", "move", "T-1", state);
+            await h.RunAsync("task", "move", "T-2", state);
+        }
+        var at = DateTimeOffset.UtcNow;
+        await h.Store.MarkReleasedAsync(pid, 1, at);
+
+        var board = (await h.RunAsync("board")).Out.ReplaceLineEndings("\n").Split('\n');
+        var show = await h.RunAsync("task", "show", "T-1");
+        var other = await h.RunAsync("task", "show", "T-2");
+
+        Assert.EndsWith("(team=default; released)", Assert.Single(board, l => l.StartsWith("T-1", StringComparison.Ordinal)));
+        Assert.EndsWith("(team=default)", Assert.Single(board, l => l.StartsWith("T-2", StringComparison.Ordinal)));
+        Assert.Contains($"status: done, released {at.ToLocalTime():yyyy-MM-dd HH:mm}  assigned to:", show.Out);
+        Assert.Contains("status: done  assigned to:", other.Out);
     }
 
     [Fact]

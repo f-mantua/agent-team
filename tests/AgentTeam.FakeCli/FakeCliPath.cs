@@ -120,11 +120,18 @@ public sealed class FakeCliPath : IDisposable
         else
         {
             var head = prefix is null ? Quote(program) : Quote(program) + " " + Quote(prefix);
-            File.WriteAllText(path, $"#!/bin/sh\n[ -n \"${ShimProbeVariable}\" ] && exit 0\nexec {head} --fake-as {cli} \"$@\"\n");
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-            WaitUntilExecutable(path);
+            WriteScript(path, $"exec {head} --fake-as {cli} \"$@\"\n");
         }
+    }
+
+    /// <summary>Unix: writes an executable `sh` script that can be started at once.</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    internal static void WriteScript(string path, string body)
+    {
+        File.WriteAllText(path, $"#!/bin/sh\n[ -n \"${ShimProbeVariable}\" ] && exit 0\n{body}");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        WaitUntilExecutable(path);
     }
 
     /// <summary>
@@ -166,7 +173,7 @@ public sealed class FakeCliPath : IDisposable
         return (string.IsNullOrEmpty(dotnet) ? "dotnet" : dotnet, dll);
     }
 
-    private static string Quote(string value) => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+    internal static string Quote(string value) => "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 }
 
 /// <summary>One line of the FAKE_CLI_LOG file.</summary>

@@ -137,6 +137,9 @@ public sealed record BoardTask(
     DateTimeOffset UpdatedAt)
 {
     public string DisplayNumber => $"T-{Number}";
+
+    /// <summary>The mark as stored: it may be outdated, TaskRelease says whether it counts.</summary>
+    public DateTimeOffset? ReleasedAt { get; init; }
 }
 
 public sealed record TaskHistoryEntry(

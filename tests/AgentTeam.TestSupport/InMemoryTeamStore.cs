@@ -50,7 +50,8 @@ public sealed class InMemoryTeamStore : ITeamStore
         public Dictionary<(string, string), FileReservation> Reservations { get; init; } = [];
         public List<TeamEvent> Events { get; init; } = [];
         public Dictionary<(string, string), TaskComment> Comments { get; init; } = [];
-        public Dictionary<(string, string), Permission> Permissions { get; init; } = [];
+        public InMemoryPermissions Permissions { get; init; } = new();
+        public InMemoryPullRequests PullRequests { get; init; } = new();
         public Dictionary<(string, string), List<RunnerLogLineDto>> RunnerLines { get; init; } = [];
         public Dictionary<(string, string, DateTimeOffset, int), RunnerTurnDto> RunnerTurns { get; init; } = [];
 
@@ -84,24 +85,17 @@ public sealed class InMemoryTeamStore : ITeamStore
             Reservations = new(Reservations),
             Events = [.. Events],
             Comments = new(Comments),
-            Permissions = new(Permissions),
+            Permissions = Permissions.Clone(),
+            PullRequests = PullRequests.Clone(),
         };
     }
 
     private sealed class Session(State s) : IStoreSession, ISessionRepository, IAdmissionRepository, IProjectRepository, ITeamRepository, IAgentRepository,
         IMessageRepository, ITaskRepository, IContractRepository, IReservationRepository, IEventRepository, ICommentRepository,
-        IRunnerLogRepository, IUsageRepository, IPermissionRepository
+        IRunnerLogRepository, IUsageRepository
     {
-        public IPermissionRepository Permissions => this;
-        Task IPermissionRepository.InsertAsync(Permission permission) { s.Permissions.Add((permission.ProjectId, permission.Id), permission); return Done; }
-        Task IPermissionRepository.UpdateAsync(Permission permission) { s.Permissions[(permission.ProjectId, permission.Id)] = permission; return Done; }
-        Task<Permission?> IPermissionRepository.GetAsync(string projectId, string id) => R(s.Permissions.GetValueOrDefault((projectId, id)));
-        Task<IReadOnlyList<Permission>> IPermissionRepository.ListAsync(string projectId, bool openOnly, string? team, string? agent, int limit) =>
-            R<IReadOnlyList<Permission>>([.. s.Permissions.Values
-                .Where(p => p.ProjectId == projectId && (!openOnly || p.IsOpen()) && (team is null || p.Team == team) && (agent is null || p.Agent == agent))
-                .OrderByDescending(p => p.Id, StringComparer.Ordinal).Take(limit)]);
-        Task<IReadOnlyList<Permission>> IPermissionRepository.ListOpenAsync() =>
-            R<IReadOnlyList<Permission>>([.. s.Permissions.Values.Where(p => p.IsOpen()).OrderBy(p => p.Id, StringComparer.Ordinal)]);
+        public IPermissionRepository Permissions => s.Permissions;
+        public IPullRequestRepository PullRequests => s.PullRequests;
 
         public IUsageRepository Usage => this;
         public Task<UsagePolicy> PolicyAsync(string project, string agent) => R(s.Policies.GetValueOrDefault((project, agent)) ?? new());

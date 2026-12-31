@@ -20,4 +20,5 @@ internal sealed class SqliteStoreSession(SqliteDb db) : IStoreSession
     public IUsageRepository Usage { get; } = new SqliteUsageRepository(db);
     public IRunnerLogRepository RunnerLog { get; } = new SqliteRunnerLogRepository(db);
     public IPermissionRepository Permissions { get; } = new SqlitePermissionRepository(db);
+    public IPullRequestRepository PullRequests { get; } = new SqlitePullRequestRepository(db);
 }

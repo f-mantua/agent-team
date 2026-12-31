@@ -101,6 +101,16 @@ public sealed class TaskTools(TeamCore core, McpSessions sessions)
             return await core.Tasks.UpdateStatusAsync(caller, id, new UpdateTaskStatusRequest { Status = to, Reason = reason }, cancellationToken);
         });
 
+    [McpServerTool(Name = McpToolNames.ReleaseTasks, Idempotent = true)]
+    [Description("Mark tasks in 'done' as Released: their work is on the main branch and nothing is left to do. All the tasks " +
+        "or none; a task in another status gives 'invalid_transition'. It is a mark, not a status, and sends no message.")]
+    public Task<CallToolResult> ReleaseTasks(
+        McpServer server,
+        [Description("1 to 50 tasks: 'T-n' numbers or ids.")] string[] tasks,
+        CancellationToken cancellationToken = default) =>
+        McpErrors.RunAsync(async () => await core.Releases.ReleaseAsync(
+            await sessions.For(core, server).RequireAgentAsync(cancellationToken), new ReleaseTasksRequest { Tasks = tasks }, cancellationToken));
+
     private static TaskState? ParseStatus(string? value) => EnumText.ParseOrNull<TaskState>(value, "status");
 
     private static TeamException InvalidStatus(string? value) =>

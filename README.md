@@ -9,7 +9,7 @@ each other through a local server, and you stay in charge. Open each session you
   instance holding multiple isolated projects.
 - **CLI** `team`: for the human and for agents (above all `team wait` in the background, to wake up
   when a message arrives).
-- **MCP**: 30 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`,
+- **MCP**: 34 native tools for agents (`join`, `send_message`, `read_inbox`, `claim_task`,
   `add_comment`, …).
 - **[Runners](#start-the-team-with-team-up)** (`team up`): start the agents, resume their sessions when
   messages arrive, ask you for permissions and keep [usage within limits](#runner-usage-and-budgets).
@@ -17,7 +17,7 @@ each other through a local server, and you stay in charge. Open each session you
 - **[Web board](#web-board)** (`team board --web`): live kanban, open questions, agents and message
   feed, also [from your phone](#private-phone-access) on a private network.
 
-Protocol specification: [`docs/protocol/v2.md`](docs/protocol/v2.md) (version 2.0), which builds on
+Protocol specification: [`docs/protocol/v2.md`](docs/protocol/v2.md) (version 2.1), which builds on
 [`v1.md`](docs/protocol/v1.md). Specs, plans and contracts of every feature: [`specs/`](specs/).
 Security model: [`SECURITY.md`](SECURITY.md). Roadmap: [`ROADMAP.md`](ROADMAP.md).
 

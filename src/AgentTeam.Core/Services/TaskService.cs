@@ -82,7 +82,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         var board = await boards.ForProjectAsync(caller.ProjectId, ct);
         var task = await board.GetAsync(caller.ProjectId, idOrNumber, ct) ?? throw NotFound(idOrNumber);
         var history = await board.HistoryAsync(caller.ProjectId, task.Id, ct);
-        return ToDto(task, LastStatusChange(task, history), history);
+        return (await PullRequestsAsync(caller, ct)).AddTo(ToDto(task, LastStatusChange(task, history), history));
     }
 
     public async Task<IReadOnlyList<TaskDto>> ListAsync(Agent caller, TaskState? status = null, string? assignee = null,
@@ -92,7 +92,8 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         var filter = new TaskFilter(status, mine ? caller.Name : Normalize(assignee), Normalize(team));
         var tasks = await board.ListAsync(caller.ProjectId, filter, ct);
         var changes = await board.LastStatusChangesAsync(caller.ProjectId, ct);
-        return [.. tasks.Select(t => ToDto(t, changes.GetValueOrDefault(t.Id)))];
+        var pullRequests = await PullRequestsAsync(caller, ct);
+        return [.. tasks.Select(t => pullRequests.AddTo(ToDto(t, changes.GetValueOrDefault(t.Id))))];
     }
 
     /// <summary>Atomic claim of an unassigned task (FR-019): it becomes doing, with the caller as assignee.</summary>
@@ -117,7 +118,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
             throw current.Assignee is not null && current.Assignee != caller.Name ? Claimed(current) : VersionConflict(current);
         }
         await RecordAsync(caller, EventKinds.TaskUpdated, next);
-        return ToDto(next, entry);
+        return (await PullRequestsAsync(caller, ct)).AddTo(ToDto(next, entry));
     }
 
     public async Task<TaskDto> AssignAsync(Agent caller, string idOrNumber, string assignee, CancellationToken ct = default, int? expectedVersion = null)
@@ -138,7 +139,8 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         }
         await RecordAsync(caller, EventKinds.TaskUpdated, next);
         await NotifyAssigneeAsync(caller, next);
-        return ToDto(next, LastStatusChange(next, await board.HistoryAsync(caller.ProjectId, next.Id, ct)));
+        var dto = ToDto(next, LastStatusChange(next, await board.HistoryAsync(caller.ProjectId, next.Id, ct)));
+        return (await PullRequestsAsync(caller, ct)).AddTo(dto);
     }
 
     public async Task<TaskDto> UpdateStatusAsync(Agent caller, string idOrNumber, UpdateTaskStatusRequest request, CancellationToken ct = default)
@@ -166,6 +168,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         {
             Status = to,
             StatusBeforeBlocked = to == TaskState.Blocked ? task.Status : null,
+            ReleasedAt = null,
             Assignee = task.Status == TaskState.Doing && to == TaskState.Todo ? null
                 : to == TaskState.Doing && task.Assignee is null ? caller.Name
                 : task.Assignee,
@@ -193,15 +196,18 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         {
             await NotifyLeadAsync(caller, next, reason, recipient);
         }
-        return ToDto(next, entry);
+        return (await PullRequestsAsync(caller, ct)).AddTo(ToDto(next, entry));
     }
 
     // ---------- internals ----------
 
+    private Task<ProjectPullRequests> PullRequestsAsync(Agent caller, CancellationToken ct) =>
+        store.ReadAsync(s => ProjectPullRequests.LoadAsync(s, caller.ProjectId), ct);
+
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
 
     private TaskHistoryEntry History(Agent caller, BoardTask from, BoardTask to, string? reason) =>
-        new(caller.ProjectId, from.Id, time.GetUtcNow(), caller.Name, from.Status, to.Status, to.Assignee, reason);
+        new(caller.ProjectId, from.Id, to.UpdatedAt, caller.Name, from.Status, to.Status, to.Assignee, reason);
 
     private static void CheckVersion(BoardTask task, int? expected)
     {
@@ -213,8 +219,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
 
     private async Task RecordAsync(Agent caller, string kind, BoardTask task)
     {
-        var e = await store.WriteAsync(s => events.RecordAsync(s, caller.ProjectId, caller.Name, kind, task.Id,
-            new { number = task.DisplayNumber, status = task.Status, assignee = task.Assignee }));
+        var e = await store.WriteAsync(s => events.RecordTaskAsync(s, caller.Name, kind, task));
         events.Publish([e]);
     }
 
@@ -275,6 +280,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         UpdatedAt = t.UpdatedAt,
         StatusChangedAt = lastStatusChange?.At ?? t.CreatedAt,
         BlockedReason = t.Status == TaskState.Blocked && lastStatusChange?.ToStatus == TaskState.Blocked ? lastStatusChange.Reason : null,
+        ReleasedAt = TaskRelease.ReleasedAt(t, lastStatusChange),
         History = history?.Select(h => new TaskHistoryEntryDto
         {
             At = h.At,
@@ -286,7 +292,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
         }).ToList(),
     };
 
-    private static TeamException NotFound(string id) =>
+    internal static TeamException NotFound(string id) =>
         TeamException.NotFound(ErrorCodes.TaskNotFound, $"Task '{id}' not found.", ("task", id));
 
     private static TeamException Claimed(BoardTask t) =>

@@ -41,7 +41,14 @@ public static class Routes
     public const string TaskClaim = Task + "/claim";
     public const string TaskAssign = Task + "/assign";
     public const string TaskStatus = Task + "/status";
+    /// <summary>2.1: POST, marks tasks in done as Released.</summary>
+    public const string TasksRelease = Tasks + "/release";
     public const string TaskComments = Task + "/comments";
+    /// <summary>2.1: GET, the pull requests linked to tasks, for any member or board link.</summary>
+    public const string PullRequests = Project + "/pull-requests";
+    public const string PullRequestLink = PullRequests + "/link";
+    public const string PullRequestUnlink = PullRequests + "/unlink";
+    public const string PullRequestReports = PullRequests + "/reports";
     public const string Contracts = Project + "/contracts";
     public const string Contract = Contracts + "/{name}";
     public const string ContractVersions = Contract + "/versions";
@@ -112,11 +119,18 @@ public static class McpToolNames
     public const string ListPermissions = "list_permissions";
     public const string AnswerPermission = "answer_permission";
 
+    // 2.1: pull requests on tasks.
+    public const string LinkPullRequest = "link_pull_request";
+    public const string UnlinkPullRequest = "unlink_pull_request";
+    public const string ListPullRequests = "list_pull_requests";
+    public const string ReleaseTasks = "release_tasks";
+
     public static IReadOnlyList<string> All { get; } =
     [
         Join, RenewSession, WhoAmI, ListMembers, SetStatus, SendMessage, ReadInbox, AckMessages, WaitForMessages,
         GetThread, Ask, Answer, ListTasks, GetTask, CreateTask, ClaimTask, AssignTask, UpdateTaskStatus,
         PublishContract, GetContract, ListContracts, SubscribeContract, ReserveFiles, ReleaseFiles,
         ListReservations, AddComment, ListComments, GetUsage, ListPermissions, AnswerPermission,
+        LinkPullRequest, UnlinkPullRequest, ListPullRequests, ReleaseTasks,
     ];
 }

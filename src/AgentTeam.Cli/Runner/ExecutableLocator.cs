@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace AgentTeam.Cli.Runner;
 
 /// <summary>Finds a CLI on PATH (with PATHEXT on Windows) and reads its `--version` (team doctor, run-agent).</summary>
@@ -50,72 +48,10 @@ public static class ExecutableLocator
     public static async Task<string?> ReadVersionAsync(string executable, IReadOnlyDictionary<string, string> environment, TimeSpan timeout,
         CancellationToken ct)
     {
-        var info = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        info.ArgumentList.Add("--version");
-        foreach (var (key, value) in environment)
-        {
-            info.Environment[key] = value;
-        }
-        Process? process;
-        try
-        {
-            process = Process.Start(info);
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return null;
-        }
-        if (process is null)
-        {
-            return null;
-        }
-        using (process)
-        using (var cts = CancellationTokenSource.CreateLinkedTokenSource(ct))
-        {
-            cts.CancelAfter(timeout);
-            process.StandardInput.Close();
-            try
-            {
-                // Both pipes are read at once: a CLI that writes a lot to stderr must not block on a full pipe.
-                var stderr = process.StandardError.ReadToEndAsync(cts.Token);
-                var output = await process.StandardOutput.ReadToEndAsync(cts.Token);
-                await stderr;
-                await process.WaitForExitAsync(cts.Token);
-                var line = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-                return process.ExitCode == 0 ? line : null;
-            }
-            catch (OperationCanceledException)
-            {
-                // Timeout or the caller's cancellation alike: kill the probe and reap it (Dispose alone leaves it
-                // running, PR #14), then report the timeout as unreadable and let the caller's cancellation through.
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (InvalidOperationException)
-                {
-                }
-                using (var reap = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
-                {
-                    try
-                    {
-                        await process.WaitForExitAsync(reap.Token);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                    }
-                }
-                ct.ThrowIfCancellationRequested();
-                return null;
-            }
-        }
+        var result = await ProgramOutput.ReadAsync(executable, ["--version"], environment, timeout, ct);
+        return result is { ExitCode: 0 }
+            ? result.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault()
+            : null;
     }
 
     private static bool IsExecutable(string path, bool windows)

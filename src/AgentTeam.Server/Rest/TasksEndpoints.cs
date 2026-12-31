@@ -19,6 +19,8 @@ public static class TasksEndpoints
         }).WithMetadata(new WriteAllowed());
         project.MapGet("/tasks", (string? status, string? assignee, string? team, bool? mine, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Tasks.ListAsync(http.Caller(), ParseStatus(status), assignee, team, mine ?? false, ct));
+        project.MapPost("/tasks/release", (ReleaseTasksRequest request, HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Releases.ReleaseAsync(http.Caller(), request, ct));
         project.MapGet("/tasks/{taskId}", (string taskId, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Tasks.GetAsync(http.Caller(), taskId, ct)).AllowBoardLink();
         project.MapPost("/tasks/{taskId}/claim", (string taskId, ClaimTaskRequest? request, HttpContext http, TeamCore core, CancellationToken ct) =>
