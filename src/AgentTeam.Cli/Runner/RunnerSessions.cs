@@ -46,8 +46,15 @@ public sealed partial class RunnerLoop
     bool CanReset => !state.TurnInProgress && (!File.Exists(files.PermissionPath) ||
         files.TryReadPermission() is { QuestionId: null, PermissionId: null, Expired.Count: > 0 });
 
-    bool IdleExpired() => state.SessionCreated && agent.FreshAfterIdleMinutes is int threshold &&
-        state.LastTurn?.EndedAt is { } end && (time.GetUtcNow() - end).TotalMinutes > threshold;
+    // Recheck under the session lock after every hold, including an attach during the hold.
+    bool IdleExpired()
+    {
+        if (!state.SessionCreated || agent.FreshAfterIdleMinutes is not int threshold ||
+            state.LastTurn?.EndedAt is not { } end) return false;
+        var now = time.GetUtcNow();
+        if (files.LastDetach() is { } detached && detached > end && detached <= now) end = detached;
+        return (now - end).TotalMinutes > threshold;
+    }
 
     // Caller holds the same session lock as attach. Retire server context after releasing it.
     void ResetSession(string reason)
@@ -76,7 +83,7 @@ public sealed partial class RunnerLoop
             // Without an attach, scanning the inbox would replay old unacked work after restart.
             // Attach may have read more messages without acknowledging them since the last poll.
             carried = waited ? await StillUnackedAsync(held, ct) : held;
-            if (!CanReset) return true;
+            if (reason != "manual" && !CanReset) return true;
             ResetSession(reason);
         }
         return await RetireContextAsync(ct);

@@ -542,7 +542,6 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
     async Task<TurnEnd> TurnAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
     {
         carried = [];
-        var expired = !recovery && IdleExpired();
         var sessionRetried = false;
         while (true)
         {
@@ -571,10 +570,9 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
                     Log("batch_already_handled");
                     return TurnEnd.Done;
                 }
-                if (expired && CanReset)
+                if (!recovery && IdleExpired() && CanReset)
                 {
                     ResetSession("idle");
-                    expired = false;
                     continue;
                 }
                 sessionBrief = await BuildBriefAsync(ct);

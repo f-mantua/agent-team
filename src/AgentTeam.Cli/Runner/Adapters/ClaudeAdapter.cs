@@ -149,7 +149,10 @@ public sealed class ClaudeAdapter : ICliAdapter
                 case "assistant" when o.Str("parent_tool_use_id") is null &&
                     o.Prop("message") is { ValueKind: JsonValueKind.Object } message:
                     if (UsageReader.Read(message, false) is { Input: long input } usage)
-                        context = input + (usage.CacheRead ?? 0) + (usage.CacheWrite ?? 0);
+                    {
+                        var measured = input + (usage.CacheRead ?? 0) + (usage.CacheWrite ?? 0);
+                        if (measured != 0 || message.Str("model") != "<synthetic>") context = measured;
+                    }
                     break;
                 case "result":
                     result = o;

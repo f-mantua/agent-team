@@ -385,12 +385,14 @@ A reset never starts a model turn. `team runners` counts resets since midnight U
 `rotateAbove` retires a session when its measured context exceeds the configured
 token count and the runner is idle. To start fresh after a long break, add
 `"freshAfterIdleMinutes": 60` to an individual agent and review the change at
-`team up` or `team restart <name>`. Omit it to disable this rule. The next message
-must arrive **more than** 60 minutes after the last turn ended. Wake rules stay
-the same. The fresh turn gets the message and a short brief with active tasks,
+`team up` or `team restart <name>`. Omit it to disable this rule. Before starting
+the next turn, the runner checks for **more than** 60 minutes since the last turn
+ended or the human exited `team attach`, whichever happened later. Time spent
+waiting for a usage limit to clear counts as idle. Wake rules stay the same.
+The fresh turn gets the message and a short brief with active tasks,
 branch and commit references, the latest handoff in each task’s numbered or
-comment thread and unacknowledged work. Long
-entries are shortened. Check the inbox and task board for full details.
+comment thread and unacknowledged work. Long entries are shortened.
+Check the inbox and task board for full details.
 
 Choose a threshold at least as long as the [Claude Code prompt cache lifetime](https://code.claude.com/docs/en/prompt-caching)
 so the runner can reuse warm context. The main conversation in print mode

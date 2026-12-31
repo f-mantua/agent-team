@@ -112,6 +112,7 @@ public sealed class AttachCommandTests : IDisposable
         var exit = await Session(host, said).RunAsync(now: false, CancellationToken.None);
 
         Assert.Equal(7, exit);
+        Assert.NotNull(files.LastDetach());
         Assert.Same(Invocation, Assert.Single(host.Interactive));
         Assert.True(host.SessionLockedDuringRun);
         Assert.False(files.IsSessionLocked());

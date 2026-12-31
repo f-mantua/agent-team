@@ -22,7 +22,11 @@ public partial class RunnerLoopTests
     [InlineData(59, false)]
     [InlineData(60, false)]
     [InlineData(61, true)]
-    public async Task Idle_threshold_is_strict_and_keeps_the_triggering_message(int minutes, bool fresh, int? threshold = 60)
+    [InlineData(120, false, 60, 60)]
+    [InlineData(120, true, 60, 61)]
+    [InlineData(5, false, 60, 90)]
+    public async Task Idle_threshold_is_strict_and_keeps_the_triggering_message(
+        int minutes, bool fresh, int? threshold = 60, int? minutesSinceDetach = null)
     {
         await using var f = await StartAsync();
         var config = JsonNode.Parse("""{"version":1,"agents":[{"name":"be-dev","role":"dev","cli":"claude","freshAfterIdleMinutes":60}]}""")!;
@@ -31,6 +35,7 @@ public partial class RunnerLoopTests
         var clock = new RecordingClock(DateTimeOffset.UtcNow);
         var end = clock.GetUtcNow().AddMinutes(-minutes);
         f.Files.WriteState(Previous(f) with { LastTurn = new LastTurn { StartedAt = end.AddSeconds(-5), EndedAt = end } });
+        if (minutesSinceDetach is int ago) f.Files.RecordDetach(clock.GetUtcNow().AddMinutes(-ago));
         f.Host.Turn = (_, _) =>
         {
             f.Files.RequestStop(new StopRequest(false, clock.GetUtcNow()));
@@ -118,7 +123,7 @@ public partial class RunnerLoopTests
     }
 
     [Fact]
-    public async Task Idle_rotation_waits_until_attach_releases_the_session()
+    public async Task A_message_waiting_for_attach_resumes_the_session_after_detach()
     {
         await using var f = await StartAsync();
         f.Agent = f.Agent with { FreshAfterIdleMinutes = 60 };
@@ -131,10 +136,11 @@ public partial class RunnerLoopTests
         await Eventually(() => f.Events().Contains("attach_wait"), "waiting for attach");
         Assert.Equal(previous.SessionId, f.State.SessionId);
         Assert.Empty(f.Host.Turns);
+        f.Files.RecordDetach(DateTimeOffset.UtcNow);
         attach.Dispose();
-        await Eventually(() => f.Host.Turns.Count > 0, "fresh turn");
-        Assert.Equal("idle", f.State.LastResetReason);
-        Assert.Equal("--session-id", Arg(Assert.Single(f.Host.Turns), 1));
+        await Eventually(() => f.Host.Turns.Count > 0, "resumed turn");
+        Assert.Equal(previous.SessionId, f.State.SessionId);
+        Assert.Equal("--resume", Arg(Assert.Single(f.Host.Turns), 1));
         await f.StopAsync();
     }
 }

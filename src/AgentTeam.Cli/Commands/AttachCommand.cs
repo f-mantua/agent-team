@@ -57,6 +57,7 @@ public sealed class AttachSession(
             }
             finally
             {
+                files.RecordDetach(time.GetUtcNow());
                 files.LogEvent("detached");
             }
         }
