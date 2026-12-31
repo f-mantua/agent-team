@@ -311,8 +311,8 @@ time, .count, .usage { font-variant-numeric: tabular-nums; }
 .q-expiry { order: 1; margin-left: auto; font-variant-numeric: tabular-nums; }
 .q-expiry.urgent { color: var(--bad); font-weight: 650; }
 .q-text { white-space: pre-wrap; font-size: 17px; font-weight: 550; margin-block: 18px; }
-.q-input { flex: 1 1 160px; }
-.q-controls:has(.q-input) { justify-content: flex-end; }
+.q-shortcuts { display: flex; gap: 10px; margin-inline-end: auto; }
+.q-input { flex: 1 1 160px; min-width: 0; }
 .q-controls .button { min-width: 76px; }
 .q-command { padding: 10px; border-radius: 8px; background: var(--sunken); }
 .question .error:not(:empty) { margin-top: 8px; }

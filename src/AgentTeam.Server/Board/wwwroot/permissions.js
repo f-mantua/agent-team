@@ -1,3 +1,4 @@
+import { createRowGuard } from './row-guard.js';
 import { AnswerUnauthorizedError } from './api.js';
 import { el, escapeText, focusRow } from './dom.js';
 import { nameOf } from './feed.js';
@@ -57,15 +58,7 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized, onSn
   }
   setInterval(tick, 500);
 
-  // Guard positions, including a vacated last slot that another approval could take.
-  // Appending below unchanged rows leaves their Block buttons immediately usable.
-  const guardedUntil = [];
-  const position = node => Array.from(list.children).indexOf(node);
-
-  function guardFrom(node) {
-    const until = performance.now() + 1000;
-    for (let i = position(node); i < list.children.length; i++) guardedUntil[i] = until;
-  }
+  const { guardFrom, moved, reset: resetGuard } = createRowGuard(list);
 
   function remove(id) {
     const row = windows.get(id);
@@ -78,7 +71,7 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized, onSn
   async function block(p, button) {
     const row = windows.get(p.id);
     if (!row) return;
-    if (performance.now() < guardedUntil[position(row.node)]) {
+    if (moved(row.node)) {
       setNotice('Approvals moved. Check the action and try again.', true);
       return;
     }
@@ -185,7 +178,7 @@ export function createPermissions(root, api, guarded, feed, onUnauthorized, onSn
       generation++;
       revision++;
       serverOffset = undefined;
-      guardedUntil.length = 0;
+      resetGuard();
       closed.clear();
       windows.clear();
       list.replaceChildren();

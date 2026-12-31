@@ -9,7 +9,7 @@ namespace AgentTeam.Board.Tests;
 /// at-most-once) is be-dev's T-33; here `GET /questions/open` and the answer endpoint are the <see cref="QuestionStub"/>,
 /// so these tests pin what the page sends and shows. The real round trip is T016 / quickstart Q1.
 /// </summary>
-public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<BoardFixture>
+public sealed partial class QuestionsViewTests(BoardFixture board) : IClassFixture<BoardFixture>
 {
     private const string AnswerToken = "ans-token_123";
 
@@ -114,6 +114,8 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
         await Expect(Row(page, "q1").GetByTestId("q-command")).ToHaveCountAsync(0);
         await Expect(Row(page, "q1").GetByTestId("q-copy")).ToHaveCountAsync(0);
         Assert.DoesNotContain("|", await Row(page, "q1").InnerTextAsync(), StringComparison.Ordinal);
+        foreach (var answer in new[] { "yes", "no" })
+            await Expect(Row(page, "q2").GetByTestId("q-command-" + answer)).ToHaveTextAsync("team answer q2 " + answer);
         await Expect(Row(page, "q2").GetByTestId("q-command")).ToHaveTextAsync("team answer q2 \"<your answer>\"");
         await Expect(Row(page, "q1").GetByTestId("q-yes")).ToHaveCountAsync(0);
         await Expect(Row(page, "q2").GetByTestId("q-input")).ToHaveCountAsync(0);
@@ -138,29 +140,6 @@ public sealed class QuestionsViewTests(BoardFixture board) : IClassFixture<Board
         Assert.Equal(AnswerToken, await page.EvaluateAsync<string>($"sessionStorage.getItem('agent-team.answer-token.{project.Id}')"));
         await page.ReloadAsync(); // the tab keeps both tokens
         await Expect(Row(page, "q1").GetByTestId("q-yes")).ToBeVisibleAsync();
-    }
-
-    [Theory]
-    [InlineData("q-yes", "yes")]
-    [InlineData("q-no", "no")]
-    public async Task A_permission_is_answered_with_yes_or_no_by_the_answer_token_and_its_row_goes(string button, string expected)
-    {
-        var stub = new QuestionStub();
-        stub.Set(QuestionStub.Question("p1"), QuestionStub.Question("p2", body: "Edit: other"));
-        var (page, project) = await OpenAsync(stub);
-
-        await Row(page, "p1").GetByTestId(button).ClickAsync();
-
-        await Expect(Row(page, "p1")).ToHaveCountAsync(0, new() { Timeout = 2000 });
-        await Expect(Row(page, "p2")).ToBeVisibleAsync();
-        await Expect(page.GetByTestId("nav-questions-count")).ToHaveTextAsync("1");
-        var answer = Assert.Single(stub.Answers);
-        Assert.Equal("p1", answer.QuestionId);
-        Assert.Equal($"Bearer {AnswerToken}", answer.Authorization); // the answer token, not the board token
-        Assert.DoesNotContain(project.BoardToken, answer.Authorization, StringComparison.Ordinal);
-        Assert.StartsWith("application/json", answer.ContentType, StringComparison.Ordinal);
-        Assert.Equal(board.ServerUrl, answer.Origin);
-        Assert.Equal(expected, System.Text.Json.JsonDocument.Parse(answer.Body!).RootElement.GetProperty("body").GetString());
     }
 
     [Fact]
