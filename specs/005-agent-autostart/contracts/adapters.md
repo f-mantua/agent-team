@@ -5,6 +5,23 @@ runner facts. Interface: `src/AgentTeam.Cli/Runner/Contracts.cs` (`ICliAdapter`)
 Phase 0. Adapters are pure (no process, no I/O): unit-tested on arguments and on recorded output
 in `tests/AgentTeam.Cli.Tests/Runner/Recorded/` (captured in the spike, see research.md).
 
+## Provider descriptor
+
+Every `ICliAdapter` must implement `ProviderDescriptor Descriptor { get; }`, including test
+doubles. Wrappers forward the wrapped adapter’s descriptor. The record is defined in
+`src/AgentTeam.Cli/Runner/Adapters/ProviderDescriptor.cs`.
+
+| Member | Contract |
+|---|---|
+| `Id` | Unique, case-sensitive key in `Adapters.Find` and the default value of `ICliAdapter.Cli`. |
+| `Kind` | `CliKind` used when joining. `RunnerCommands.KindOf` returns `CliKind.Other` for unknown IDs. |
+| `Session` | `SessionIdSource.Runner` for Claude and Copilot, `SessionIdSource.Cli` for Codex. |
+| `CanAskPermission` | Claude and Copilot can ask during a turn. When false, both lead and autopilot delegation must be off. |
+| `SupportsReasoningEffort` | Allows the `reasoningEffort` setting. Defaults to false. Only Codex enables it. |
+| `RequiresCopilotHook` | Installs the Copilot hook for `ask` and `edits` profiles. Defaults to false. Only Copilot enables it. |
+
+Register the adapter in `Adapters.All`. Keep command-line flags and output parsing in the adapter.
+
 ## Common rules
 
 - Arguments are a list (`ProcessStartInfo.ArgumentList`), never a shell string.
@@ -19,11 +36,12 @@ in `tests/AgentTeam.Cli.Tests/Runner/Recorded/` (captured in the spike, see rese
   shell rules name a command and at most its first subcommand, so they cannot be narrowed to
   `team --as <name>`: the CLI's own guard refuses any other `--as` inside an agent session,
   HOTFIX-005).
-- Session id (008): by default the runner chooses it (above). An adapter whose CLI chooses the id (Codex
-  `thread_id`) sets `SessionIdFromCli`: the creating turn gets an empty `TurnRequest.SessionId`, the runner reads
-  the id from `SessionIdFrom(stdoutLine)` while the turn streams, stores it in state.json at once
-  (`sessionCreated: true`) and resumes it afterwards; a resume that reports another id replaces it (`session_changed`
-  in the runner log). Other adapters leave both members at their defaults (false / null).
+- `SessionIdFromCli` defaults to `Descriptor.Session == SessionIdSource.Cli` (008).
+  When true, the creating turn gets an empty `TurnRequest.SessionId`. The adapter implements
+  `SessionIdFrom(stdoutLine)` to extract the ID (Codex `thread_id`). The runner stores it in
+  `state.json` immediately (`sessionCreated: true`) and resumes it afterwards. A resume that
+  reports another ID replaces it (`session_changed` in the runner log). When the runner chooses
+  the ID, `SessionIdFrom` can keep its default return value of null.
 - `ExtraEnvironment`: Claude `MCP_TOOL_TIMEOUT` and `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` = (permissionTimeoutMinutes + 1) × 60 000 ms.
 
 ## Claude Code (minimum version 2.1.0)
