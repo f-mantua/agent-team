@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using AgentTeam.Cli.Client;
 using AgentTeam.Cli.Config;
 using AgentTeam.Contracts;
+using AgentTeam.Core;
 using AgentTeam.Storage.Sqlite;
 
 namespace AgentTeam.Cli.Commands;

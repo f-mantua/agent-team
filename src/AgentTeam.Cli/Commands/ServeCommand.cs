@@ -57,7 +57,7 @@ public static class ServeCommand
             if (compose && certificate != null)
             {
                 var probe = Path.Combine(dir, "probe");
-                AgentTeam.Storage.Sqlite.FilePermissions.OwnerOnlyFolder(probe);
+                AgentTeam.Core.FilePermissions.OwnerOnlyFolder(probe);
                 AdminCommand.WritePrivate(Path.Combine(probe, "server.crt"), certificate.ExportCertificatePem());
                 AdminCommand.WritePrivate(Path.Combine(probe, "admin.origin"), $"https://127.0.0.1:{portValue}");
             }
