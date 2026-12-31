@@ -9,32 +9,32 @@ US2 answer, US3 recipient. The order is slice 1, 3, 2 (plan, "Slices").
 
 ### Protocol and storage
 
-- [ ] T001 Write protocol 2.2 in `docs/protocol/v2.md` and `docs/protocol/message.schema.json`
-- [ ] T002 [P] Test: a 2.1 client reads a message with `inPlaceOf`; the envelope matches the schema, in `tests/AgentTeam.Core.Tests`
-- [ ] T003 [P] Test: migration 0010 on a database with messages, and the 2.1 statements on the new one, in `tests/AgentTeam.Storage.Sqlite.Tests`
-- [ ] T004 `Message.inPlaceOf` (data-model.md) in `Models.cs`, `Dtos/Messages.cs`, `Mapping.cs`, `0010_answer_in_place.sql`, `SqliteMessageRepository.cs` and the in-memory store
+- [x] T001 Write protocol 2.2 in `docs/protocol/v2.md` and `docs/protocol/message.schema.json`
+- [x] T002 [P] Test: a 2.1 client reads a message with `inPlaceOf`; the envelope matches the schema, in `tests/AgentTeam.Server.Tests` and `tests/AgentTeam.Core.Tests`
+- [x] T003 [P] Test: migration 0010 on a database with messages, and the 2.1 statements on the new one, in `tests/AgentTeam.Storage.Sqlite.Tests`
+- [x] T004 `Message.inPlaceOf` (data-model.md) in `Models.cs`, `Dtos/Messages.cs`, `Mapping.cs`, `0010_answer_in_place.sql`, `SqliteMessageRepository.cs` and the in-memory store
 
 ### Answering (US2)
 
-- [ ] T005 [US2] Move today's rule and closing event for questions to the human from `MessagingService.cs` to `Services/AnswerRule.cs`, with the existing tests green
-- [ ] T006 [US2] Test: a permission keeps `leadQuestionId` after it is closed, and the leads' question is acknowledged once, in `tests/AgentTeam.Core.Tests`
-- [ ] T007 [US2] Keep `Permission.leadQuestionId` (data-model.md) in `PermissionService.cs`
-- [ ] T008 [US2] Tests: every row of "Who may answer a question between agents" (data-model.md), the asker as recipient, several recipients, a question asked by the human, an ordinary question in a thread named like a permission's
-- [ ] T009 [US2] Test on the SQLite store: human and recipient answer at the same moment, 100 times, one answer each time (SC-002)
-- [ ] T010 [US2] The rule, `inPlaceOf` on the answer and the `answer` detail of the refusal, in `AnswerRule.cs`
-- [ ] T011 [US2] Tests: each credential of the table in the contract, with origin and content type, in `tests/AgentTeam.Server.Tests`
-- [ ] T012 [US2] The right of the write link in `QuestionsEndpoints.cs` and `QuestionService.cs`
-- [ ] T013 [P] [US2] Tests, then text: `team answer`, `team send --type answer`, printed messages and MCP `answer` (`QuestionCommands.cs`, `Printer.cs`, `QuestionTools.cs`), and `inPlaceOf` in the asker's prompt (`Prompts.cs`)
+- [x] T005 [US2] Move today's rule and closing event for questions to the human from `MessagingService.cs` to `Services/AnswerRule.cs`, with the existing tests green
+- [x] T006 [US2] Test: a permission keeps `leadQuestionId` after it is closed, and the leads' question is acknowledged once, in `tests/AgentTeam.Core.Tests`
+- [x] T007 [US2] Keep `Permission.leadQuestionId` (data-model.md) in `PermissionService.cs`
+- [x] T008 [US2] Tests: every row of "Who may answer a question between agents" (data-model.md), the asker as recipient, several recipients, a question asked by the human, an ordinary question in a thread named like a permission's
+- [x] T009 [US2] Test on the SQLite store: human and recipient answer at the same moment, 100 times, one answer each time (SC-002)
+- [x] T010 [US2] The rule, `inPlaceOf` on the answer and the `answer` detail of the refusal, in `AnswerRule.cs`
+- [x] T011 [US2] Tests: each credential of the table in the contract, with origin and content type, in `tests/AgentTeam.Server.Tests`
+- [x] T012 [US2] The right of the write link in `QuestionsEndpoints.cs` and `QuestionService.cs`
+- [x] T013 [P] [US2] Tests, then text: `team answer`, `team send --type answer`, printed messages and MCP `answer` (`QuestionCommands.cs`, `Printer.cs`, `QuestionTools.cs`), and `inPlaceOf` in the asker's prompt (`Prompts.cs`)
 
 ### Listing (US1)
 
-- [ ] T014 [US1] Contract tests for both stores: each condition of "Listed questions" (data-model.md), the 7-day limit to the second, `olderHidden`, a permission request open and closed, two projects
-- [ ] T015 [US1] The queries in `Repositories/SqliteQuestions.cs` and the in-memory store
-- [ ] T016 [US1] Tests: `GET /questions/open` with each link; `questions` is the same with and without questions between agents
-- [ ] T017 [US1] `betweenAgents` in `Dtos/Board.cs` and `WebBoardService.cs`
-- [ ] T018 [US1] Tests, then code: `question.closed` for the first answer and for expiry, once, not for permission requests, not for questions older than 7 days (`AnswerRule.cs`, `QuestionService.cs`)
-- [ ] T019 End to end: the recipient is offline, the human answers from the terminal, the asker goes on, a late answer is refused with the human's text
-- [ ] T020 README and `src/AgentTeam.Cli/Templates/TEAM.md`: what an agent does when its answer is refused
+- [x] T014 [US1] Contract tests for both stores: each condition of "Listed questions" (data-model.md), the 7-day limit to the second, `olderHidden`, a permission request open and closed, two projects
+- [x] T015 [US1] The queries in `Repositories/SqliteQuestionRepository.cs` and the in-memory store
+- [x] T016 [US1] Tests: `GET /questions/open` with each link; `questions` is the same with and without questions between agents
+- [x] T017 [US1] `betweenAgents` in `Dtos/Board.cs` and `WebBoardService.cs`
+- [x] T018 [US1] Tests, then code: `question.closed` for the first answer and for expiry, once, not for permission requests, not for questions older than 7 days (`AnswerRule.cs`, `QuestionService.cs`)
+- [x] T019 End to end: the recipient does not read its inbox, the human answers from the terminal, the asker goes on, a late answer is refused with the human's text
+- [x] T020 README and `src/AgentTeam.Cli/Templates/TEAM.md`: what an agent does when its answer is refused
 
 **Checkpoint**: from the terminal, one question has one answer.
 

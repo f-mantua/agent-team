@@ -60,7 +60,7 @@ public sealed class Printer(CliEnvironment env, bool json)
     public static string Format(MessageDto m)
     {
         var text = new System.Text.StringBuilder();
-        text.Append($"[{m.Id}] {Lower(m.Type)}  {m.From} → {string.Join(", ", m.To)}  thread={m.Thread}  priority={Lower(m.Priority)}");
+        text.Append($"[{m.Id}] {Lower(m.Type)}  {m.From}{InPlaceOf(m, ", ")} → {string.Join(", ", m.To)}  thread={m.Thread}  priority={Lower(m.Priority)}");
         if (m.ReplyTo is not null)
         {
             text.Append($"  reply-to={m.ReplyTo}");
@@ -72,6 +72,14 @@ public sealed class Printer(CliEnvironment env, bool json)
         }
         return text.ToString();
     }
+
+    /// <summary>012: "in place of architect and tester" after <paramref name="separator"/>; empty for any other message.</summary>
+    public static string InPlaceOf(MessageDto m, string separator) =>
+        m.InPlaceOf is { Count: > 0 } replaced ? $"{separator}in place of {string.Join(" and ", replaced.Select(NameOf))}" : "";
+
+    /// <summary>"dev-1@default" → "dev-1", "human" → "human" (Core address parser; an unparsable value as it is).</summary>
+    public static string NameOf(string address) =>
+        Core.Domain.Address.TryParse(address, out var a) ? a.Name ?? a.ToString() : address;
 
     public const string BodyIndent = "    ";
 

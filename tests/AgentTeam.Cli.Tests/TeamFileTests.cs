@@ -16,6 +16,7 @@ public sealed class TeamFileTests : IDisposable
     {
         [1] = "b2a23051598f30d6ba30e93e2b6081924a3f273ece2072657b2720d9d7f9336b",
         [2] = "d5fdca80db7d809f447a7498d580e89403d9ac5493e624f59d9921e0d0de81dd",
+        [3] = "b9ca373691b8e7a3a5a301b49c8ff8e5d7f787827b73cf27f7ca47c16ccf161f",
     };
 
     readonly TempDirs dirs = new();

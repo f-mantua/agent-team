@@ -4,6 +4,9 @@ using AgentTeam.Core.Domain;
 
 namespace AgentTeam.Core.Services;
 
+/// <summary>Which questions a credential may answer: a session any, an answer link (007) and a write link (012) one kind each.</summary>
+public enum AnswerScope { Any, ToHuman, BetweenAgents }
+
 /// <summary>Questions that wait for the answer (FR-013): question → answer with replyTo.</summary>
 public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxNotifier notifier, MessagingService messaging,
     EventService events)
@@ -73,19 +76,25 @@ public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxN
         }
     }
 
-    /// <param name="onlyToHuman">True for an answer link (007): it may answer only questions addressed to the human.</param>
-    public async Task<MessageDto> AnswerAsync(Agent caller, string questionId, string body, bool onlyToHuman = false,
+    /// <param name="scope">What the caller's credential may answer; outside it, <c>human_only</c>.</param>
+    public async Task<MessageDto> AnswerAsync(Agent caller, string questionId, string body, AnswerScope scope = AnswerScope.Any,
         CancellationToken ct = default)
     {
-        var question = await store.ReadAsync(s => s.Messages.GetAsync(caller.ProjectId, questionId), ct)
+        var (found, betweenAgents) = await store.ReadAsync(async s =>
+            await s.Messages.GetAsync(caller.ProjectId, questionId) is { } q ? (q, await AnswerRule.IsBetweenAgentsAsync(s, q)) : (null, false), ct);
+        var question = found
             ?? throw TeamException.NotFound(ErrorCodes.MessageNotFound, $"Question '{questionId}' does not exist.", ("questionId", questionId));
         if (question.Type != MessageType.Question)
         {
             throw TeamException.Validation($"Message '{questionId}' is not a question.", ("field", "questionId"));
         }
-        if (onlyToHuman && !question.Recipients.Contains(Names.HumanAgent))
+        if (scope == AnswerScope.ToHuman && !question.Recipients.Contains(Names.HumanAgent))
         {
             throw TeamException.Of(ErrorCodes.HumanOnly, "An answer link answers only questions addressed to the human.");
+        }
+        if (scope == AnswerScope.BetweenAgents && !betweenAgents)
+        {
+            throw TeamException.Of(ErrorCodes.HumanOnly, "A write link answers only questions between agents.");
         }
         return (await messaging.SendAsync(caller, new SendMessageRequest
         {

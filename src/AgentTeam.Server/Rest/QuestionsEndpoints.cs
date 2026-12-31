@@ -1,6 +1,7 @@
 using AgentTeam.Contracts;
 using AgentTeam.Core;
 using AgentTeam.Core.Domain;
+using AgentTeam.Core.Services;
 using AgentTeam.Server.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -23,15 +24,22 @@ public static class QuestionsEndpoints
                     active => core.Questions.AskAsync(http.Caller(), request, active)));
             return res.Answer is null ? TypedResults.Accepted((string?)null, res) : TypedResults.Ok(res);
         });
-        // The answer to a question: a session token (agent or human) or, from the web board, an answer token.
-        // The body is read here, not bound: the filter must refuse a wrong content type (answer links) before it is parsed.
+        // The answer to a question: a session token (agent or human) or, from the web board, an answer or a write token.
+        // The body is read here, not bound: the filter must refuse a wrong content type (board links) before it is parsed.
         project.MapPost("/questions/{questionId}/answer", async (string questionId, HttpContext http, TeamCore core, CancellationToken ct) =>
         {
             var request = await ReadAnswerAsync(http.Request, ct);
             return TypedResults.Created((string?)null, await core.Questions.AnswerAsync(http.Caller(), questionId, request.Body,
-                http.CallerTokenKind() == TokenKind.Answer, ct));
-        }).AllowAnswerToken();
+                ScopeOf(http.CallerTokenKind()), ct));
+        }).AllowAnswerToken().WithMetadata(new WriteAllowed());
     }
+
+    private static AnswerScope ScopeOf(TokenKind kind) => kind switch
+    {
+        TokenKind.Answer => AnswerScope.ToHuman,
+        TokenKind.Write => AnswerScope.BetweenAgents,
+        _ => AnswerScope.Any,
+    };
 
     private static async Task<AnswerRequest> ReadAnswerAsync(HttpRequest request, CancellationToken ct)
     {

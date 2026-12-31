@@ -125,7 +125,7 @@ internal sealed class AnswerRule(TimeProvider time, EventService events)
     private static bool IsNotice(Message question, Message reply) =>
         reply.Type == MessageType.Status && reply.From == question.From && reply.Body == ExpiryNotice.Body(question.Id);
 
-    private static string NameOf(string address) => address.Split('@')[0];
+    public static string NameOf(string address) => address.Split('@')[0];
 
     private static Task<IReadOnlyList<Message>> RepliesAsync(IStoreSession s, Message question) =>
         s.Messages.ListRepliesAsync(question.ProjectId, question.Id);

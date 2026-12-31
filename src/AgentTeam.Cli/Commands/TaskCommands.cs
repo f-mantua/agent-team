@@ -223,7 +223,7 @@ public static class TaskCommands
                 var c = await api.AddCommentAsync(project.Id, ctx.Parse.GetValue(id)!, ctx.Parse.GetValue(text)!, ct);
                 ctx.Printer.Result(c, () => ctx.Printer.Line(c.Recipients.Count == 0
                     ? $"Comment on {c.TaskNumber} saved."
-                    : $"Comment on {c.TaskNumber} sent to {string.Join(", ", c.Recipients.Select(NameOf))}."));
+                    : $"Comment on {c.TaskNumber} sent to {string.Join(", ", c.Recipients.Select(Printer.NameOf))}."));
             }
             return 0;
         });
@@ -260,10 +260,6 @@ public static class TaskCommands
         command.Add(id);
         return command;
     }
-
-    /// <summary>"dev-1@default" → "dev-1", "human" → "human" (Core address parser; an unparsable value as it is).</summary>
-    private static string NameOf(string address) =>
-        Core.Domain.Address.TryParse(address, out var a) ? a.Name ?? a.ToString() : address;
 
     internal static string LocalTime(DateTimeOffset at) =>
         at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);

@@ -97,6 +97,32 @@ public class HumanCommandsTests
         Assert.Equal(2, notAQuestion.ExitCode);
     }
 
+    /// <summary>012: every place where the human or an agent reads the answer says whose place it took.</summary>
+    [Fact]
+    public async Task An_answer_in_an_agents_place_says_so()
+    {
+        await using var h = await CliHarness.StartAsync();
+        await h.SetupProjectAsync();
+        await h.JoinAsync("dev-1");
+        await h.JoinAsync("dev-2");
+        await h.JoinAsync("tester", "tester");
+        async Task<string> AskAsync() => (await h.RunAsync("--as", "dev-1", "send", "tester,dev-2", "which port?", "--type", "question", "--json"))
+            .Json<MessageDto>().Id;
+
+        var question = await AskAsync();
+        var answer = await h.RunAsync("answer", question, "5199");
+        var sent = await h.RunAsync("send", "dev-1", "5200", "--type", "answer", "--reply-to", await AskAsync());
+        var inbox = await h.RunAsync("--as", "dev-1", "inbox");
+        var late = await h.RunAsync("--as", "tester", "answer", question, "8080");
+
+        Assert.Contains(" sent to dev-1@default in place of tester and dev-2  thread=", answer.Out, StringComparison.Ordinal);
+        Assert.Contains(" answer → dev-1@default in place of tester and dev-2  thread=", sent.Out, StringComparison.Ordinal);
+        Assert.Contains("human, in place of tester and dev-2 → dev-1@default", inbox.Out, StringComparison.Ordinal);
+        Assert.StartsWith("error[already_answered]", late.Error, StringComparison.Ordinal);
+        Assert.Contains("answered by human", late.Error, StringComparison.Ordinal);
+        Assert.Contains("5199", late.Error, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Watch_streams_filtered_events_until_cancelled()
     {

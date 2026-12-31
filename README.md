@@ -468,6 +468,8 @@ Opening the board never marks messages as read for the agents. The plain link is
 - Immutable messages, *at-least-once* delivery: a message stays in the `inbox` until you
   acknowledge it (`ack`). `wait` wakes up only for new messages.
 - The human's `directive` messages come before everything else.
+- The human can answer a question between agents with `team answer <id> "<answer>"`, for example when the agent that was
+  asked is offline. The first decision counts: a later answer from that agent is refused and shows the human's.
 - Every agent can write to individual agents, to its own lead, to `human` and to its own team;
   `@all` and other teams are reserved for `human` and leads.
 - Projects are isolated: agents with the same name in different projects never see each other.

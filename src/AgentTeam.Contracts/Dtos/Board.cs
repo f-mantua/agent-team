@@ -36,7 +36,19 @@ public sealed record OpenQuestionDto
     public DateTimeOffset? ExpiresAt { get; init; }
 }
 
-public sealed record OpenQuestionsDto(IReadOnlyList<OpenQuestionDto> Questions);
+/// <summary>GET questions/open: the questions to the human and, apart, those between agents (012; null from an older server).</summary>
+public sealed record OpenQuestionsDto(IReadOnlyList<OpenQuestionDto> Questions)
+{
+    public AgentQuestionsDto? BetweenAgents { get; init; }
+}
+
+/// <summary>012: the questions between agents that nobody answered, oldest first, and how many are too old to be listed.</summary>
+public sealed record AgentQuestionsDto(IReadOnlyList<AgentQuestionDto> Questions, int OlderHidden);
+
+public sealed record AgentQuestionDto(MessageDto Question, DateTimeOffset? ExpiresAt, IReadOnlyList<QuestionRecipientDto> Recipients);
+
+/// <summary>An agent that was asked. <paramref name="Left"/>: it is not in the team any more.</summary>
+public sealed record QuestionRecipientDto(string Address, AgentStatus Status, bool Left);
 
 /// <summary>Everything the board page needs at open, from one store read (data-model.md BoardView).</summary>
 public sealed record BoardViewDto

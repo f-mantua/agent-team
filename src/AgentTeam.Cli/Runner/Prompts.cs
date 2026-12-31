@@ -55,23 +55,31 @@ public static class Prompts
 
     /// <summary>
     /// <paramref name="messages"/>, directives first (otherwise in order), framed (HOTFIX-005): one JSON object per line
-    /// (id, type, from, to, thread, priority, refs, body), every string JSON-escaped with &lt;, &gt;, &amp; and non-ASCII as
+    /// (id, type, from, inPlaceOf if set, to, thread, priority, refs, body), every string JSON-escaped with &lt;, &gt;, &amp; and non-ASCII as
     /// \uXXXX, so a body can neither add a line nor close the block nor hide characters.
     /// </summary>
     public static string MessagesBlock(IReadOnlyList<MessageDto> messages) =>
         FramingLine + "\n<messages>\n" + string.Join("\n", InPromptOrder(messages).Select(Frame)) + "\n</messages>";
 
-    static string Frame(MessageDto m) => SecretRedaction.CleanObject(new JsonObject
+    static string Frame(MessageDto m)
     {
-        ["id"] = m.Id,
-        ["type"] = Printer.Lower(m.Type),
-        ["from"] = m.From,
-        ["to"] = new JsonArray([.. m.To.Select(t => (JsonNode)t)]),
-        ["thread"] = m.Thread,
-        ["priority"] = Printer.Lower(m.Priority),
-        ["refs"] = new JsonArray([.. m.Refs.Select(r => (JsonNode)Printer.FormatRef(r))]),
-        ["body"] = m.Body,
-    }).ToJsonString(FrameJson);
+        var line = new JsonObject
+        {
+            ["id"] = m.Id,
+            ["type"] = Printer.Lower(m.Type),
+            ["from"] = m.From,
+            ["to"] = new JsonArray([.. m.To.Select(t => (JsonNode)t)]),
+            ["thread"] = m.Thread,
+            ["priority"] = Printer.Lower(m.Priority),
+            ["refs"] = new JsonArray([.. m.Refs.Select(r => (JsonNode)Printer.FormatRef(r))]),
+            ["body"] = m.Body,
+        };
+        if (m.InPlaceOf is { } replaced)
+        {
+            line.Insert(line.IndexOf("to"), "inPlaceOf", new JsonArray([.. replaced.Select(a => (JsonNode)a)]));
+        }
+        return SecretRedaction.CleanObject(line).ToJsonString(FrameJson);
+    }
 
     static readonly JsonSerializerOptions FrameJson = new() { Encoder = JavaScriptEncoder.Default, WriteIndented = false };
 

@@ -1,5 +1,5 @@
 # TEAM.md — instructions for the agents of project `{{PROJECT_NAME}}`
-<!-- agent-team: TEAM.md template version 2. Keep this line: `team doctor` and `team up` read it to tell you when this file is old. -->
+<!-- agent-team: TEAM.md template version 3. Keep this line: `team doctor` and `team up` read it to tell you when this file is old. -->
 
 This project uses **Agent Team**: several AI agents (Copilot CLI, Claude Code, Codex, …) work
 together as a team, coordinated by a local server and by the human (`human`). These instructions
@@ -119,6 +119,11 @@ If you receive a message of type `question`, answer with:
 ```sh
 team --as <name> answer <questionId> "<answer>"
 ```
+
+The human may answer a question between agents in the recipient's place. Your own answer is then
+refused with `already_answered`, and the error shows the human's answer: follow it, acknowledge the
+question and do not send your answer in another way. If you asked, an answer from `human` with
+`inPlaceOf` is the decision: go on with it.
 
 To ask something and wait for the answer (exits `10` if it does not arrive in time):
 `team --as <name> ask <recipient> "<question>" --wait 300`.

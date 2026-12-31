@@ -48,7 +48,7 @@ public static class MessageCommands
             {
                 var message = await api.SendAsync(project.Id, request, ct);
                 ctx.Printer.Result(message, () => ctx.Printer.Line(
-                    $"Sent [{message.Id}] {Printer.Lower(message.Type)} → {string.Join(", ", message.Recipients)}  thread={message.Thread}"));
+                    $"Sent [{message.Id}] {Printer.Lower(message.Type)} → {string.Join(", ", message.Recipients)}{Printer.InPlaceOf(message, " ")}  thread={message.Thread}"));
             }
             return 0;
         });

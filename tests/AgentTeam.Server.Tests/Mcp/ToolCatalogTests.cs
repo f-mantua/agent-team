@@ -121,6 +121,7 @@ public class ToolCatalogTests
         Assert.Contains("background", wait, StringComparison.Ordinal);
         Assert.Contains("blocks", wait, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("join", tools[McpToolNames.Join].Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("already_answered when the human has already answered in your place", tools[McpToolNames.Answer].Description, StringComparison.Ordinal);
     }
 
     [Theory]
