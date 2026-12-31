@@ -8,6 +8,7 @@ export function createWriter(api) {
   const create = panel.querySelector('#create');
   const directive = panel.querySelector('#directive');
   const confirm = panel.querySelector('#confirm');
+  const send = confirm.querySelector('#send');
   const info = panel.querySelector('output');
   const recipients = createRecipients(directive.querySelector('.recipients'));
   let draft;
@@ -26,8 +27,7 @@ export function createWriter(api) {
       form.reset();
       recipients.sync();
       info.textContent = 'Sent';
-      confirm.hidden = true;
-      draft = null;
+      if (form === directive) cancel();
     } catch (error) {
       if (current !== generation) return;
       const warning = error instanceof UnauthorizedError
@@ -56,11 +56,19 @@ export function createWriter(api) {
       recipients.open();
       return;
     }
+    // Previewing the same draft after a lost response must retry with the same key.
+    if (draft) return;
     info.textContent = '';
     const body = directive.elements.body.value;
-    draft = { projectId: project.id, message: { to, body, type: 'directive', priority: 'urgent', idempotencyKey: crypto.randomUUID() } };
+    const type = directive.elements.kind.value;
+    const urgent = type === 'directive';
+    const priority = urgent ? 'urgent' : 'normal';
+    draft = { projectId: project.id, message: { to, body, type, priority, idempotencyKey: crypto.randomUUID() } };
+    const label = urgent ? 'Urgent directive' : 'Message';
     confirm.querySelector('p').textContent =
-      project.name + " (" + project.id + ")" + ' → ' + to.join(', ') + '\n' + body;
+      `${label}\n${project.name} (${project.id}) → ${to.join(', ')}\n${body}`;
+    send.textContent = urgent ? 'Send urgent directive' : 'Send message';
+    send.classList.toggle('urgent', urgent);
     confirm.hidden = false;
   };
   function cancel() {
@@ -72,7 +80,7 @@ export function createWriter(api) {
     cancel();
   };
   confirm.querySelector('#cancel').onclick = cancel;
-  confirm.querySelector('#send').onclick = () => {
+  send.onclick = () => {
     if (draft?.projectId === api.projectId) submit(directive, "/messages", draft.message);
   };
 
@@ -90,7 +98,7 @@ export function createWriter(api) {
     recipients.clear();
   }
 
-  /** The members of the loaded project; a previewed directive whose recipients are not all there any more is cancelled. */
+  /** The members of the loaded project; a previewed message whose recipients are not all there any more is cancelled. */
   function setView(view) {
     if (view.project.id !== project?.id) return;
     recipients.setView(view);
@@ -104,5 +112,20 @@ export function createWriter(api) {
     }
   }
 
-  return { reset, setView };
+  function compose(address) {
+    if (!api.canWrite || project?.id !== api.projectId || directive.querySelector('fieldset').disabled) return;
+    if (draft?.warning) {
+      info.textContent = draft.warning + ' Resolve this draft before messaging another agent.';
+      confirm.querySelector('#cancel').focus();
+      return;
+    }
+    if (!recipients.selectOnly(address)) return;
+    cancel();
+    directive.elements.kind.value = 'info';
+    info.textContent = '';
+    directive.elements.body.focus();
+    directive.scrollIntoView({ block: 'center' });
+  }
+
+  return { reset, setView, compose };
 }

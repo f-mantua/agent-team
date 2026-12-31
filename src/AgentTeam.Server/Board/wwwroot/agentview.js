@@ -33,13 +33,14 @@ export function logLineText(text) {
 }
 
 /**
- * `deps`: api (board api), guarded(call), questions (deps of createQuestionList), onBack(), openStream(agent, onLive) →
+ * `deps`: api (board api), guarded(call), questions (deps of createQuestionList), onBack(), onCompose(address), openStream(agent, onLive) →
  * { close() }: the runner stream of that agent; its `runner.*` events reach this view through `board:event` like every
  * other event, `onLive` runs each time the stream is (re)connected.
  */
 export function createAgentView(root, deps) {
   const back = el('button', { className: 'link', testid: 'av-back', text: '← Agents', attrs: { type: 'button' } });
   back.addEventListener('click', deps.onBack);
+  const compose = el('button', { className: 'button primary', testid: 'av-compose', text: 'Message agent', attrs: { type: 'button' } });
   const header = el('header', { className: 'av-header', testid: 'av-header' });
 
   const questions = createQuestionList(deps.questions);
@@ -61,7 +62,9 @@ export function createAgentView(root, deps) {
 
   const commandsSection = el('section', { className: 'av-section', testid: 'av-commands' }, el('h3', { className: 'section-title', text: 'From a terminal' }));
 
-  replaceChildren(root, back, header, questionsSection, turnsSection, logSection, messagesSection, commandsSection);
+  // Keep the actions outside the refreshed header so a live update cannot steal keyboard focus.
+  const actions = el('div', { className: 'av-header' }, back, compose);
+  replaceChildren(root, actions, header, questionsSection, turnsSection, logSection, messagesSection, commandsSection);
 
   // ---------- state of the agent being shown ----------
   let name = null;
@@ -232,6 +235,8 @@ export function createAgentView(root, deps) {
     leave,
     /** Shows `agent` (BoardAgentDto) with the board's open questions; loads log, turns and messages when the agent changes. */
     show(agent, openQuestions, answerable) {
+      compose.hidden = !deps.api.canWrite;
+      compose.onclick = () => deps.onCompose(agent.address);
       const files = agent.reservations.flatMap((r) => r.patterns);
       replaceChildren(
         header,

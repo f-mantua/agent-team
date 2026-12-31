@@ -357,6 +357,7 @@ async function start() {
     api,
     guarded,
     questions: questionHandlers,
+    onCompose: writer.compose,
     onBack: () => router.go({ view: 'agents' }),
     // The agent's runner log, live (007 US3): its own stream with `include=runner`; only runner events are passed on.
     openStream: (agent, onLive) =>

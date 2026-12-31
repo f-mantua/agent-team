@@ -1,4 +1,4 @@
-// Recipients of a human directive (T-40): a dropdown of check boxes filled from the board view, never typed names.
+// Recipients of a human message (T-40): a dropdown of check boxes filled from the board view, never typed names.
 // Choices: @all, each @team, each agent as name@team with its role and state. A chosen @all covers everything else and a
 // chosen @team covers its members: what is covered is disabled and not sent twice.
 // The view is refreshed every few seconds, so rows are updated in place: the checked boxes and the focus stay.
@@ -44,7 +44,7 @@ export function createRecipients(root) {
   const checked = (address) => rows.get(address)?.box.checked ?? false;
   const covered = ({ choice }) => choice.address !== ALL && (checked(ALL) || (choice.team !== undefined && checked(choice.team)));
 
-  /** The addresses the directive goes to. */
+  /** The addresses the message goes to. */
   const selected = () => [...rows.values()].filter((item) => item.box.checked && !covered(item)).map((item) => item.choice.address);
 
   /** Brings the disabled boxes and the summary in line with what is checked. */
@@ -57,6 +57,13 @@ export function createRecipients(root) {
   return {
     selected,
     sync,
+    selectOnly(address) {
+      if (!rows.has(address)) return false;
+      for (const [key, { box }] of rows) box.checked = key === address;
+      root.open = false;
+      sync();
+      return true;
+    },
     open() {
       root.open = true;
       list.querySelector('input:not(:disabled)')?.focus();

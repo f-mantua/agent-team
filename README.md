@@ -148,7 +148,7 @@ team board --web --qr --answer --no-open
 Check the powers and expiry before scanning. Widen the terminal to the printed column count.
 Treat links and QR codes as passwords. Anyone with a copy inherits the granted actions.
 Read lasts 24 hours. Add `--answer` to answer questions or `--write` to create, assign,
-move and comment on tasks and send confirmed directives. Each defaults to eight hours.
+move and comment on tasks and send messages or urgent directives. Both grants default to eight hours.
 Use `team sessions` and `team revoke ID` to disconnect one device.
 
 ### Upgrading existing projects to protocol v2
@@ -430,9 +430,15 @@ says the terminal is too small. Text from agents, logs and permission files is s
 team board --web              # creates a board link, prints it and opens it in your browser
 team board --web --no-open    # only print the link (e.g. to open it on another browser)
 team board --web --answer     # also answer the agents' questions and permission requests
-team board --web --write      # also create, assign, move and comment on tasks, and send directives
+team board --web --write      # manage tasks, comment, and send messages or urgent directives
 team board --web --revoke     # revoke every board link of the project
 ```
+
+With a write link, open an agent and choose **Message agent**, or use **Send to agents** to
+select one or more agents, a team, or everyone. **Message** is the default and lets agents
+finish their current work. For a waiting agent with a runner, it starts a turn and uses tokens.
+Choose **Urgent directive** to take priority over current work. Preview the recipients and
+message before sending.
 
 On WSL, opening the browser automatically passes the board URL and its token to the Windows
 launcher. Anyone who can inspect its process arguments may see the token. Use
