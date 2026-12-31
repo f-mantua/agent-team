@@ -464,6 +464,7 @@ public static class RunnerCommands
             json["error"] = view.Error;
         }
 
+        json["resetsToday"] = state?.ResetsOn(now) ?? 0;
         var turnsPerHour = state?.TurnStarts.Count(s => s > now.AddHours(-1)) ?? 0;
         var lastTurn = state?.LastTurn is { } t
             ? $"{(t.EndedAt ?? t.StartedAt).ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)} {(t.Outcome is { } o ? o.ToString().ToLowerInvariant() : "running")}"
@@ -478,6 +479,7 @@ public static class RunnerCommands
             state is null ? "-" : state.SessionId[..Math.Min(8, state.SessionId.Length)],
             lastTurn,
             turnsPerHour.ToString(CultureInfo.InvariantCulture),
+            (state?.ResetsOn(now) ?? 0).ToString(CultureInfo.InvariantCulture),
             view.PermissionQuestionId ?? "-",
             (view.Error ?? state?.LastError) is { } e ? AdapterText.OneLine(e) : "-",
         ];

@@ -187,6 +187,10 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
             ContextTokens = cliChanged ? null : previous?.ContextTokens,
             ContextRetirePending = previous?.ContextRetirePending ?? false,
             LastTurn = previous?.LastTurn,
+            SessionStartedAt = cliChanged ? null : previous?.SessionStartedAt,
+            LastResetAt = previous?.LastResetAt,
+            LastResetReason = previous?.LastResetReason,
+            ResetsToday = previous?.ResetsOn(time.GetUtcNow()) ?? 0,
             TurnStarts = previous?.TurnStarts ?? [],
             GrantedPermissions = GrantedPermissions.From(agent),
         };
@@ -234,7 +238,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
         // A rotation whose retirement a stop or an outage cut off (T-31 round 2, review 3).
         if (state.ContextRetirePending && !await RetireContextAsync(ct)) return Stop();
 
-        if (agent.NewSession && !await RotateAsync(ct)) return Stop();
+        if (agent.NewSession && !await RotateAsync("manual", ct)) return Stop();
         if (state.TurnInProgress || state.PendingMessages.Count > 0)
         {
             // The previous runner crashed during a turn (FR-013), or left a delivered batch unfinished (retries used up,
@@ -295,7 +299,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
             {
                 if (agent.RotateAbove is long limit && state.ContextTokens > limit)
                 {
-                    if (!await RotateAsync(ct)) return Stop();
+                    if (!await RotateAsync("context", ct)) return Stop();
                     if (carried.Count > 0) continue; // already delivered during rotation, so wait would miss them
                 }
                 Save(state with { State = RunnerStatus.Waiting, Since = time.GetUtcNow() });
@@ -455,27 +459,6 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
 
     // ---- turns --------------------------------------------------------------------------------------------------
 
-    async Task<bool> RotateAsync(CancellationToken ct)
-    {
-        var (session, held, waited) = await new SessionWait(this).AcquireSessionAsync([], ct);
-        using (session)
-        {
-            if (session == null || StopRequested()) return false;
-            // Without an attach, scanning the inbox would replay old unacked work after restart.
-            // Attach may have read more messages without acknowledging them since the last poll.
-            carried = waited ? await StillUnackedAsync(held, ct) : held;
-            Save(state with
-            {
-                SessionId = options.Adapter.SessionIdFromCli ? "" : Guid.NewGuid().ToString(),
-                SessionCreated = false,
-                ContextTokens = null,
-                ContextRetirePending = true,
-            });
-            Log("session_reset", new JsonObject { ["reason"] = agent.NewSession ? "manual" : "context" });
-        }
-        return await RetireContextAsync(ct);
-    }
-
     /// <summary>
     /// T-31 review 6: the server's views must not keep showing the retired session's context. Outside the lock (an
     /// outage backs off without keeping an attach out); persisted until it succeeds, replayed on the next start.
@@ -562,6 +545,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
         var sessionRetried = false;
         while (true)
         {
+            if (state.ContextRetirePending && !await RetireContextAsync(ct)) return TurnEnd.Stop;
             if (await new SessionWait(this).RespectRateLimitAsync(messages, ct) is not { } ready)
             {
                 return TurnEnd.Stop;
@@ -586,6 +570,12 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
                     Log("batch_already_handled");
                     return TurnEnd.Done;
                 }
+                if (!recovery && IdleExpired() && CanReset)
+                {
+                    ResetSession("idle");
+                    continue;
+                }
+                sessionBrief = await BuildBriefAsync(ct);
                 (messages, carried) = await FitAsync(messages, recovery, ct);
                 if (StopRequested()) return TurnEnd.Stop;
                 // T-31 round 6: busy first, so admission is the LAST server call before the spawn (a hold confirmed
@@ -739,6 +729,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
         {
             return messages;
         }
+        earlierUnacked = [.. unacked.Where(m => deliveredToTurn.Contains(m.Id))];
         // A full page can hide older pending IDs. Keep them, but never drop newly delivered IDs.
         var open = unacked.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         if (unacked.Count >= RecoveryPage) open.UnionWith(messages.Select(m => m.Id));
@@ -783,8 +774,8 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
     string PromptFor(IReadOnlyList<MessageDto> messages, bool recovery)
     {
         var create = !state.SessionCreated || introduceNext;
-        return recovery ? Prompts.Recovery(agent, messages, create, notices.Current)
-            : create ? Prompts.First(agent, messages, notices.Current) : Prompts.Later(agent, messages, notices.Current);
+        return sessionBrief + (recovery ? Prompts.Recovery(agent, messages, create, notices.Current)
+            : create ? Prompts.First(agent, messages, notices.Current) : Prompts.Later(agent, messages, notices.Current));
     }
 
     /// <summary>
@@ -828,6 +819,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
                 CliProcess = process ?? state.CliProcess,
                 Usage = state.Usage! with { Launched = true },
                 TurnStarts = [.. starts, started],
+                SessionStartedAt = state.SessionStartedAt ?? started,
                 LastTurn = new LastTurn { StartedAt = started },
             });
         }

@@ -62,6 +62,23 @@ public sealed class TurnNoticesTests() : RunnerScenario(new ClaudeAdapter(),
     private static void AssertNotTold(string prompt) => Assert.DoesNotContain("<notices>", prompt, StringComparison.Ordinal);
 
     [Fact]
+    public async Task A_fresh_session_includes_the_brief_and_the_pending_notice_in_the_same_turn()
+    {
+        TurnsSucceed();
+        var question = await AskAsync();
+        await AnswerInPlaceAsync(question);
+        await SendAsync("continue here");
+        Start(spec: Spec with { NewSession = true });
+        await TurnsDoneAsync(1);
+
+        var prompt = Prompt(0);
+        Assert.Contains("Session brief", prompt, StringComparison.Ordinal);
+        AssertTold(prompt, question);
+        Assert.Contains("continue here", prompt, StringComparison.Ordinal);
+        Assert.True(Encoding.UTF8.GetByteCount(prompt) <= Prompts.MaxPromptBytes);
+    }
+
+    [Fact]
     public async Task An_answer_in_place_starts_no_turn_and_the_next_turn_tells_it_once()
     {
         TurnsSucceed();

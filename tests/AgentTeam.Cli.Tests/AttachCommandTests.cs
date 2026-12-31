@@ -112,6 +112,7 @@ public sealed class AttachCommandTests : IDisposable
         var exit = await Session(host, said).RunAsync(now: false, CancellationToken.None);
 
         Assert.Equal(7, exit);
+        Assert.NotNull(files.LastDetach());
         Assert.Same(Invocation, Assert.Single(host.Interactive));
         Assert.True(host.SessionLockedDuringRun);
         Assert.False(files.IsSessionLocked());
@@ -120,6 +121,36 @@ public sealed class AttachCommandTests : IDisposable
         Assert.Contains("directives", warning);
         Assert.Contains("exit", warning);
         Assert.Equal(["attached", "detached"], Events());
+    }
+
+    [Fact]
+    public async Task Failed_detach_timestamp_preserves_the_exit_code_and_detached_event()
+    {
+        Directory.CreateDirectory(Path.Combine(files.Directory, "detach.json"));
+        var host = new FakeHost { Files = files, OnRun = _ => 7 };
+
+        var exit = await Session(host, []).RunAsync(now: false, TestContext.Current.CancellationToken);
+
+        Assert.Equal(7, exit);
+        Assert.Equal(["attached", "detach_record_failed", "detached"], Events());
+    }
+
+    [Fact]
+    public async Task An_unwritable_log_during_detach_preserves_the_exit_code()
+    {
+        var host = new FakeHost
+        {
+            Files = files,
+            OnRun = f =>
+            {
+                Directory.CreateDirectory(Path.Combine(f.Directory, "detach.json"));
+                File.Delete(f.LogPath);
+                Directory.CreateDirectory(f.LogPath);
+                return 7;
+            },
+        };
+
+        Assert.Equal(7, await Session(host, []).RunAsync(now: false, TestContext.Current.CancellationToken));
     }
 
     [Fact]

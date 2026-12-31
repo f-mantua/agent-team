@@ -138,6 +138,7 @@ public sealed class ClaudeAdapter : ICliAdapter
     public TurnReport Summarize(IReadOnlyList<string> stdout, IReadOnlyList<string> stderr, int exitCode)
     {
         string? session = null;
+        long? context = null;
         JsonElement? result = null;
         foreach (var line in stdout)
         {
@@ -147,6 +148,14 @@ public sealed class ClaudeAdapter : ICliAdapter
             {
                 case "system" when o.Str("subtype") == "init":
                     session = o.Str("session_id") ?? session;
+                    break;
+                case "assistant" when o.Str("parent_tool_use_id") is null &&
+                    o.Prop("message") is { ValueKind: JsonValueKind.Object } message:
+                    if (UsageReader.Read(message, false) is { Input: long input } usage)
+                    {
+                        var measured = input + (usage.CacheRead ?? 0) + (usage.CacheWrite ?? 0);
+                        if (measured != 0 || message.Str("model") != "<synthetic>") context = measured;
+                    }
                     break;
                 case "result":
                     result = o;
@@ -177,7 +186,7 @@ public sealed class ClaudeAdapter : ICliAdapter
                 textResult.StartsWith(LimitPrefix, StringComparison.Ordinal) ? textResult[LimitPrefix.Length..].Trim() : null,
             CostUsd = cost,
             Tokens = UsageReader.Read(r, false),
-            ContextTokens = UsageReader.Count(r, "context_tokens"),
+            ContextTokens = context ?? UsageReader.Count(r, "context_tokens"),
             Error = error,
         };
     }

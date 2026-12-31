@@ -57,9 +57,21 @@ public sealed class AttachSession(
             }
             finally
             {
-                files.LogEvent("detached");
+                try { files.RecordDetach(time.GetUtcNow()); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    TryLog("detach_record_failed");
+                }
+                TryLog("detached");
             }
         }
+    }
+
+    // A full or unwritable runner directory can also prevent logging the timestamp failure.
+    void TryLog(string name)
+    {
+        try { files.LogEvent(name); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }
 

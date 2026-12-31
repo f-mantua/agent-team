@@ -8,6 +8,7 @@ public static class GrantedPermissionsExtensions
         /// <summary>What a runner records as granted when it starts <paramref name="agent"/> (workdir with links resolved).</summary>
         public static GrantedPermissions From(AgentSpec agent) => new()
         {
+            FreshAfterIdleMinutes = agent.FreshAfterIdleMinutes,
             RotateAbove = agent.RotateAbove,
             UsageLimits = agent.UsageLimits,
             Cli = agent.Cli,
@@ -40,6 +41,7 @@ public static class WiderPermissions
         state is null ? FirstStart(projectRoot, agent)
         : state.GrantedPermissions is { } granted ? Changes(granted, agent)
         : [NotRecorded,
+            .. agent.FreshAfterIdleMinutes == null ? [] : (string[])[$"usage limits: fresh after {agent.FreshAfterIdleMinutes} min idle"],
             .. agent.UsageLimits is null && agent.RotateAbove == null ? [] : (string[])[$"usage limits: {agent.UsageLimits}, rotate above {agent.RotateAbove}"],
             .. DelegationChanges(new(), agent.Delegation)];
 
@@ -64,6 +66,7 @@ public static class WiderPermissions
         }
         lines.AddRange(agent.Allow.Distinct(StringComparer.Ordinal).Select(r => $"first start: allow {AdapterText.OneLine(r)}"));
         if (agent.UsageLimits != null) lines.Add($"usage limits: {agent.UsageLimits}");
+        if (agent.FreshAfterIdleMinutes != null) lines.Add($"usage limits: fresh after {agent.FreshAfterIdleMinutes} min idle");
         if (agent.RotateAbove != null) lines.Add($"usage limits: rotate above {agent.RotateAbove}");
         lines.AddRange(DelegationChanges(new(), agent.Delegation).Select(l => $"first start: {l}"));
         return lines;
@@ -115,7 +118,7 @@ public static class WiderPermissions
         var text = System.Text.Json.JsonSerializer.Serialize(new object?[]
         {
             agent.Name, agent.Role, agent.Team, agent.Cli, agent.Model, RealPath(agent.Workdir), Name(agent.Permissions), agent.AcceptRisk,
-            agent.Allow, agent.Deny, agent.UsageLimits, agent.RotateAbove, agent.MaxTurnsPerHour, agent.PermissionTimeoutMinutes, agent.TurnTimeoutMinutes, agent.Delegation, changes,
+            agent.Allow, agent.Deny, agent.UsageLimits, agent.RotateAbove, agent.FreshAfterIdleMinutes, agent.MaxTurnsPerHour, agent.PermissionTimeoutMinutes, agent.TurnTimeoutMinutes, agent.Delegation, changes,
         });
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
     }
@@ -150,6 +153,8 @@ public static class WiderPermissions
             .Select(r => $"deny - {AdapterText.OneLine(r)}"));
         if (agent.UsageLimits != granted.UsageLimits)
             changes.Add($"usage limits: {granted.UsageLimits?.ToString() ?? "none"} -> {agent.UsageLimits?.ToString() ?? "none"}");
+        if (agent.FreshAfterIdleMinutes != granted.FreshAfterIdleMinutes)
+            changes.Add($"usage limits: fresh after idle (minutes) {granted.FreshAfterIdleMinutes?.ToString() ?? "off"} -> {agent.FreshAfterIdleMinutes?.ToString() ?? "off"}");
         if (agent.RotateAbove != granted.RotateAbove)
             changes.Add($"usage limits: rotation {granted.RotateAbove?.ToString() ?? "off"} -> {agent.RotateAbove?.ToString() ?? "off"}");
         changes.AddRange(DelegationChanges(granted.Delegation, agent.Delegation));

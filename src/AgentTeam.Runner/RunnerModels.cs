@@ -69,6 +69,7 @@ public sealed record AgentSpec
     public AgentTeam.Contracts.UsageLimits? UsageLimits { get; init; }
     public bool NewSession { get; init; }
     public long? RotateAbove { get; init; }
+    public int? FreshAfterIdleMinutes { get; init; }
     public long PolicyRevision { get; init; }
     public int MaxTurnsPerHour { get; init; } = 20;
     public int PermissionTimeoutMinutes { get; init; } = 15;
@@ -101,6 +102,7 @@ public sealed record CliProcess(int Id, DateTimeOffset StartedAt);
 public sealed record GrantedPermissions
 {
     public long? RotateAbove { get; init; }
+    public int? FreshAfterIdleMinutes { get; init; }
     public AgentTeam.Contracts.UsageLimits? UsageLimits { get; init; }
     public PermissionProfile Permissions { get; init; } = PermissionProfile.Ask;
     public bool AcceptRisk { get; init; }
@@ -157,12 +159,18 @@ public sealed record RunnerState
     public required RunnerStatus State { get; init; }
     public required DateTimeOffset Since { get; init; }
 
-    /// <summary>Chosen by the runner before the first turn, never changes.</summary>
+    /// <summary>Latest measured session context, cleared on rotation.</summary>
     public long? ContextTokens { get; init; }
 
     /// <summary>A rotation the server has not been told about yet (retire its context): replayed on the next start.</summary>
     public bool ContextRetirePending { get; init; }
     public required string SessionId { get; init; }
+
+    public DateTimeOffset? SessionStartedAt { get; init; }
+    public DateTimeOffset? LastResetAt { get; init; }
+    public string? LastResetReason { get; init; }
+    public int ResetsToday { get; init; }
+    public int ResetsOn(DateTimeOffset now) => LastResetAt?.UtcDateTime.Date == now.UtcDateTime.Date ? ResetsToday : 0;
 
     /// <summary>True after the first turn that exits 0; until then each turn creates the session again.</summary>
     public bool SessionCreated { get; init; }
