@@ -164,7 +164,7 @@ public partial class RunnerLoopTests
         public TeamApiClient Api(string agent) =>
             TeamApiClient.Create(H.Environment(), Server, new CredentialStore(H.Dirs.DataDir).Get(ProjectId, agent));
 
-        public RunnerLoop Loop() => new(new RunnerLoopOptions
+        public RunnerLoop Loop(TimeProvider? clock = null) => new(new RunnerLoopOptions
         {
             Files = Files,
             Agent = new RunnerAgent(ProjectId, Server, Agent),
@@ -174,6 +174,7 @@ public partial class RunnerLoopTests
             TeamExecutable = "/opt/team/team",
             CliExecutable = "/usr/bin/fake",
             Timings = Timings,
+            Time = clock ?? TimeProvider.System,
         });
 
         public void Start() => Run = Task.Run(() => Loop().RunAsync(cts.Token));
@@ -207,9 +208,8 @@ public partial class RunnerLoopTests
 
         public RunnerState State => Files.ReadState()!;
 
-        public List<JsonObject> Log() => File.Exists(Files.LogPath)
-            ? File.ReadAllLines(Files.LogPath).Select(l => (JsonObject)JsonNode.Parse(l)!).ToList()
-            : [];
+        public List<JsonObject> Log() => new RunnerLog(Files).ReadNew()
+            .Select(line => (JsonObject)JsonNode.Parse(line)!).ToList();
 
         public List<string> Events() => Log().Where(e => (string?)e["kind"] == "runner").Select(e => (string)e["event"]!).ToList();
 
@@ -690,19 +690,6 @@ public partial class RunnerLoopTests
         }
     }
 
-    static RunnerLoop WithClock(Fixture f, TimeProvider clock) => new(new RunnerLoopOptions
-    {
-        Files = f.Files,
-        Agent = new RunnerAgent(f.ProjectId, Server, f.Agent),
-        Adapter = new FakeAdapter(),
-        Host = f.Host,
-        Connect = f.Connect ?? (_ => Task.FromResult(f.Api("be-dev"))),
-        TeamExecutable = "/opt/team/team",
-        CliExecutable = "/usr/bin/fake",
-        Timings = f.Timings,
-        Time = clock,
-    });
-
     [Fact]
     public async Task The_cli_process_is_never_saved_without_its_launched_attempt()
     {
@@ -718,7 +705,7 @@ public partial class RunnerLoopTests
         };
         await f.SendAsync("work");
 
-        Assert.Equal(RunnerExit.Stopped, await WithClock(f, clock).RunAsync(cts.Token));
+        Assert.Equal(RunnerExit.Stopped, await f.Loop(clock).RunAsync(cts.Token));
 
         Assert.Single(f.Host.Turns);
         Assert.True(clock.Mixed is null,
@@ -765,7 +752,7 @@ public partial class RunnerLoopTests
         };
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromSeconds(20));
-        var run = WithClock(f, clock).RunAsync(cts.Token);
+        var run = f.Loop(clock).RunAsync(cts.Token);
         try
         {
             await f.SendAsync("one");
@@ -1220,24 +1207,8 @@ public partial class RunnerLoopTests
     public async Task The_turn_clock_is_paused_while_a_permission_question_waits_for_human()
     {
         await using var f = await StartAsync();
-        f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
         var question = await f.QuestionAsync();
-        f.Host.Turn = async (_, ct) =>
-        {
-            // 600 ms waiting for human (3x the 200 ms turn timeout), then 50 ms of work.
-            f.Files.WritePermission(new PendingPermission(question.Id, "Bash", DateTimeOffset.UtcNow));
-            await Task.Delay(600, ct);
-            f.Files.ClearPermission();
-            await Task.Delay(50, ct);
-            return 0;
-        };
-        f.Start();
-
-        await f.SendAsync("needs a permission");
-        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
-
-        Assert.Equal(TurnOutcome.Ok, f.State.LastTurn!.Outcome);
-        Assert.Single(f.Host.Turns);
+        await AssertPermissionPausesClock(f, (now, _) => Task.FromResult(new PendingPermission(question.Id, "Bash", now)));
     }
 
     static CreatePermissionRequest DelegatedRequest => new() { Tool = "Bash", Request = "make", Route = PermissionRoute.Human, Reason = "test" };
@@ -1246,22 +1217,45 @@ public partial class RunnerLoopTests
     public async Task An_open_delegated_request_pauses_the_turn_clock()
     {
         await using var f = await StartAsync();
-        f.Agent = f.Agent with { TurnTimeoutMinutes = 1, Delegation = new() { Lead = true } };
-        f.Host.Turn = async (_, ct) =>
+        f.Agent = f.Agent with { Delegation = new() { Lead = true } };
+        await AssertPermissionPausesClock(f, async (now, ct) =>
         {
             using var agent = f.Api("be-dev");
             var p = await agent.CreatePermissionAsync(f.ProjectId, DelegatedRequest, ct);
-            f.Files.WritePermission(new PendingPermission(null, "Bash", DateTimeOffset.UtcNow, PermissionId: p.Id, Phase: "lead"));
-            await Task.Delay(600, ct);
+            return new PendingPermission(null, "Bash", now, PermissionId: p.Id, Phase: "lead");
+        });
+    }
+
+    static async Task AssertPermissionPausesClock(Fixture f, Func<DateTimeOffset, CancellationToken, Task<PendingPermission>> request)
+    {
+        var clock = new RecordingClock(DateTimeOffset.UtcNow);
+        f.Agent = f.Agent with { TurnTimeoutMinutes = 1 };
+        f.Host.Turn = async (_, ct) =>
+        {
+            // The watcher schedules its next poll only after checking the open request.
+            async Task AdvanceAsync(TimeSpan elapsed)
+            {
+                int Polls() => clock.Delays.Count(delay => delay == f.Timings.Poll);
+                var before = Polls();
+                clock.Advance(elapsed);
+                await Eventually(() => Polls() > before || ct.IsCancellationRequested, "permission checked");
+                ct.ThrowIfCancellationRequested();
+            }
+
+            f.Files.WritePermission(await request(clock.GetUtcNow(), ct));
+            await AdvanceAsync(f.Timings.TurnTimeoutUnit * 3);
             f.Files.ClearPermission();
-            await Task.Delay(50, ct);
+            await AdvanceAsync(f.Timings.TurnTimeoutUnit / 4);
+            f.Files.RequestStop(new StopRequest(false, clock.GetUtcNow()));
             return 0;
         };
-        f.Start();
 
         await f.SendAsync("needs a permission");
-        await Eventually(() => f.State is { State: RunnerStatus.Waiting, LastTurn.EndedAt: not null }, "turn done");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stop.CancelAfter(TimeSpan.FromSeconds(15));
+        Assert.Equal(RunnerExit.Stopped, await f.Loop(clock).RunAsync(stop.Token));
 
+        Assert.Single(f.Host.Turns);
         Assert.Equal(TurnOutcome.Ok, f.State.LastTurn!.Outcome);
     }
 

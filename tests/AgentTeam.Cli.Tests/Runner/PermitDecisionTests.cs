@@ -3,7 +3,6 @@ using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Runner;
 using AgentTeam.Cli.Runner.Permit;
 using AgentTeam.Contracts;
-using Microsoft.Extensions.Time.Testing;
 
 namespace AgentTeam.Cli.Tests.Runner;
 
@@ -17,6 +16,9 @@ public class PermitDecisionTests
     sealed class FakeJournal : IPermitJournal
     {
         public List<string> Calls { get; } = [];
+        readonly TaskCompletionSource pendingRecorded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task WaitForPendingAsync() =>
+            pendingRecorded.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         public PendingQuestion? Pending { get; private set; }
         public List<(string Event, IReadOnlyDictionary<string, string?> Fields)> Events { get; } = [];
 
@@ -24,6 +26,7 @@ public class PermitDecisionTests
         {
             Pending = pending;
             Calls.Add("pending");
+            pendingRecorded.TrySetResult();
         }
 
         public void QuestionExpired(string questionId) => Calls.Add("expired:" + questionId);
@@ -46,7 +49,7 @@ public class PermitDecisionTests
         public required CliHarness H { get; init; }
         public required string ProjectId { get; init; }
         // The test server runs on the real clock and refuses a question that expires in the past (007): start from now.
-        public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
+        public RecordingClock Time { get; } = new(DateTimeOffset.UtcNow);
         public FakeJournal Journal { get; } = new();
 
         public TeamApiClient Api(string agent) =>
@@ -263,13 +266,14 @@ public class PermitDecisionTests
         await using var f = await StartAsync();
 
         var decision = f.Decision(Agent(timeoutMinutes: 3)).DecideAsync(Rm, CancellationToken.None);
-        await f.QuestionAsync();
+        await f.Journal.WaitForPendingAsync();
+        await f.Time.WaitForPollAsync(Poll, decision);
         f.Time.Advance(TimeSpan.FromMinutes(2));
-        await Task.Delay(50);
-        Assert.False(decision.IsCompleted);
+        await f.Time.WaitForPollAsync(Poll, decision);
         f.Time.Advance(TimeSpan.FromMinutes(1));
-        var verdict = await CompleteAsync(f, decision);
-        await verdict.AfterReply!();
+        var verdict = await decision.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.NotNull(verdict.AfterReply);
+        await verdict.AfterReply();
 
         Assert.False(verdict.Allowed);
         Assert.Equal("no answer from human in 3 minutes", verdict.Message);
@@ -294,8 +298,7 @@ public class PermitDecisionTests
 
         var decision = f.Decision(Agent(timeoutMinutes: 3)).DecideAsync(Rm, CancellationToken.None);
         var question = await f.QuestionAsync();
-        for (var i = 0; i < 500 && f.Journal.Pending is null; i++)
-            await Task.Delay(10);
+        await f.Journal.WaitForPendingAsync();
         f.Time.Advance(TimeSpan.FromMinutes(3));
         var verdict = await CompleteAsync(f, decision);
 
@@ -312,8 +315,7 @@ public class PermitDecisionTests
 
         var decision = f.Decision(Agent(timeoutMinutes: 3), gate).DecideAsync(Rm, CancellationToken.None);
         var question = await f.QuestionAsync();
-        for (var i = 0; i < 500 && f.Journal.Pending is null; i++)
-            await Task.Delay(10);
+        await f.Journal.WaitForPendingAsync();
         f.Time.Advance(TimeSpan.FromMinutes(3));
         var verdict = await CompleteAsync(f, decision);
         var notice = verdict.AfterReply!();
@@ -374,8 +376,7 @@ public class PermitDecisionTests
         await f.QuestionAsync();
         // The server has the question before SendAsync returns: advancing the clock in between cancels the send and
         // takes the no-question path (no notice). Wait until the decision holds the question (QA, T-12).
-        for (var i = 0; i < 500 && f.Journal.Pending is null; i++)
-            await Task.Delay(10);
+        await f.Journal.WaitForPendingAsync();
         Assert.NotNull(f.Journal.Pending);
         f.Time.Advance(TimeSpan.FromMinutes(3));
         var verdict = await CompleteAsync(f, decision);
@@ -398,8 +399,7 @@ public class PermitDecisionTests
 
         var decision = f.Decision(Agent()).DecideAsync(Rm, CancellationToken.None);
         var q = await f.QuestionAsync();
-        for (var i = 0; i < 100 && f.Journal.Pending is null; i++)
-            await Task.Delay(10);
+        await f.Journal.WaitForPendingAsync();
 
         Assert.Equal(new PendingQuestion(q.Id, "Bash", f.Time.GetUtcNow()), f.Journal.Pending);
 
@@ -470,8 +470,7 @@ public class PermitDecisionTests
 
         var decision = f.Decision(Agent()).DecideAsync(Rm, cts.Token);
         await f.QuestionAsync();
-        for (var i = 0; i < 100 && f.Journal.Pending is null; i++)
-            await Task.Delay(10);
+        await f.Journal.WaitForPendingAsync();
         await cts.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => decision);

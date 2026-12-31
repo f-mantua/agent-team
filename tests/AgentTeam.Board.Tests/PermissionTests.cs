@@ -22,6 +22,14 @@ public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFix
         return permission.Id;
     }
 
+    static async Task PauseClockAsync(IPage page)
+    {
+        // Pause before navigation so scheduling delays cannot consume the guard interval.
+        var now = DateTime.UtcNow;
+        await page.Clock.InstallAsync(new() { TimeDate = now.AddHours(-1) });
+        await page.Clock.PauseAtAsync(now);
+    }
+
     [Fact]
     public async Task Removing_an_approval_guards_the_next_button_for_one_second()
     {
@@ -30,11 +38,10 @@ public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFix
         var first = await DecideAsync(project, "approve");
         var second = await DecideAsync(project, "approve", 60, "b");
         var page = await board.NewPageAsync();
-        await page.Clock.InstallAsync();
+        await PauseClockAsync(page);
         await page.GotoAsync(access.Url);
         var next = page.GetByTestId($"undo-{second}").GetByRole(AriaRole.Button);
         await Expect(next).ToBeVisibleAsync();
-        await page.Clock.PauseAtAsync(await page.EvaluateAsync<string>("new Date(Date.now() + 2000).toISOString()"));
         var top = page.GetByTestId($"undo-{first}");
         await top.GetByRole(AriaRole.Button).ClickAsync();
         await Expect(top).ToHaveCountAsync(0);
@@ -91,16 +98,17 @@ public sealed class PermissionTests(BoardFixture board) : IClassFixture<BoardFix
         var project = await board.SeedProjectAsync("sooner");
         var access = await new ProjectSeed(board, project).AnswerAccessAsync();
         var page = await board.NewPageAsync();
-        await page.Clock.InstallAsync();
+        await PauseClockAsync(page);
         await page.GotoAsync(access.Url);
         await Expect(page.GetByTestId("conn")).ToHaveTextAsync("live");
         var first = await DecideAsync(project, "approve", 90);
         var original = page.GetByTestId($"undo-{first}");
-        var box = (await original.GetByRole(AriaRole.Button).BoundingBoxAsync())!;
+        var button = original.GetByRole(AriaRole.Button);
+        await button.HoverAsync();
+        var box = (await button.BoundingBoxAsync())!;
         var x = box.X + box.Width / 2;
         var y = box.Y + box.Height / 2;
         await page.Mouse.MoveAsync(x, y);
-        await page.Clock.PauseAtAsync(await page.EvaluateAsync<string>("new Date(Date.now() + 2000).toISOString()"));
         var sooner = await DecideAsync(project, "approve", 30, "b");
         var replacement = page.GetByTestId($"undo-{sooner}");
         await Expect(replacement).ToBeVisibleAsync();

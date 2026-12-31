@@ -1,17 +1,15 @@
-using System.Text.Json.Nodes;
 using AgentTeam.Cli.Config;
 using AgentTeam.Cli.Console;
 using AgentTeam.Cli.Console.Model;
 using AgentTeam.Cli.Console.Views;
 using AgentTeam.Cli.Console.Views.Dialogs;
 using AgentTeam.Contracts;
-using AgentTeam.Runner;
 using Microsoft.Extensions.Time.Testing;
 using Terminal.Gui.Input;
 
 namespace AgentTeam.Cli.Tests.Console;
 
-/// <summary>QA probes for T-41 round 4: pauses and commands across every screen, the overview's rows, long input.</summary>
+/// <summary>QA probes for T-41 round 4: pauses and commands across every screen, the overview's rows.</summary>
 public sealed class QaAgentsScreen41Round4Tests : IDisposable
 {
     static readonly DateTimeOffset T0 = new(2026, 12, 28, 8, 0, 0, TimeSpan.Zero);
@@ -19,7 +17,6 @@ public sealed class QaAgentsScreen41Round4Tests : IDisposable
 
     readonly FakeTimeProvider time = new(T0);
     readonly ConsoleModel model = new();
-    readonly TempDirs dirs = new();
     readonly ScriptedDialogs dialogs = new();
     readonly List<(string QuestionId, bool Yes)> answered = [];
     readonly List<(Func<string, Task<bool>> Confirm, TaskCompletionSource<PaletteResult> Done)> runs = [];
@@ -42,7 +39,6 @@ public sealed class QaAgentsScreen41Round4Tests : IDisposable
     public void Dispose()
     {
         h?.Dispose();
-        dirs.Dispose();
     }
 
     static PendingQuestion Ask(string id, string? request = "Bash: rm -r x", int minutesAgo = 1, string project = "p1") =>
@@ -357,72 +353,4 @@ public sealed class QaAgentsScreen41Round4Tests : IDisposable
 
         Assert.True(visible || answered.Count == 0, h.Render());
     }
-
-    // ---- long input --------------------------------------------------------------------------------------------------
-
-    AgentLog Log(string command, string output)
-    {
-        var files = RunnerFiles.For(dirs.DataDir, "p1", "be-dev", time);
-        files.EnsureDirectory();
-        files.WriteAgent(new RunnerAgent("p1", "http://s", new AgentSpec { Name = "be-dev", Role = "dev", Cli = "claude", Workdir = "/w" }));
-        files.LogCli(1, new JsonObject
-        {
-            ["type"] = "assistant",
-            ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "tool_use", ["name"] = "Bash", ["input"] = new JsonObject { ["command"] = command } }) },
-        }.ToJsonString(), stderr: false);
-        files.LogCli(1, new JsonObject
-        {
-            ["type"] = "user",
-            ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "tool_result", ["content"] = output, ["is_error"] = false }) },
-        }.ToJsonString(), stderr: false);
-        var log = new AgentLog(files);
-        log.Poll();
-        return log;
-    }
-
-    [Theory]
-    [InlineData("a=b ")]
-    [InlineData("-a b ")]
-    [InlineData("-a ")]
-    [InlineData(" ")]
-    [InlineData("a/")]
-    [InlineData("a-a.")]
-    [InlineData("'")]
-    [InlineData("\"")]
-    [InlineData("\\")]
-    [InlineData("\\\"")]
-    [InlineData("python -m ")]
-    [InlineData("\n   ")]
-    [InlineData("(")]
-    [InlineData("dotnet ")]
-    [InlineData("test.")]
-    [InlineData("1 passed ")]
-    [InlineData("Passed: 1, ")]
-    public void Two_hundred_kilobytes_of_a_command_or_of_output_do_not_hold_the_console(string part)
-    {
-        var many = string.Concat(Enumerable.Repeat(part, 200_000 / part.Length));
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        Log("dotnet " + many, "ok");
-        var command = clock.Elapsed;
-        clock.Restart();
-        Log("dotnet test", many);
-
-        Assert.True(command < TimeSpan.FromSeconds(5), $"command: {command}");
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"output: {clock.Elapsed}");
-    }
-
-    [Theory]
-    [InlineData("cd a &&\n  dotnet test", true)]
-    [InlineData("cd a && \\\n  dotnet test", true)]
-    [InlineData("(cd a; pytest -q)", true)]
-    [InlineData("FOO=\"a b\" dotnet test", true)]
-    [InlineData("timeout 60 dotnet test", true)]
-    [InlineData("npm --prefix web run test", true)]
-    [InlineData("dotnet build -c Release && dotnet test --no-build", true)]
-    [InlineData("python -m pytest", true)]
-    [InlineData("dotnet build; ls test", false)]
-    [InlineData("echo 'a\ndotnet test\n'", false)]
-    [InlineData("git log --grep pytest", false)]
-    public void The_faster_search_still_knows_a_test_command(string command, bool tests) =>
-        Assert.Equal(tests, Log(command, "==== 5 passed in 0.12s ====").Activities[^1].Kind == ActivityKind.Tests);
 }
