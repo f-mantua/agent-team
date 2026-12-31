@@ -1,4 +1,4 @@
-namespace AgentTeam.Storage.Sqlite;
+namespace AgentTeam.Core;
 
 /// <summary>Owner-only permissions for the instance data (security review, A02). No-op on Windows (per-user ACLs).</summary>
 public static class FilePermissions

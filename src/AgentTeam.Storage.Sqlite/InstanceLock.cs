@@ -1,3 +1,5 @@
+using AgentTeam.Core;
+
 namespace AgentTeam.Storage.Sqlite;
 
 /// <summary>

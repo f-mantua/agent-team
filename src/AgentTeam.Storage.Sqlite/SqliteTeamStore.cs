@@ -1,3 +1,4 @@
+using AgentTeam.Core;
 using AgentTeam.Core.Abstractions;
 using Microsoft.Data.Sqlite;
 

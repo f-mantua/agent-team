@@ -55,7 +55,7 @@ public sealed record AtomicJsonFile<T>(string Path, Func<T> Empty) where T : cla
     /// <summary>Applies <paramref name="change"/> to the current content under the lock and writes the result.</summary>
     public T Update(Func<T, T> change)
     {
-        AgentTeam.Storage.Sqlite.FilePermissions.OwnerOnlyFolder(Folder);
+        AgentTeam.Core.FilePermissions.OwnerOnlyFolder(Folder);
         using var gate = AcquireLock();
         var updated = change(Read());
         Write(updated);
@@ -110,7 +110,7 @@ public sealed record AtomicJsonFile<T>(string Path, Func<T> Empty) where T : cla
         {
             try
             {
-                return AgentTeam.Storage.Sqlite.FilePermissions.OpenLock(path, FileAccess.ReadWrite, FileShare.None);
+                return AgentTeam.Core.FilePermissions.OpenLock(path, FileAccess.ReadWrite, FileShare.None);
             }
             catch (IOException) when (DateTime.UtcNow < deadline)
             {
