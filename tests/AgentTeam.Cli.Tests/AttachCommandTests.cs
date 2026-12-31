@@ -124,6 +124,36 @@ public sealed class AttachCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Failed_detach_timestamp_preserves_the_exit_code_and_detached_event()
+    {
+        Directory.CreateDirectory(Path.Combine(files.Directory, "detach.json"));
+        var host = new FakeHost { Files = files, OnRun = _ => 7 };
+
+        var exit = await Session(host, []).RunAsync(now: false, TestContext.Current.CancellationToken);
+
+        Assert.Equal(7, exit);
+        Assert.Equal(["attached", "detach_record_failed", "detached"], Events());
+    }
+
+    [Fact]
+    public async Task An_unwritable_log_during_detach_preserves_the_exit_code()
+    {
+        var host = new FakeHost
+        {
+            Files = files,
+            OnRun = f =>
+            {
+                Directory.CreateDirectory(Path.Combine(f.Directory, "detach.json"));
+                File.Delete(f.LogPath);
+                Directory.CreateDirectory(f.LogPath);
+                return 7;
+            },
+        };
+
+        Assert.Equal(7, await Session(host, []).RunAsync(now: false, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task A_turn_in_progress_is_waited_for_and_said()
     {
         var host = new FakeHost { Files = files };

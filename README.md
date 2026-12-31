@@ -389,6 +389,7 @@ token count and the runner is idle. To start fresh after a long break, add
 the next turn, the runner checks for **more than** 60 minutes since the last turn
 ended or the human exited `team attach`, whichever happened later. Time spent
 waiting for a usage limit to clear counts as idle. Wake rules stay the same.
+Killing `team attach` or closing its terminal can leave the exit time unrecorded.
 The fresh turn gets the message and a short brief with active tasks,
 branch and commit references, the latest handoff in each task’s numbered or
 comment thread and unacknowledged work. Long entries are shortened.
