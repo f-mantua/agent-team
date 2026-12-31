@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" />
     <ProjectReference Include="../../src/AgentTeam.Server/AgentTeam.Server.csproj" />
     <PackageReference Include="Microsoft.Playwright" />
   </ItemGroup>
