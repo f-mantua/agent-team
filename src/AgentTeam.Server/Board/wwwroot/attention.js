@@ -1,3 +1,4 @@
+import { createAttentionCount } from './attention-count.js';
 import { age, el, escapeText, reconcileRows } from './dom.js';
 import { nameOf } from './feed.js';
 import { timeIsUp, timeLeft } from './questions.js';
@@ -69,7 +70,7 @@ function createRow(entry) {
 }
 
 export function createAttention(root, data) {
-  const count = document.querySelector('[data-testid="nav-attention-count"]');
+  const updateCount = createAttentionCount();
   const list = el('ol', { className: 'attention-list' });
   const warning = el('p', { className: 'banner', testid: 'attention-stale', attrs: { role: 'status' } });
   const empty = el('p', { className: 'empty', testid: 'attention-empty', text: 'Nothing is waiting.' });
@@ -77,18 +78,32 @@ export function createAttention(root, data) {
   const rows = new Map();
   const snapshots = new Map();
   let started;
+  let overdueSince;
+
+  // A timer wake-up may be a minute late. Give the scheduled refresh a chance
+  // to finish before clearing a live count. Explicit failures always win.
+  function countAvailable(now) {
+    const tasks = snapshots.get('tasks');
+    const questions = snapshots.get('questions');
+    if (data.disconnected() || !Number.isFinite(tasks) || !Number.isFinite(questions)) return false;
+    if (document.hidden || Math.min(tasks, questions) >= now - 2 * EVERY_MS) {
+      overdueSince = undefined;
+      return true;
+    }
+    overdueSince ??= now;
+    return now - overdueSince < EVERY_MS;
+  }
 
   function render() {
     const now = Date.now();
     const questions = data.questions().filter(item => !timeIsUp(item, now));
     const blocked = data.tasks().filter(task => task.status === 'blocked');
     // Optional approvals do not hold an agent up. Only required items contribute to the badge.
-    const total = questions.length + blocked.length;
-    count.hidden = !total;
-    if (count.textContent !== String(total)) count.textContent = String(total);
+    const tick = performance.now();
+    updateCount(data.project(), countAvailable(tick) ? questions.length + blocked.length : 0);
     if (root.hidden) return;
     const result = entries(data, questions, blocked, now);
-    const overdue = performance.now() - 2 * EVERY_MS;
+    const overdue = tick - 2 * EVERY_MS;
     const stale = [...snapshots.values()].some(t => t < overdue) || (snapshots.size < 3 && started < overdue);
     const message = stale || data.disconnected() ? 'Updates interrupted. This list may be out of date.'
       : snapshots.size < 3 ? 'Checking for updates…' : '';
@@ -99,7 +114,10 @@ export function createAttention(root, data) {
   }
 
   // One clock for the lifetime of the board, independent of how often the project changes.
-  setInterval(() => { if (!root.hidden) render(); }, 1000);
+  setInterval(() => {
+    if (!root.hidden) render();
+    else if (!countAvailable(performance.now())) updateCount(data.project(), 0);
+  }, 1000);
   return {
     render,
     snapshot(source, ok) {
@@ -107,11 +125,12 @@ export function createAttention(root, data) {
       render();
     },
     reset() {
+      overdueSince = undefined;
       started = performance.now();
       snapshots.clear();
       rows.clear();
       list.replaceChildren();
-      count.hidden = true;
+      updateCount(null, 0);
     },
   };
 }
