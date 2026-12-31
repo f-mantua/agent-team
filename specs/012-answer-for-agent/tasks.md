@@ -63,6 +63,7 @@ US2 answer, US3 recipient. The order is slice 1, 3, 2 (plan, "Slices").
 
 - [ ] T034 By hand, by the tester: from a phone, find a waiting agent and answer within 30 seconds (SC-001)
 - [ ] T035 By hand, by the tester: the previous server version on a copy of a real database
+- [ ] T036 In the release notes: "For up to 60 minutes after the upgrade, a permission request that was closed just before it can still be listed as a question between agents. Answering it does not change the permission."
 
 ## Requirements and tasks
 

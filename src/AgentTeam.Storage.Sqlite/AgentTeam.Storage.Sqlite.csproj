@@ -3,5 +3,6 @@
     <ProjectReference Include="../AgentTeam.Core/AgentTeam.Core.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <EmbeddedResource Include="Migrations/*.sql" />
+    <InternalsVisibleTo Include="AgentTeam.Storage.Sqlite.Tests" />
   </ItemGroup>
 </Project>

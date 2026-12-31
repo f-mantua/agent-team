@@ -15,17 +15,21 @@ internal sealed class SqliteQuestionRepository(SqliteDb db) : IQuestionRepositor
     private const string ToHuman =
         "EXISTS (SELECT 1 FROM receipts r WHERE r.project_id = m.project_id AND r.message_id = m.id AND r.agent = $human)";
 
+    /// <summary>
+    /// The `+` is not a typo: without it SQLite compares with the text affinity of m.id, and the index
+    /// ix_permissions_lead_question finds the project only, not the question.
+    /// </summary>
     private const string BetweenAgents = $"""
         m.from_agent <> $human AND NOT {ToHuman}
             AND NOT EXISTS (SELECT 1 FROM permissions p
-                WHERE p.project_id = m.project_id AND json_extract(p.permission_json, '$.leadQuestionId') = m.id)
+                WHERE p.project_id = m.project_id AND json_extract(p.permission_json, '$.leadQuestionId') = +m.id)
         """;
 
     /// <summary>The reply `a` is the asker's own expiry notice.</summary>
     private const string IsNotice = "(a.type = 'status' AND a.from_agent = m.from_agent AND a.body = $prefix || m.id || $suffix)";
 
     /// <summary>Nobody answered, no recipient replied, and it has not expired.</summary>
-    private const string OpenBetweenAgents = $"""
+    internal const string OpenBetweenAgents =$"""
         FROM messages m
         WHERE m.project_id = $p AND m.type = 'question' AND (m.expires_at IS NULL OR m.expires_at > $now)
             AND NOT EXISTS (
@@ -59,21 +63,24 @@ internal sealed class SqliteQuestionRepository(SqliteDb db) : IQuestionRepositor
         return (questions, Convert.ToInt32(older, CultureInfo.InvariantCulture));
     }
 
+    internal const string ExpiredToAnnounce = $"""
+        SELECT {SqliteMessageRepository.Columns} FROM messages m
+        WHERE m.type = 'question' AND m.expires_at IS NOT NULL AND m.expires_at <= $now
+            AND NOT EXISTS (
+                SELECT 1 FROM events e
+                WHERE e.project_id = m.project_id AND e.kind = $closed AND e.subject_id = m.id)
+            AND NOT EXISTS (
+                SELECT 1 FROM messages a
+                WHERE a.project_id = m.project_id AND a.reply_to = m.id
+                    AND ({IsNotice} OR (a.type = 'answer'
+                        AND CASE WHEN {ToHuman} THEN a.from_agent = $human ELSE a.created_at < m.expires_at END)))
+            AND ({ToHuman} OR (m.created_at >= $since AND {BetweenAgents}))
+        ORDER BY m.id
+        """;
+
     public async Task<IReadOnlyList<Message>> ExpiredToAnnounceAsync(DateTimeOffset now, DateTimeOffset since) =>
-        await db.QueryAsync($"""
-            SELECT {SqliteMessageRepository.Columns} FROM messages m
-            WHERE m.type = 'question' AND m.expires_at IS NOT NULL AND m.expires_at <= $now
-                AND NOT EXISTS (
-                    SELECT 1 FROM events e
-                    WHERE e.project_id = m.project_id AND e.kind = $closed AND e.subject_id = m.id)
-                AND NOT EXISTS (
-                    SELECT 1 FROM messages a
-                    WHERE a.project_id = m.project_id AND a.reply_to = m.id
-                        AND ({IsNotice} OR (a.type = 'answer'
-                            AND CASE WHEN {ToHuman} THEN a.from_agent = $human ELSE a.created_at < m.expires_at END)))
-                AND ({ToHuman} OR (m.created_at >= $since AND {BetweenAgents}))
-            ORDER BY m.id
-            """, SqliteMessageRepository.Map, [("$since", Date(since)), ("$closed", EventKinds.QuestionClosed), .. Common(now)]);
+        await db.QueryAsync(ExpiredToAnnounce, SqliteMessageRepository.Map,
+            [("$since", Date(since)), ("$closed", EventKinds.QuestionClosed), .. Common(now)]);
 
     private static (string, object?)[] Common(DateTimeOffset now) =>
     [

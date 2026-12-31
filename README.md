@@ -148,7 +148,8 @@ team board --web --qr --answer --no-open
 Check the powers and expiry before scanning. Widen the terminal to the printed column count.
 Treat links and QR codes as passwords. Anyone with a copy inherits the granted actions.
 Read lasts 24 hours. Add `--answer` to answer questions or `--write` to create, assign,
-move and comment on tasks and send messages or urgent directives. Both grants default to eight hours.
+move and comment on tasks, send messages or urgent directives and answer questions between agents.
+Both grants default to eight hours.
 Use `team sessions` and `team revoke ID` to disconnect one device.
 
 ### Upgrading existing projects to protocol v2
@@ -430,7 +431,7 @@ says the terminal is too small. Text from agents, logs and permission files is s
 team board --web              # creates a board link, prints it and opens it in your browser
 team board --web --no-open    # only print the link (e.g. to open it on another browser)
 team board --web --answer     # also answer the agents' questions and permission requests
-team board --web --write      # manage tasks, comment, and send messages or urgent directives
+team board --web --write      # manage tasks, comment, send messages or urgent directives, answer questions between agents
 team board --web --revoke     # revoke every board link of the project
 ```
 

@@ -24,6 +24,24 @@ internal static class RawSql
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>How SQLite would run <paramref name="sql"/>, one text per step.</summary>
+    public static List<string> QueryPlan(SqliteConnection c, string sql, params string[] parameters)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "EXPLAIN QUERY PLAN " + sql;
+        foreach (var name in parameters)
+        {
+            cmd.Parameters.AddWithValue(name, "");
+        }
+        using var r = cmd.ExecuteReader();
+        var steps = new List<string>();
+        while (r.Read())
+        {
+            steps.Add(r.GetString(r.GetOrdinal("detail")));
+        }
+        return steps;
+    }
+
     /// <summary>The first column of every row, as text.</summary>
     public static List<string> Strings(SqliteConnection c, string sql)
     {
