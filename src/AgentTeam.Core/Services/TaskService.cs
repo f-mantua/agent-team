@@ -207,7 +207,7 @@ public sealed class TaskService(ITeamStore store, TimeProvider time, IIdGenerato
     private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
 
     private TaskHistoryEntry History(Agent caller, BoardTask from, BoardTask to, string? reason) =>
-        new(caller.ProjectId, from.Id, time.GetUtcNow(), caller.Name, from.Status, to.Status, to.Assignee, reason);
+        new(caller.ProjectId, from.Id, to.UpdatedAt, caller.Name, from.Status, to.Status, to.Assignee, reason);
 
     private static void CheckVersion(BoardTask task, int? expected)
     {

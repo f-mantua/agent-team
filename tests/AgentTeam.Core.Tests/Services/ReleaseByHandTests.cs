@@ -111,4 +111,19 @@ public class ReleaseByHandTests
 
         Assert.Equal(done, Assert.Single(await ReleaseAsync(t, "T-1")).ReleasedAt);
     }
+
+    [Fact]
+    public async Task The_mark_counts_when_every_reading_of_the_clock_is_later()
+    {
+        var t = await TeamAsync(TaskState.Review);
+        t.H.Time.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
+
+        await t.MoveAsync("tl", "T-1", TaskState.Done);
+        Assert.NotNull(Assert.Single(await ReleaseAsync(t, "T-1")).ReleasedAt);
+
+        // A move has one time, on the task and in the history.
+        await t.MoveAsync("tl", "T-1", TaskState.Todo);
+        var task = await TaskAsync(t, 1);
+        Assert.Equal((task.UpdatedAt, task.UpdatedAt), (task.StatusChangedAt, task.History![^1].At));
+    }
 }
