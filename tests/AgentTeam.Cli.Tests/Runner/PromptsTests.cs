@@ -259,6 +259,23 @@ public class PromptsTests
         Assert.Equal("message truncated: read it whole with team inbox", Prompts.TruncatedLine);
     }
 
+    /// <summary>Allowed messages (at most 64 KB) that are too long only once escaped, or only together with the notices.</summary>
+    [Theory]
+    [InlineData(64, 1, 0)]
+    [InlineData(60, 10, 12)]
+    public void A_message_alone_in_its_batch_is_cut_too(int kilobytes, int quoteEvery, int noticeCount)
+    {
+        var body = string.Concat(Enumerable.Range(0, kilobytes * 1024).Select(i => i % quoteEvery == 0 ? '"' : 'a'));
+        var notices = Enumerable.Repeat(Message("01N", MessageType.Info, "human", new string('a', 1300)) with { ReplyTo = "01Q" }, noticeCount).ToList();
+        string Build(IReadOnlyList<MessageDto> m) => Prompts.Later(Agent, m, notices);
+
+        var (taken, rest) = Prompts.Fit([Message("01A", MessageType.Info, "x", body)], Build, Prompts.MaxPromptBytes);
+
+        Assert.InRange(Bytes(Build(taken)), Prompts.MaxPromptBytes - 64, Prompts.MaxPromptBytes);
+        Assert.EndsWith("\n" + Prompts.TruncatedLine, Assert.Single(taken).Body, StringComparison.Ordinal);
+        Assert.Empty(rest);
+    }
+
     private static MessageDto Message(string id, MessageType type, string from, string body) => new()
     {
         Id = id,

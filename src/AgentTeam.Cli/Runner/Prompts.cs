@@ -125,7 +125,7 @@ public static class Prompts
             }
             if (taken.Count == 0)
             {
-                taken.Add(Cut(m, build, maxBytes));
+                return ([Cut(m, build, maxBytes)], ordered.Skip(1).ToList());
             }
             break;
         }
