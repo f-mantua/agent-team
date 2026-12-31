@@ -368,8 +368,8 @@ Codex agents cannot ask during a turn: give them `"delegation": { "lead": false 
 
 Use `team runners` or the Agents view of the web board to compare today's usage (UTC)
 and turns in the last hour. Claude costs are estimates derived from session totals.
-Codex reports tokens only. Cache reads count toward tokens. Context size is shown only
-when explicitly reported. Partial totals include just the measured turns.
+Codex reports tokens only. Cache reads count toward tokens. Claude context is the last main assistant
+request's input including cache reads and writes. Partial totals include just the measured turns.
 
 Add optional fields to an agent in `.team/agents.json`, for example
 `"usageLimits": {"tokensPerHour": 500000, "usdPerDay": 20}, "rotateAbove": 100000`.
@@ -379,9 +379,27 @@ The current turn may overshoot. Subsequent turns pause until all caps clear at t
 next UTC hour or day. A missing required count also pauses work. Check the human
 inbox for the cause. The approved policy and usage survive session changes.
 
-Use `team restart <name> --new-session` to retire a long session. Automatic rotation
-waits until idle and requires a measured context above `rotateAbove`. Unacknowledged
-work and task references stay in the inbox. Claude's five-hour limit pauses all Claude
+Use `team restart <name> --new-session` to retire a long session.
+A reset never starts a model turn. `team runners` counts resets since midnight UTC.
+
+`rotateAbove` retires a session when its measured context exceeds the configured
+token count and the runner is idle. To start fresh after a long break, add
+`"freshAfterIdleMinutes": 60` to an individual agent and review the change at
+`team up` or `team restart <name>`. Omit it to disable this rule. The next message
+must arrive **more than** 60 minutes after the last turn ended. Wake rules stay
+the same. The fresh turn gets the message and a short brief with active tasks,
+branch and commit references, the latest handoff in each task’s numbered or
+comment thread and unacknowledged work. Long
+entries are shortened. Check the inbox and task board for full details.
+
+Choose a threshold at least as long as the [Claude Code prompt cache lifetime](https://code.claude.com/docs/en/prompt-caching)
+so the runner can reuse warm context. The main conversation in print mode
+(`claude -p`) normally requests one hour within included subscription usage,
+and five minutes for API, cloud or extra usage. Settings can override this.
+Check the `ephemeral_1h_input_tokens` and `ephemeral_5m_input_tokens` counters
+under `usage.cache_creation` for actual writes. Use 60 minutes if unsure.
+
+Claude's five-hour limit pauses all Claude
 runners in the project until reset. If the time is unclear, verify the allowance first
 and run `team --as human restart <name> --clear-claude-limit` interactively.
 

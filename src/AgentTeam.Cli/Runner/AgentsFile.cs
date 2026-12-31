@@ -32,7 +32,7 @@ public static class AgentsFile
     private static readonly string[] AgentProperties =
     [
         "name", "role", "team", "cli", "model", "reasoningEffort", "workdir", "permissions", "allow", "deny", "acceptRisk",
-        "usageLimits", "rotateAbove", "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes",
+        "usageLimits", "rotateAbove", "freshAfterIdleMinutes", "maxTurnsPerHour", "permissionTimeoutMinutes", "turnTimeoutMinutes",
         "delegation",
     ];
 
@@ -342,6 +342,7 @@ public static class AgentsFile
 
             return new AgentSpec
             {
+                FreshAfterIdleMinutes = Int(obj, "freshAfterIdleMinutes", $"{at}.freshAfterIdleMinutes", 1, int.MaxValue),
                 RotateAbove = Int(obj, "rotateAbove", $"{at}.rotateAbove", 1, int.MaxValue),
                 UsageLimits = limits,
                 Name = name,

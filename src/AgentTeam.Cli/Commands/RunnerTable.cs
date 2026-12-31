@@ -6,7 +6,7 @@ internal static class RunnerTable
 {
     internal static void Write(CommandContext ctx, IEnumerable<string[]> rows, bool hasUsage)
     {
-        string[] header = ["AGENT", "STATE", "CLI", "SESSION", "LAST TURN", "TURNS/H", "PERMISSION", "ERROR"];
+        string[] header = ["AGENT", "STATE", "CLI", "SESSION", "LAST TURN", "TURNS/H", "RESETS/DAY", "PERMISSION", "ERROR"];
         if (!hasUsage)
         {
             header[^1] += "  (usage unavailable)";
