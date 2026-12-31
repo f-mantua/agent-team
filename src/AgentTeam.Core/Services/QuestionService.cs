@@ -10,16 +10,20 @@ public sealed class QuestionService(ITeamStore store, TimeProvider time, IInboxN
 {
     public const int MaxTimeoutSeconds = 120;
 
+    /// <summary>012: how long the board lists a question between agents that nobody answered.</summary>
+    public static readonly TimeSpan ListedFor = TimeSpan.FromDays(7);
+
     /// <summary>
-    /// 007 (the server's expiry sweep): tells the boards about the questions to the human whose expiresAt has passed
-    /// and that nothing else closed: one question.closed event (state expired) per question, once. Returns how many.
+    /// 007 (the server's expiry sweep): tells the boards about the questions whose expiresAt has passed and that nothing
+    /// else closed: one question.closed event (state expired) per question, once. Between agents, only those the board
+    /// lists (012). Returns how many.
     /// </summary>
     public async Task<int> AnnounceExpiredAsync(CancellationToken ct = default)
     {
         var now = time.GetUtcNow();
         var recorded = await store.WriteAsync(async s =>
         {
-            var due = await s.Messages.ExpiredQuestionsToAnnounceAsync(now);
+            var due = await s.Questions.ExpiredToAnnounceAsync(now, now - ListedFor);
             var list = new List<TeamEvent>();
             foreach (var q in due)
             {

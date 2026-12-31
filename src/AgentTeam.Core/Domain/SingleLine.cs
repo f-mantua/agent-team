@@ -14,6 +14,18 @@ public static class SingleLine
 
     public static bool IsSingleLine(string? value) => value is null || !value.Any(IsBreaking);
 
+    /// <summary>
+    /// Someone's text inside a line of ours: quoted and on one line, so it cannot pass for ours. After
+    /// <paramref name="max"/> characters it is cut, with an ellipsis.
+    /// </summary>
+    public static string Quote(string text, int max = int.MaxValue)
+    {
+        // Never half a surrogate pair.
+        var end = text.Length <= max ? text.Length : char.IsHighSurrogate(text[max - 1]) ? max - 1 : max;
+        var shown = text[..end].Select(c => c is '\\' or '"' ? $"\\{c}" : IsBreaking(c) ? " " : c.ToString());
+        return $"\"{string.Concat(shown)}{(end < text.Length ? "…" : "")}\"";
+    }
+
     /// <summary>Throws validation_error naming <paramref name="field"/> when <paramref name="value"/> is not single-line.</summary>
     public static void Check(string? value, string field)
     {

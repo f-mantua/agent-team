@@ -388,7 +388,7 @@ public sealed class PermissionService(ITeamStore store, TimeProvider time, IIdGe
 
     /// <summary>
     /// Once no lead can answer any more, their question is acknowledged for them: a notice would itself cost each lead a turn,
-    /// and an answer now only gets a 409. It stays readable in the thread.
+    /// and an answer now only gets a 409. It stays readable in the thread, and its id in the request (012). Repeating it is harmless.
     /// </summary>
     private async Task SaveAsync(IStoreSession s, Permission p, string actor, Outbox box)
     {
@@ -401,7 +401,6 @@ public sealed class PermissionService(ITeamStore store, TimeProvider time, IIdGe
                     box.Events.Add(await events.RecordAsync(s, p.ProjectId, "system", EventKinds.MessageAcked, id));
                 }
             }
-            p = p with { LeadQuestionId = null };
         }
         await s.Permissions.UpdateAsync(p);
         box.Events.Add(await events.RecordAsync(s, p.ProjectId, actor, EventKinds.PermissionChanged, p.Id, ToDto(p)));
@@ -429,9 +428,7 @@ public sealed class PermissionService(ITeamStore store, TimeProvider time, IIdGe
         return null;
     }
 
-    /// <summary>Someone's text inside a line of ours: quoted and on one line, so it cannot pass for ours.</summary>
-    private static string Quoted(string text) =>
-        $"\"{string.Concat(text.Select(c => c is '\\' or '"' ? $"\\{c}" : SingleLine.IsBreaking(c) ? " " : c.ToString()))}\"";
+    private static string Quoted(string text) => SingleLine.Quote(text);
 
     /// <summary>One write; what it leaves is published after the commit. A refusal is thrown only then, so its record stays.</summary>
     private async Task<PermissionDto> WriteAsync(Func<IStoreSession, Outbox, Task<(Permission, TeamException?)>> work, CancellationToken ct)

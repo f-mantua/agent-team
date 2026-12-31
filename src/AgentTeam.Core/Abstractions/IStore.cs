@@ -21,6 +21,7 @@ public interface IStoreSession
     ITeamRepository Teams { get; }
     IAgentRepository Agents { get; }
     IMessageRepository Messages { get; }
+    IQuestionRepository Questions { get; }
     ITaskRepository Tasks { get; }
     IContractRepository Contracts { get; }
     IReservationRepository Reservations { get; }
@@ -40,6 +41,8 @@ public interface IPermissionRepository
     Task<Permission?> GetAsync(string projectId, string id);
     /// <summary>Newest first; null = no filter.</summary>
     Task<IReadOnlyList<Permission>> ListAsync(string projectId, bool openOnly, string? team, string? agent, int limit);
+    /// <summary>The request, open or closed, that leads were asked about with this question.</summary>
+    Task<Permission?> FindByLeadQuestionAsync(string projectId, string questionId);
     /// <summary>For the sweep only: the open requests of every project.</summary>
     Task<IReadOnlyList<Permission>> ListOpenAsync();
 }
@@ -110,18 +113,6 @@ public interface IMessageRepository
     Task<IReadOnlyList<Message>> ListThreadAsync(string projectId, string thread);
     /// <summary>Messages replying to a given message, in id order.</summary>
     Task<IReadOnlyList<Message>> ListRepliesAsync(string projectId, string messageId);
-    /// <summary>
-    /// 007: the `question` messages addressed to `human` that are still open at <paramref name="now"/>, oldest first: no
-    /// `answer` from `human` replies to them, no expiry notice (a `status` from the asker saying
-    /// "permission question &lt;id&gt; expired: denied") replies to them, and their ExpiresAt (if any) is after <paramref name="now"/>.
-    /// An answer from another agent does not close a question to the human.
-    /// </summary>
-    Task<IReadOnlyList<Message>> OpenQuestionsToHumanAsync(string projectId, DateTimeOffset now);
-    /// <summary>
-    /// 007 (the expiry sweep, every project): the questions to `human` whose ExpiresAt is at or before
-    /// <paramref name="now"/>, that no answer or expiry notice closed and that no `question.closed` event names yet.
-    /// </summary>
-    Task<IReadOnlyList<Message>> ExpiredQuestionsToAnnounceAsync(DateTimeOffset now);
     /// <summary>The project's messages matching every given filter, newest (highest id) first. Reads only.</summary>
     Task<IReadOnlyList<Message>> QueryAsync(string projectId, MessageFilter filter);
 }

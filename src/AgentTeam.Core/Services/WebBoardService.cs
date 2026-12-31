@@ -212,7 +212,7 @@ public sealed class WebBoardService(ITeamStore store, TimeProvider time, ITokenS
         RequireHuman(caller);
         var now = time.GetUtcNow();
         var (questions, byName) = await store.ReadAsync(async s =>
-            (await s.Messages.OpenQuestionsToHumanAsync(caller.ProjectId, now),
+            (await s.Questions.OpenToHumanAsync(caller.ProjectId, now),
                 (await s.Agents.ListAsync(caller.ProjectId)).ToDictionary(a => a.Name)), ct);
         return new OpenQuestionsDto([.. questions.Select(q => new OpenQuestionDto
         {

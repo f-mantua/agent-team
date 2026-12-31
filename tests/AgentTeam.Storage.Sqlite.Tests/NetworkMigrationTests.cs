@@ -23,7 +23,7 @@ public sealed class NetworkMigrationTests
               ('p','human','b','t','session','2020-01-01T00:00:00.0000000Z'),
               ('p','human','c','t','answer','2021-01-01T00:00:00.0000000Z');
             """);
-        Assert.Equal(4, MigrationRunner.Apply(c));
+        Assert.Equal(MigrationsTests.Latest - 5, MigrationRunner.Apply(c));
         Assert.Equal(0, MigrationRunner.Apply(c));
         cmd.CommandText = "SELECT count(DISTINCT session_id) FROM agent_tokens WHERE expires_at IS NOT NULL";
         Assert.Equal(3L, cmd.ExecuteScalar());

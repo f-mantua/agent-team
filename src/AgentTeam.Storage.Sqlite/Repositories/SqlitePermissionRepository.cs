@@ -20,6 +20,12 @@ internal sealed class SqlitePermissionRepository(SqliteDb db) : IPermissionRepos
     public Task<Permission?> GetAsync(string projectId, string id) =>
         db.FirstOrDefaultAsync("SELECT permission_json FROM permissions WHERE project_id = $p AND id = $id", Map, ("$p", projectId), ("$id", id));
 
+    public Task<Permission?> FindByLeadQuestionAsync(string projectId, string questionId) =>
+        db.FirstOrDefaultAsync("""
+            SELECT permission_json FROM permissions
+            WHERE project_id = $p AND json_extract(permission_json, '$.leadQuestionId') = $question
+            """, Map, ("$p", projectId), ("$question", questionId));
+
     public async Task<IReadOnlyList<Permission>> ListAsync(string projectId, bool openOnly, string? team, string? agent, int limit) =>
         await db.QueryAsync("""
             SELECT permission_json FROM permissions

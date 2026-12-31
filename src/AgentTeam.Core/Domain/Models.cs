@@ -73,6 +73,9 @@ public sealed record Message(
     /// <summary>1.2, only on a question: nobody can answer it after this moment (`team permit` sets it).</summary>
     public bool NoWake { get; init; }
     public DateTimeOffset? ExpiresAt { get; init; }
+
+    /// <summary>2.2: names of the agents the human replaced with this answer; set by the server only, never empty.</summary>
+    public IReadOnlyList<string>? InPlaceOf { get; init; }
 }
 
 /// <summary>Delivery state of a message for one recipient (data-model.md Receipt).</summary>
@@ -104,7 +107,7 @@ public sealed record Permission(
 {
     public DateTimeOffset? LeadUntil { get; init; }
 
-    /// <summary>The question in the leads' inboxes, while one of them can still answer it.</summary>
+    /// <summary>The question that asked the leads. Kept after they can no longer answer: it tells that message from an agent's own question (012).</summary>
     public string? LeadQuestionId { get; init; }
     public DateTimeOffset? UndoUntil { get; init; }
     public DateTimeOffset? HumanUntil { get; init; }
