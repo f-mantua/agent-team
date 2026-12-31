@@ -37,16 +37,30 @@ public static class Prompts
         $"A denied permission is final: do not retry it in this turn; tell human what you needed with `team --as {agent.Name} send human`.";
 
     /// <summary>The turn that creates the session.</summary>
-    public static string First(AgentSpec agent, IReadOnlyList<MessageDto> messages) =>
-        Introduction(agent) + "\n" + MessagesBlock(messages) + "\n\n" + Rules(agent);
+    public static string First(AgentSpec agent, IReadOnlyList<MessageDto> messages, IReadOnlyList<MessageDto>? notices = null) =>
+        Introduction(agent) + "\n" + MessagesBlock(messages) + NoticesBlock(notices) + "\n\n" + Rules(agent);
 
     /// <summary>Every later turn on the session.</summary>
-    public static string Later(AgentSpec agent, IReadOnlyList<MessageDto> messages) =>
-        $"New messages for {agent.Name}:\n\n" + MessagesBlock(messages) + "\n\n" + Closing(agent) + "\n\n" + Rules(agent);
+    public static string Later(AgentSpec agent, IReadOnlyList<MessageDto> messages, IReadOnlyList<MessageDto>? notices = null) =>
+        $"New messages for {agent.Name}:\n\n" + MessagesBlock(messages) + NoticesBlock(notices) + "\n\n" + Closing(agent) + "\n\n" + Rules(agent);
 
     /// <summary>After a crash during a turn (FR-013): the unacknowledged messages, once.</summary>
-    public static string Recovery(AgentSpec agent, IReadOnlyList<MessageDto> messages, bool createSession) =>
-        (createSession ? Introduction(agent) + "\n" : "") + RecoveryLine + "\n\n" + MessagesBlock(messages) + "\n\n" + Closing(agent) + "\n\n" + Rules(agent);
+    public static string Recovery(AgentSpec agent, IReadOnlyList<MessageDto> messages, bool createSession, IReadOnlyList<MessageDto>? notices = null) =>
+        (createSession ? Introduction(agent) + "\n" : "") + RecoveryLine + "\n\n" + MessagesBlock(messages) + NoticesBlock(notices) + "\n\n" +
+        Closing(agent) + "\n\n" + Rules(agent);
+
+    public const string NoticesLine = "Already decided by the human in your place. Nothing to do, and nothing to acknowledge:";
+
+    /// <summary>012: what the human answered in the agent's place, framed as the messages are; empty without notices.</summary>
+    static string NoticesBlock(IReadOnlyList<MessageDto>? notices) => notices is null or [] ? "" :
+        "\n\n" + NoticesLine + "\n<notices>\n" + string.Join("\n", notices.Select(FrameNotice)) + "\n</notices>";
+
+    static string FrameNotice(MessageDto m) => SecretRedaction.CleanObject(new JsonObject
+    {
+        ["question"] = m.ReplyTo,
+        ["thread"] = m.Thread,
+        ["body"] = m.Body,
+    }).ToJsonString(FrameJson);
 
     /// <summary>The line before the messages block: what in it is authoritative (HOTFIX-005).</summary>
     public const string FramingLine =

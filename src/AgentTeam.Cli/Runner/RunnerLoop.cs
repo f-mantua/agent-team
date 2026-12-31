@@ -72,6 +72,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
     readonly string projectId = options.Agent.ProjectId;
     readonly RunnerTimings timings = options.Timings;
     readonly TimeProvider time = options.Time;
+    readonly TurnNotices notices = new(options.Agent.ProjectId);
 
     RunnerState state = null!;
     DateTimeOffset startedAt;
@@ -255,7 +256,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
                     Save(state with { PendingMessages = RemovePending(state.PendingMessages, id => !open.Contains(id)) });
                 }
                 first = false;
-                var fresh = await WithoutPermitAnswersAsync([.. unacked.Where(m => !deliveredToTurn.Contains(m.Id))], ct);
+                var fresh = await new PermitAnswers(this).RemoveFromAsync([.. unacked.Where(m => !deliveredToTurn.Contains(m.Id))], ct);
                 if (fresh.Count == 0)
                 {
                     break;
@@ -304,7 +305,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
                 {
                     break;
                 }
-                messages = await WithoutPermitAnswersAsync(messages, ct);
+                messages = await new PermitAnswers(this).RemoveFromAsync(messages, ct);
                 if (messages.Count == 0)
                 {
                     continue;
@@ -585,13 +586,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
                     Log("batch_already_handled");
                     return TurnEnd.Done;
                 }
-                // One prompt is one CLI argument: bounded (PR #14 second review); the rest stays pending, unacked, for
-                // the turn that follows at once.
-                (messages, carried) = Prompts.Fit(messages, m => PromptFor(m, recovery), Prompts.MaxPromptBytes);
-                if (carried.Count > 0)
-                {
-                    Log("batch_deferred", Ids(carried));
-                }
+                (messages, carried) = await FitAsync(messages, recovery, ct);
                 if (StopRequested()) return TurnEnd.Stop;
                 // T-31 round 6: busy first, so admission is the LAST server call before the spawn (a hold confirmed
                 // while the status PUT was slow is seen). Every path that does not spawn sets Idle again.
@@ -691,6 +686,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
             switch (report.Outcome)
             {
                 case TurnOutcome.Ok or TurnOutcome.Interrupted:
+                    if (report.Outcome == TurnOutcome.Ok) await notices.AcknowledgeAsync(api!, ct);
                     var done = report.Outcome == TurnOutcome.Ok ? messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal) : [];
                     Save(state with
                     {
@@ -748,7 +744,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
         if (unacked.Count >= RecoveryPage) open.UnionWith(messages.Select(m => m.Id));
         var inBatch = messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         var acked = inBatch.Where(id => !open.Contains(id)).ToHashSet(StringComparer.Ordinal);
-        var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !inBatch.Contains(m.Id) && !deliveredToTurn.Contains(m.Id))], ct);
+        var added = await new PermitAnswers(this).RemoveFromAsync([.. unacked.Where(m => !inBatch.Contains(m.Id) && !deliveredToTurn.Contains(m.Id))], ct);
         if (acked.Count == 0 && added.Count == 0)
         {
             return messages;
@@ -769,7 +765,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
         try
         {
             var unacked = await api!.InboxAsync(projectId, true, 100, ct, managed: true);
-            var added = await WithoutPermitAnswersAsync([.. unacked.Where(m => !deliveredToTurn.Contains(m.Id))], ct);
+            var added = await new PermitAnswers(this).RemoveFromAsync([.. unacked.Where(m => !deliveredToTurn.Contains(m.Id))], ct);
             if (added.Count > 0)
             {
                 Log("messages", Ids(added));
@@ -784,46 +780,26 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
         }
     }
 
-    /// <summary>
-    /// Architect (T-8 QA): human's answer (from human only) to a permit question (thread perm-&lt;agent&gt;, replyTo = a question of this
-    /// agent there) has already been consumed by permit: the runner acks it and logs `permission_answer`, no turn.
-    /// The other messages of the batch go on as usual. If the ack fails the answer stays out of the turn anyway.
-    /// </summary>
-    async Task<List<MessageDto>> WithoutPermitAnswersAsync(List<MessageDto> messages, CancellationToken ct)
-    {
-        var thread = $"perm-{agent.Name}";
-        var answers = new List<MessageDto>();
-        foreach (var m in messages)
-        {
-            // Only human answers permit: another agent's answer there is a normal message for the agent.
-            if (m.Type == MessageType.Answer && m.Thread == thread && Address.TryParse(m.From, out var from) && from.Kind == AddressKind.Human
-                && m.ReplyTo is { } replyTo && await IsOurQuestionAsync(replyTo, ct))
-            {
-                answers.Add(m);
-            }
-        }
-        if (answers.Count == 0)
-        {
-            return messages;
-        }
-        var ids = answers.Select(m => m.Id).ToList();
-        deliveredToTurn.UnionWith(ids);
-        try
-        {
-            await api!.AckAsync(projectId, ids, ct);
-        }
-        catch (CliException)
-        {
-        }
-        Log("permission_answer", Ids(answers));
-        return [.. messages.Where(m => !ids.Contains(m.Id))];
-    }
-
     string PromptFor(IReadOnlyList<MessageDto> messages, bool recovery)
     {
         var create = !state.SessionCreated || introduceNext;
-        return recovery ? Prompts.Recovery(agent, messages, create)
-            : create ? Prompts.First(agent, messages) : Prompts.Later(agent, messages);
+        return recovery ? Prompts.Recovery(agent, messages, create, notices.Current)
+            : create ? Prompts.First(agent, messages, notices.Current) : Prompts.Later(agent, messages, notices.Current);
+    }
+
+    /// <summary>
+    /// One prompt is one CLI argument: bounded (PR #14 second review), with the notices in it; the rest stays pending,
+    /// unacked, for the turn that follows at once.
+    /// </summary>
+    async Task<(List<MessageDto> Taken, List<MessageDto> Later)> FitAsync(List<MessageDto> messages, bool recovery, CancellationToken ct)
+    {
+        await notices.LoadAsync(api!, ct);
+        var fitted = Prompts.Fit(messages, m => PromptFor(m, recovery), Prompts.MaxPromptBytes);
+        if (fitted.Later.Count > 0)
+        {
+            Log("batch_deferred", Ids(fitted.Later));
+        }
+        return fitted;
     }
 
     /// <param name="allowSessionRetry">
