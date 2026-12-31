@@ -57,16 +57,26 @@ internal sealed class SqliteMessageRepository(SqliteDb db) : IMessageRepository
             """, r => new InboxItem(Map(r), MapReceipt(r)),
             ("$p", projectId), ("$agent", agent), ("$unacked", unackedOnly ? 1 : 0));
 
+    /// <summary>
+    /// Unacknowledged receipts `r`, without the notices of <see cref="Message.IsNotice"/>. A notice never wakes, so the
+    /// message is read only for the few quiet ones.
+    /// </summary>
+    private const string Unread = """
+        r.acked_at IS NULL AND NOT (r.no_wake = 1 AND EXISTS (
+            SELECT 1 FROM messages m
+            WHERE m.project_id = r.project_id AND m.id = r.message_id AND m.type = 'info' AND m.in_place_of IS NOT NULL))
+        """;
+
     public async Task<int> CountUnackedAsync(string projectId, string agent) =>
         Convert.ToInt32(await db.ScalarAsync(
-            "SELECT COUNT(*) FROM receipts WHERE project_id = $p AND agent = $agent AND acked_at IS NULL",
+            $"SELECT COUNT(*) FROM receipts r WHERE r.project_id = $p AND r.agent = $agent AND {Unread}",
             ("$p", projectId), ("$agent", agent)), System.Globalization.CultureInfo.InvariantCulture);
 
     public async Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId) =>
-        (await db.QueryAsync("""
-            SELECT agent, COUNT(*) AS unacked FROM receipts
-            WHERE project_id = $p AND acked_at IS NULL
-            GROUP BY agent
+        (await db.QueryAsync($"""
+            SELECT r.agent, COUNT(*) AS unacked FROM receipts r
+            WHERE r.project_id = $p AND {Unread}
+            GROUP BY r.agent
             """, r => (Agent: r.Str("agent"), Count: r.Int("unacked")), ("$p", projectId)))
             .ToDictionary(x => x.Agent, x => x.Count, StringComparer.Ordinal);
 

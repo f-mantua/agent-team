@@ -89,12 +89,14 @@ follows the messages:
 ```text
 Already decided by the human in your place. Nothing to do, and nothing to acknowledge:
 <notices>
-{"question":"01...","answer":"01...","body":"The human answered in your place. ..."}
+{"question":"01...","thread":"01...","body":"The human answered in your place. ..."}
 </notices>
 ```
 
-One JSON object per line, escaped as in the messages block. Notices are asked for only when the turn already has messages, and
-acknowledged when the turn ended with success. If asking fails, the turn starts without them.
+One JSON object per line, escaped as in the messages block. The thread has the question and the answer. Notices are asked for
+only when the turn already has messages, count in the size of the prompt, and are acknowledged when the turn ended with
+success: after a failed, interrupted or crashed turn the next one shows them again, with the same question id. If asking
+fails, the turn starts without them.
 
 ## The board
 

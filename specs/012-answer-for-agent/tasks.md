@@ -40,14 +40,14 @@ US2 answer, US3 recipient. The order is slice 1, 3, 2 (plan, "Slices").
 
 ## Slice 3: the recipient (US3)
 
-- [ ] T021 [US3] Tests: what an answer in place writes (data-model.md); recipient that read, did not read, acknowledged, left the team; runner never connected; the text with line breaks, quotes, markup and more than the limit
-- [ ] T022 [US3] `Services/AnswerInPlace.cs`: the acknowledgement and the notice, in the answer's write
-- [ ] T023 [US3] Tests: a notice does not end a wait, is not in a managed inbox, is returned once to an agent without a runner, is not counted as unread
-- [ ] T024 [US3] The reads in `MessagingService.cs` and the counts in `SqliteMessageRepository.cs`; `GET /messages/notices`
-- [ ] T025 [US3] Move the filter for permission answers from `RunnerLoop.cs` to `Runner/PermitAnswers.cs`, with the existing tests green
-- [ ] T026 [US3] Tests: the notice is in the next prompt; not alone; not lost after a failed or interrupted turn, a crash, or a restart of runner or server; a full prompt; a server without the endpoint; an endpoint that fails
-- [ ] T027 [US3] `Runner/TurnNotices.cs`, the block in `Prompts.cs`, two calls in `RunnerLoop.cs`
-- [ ] T028 [US3] End to end with the fake CLI: idle recipient, no turn after the answer (SC-003); the next turn has the notice (SC-004)
+- [x] T021 [US3] Tests: what an answer in place writes (data-model.md); recipient that read, did not read, acknowledged, left the team; runner never connected; the text with line breaks, quotes, markup and more than the limit
+- [x] T022 [US3] `Services/AnswerInPlace.cs`: the acknowledgement and the notice, in the answer's write
+- [x] T023 [US3] Tests: a notice does not end a wait, is not in a managed inbox, is returned once to an agent without a runner, is not counted as unread
+- [x] T024 [US3] The reads in `MessagingService.cs` and the counts in `SqliteMessageRepository.cs`; `GET /messages/notices`
+- [x] T025 [US3] Move the filter for permission answers from `RunnerLoop.cs` to `Runner/PermitAnswers.cs`, with the existing tests green
+- [x] T026 [US3] Tests: the notice is in the next prompt; not alone; not lost after a failed or interrupted turn, a crash, or a restart of runner or server; a full prompt; a server without the endpoint; an endpoint that fails
+- [x] T027 [US3] `Runner/TurnNotices.cs`, the block in `Prompts.cs`, two calls in `RunnerLoop.cs`
+- [x] T028 [US3] End to end with the fake CLI: idle recipient, no turn after the answer (SC-003); the next turn has the notice (SC-004)
 
 **Checkpoint**: the recipient is told, and no turn is spent on it.
 

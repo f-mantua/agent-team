@@ -23,6 +23,8 @@ public static class Routes
     public const string Message = Messages + "/{messageId}";
     public const string MessageAck = Message + "/ack";
     public const string MessagesAck = Messages + "/ack";
+    /// <summary>012: GET, what the human answered in the caller's place and the caller was not told yet.</summary>
+    public const string MessageNotices = Messages + "/notices";
     public const string Inbox = Project + "/inbox";
     public const string InboxWait = Inbox + "/wait";
     public const string Thread = Project + "/threads/{thread}";

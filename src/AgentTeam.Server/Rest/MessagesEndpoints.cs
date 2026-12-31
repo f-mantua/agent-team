@@ -68,6 +68,9 @@ public static class MessagesEndpoints
             return TypedResults.NoContent();
         });
 
+        project.MapGet("/messages/notices", (HttpContext http, TeamCore core, CancellationToken ct) =>
+            core.Messaging.NoticesAsync(http.Caller(), ct));
+
         project.MapGet("/messages/{messageId}", (string messageId, HttpContext http, TeamCore core, CancellationToken ct) =>
             core.Messaging.GetAsync(http.Caller(), messageId, ct));
 

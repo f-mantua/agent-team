@@ -74,8 +74,13 @@ public sealed record Message(
     public bool NoWake { get; init; }
     public DateTimeOffset? ExpiresAt { get; init; }
 
-    /// <summary>2.2: names of the agents the human replaced with this answer; set by the server only, never empty.</summary>
+    /// <summary>
+    /// 2.2: names of the agents the human replaced, on the answer and on the notice to them; set by the server only, never empty.
+    /// </summary>
     public IReadOnlyList<string>? InPlaceOf { get; init; }
+
+    /// <summary>Tells an agent that the human answered in its place: it wakes nobody and is not unread once delivered.</summary>
+    public bool IsNotice => Type == MessageType.Info && InPlaceOf is not null;
 }
 
 /// <summary>Delivery state of a message for one recipient (data-model.md Receipt).</summary>
