@@ -67,6 +67,19 @@ public abstract class QuestionStoreContractTests : StoreContractBase
     }
 
     [Fact]
+    public async Task A_notice_of_an_answer_in_place_is_not_counted_as_unread()
+    {
+        var (store, a, b) = await TwoProjectsAsync();
+        var question = Between(a.Id);
+        var notice = NewMessage(a.Id, "human", ["tester"], question.Thread, replyTo: question.Id) with { InPlaceOf = ["tester"], NoWake = true };
+        var quietInfo = NewMessage(a.Id, "human", ["tester"]) with { NoWake = true };
+        await InsertAsync(store, question, notice, quietInfo, NewMessage(b.Id, "human", ["tester"]));
+
+        Assert.Equal(2, await store.ReadAsync(s => s.Messages.CountUnackedAsync(a.Id, "tester")));
+        Assert.Equal([KeyValuePair.Create("tester", 2)], await store.ReadAsync(s => s.Messages.CountUnackedByAgentAsync(a.Id)));
+    }
+
+    [Fact]
     public async Task Open_questions_are_the_questions_to_human_nobody_closed_oldest_first()
     {
         var (store, a, b) = await TwoProjectsAsync();

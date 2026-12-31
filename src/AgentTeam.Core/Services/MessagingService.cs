@@ -14,6 +14,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Project, string Name), bool> quietReaders = new();
     private readonly AnswerRule answers = new(time, events);
+    private readonly AnswerInPlace inPlace = new(time, ids, events);
 
     public Task<SendResult> SendAsync(Agent caller, SendMessageRequest request, CancellationToken ct = default) =>
         SendCoreAsync(caller, request, false, ct);
@@ -50,7 +51,7 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
     }
 
     /// <summary>A message inserted inside a write, to be published with <see cref="Publish"/> after the commit.</summary>
-    internal sealed record Sent(Message Message, MessageDto Dto, TeamEvent Event, TeamEvent? Closed = null);
+    internal sealed record Sent(Message Message, MessageDto Dto, IReadOnlyList<TeamEvent> Events);
 
     /// <summary>
     /// The send path inside the caller's write (resolution, replyTo rules, insert, message.sent event): other services
@@ -102,14 +103,25 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         await s.Messages.InsertAsync(message);
         var dto = ToDto(message, agents);
         var e = await events.RecordAsync(s, caller.ProjectId, caller.Name, EventKinds.MessageSent, id, dto);
-        var closed = await answers.RecordClosedAsync(s, caller, message, original);
-        return new Sent(message, dto, e, closed);
+        var recorded = new List<TeamEvent> { e };
+        if (await answers.RecordClosedAsync(s, caller, message, original) is { } closed)
+        {
+            recorded.Add(closed);
+        }
+        if (inPlaceOf is not null)
+        {
+            recorded.AddRange(await inPlace.TellReplacedAsync(s, message, original!, agents));
+        }
+        return new Sent(message, dto, recorded);
     }
 
-    /// <summary>After the commit: publishes the message.sent event and wakes up the recipients' waits.</summary>
+    /// <summary>
+    /// After the commit: publishes the events and wakes up the waits of the message's recipients, not of the agents an
+    /// answer replaces.
+    /// </summary>
     internal void Publish(Sent sent)
     {
-        events.Publish(sent.Closed is null ? [sent.Event] : [sent.Event, sent.Closed]);
+        events.Publish(sent.Events);
         foreach (var r in sent.Message.Recipients)
         {
             notifier.Signal(sent.Message.ProjectId, r);
@@ -130,7 +142,9 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         var (items, agents, recorded) = await store.WriteAsync(async s =>
         {
             var all = (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly))
-                .Where(i => (!managed || !i.Receipt.NoWake) && (!onlyNew || i.Receipt.DeliveredAt is null));
+                .Where(i => (!managed || !i.Receipt.NoWake) && (!onlyNew || i.Receipt.DeliveredAt is null)
+                    // A notice needs no acknowledgement: it is told once.
+                    && !(unackedOnly && i.Message.IsNotice && i.Receipt.DeliveredAt is not null));
             var page = all.OrderBy(i => i.Message.Type == MessageType.Directive ? 0 : 1)
                 .ThenByDescending(i => i.Message.Priority)
                 .ThenBy(i => i.Message.Id, StringComparer.Ordinal)
@@ -157,6 +171,10 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
         events.Publish(recorded);
         return [.. items.Select(i => ToDto(i.Message, agents, forReader: i.Receipt))];
     }
+
+    /// <summary>012: the caller's waiting notices, for its runner to put in the next prompt. Changes nothing: the caller acknowledges.</summary>
+    public Task<IReadOnlyList<MessageDto>> NoticesAsync(Agent caller, CancellationToken ct = default) =>
+        store.ReadAsync(async s => await AnswerInPlace.WaitingAsync(s, caller, await AgentsByNameAsync(s, caller.ProjectId)), ct);
 
     public async Task<IReadOnlyList<string>> AckAsync(Agent caller, IReadOnlyList<string> messageIds, CancellationToken ct = default)
     {
@@ -210,9 +228,10 @@ public sealed class MessagingService(ITeamStore store, TimeProvider time, IIdGen
             // Registering before checking avoids losing a signal that arrives in the meantime.
             var signal = notifier.WaitForSignalAsync(caller.ProjectId, caller.Name, linked.Token);
             // Wakes up only for never-delivered messages: those already seen but not acknowledged stay in
-            // the inbox but do not wake the agent again (no loop if the ack is forgotten).
+            // the inbox but do not wake the agent again (no loop if the ack is forgotten). A notice wakes nobody.
             var fresh = await store.ReadAsync(async s =>
-                (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly: true)).Any(i => (!managed || !i.Receipt.NoWake) && i.Receipt.DeliveredAt is null), ct);
+                (await s.Messages.ListForRecipientAsync(caller.ProjectId, caller.Name, unackedOnly: true))
+                    .Any(i => (!managed || !i.Receipt.NoWake) && !i.Message.IsNotice && i.Receipt.DeliveredAt is null), ct);
             if (fresh)
             {
                 await linked.CancelAsync();

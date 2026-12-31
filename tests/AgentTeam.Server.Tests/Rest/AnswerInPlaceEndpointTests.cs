@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using AgentTeam.Contracts;
+using AgentTeam.Server.Tests.Mcp;
 
 namespace AgentTeam.Server.Tests.Rest;
 
@@ -142,6 +143,40 @@ public class AnswerInPlaceEndpointTests
         Assert.Equal((AgentStatus.Offline, true), (recipient.Status, recipient.Left));
     }
 
+    [Fact]
+    public async Task A_runner_asks_for_its_agents_notices_and_acknowledges_them()
+    {
+        await using var t = await StartAsync();
+        var question = await t.AskAsync("architect");
+        (await t.AnswerAsync(t.Human, question)).EnsureSuccessStatusCode();
+        Task<List<MessageDto>?> NoticesAsync(HttpClient by) => by.GetFromJsonAsync<List<MessageDto>>(Api.P(Routes.MessageNotices, t.Pid), TeamJson.Options);
+
+        var notice = Assert.Single((await NoticesAsync(t.Lead))!);
+
+        Assert.Equal((MessageType.Info, "human", question), (notice.Type, notice.From, notice.ReplyTo));
+        Assert.Empty((await t.Lead.GetFromJsonAsync<List<MessageDto>>(Api.P(Routes.Inbox, t.Pid) + "?managed=true", TeamJson.Options))!);
+        Assert.Single((await NoticesAsync(t.Lead))!);
+        Assert.Empty((await NoticesAsync(t.Dev))!);
+        (await t.Lead.PostJsonAsync(Api.P(Routes.MessagesAck, t.Pid), new AckRequest([notice.Id]))).EnsureSuccessStatusCode();
+        Assert.Empty((await NoticesAsync(t.Lead))!);
+        await HttpAssert.ErrorAsync(await t.App.ClientWithToken("unknown").GetAsync(Api.P(Routes.MessageNotices, t.Pid),
+            TestContext.Current.CancellationToken), 401, ErrorCodes.Unauthorized);
+    }
+
+    [Fact]
+    public async Task An_agent_without_a_runner_reads_a_notice_once()
+    {
+        await using var t = await StartAsync();
+        await using var mcp = await t.App.ConnectMcpAsync(t.Pid);
+        await mcp.JoinMcpAsync("tester");
+        (await t.AnswerAsync(t.Human, await t.AskAsync("tester"))).EnsureSuccessStatusCode();
+
+        var notice = Assert.Single((await mcp.CallAsync(McpToolNames.ReadInbox)).Ok<List<MessageDto>>());
+
+        Assert.Equal(["tester@default"], notice.InPlaceOf!);
+        Assert.Empty((await mcp.CallAsync(McpToolNames.ReadInbox)).Ok<List<MessageDto>>());
+    }
+
     /// <summary>What a client released before protocol 2.2 reads: keep it as it is.</summary>
     private sealed record Message21(string Id, string From, MessageType Type, string Body);
 
@@ -159,6 +194,8 @@ public class AnswerInPlaceEndpointTests
         Assert.Contains("\"inPlaceOf\":[\"architect@default\"]", await t.Dev.GetStringAsync(inbox, TestContext.Current.CancellationToken), StringComparison.Ordinal);
         var message = Assert.Single((await t.Dev.GetFromJsonAsync<List<Message21>>(inbox, TeamJson.Options))!);
         Assert.Equal(("human", MessageType.Answer, "5199"), (message.From, message.Type, message.Body));
+        var notice = Assert.Single((await t.Lead.GetFromJsonAsync<List<Message21>>(inbox, TeamJson.Options))!, m => m.Type == MessageType.Info);
+        Assert.StartsWith("The human answered in your place. Nothing to do.", notice.Body, StringComparison.Ordinal);
         Assert.Empty((await t.Human.GetFromJsonAsync<Open21>(Api.P(Routes.QuestionsOpen, t.Pid), TeamJson.Options))!.Questions);
     }
 }

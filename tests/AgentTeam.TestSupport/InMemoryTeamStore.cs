@@ -346,11 +346,11 @@ public sealed class InMemoryTeamStore : ITeamStore
                 .Where(r => r.ProjectId == projectId && r.Agent == agent && (!unackedOnly || r.AckedAt is null))
                 .Select(r => new InboxItem(s.Messages[(projectId, r.MessageId)], r))
                 .OrderBy(i => i.Message.Id, StringComparer.Ordinal)]);
-        public Task<int> CountUnackedAsync(string projectId, string agent) =>
-            R(s.Receipts.Values.Count(r => r.ProjectId == projectId && r.Agent == agent && r.AckedAt is null));
+        public async Task<int> CountUnackedAsync(string projectId, string agent) =>
+            (await CountUnackedByAgentAsync(projectId)).GetValueOrDefault(agent);
         public Task<IReadOnlyDictionary<string, int>> CountUnackedByAgentAsync(string projectId) =>
             R<IReadOnlyDictionary<string, int>>(s.Receipts.Values
-                .Where(r => r.ProjectId == projectId && r.AckedAt is null)
+                .Where(r => r.ProjectId == projectId && r.AckedAt is null && !s.Messages[(projectId, r.MessageId)].IsNotice)
                 .GroupBy(r => r.Agent)
                 .ToDictionary(g => g.Key, g => g.Count()));
         public Task MarkDeliveredAsync(string projectId, string agent, IReadOnlyList<string> messageIds, DateTimeOffset at)
