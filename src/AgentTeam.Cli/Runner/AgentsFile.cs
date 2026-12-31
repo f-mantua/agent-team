@@ -41,8 +41,6 @@ public static class AgentsFile
         ["lead", "autopilot", "leadTimeoutMinutes", "undoSeconds", "commands", "escalate", "categories"];
     private static readonly string[] AgentDelegationProperties = ["lead", "autopilot", "escalateAlso"];
 
-    private static readonly string[] Clis = ["claude", "copilot", "codex"];
-
     private static readonly Dictionary<string, PermissionProfile> Profiles = new()
     {
         ["ask"] = PermissionProfile.Ask,
@@ -174,7 +172,7 @@ public static class AgentsFile
             };
         }
 
-        private DelegationSettings AgentDelegation(JsonNode? node, string at, DelegationSettings project, string cli)
+        private DelegationSettings AgentDelegation(JsonNode? node, string at, DelegationSettings project, ProviderDescriptor provider)
         {
             var result = project;
             if (node is not null)
@@ -191,7 +189,7 @@ public static class AgentsFile
                     Escalate = [.. project.Escalate.Concat(CategoryNames(obj, "escalateAlso", $"{at}.escalateAlso", project.Categories)).Distinct()],
                 };
             }
-            if (cli == "codex" && (result.Lead || result.Autopilot))
+            if (!provider.CanAskPermission && (result.Lead || result.Autopilot))
             {
                 throw Error(at, "codex cannot ask for permission during a turn, so lead and autopilot must be false for this agent.");
             }
@@ -284,7 +282,7 @@ public static class AgentsFile
             Check($"{at}.team", () => Names.ValidateTeam(team));
 
             var cli = String(obj, "cli", $"{at}.cli") ?? throw Error($"{at}.cli", "is required: claude, copilot or codex.");
-            if (!Clis.Contains(cli))
+            if (Adapters.Find(cli)?.Descriptor is not { } provider)
             {
                 throw Error($"{at}.cli", $"'{cli}' is not supported: use claude, copilot or codex.");
             }
@@ -294,7 +292,7 @@ public static class AgentsFile
             var effort = String(obj, "reasoningEffort", $"{at}.reasoningEffort");
             if (effort is not null)
             {
-                if (cli != "codex")
+                if (!provider.SupportsReasoningEffort)
                 {
                     throw Error($"{at}.reasoningEffort", $"is only supported by the codex CLI, not {cli}.");
                 }
@@ -359,7 +357,7 @@ public static class AgentsFile
                 PermissionTimeoutMinutes = Int(obj, "permissionTimeoutMinutes", $"{at}.permissionTimeoutMinutes", 1, 120)
                     ?? defaults.PermissionTimeoutMinutes,
                 TurnTimeoutMinutes = Int(obj, "turnTimeoutMinutes", $"{at}.turnTimeoutMinutes", 1, 720) ?? defaults.TurnTimeoutMinutes,
-                Delegation = AgentDelegation(obj["delegation"], $"{at}.delegation", defaults.Delegation, cli),
+                Delegation = AgentDelegation(obj["delegation"], $"{at}.delegation", defaults.Delegation, provider),
             };
         }
 

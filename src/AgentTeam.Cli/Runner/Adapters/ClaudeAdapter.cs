@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using AgentTeam.Contracts;
 
 namespace AgentTeam.Cli.Runner;
 
@@ -28,11 +29,13 @@ public sealed class ClaudeAdapter : ICliAdapter
     /// <summary>The permit MCP tool Claude calls for anything its allowed tools do not cover.</summary>
     public const string PermitTool = "mcp__team-permit__approve";
 
-    public string Cli => "claude";
-    public string ExecutableName => "claude";
+    public ProviderDescriptor Descriptor { get; } = new("claude", CliKind.Claude,
+        SessionIdSource.Runner, CanAskPermission: true);
+    public string Cli => Descriptor.Id;
+    public string ExecutableName => Descriptor.Id;
     public Version MinimumVersion { get; } = new(2, 1, 0);
 
-    public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent) => AdapterText.CommonErrors(agent);
+    public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent) => AdapterText.CommonErrors(agent, Descriptor.SupportsReasoningEffort);
 
     public Version? ParseVersion(string versionOutput) => AdapterText.ParseVersion(versionOutput);
 

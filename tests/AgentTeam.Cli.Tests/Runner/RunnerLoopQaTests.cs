@@ -209,7 +209,7 @@ public sealed class RunnerLoopQaTests : IAsyncLifetime
         private string ours = "";
 
         public Func<string, string?> ReportedSession { get; set; } = ours => ours;
-        public string Cli => "fake";
+        public ProviderDescriptor Descriptor { get; } = new("fake", CliKind.Other, SessionIdSource.Runner, false);
         public string ExecutableName => "fake";
         public Version MinimumVersion { get; } = new(1, 0, 0);
         public IReadOnlyList<(string Field, string Message)> Validate(AgentSpec agent) => [];

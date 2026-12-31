@@ -127,7 +127,7 @@ static partial class AdapterText
     /// Errors common to every CLI: `trusted` needs `acceptRisk`; a rule is data, never an option (adapters.md
     /// "Rule safety"): not empty, not starting with '-', no control characters.
     /// </summary>
-    public static List<(string Field, string Message)> CommonErrors(AgentSpec agent, bool supportsReasoningEffort = false)
+    public static List<(string Field, string Message)> CommonErrors(AgentSpec agent, bool supportsReasoningEffort)
     {
         var errors = new List<(string, string)>();
         if (agent.ReasoningEffort is not null && !supportsReasoningEffort)

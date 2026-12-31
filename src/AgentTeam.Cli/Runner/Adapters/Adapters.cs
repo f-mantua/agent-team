@@ -5,6 +5,9 @@ public static class Adapters
 {
     public static IReadOnlyList<ICliAdapter> All { get; } = [new ClaudeAdapter(), new CopilotAdapter(), new CodexAdapter()];
 
+    private static readonly IReadOnlyDictionary<string, ICliAdapter> ById =
+        All.ToDictionary(adapter => adapter.Descriptor.Id, StringComparer.Ordinal);
+
     /// <summary>The adapter for <paramref name="cli"/> (`claude`, `copilot`, `codex`), or null when there is none.</summary>
-    public static ICliAdapter? Find(string cli) => All.FirstOrDefault(a => a.Cli == cli);
+    public static ICliAdapter? Find(string cli) => cli is null ? null : ById.GetValueOrDefault(cli);
 }

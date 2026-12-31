@@ -525,7 +525,7 @@ public sealed class RunnerScenarioTests : IAsyncLifetime
     /// <summary>Adds the test's variables (FakeCli log/script, AGENT_TEAM_HOME) to every invocation of the real adapter.</summary>
     private sealed class WithEnvironment(ICliAdapter inner, IReadOnlyDictionary<string, string> extra) : ICliAdapter
     {
-        public string Cli => inner.Cli;
+        public ProviderDescriptor Descriptor => inner.Descriptor;
         public string ExecutableName => inner.ExecutableName;
         public Version MinimumVersion => inner.MinimumVersion;
         public bool SessionIdFromCli => inner.SessionIdFromCli;

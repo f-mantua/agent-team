@@ -231,8 +231,8 @@ public sealed class PermissionService(ITeamStore store, TimeProvider time, IIdGe
         var result = new List<Agent>();
         foreach (var lead in await s.Agents.ListAsync(p.ProjectId, p.Team))
         {
-            if (lead.Role != Roles.Lead || lead.Name == p.Agent || lead.LeftAt is not null || holds.Contains(lead.Name)
-                || (lead.CliKind == CliKind.Claude && holds.Contains(UsageService.Shared)))
+            if (lead.Role != Roles.Lead || lead.Name == p.Agent || lead.LeftAt is not null ||
+                ProviderPolicy.For(lead.CliKind).IsHeld(lead.Name, holds))
             {
                 continue;
             }
@@ -514,7 +514,7 @@ public sealed class PermissionService(ITeamStore store, TimeProvider time, IIdGe
 
     private static string Thread(Permission p) => $"perm-{p.Agent}";
 
-    private static string Cli(Agent agent) => agent.CliKind.ToString().ToLowerInvariant();
+    private static string Cli(Agent agent) => ProviderPolicy.IdOf(agent.CliKind);
 
     private static string State(Permission p) => p.State.ToString().ToLowerInvariant();
 
