@@ -16,6 +16,8 @@ public sealed class TurnNoticesTests() : RunnerScenario(new ClaudeAdapter(),
     /// <summary>What the server answers to a call about notices; null lets the call through.</summary>
     private volatile Func<HttpResponseMessage>? noticesAnswer;
     private volatile bool failAcks;
+    /// <summary>What state.json said when the runner acknowledged notices.</summary>
+    private volatile RunnerState? stateAtAck;
     private bool askerJoined;
 
     private string Prompt(int turn) => Host.Turns.ToList()[turn].Arguments[1];
@@ -213,6 +215,23 @@ public sealed class TurnNoticesTests() : RunnerScenario(new ClaudeAdapter(),
         AssertTold(Prompt(1), question);
     }
 
+    /// <summary>A crash during a slow acknowledgement must not make the next start recover a turn that ended well.</summary>
+    [Fact]
+    public async Task The_finished_turn_is_saved_before_its_notices_are_acknowledged()
+    {
+        TurnsSucceed();
+        await AnswerInPlaceAsync(await AskAsync());
+        Start();
+        await WaitingAsync();
+
+        await SendAsync("go on");
+        await TurnsDoneAsync(1);
+
+        Assert.NotNull(stateAtAck);
+        Assert.False(stateAtAck.TurnInProgress);
+        Assert.Empty(stateAtAck.PendingMessages);
+    }
+
     protected override HttpMessageHandler Through(HttpMessageHandler server) => new Faults(this, server);
 
     private sealed class Faults(TurnNoticesTests test, HttpMessageHandler inner) : DelegatingHandler(inner)
@@ -224,9 +243,13 @@ public sealed class TurnNoticesTests() : RunnerScenario(new ClaudeAdapter(),
             {
                 return Task.FromResult(answer());
             }
-            if (test.failAcks && path.EndsWith("/messages/ack", StringComparison.Ordinal))
+            if (path.EndsWith("/messages/ack", StringComparison.Ordinal))
             {
-                throw new HttpRequestException("transient failure");
+                test.stateAtAck = test.State;
+                if (test.failAcks)
+                {
+                    throw new HttpRequestException("transient failure");
+                }
             }
             return base.SendAsync(request, ct);
         }

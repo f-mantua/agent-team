@@ -686,7 +686,6 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
             switch (report.Outcome)
             {
                 case TurnOutcome.Ok or TurnOutcome.Interrupted:
-                    if (report.Outcome == TurnOutcome.Ok) await notices.AcknowledgeAsync(api!, ct);
                     var done = report.Outcome == TurnOutcome.Ok ? messages.Select(m => m.Id).ToHashSet(StringComparer.Ordinal) : [];
                     Save(state with
                     {
@@ -695,6 +694,7 @@ public sealed partial class RunnerLoop(RunnerLoopOptions options)
                         LastError = null,
                         PendingMessages = RemovePending(state.PendingMessages, done.Contains),
                     });
+                    if (report.Outcome == TurnOutcome.Ok) await notices.AcknowledgeAsync(api!, ct);
                     return TurnEnd.Done;
                 case TurnOutcome.AuthFailed:
                     Save(state with { TurnInProgress = false, ConsecutiveFailures = state.ConsecutiveFailures + 1, LastError = report.Error });
