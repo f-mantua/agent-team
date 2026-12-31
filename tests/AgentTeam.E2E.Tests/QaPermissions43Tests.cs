@@ -570,7 +570,7 @@ public sealed class QaPermissions43Tests : IAsyncLifetime
         using (var human = Http("human"))
             (await human.PostAsJsonAsync(P(Routes.Tasks), new CreateTaskRequest { Title = "before the upgrade", Assignee = "dev" }, TeamJson.Options)).EnsureSuccessStatusCode();
         await StopAsync();
-        // 0007, 0008 and 0009 only add: without their tables, indexes, column and rows this is the schema of 004.
+        // 0007 to 0010 only add: without their tables, indexes, columns and rows this is the schema of 004.
         long Sql(string sql)
         {
             using var c = new SqliteConnection($"Data Source={Path.Combine(root, "team.db")};Pooling=False");
@@ -579,12 +579,12 @@ public sealed class QaPermissions43Tests : IAsyncLifetime
             cmd.CommandText = sql;
             return Convert.ToInt64(cmd.ExecuteScalar() ?? 0L, System.Globalization.CultureInfo.InvariantCulture);
         }
-        Sql("DROP TABLE permissions; DROP TABLE task_pull_requests; DROP TABLE pull_requests; DROP TABLE pull_request_checks; ALTER TABLE tasks DROP COLUMN released_at; DELETE FROM schema_migrations WHERE version >= 7;");
+        Sql("DROP TABLE permissions; DROP TABLE task_pull_requests; DROP TABLE pull_requests; DROP TABLE pull_request_checks; ALTER TABLE tasks DROP COLUMN released_at; ALTER TABLE messages DROP COLUMN in_place_of; DELETE FROM schema_migrations WHERE version >= 7;");
         Assert.Equal(6, Sql("SELECT max(version) FROM schema_migrations"));
 
         await StartAsync();
 
-        Assert.Equal(9, Sql("SELECT max(version) FROM schema_migrations"));
+        Assert.Equal(10, Sql("SELECT max(version) FROM schema_migrations"));
         Assert.Contains(await InboxAsync("dev"), m => m.Body.Contains("before the upgrade", StringComparison.Ordinal)); // the old session works too
         var p = await CreateAsync();
         Assert.Equal("Undo", await AnswerAsync("tl", p.Id, "approve"));
